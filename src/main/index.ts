@@ -1,0 +1,516 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, session, shell } from 'electron'
+import type { MenuItemConstructorOptions } from 'electron'
+import { readFile, rename, stat, writeFile, mkdir, unlink } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
+import { defaultSettings, type ContextMenuItem, type LockReason, type MenuCommand, type Settings } from '../shared/api'
+
+// Keep settings in a "KeeStore" folder even when Electron is started on a bare script path.
+app.setName('KeeStore')
+// Unpackaged builds can use a separate profile (settings, single-instance lock) for automated tests.
+const testProfile = !app.isPackaged ? process.env.KEESTORE_USER_DATA : undefined
+app.setPath('userData', testProfile || join(app.getPath('appData'), 'KeeStore'))
+
+const isMac = process.platform === 'darwin'
+const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
+
+let mainWindow: BrowserWindow | null = null
+let settings: Settings = { ...defaultSettings }
+let documentState = { title: 'KeeStore', edited: false, open: false }
+let pendingOpenPath: string | null = null
+
+/**
+ * The window may only read or write database files that the user picked in a dialog,
+ * opened from the OS, or that are in the recent-files list. This keeps a compromised
+ * renderer from reading arbitrary files.
+ */
+const allowedPaths = new Set<string>()
+
+// ---------------------------------------------------------------- settings
+
+const settingsPath = (): string => join(app.getPath('userData'), 'settings.json')
+
+async function loadSettings(): Promise<void> {
+  try {
+    const raw = JSON.parse(await readFile(settingsPath(), 'utf8'))
+    settings = { ...defaultSettings, ...raw }
+  } catch {
+    settings = { ...defaultSettings }
+  }
+  settings.recentFiles.forEach((p) => allowedPaths.add(p))
+}
+
+async function saveSettings(): Promise<void> {
+  await mkdir(dirname(settingsPath()), { recursive: true })
+  await writeFile(settingsPath(), JSON.stringify(settings, null, 2), 'utf8')
+}
+
+function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
+  const out: Partial<Settings> = {}
+  if (patch.toolbarPosition === 'top' || patch.toolbarPosition === 'bottom') out.toolbarPosition = patch.toolbarPosition
+  if (patch.toolbarStyle === 'icons-text' || patch.toolbarStyle === 'icons' || patch.toolbarStyle === 'hidden') out.toolbarStyle = patch.toolbarStyle
+  if (typeof patch.showInspector === 'boolean') out.showInspector = patch.showInspector
+  if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep
+  if (Number.isFinite(patch.clipboardClearSeconds)) out.clipboardClearSeconds = Math.max(0, Math.min(600, Math.round(patch.clipboardClearSeconds!)))
+  if (Number.isFinite(patch.lockAfterIdleMinutes)) out.lockAfterIdleMinutes = Math.max(0, Math.min(1440, Math.round(patch.lockAfterIdleMinutes!)))
+  return out
+}
+
+/** Applies a settings change, saves it, and refreshes the menu checkmarks. */
+async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
+  settings = { ...settings, ...sanitizeSettings(patch ?? {}) }
+  await saveSettings()
+  buildMenu()
+  return settings
+}
+
+/** A settings change made from the menu: the window has to hear about it. */
+function updateSettingsFromMenu(patch: Partial<Settings>): void {
+  void updateSettings(patch).then((s) => send('settings:changed', s))
+}
+
+function addRecent(path: string): void {
+  allowedPaths.add(path)
+  settings.recentFiles = [path, ...settings.recentFiles.filter((p) => p !== path)].slice(0, 10)
+  if (isMac || process.platform === 'win32') app.addRecentDocument(path)
+  void saveSettings()
+}
+
+// ---------------------------------------------------------------- window
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1100,
+    height: 720,
+    minWidth: 760,
+    minHeight: 480,
+    show: false,
+    title: 'KeeStore',
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      spellcheck: false,
+      devTools: isDev
+    }
+  })
+
+  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  // The window title follows the open database (set over IPC), not the page's <title>.
+  mainWindow.on('page-title-updated', (e) => e.preventDefault())
+
+  // Never navigate away from the app or open new windows inside it.
+  mainWindow.webContents.on('will-navigate', (e) => e.preventDefault())
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  mainWindow.on('close', (e) => {
+    if (!documentState.edited || !mainWindow) return
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning',
+      buttons: ['Cancel', 'Discard Changes'],
+      defaultId: 0,
+      cancelId: 0,
+      message: 'The database has unsaved changes.',
+      detail: 'Save with Ctrl+S / ⌘S before closing, or discard the changes.'
+    })
+    if (choice === 0) e.preventDefault()
+  })
+  mainWindow.on('closed', () => (mainWindow = null))
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+
+  mainWindow.webContents.once('did-finish-load', () => {
+    if (pendingOpenPath) {
+      sendOpenFile(pendingOpenPath)
+      pendingOpenPath = null
+    }
+  })
+}
+
+function send(channel: string, value: unknown): void {
+  mainWindow?.webContents.send(channel, value)
+}
+
+function sendOpenFile(path: string): void {
+  allowedPaths.add(path)
+  send('app:open-file', path)
+}
+
+function requestLock(reason: LockReason): void {
+  if (documentState.open) send('app:lock', reason)
+}
+
+// ---------------------------------------------------------------- menu
+
+function buildMenu(): void {
+  const cmd = (id: MenuCommand, label: string, accelerator?: string): MenuItemConstructorOptions => ({
+    label,
+    accelerator,
+    click: () => send('menu:command', id)
+  })
+
+  const template: MenuItemConstructorOptions[] = [
+    ...(isMac
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' },
+              { type: 'separator' },
+              cmd('preferences', 'Settings…', 'Cmd+,'),
+              { type: 'separator' },
+              { role: 'hide' },
+              { role: 'hideOthers' },
+              { role: 'unhide' },
+              { type: 'separator' },
+              { role: 'quit' }
+            ]
+          } as MenuItemConstructorOptions
+        ]
+      : []),
+    {
+      label: 'File',
+      submenu: [
+        cmd('new-database', 'New Database…', 'CmdOrCtrl+Shift+N'),
+        cmd('open-database', 'Open Database…', 'CmdOrCtrl+O'),
+        { type: 'separator' },
+        cmd('save', 'Save', 'CmdOrCtrl+S'),
+        cmd('save-as', 'Save As…', 'CmdOrCtrl+Shift+S'),
+        { type: 'separator' },
+        cmd('lock', 'Lock Database', 'CmdOrCtrl+L'),
+        cmd('close-database', 'Close Database', 'CmdOrCtrl+W'),
+        ...(isMac ? [] : ([{ type: 'separator' }, cmd('preferences', 'Settings…', 'Ctrl+,'), { type: 'separator' }, { role: 'quit' }] as MenuItemConstructorOptions[]))
+      ]
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' },
+        { type: 'separator' },
+        cmd('find', 'Find', 'CmdOrCtrl+F')
+      ]
+    },
+    {
+      label: 'Entry',
+      submenu: [
+        cmd('add-entry', 'Add Entry', 'CmdOrCtrl+N'),
+        cmd('add-group', 'Add Group', 'CmdOrCtrl+Alt+N'),
+        cmd('edit', 'Edit', 'CmdOrCtrl+E'),
+        cmd('duplicate', 'Duplicate', 'CmdOrCtrl+D'),
+        cmd('delete', 'Delete', isMac ? 'Cmd+Backspace' : 'Delete'),
+        { type: 'separator' },
+        // ⌘C / Ctrl+C in the entry list copies the password (as in KeePass, KeePassXC and KeeWeb),
+        // so copying the item itself gets its own shortcut. ⌘V / Ctrl+V pastes when the list or tree has focus.
+        cmd('copy-item', 'Copy Entry or Group', 'CmdOrCtrl+Alt+C'),
+        cmd('paste-item', 'Paste Entry or Group'),
+        { type: 'separator' },
+        cmd('copy-username', 'Copy Username', 'CmdOrCtrl+B'),
+        cmd('copy-password', 'Copy Password', 'CmdOrCtrl+Shift+C'),
+        cmd('copy-url', 'Copy URL', 'CmdOrCtrl+U'),
+        { type: 'separator' },
+        cmd('password-generator', 'Password Generator…', 'CmdOrCtrl+G')
+      ]
+    },
+    {
+      label: 'View',
+      submenu: [
+        cmd('toggle-inspector', 'Toggle Inspector', 'CmdOrCtrl+I'),
+        {
+          label: 'Toolbar',
+          submenu: [
+            ...(
+              [
+                ['icons-text', 'Icon and Text'],
+                ['icons', 'Icon Only'],
+                ['hidden', 'Hide Toolbar']
+              ] as const
+            ).map(
+              ([style, label]): MenuItemConstructorOptions => ({
+                label,
+                type: 'radio',
+                checked: settings.toolbarStyle === style,
+                click: () => updateSettingsFromMenu({ toolbarStyle: style })
+              })
+            ),
+            { type: 'separator' },
+            ...(
+              [
+                ['top', 'Toolbar at Top'],
+                ['bottom', 'Toolbar at Bottom']
+              ] as const
+            ).map(
+              ([position, label]): MenuItemConstructorOptions => ({
+                label,
+                type: 'radio',
+                checked: settings.toolbarPosition === position,
+                click: () => updateSettingsFromMenu({ toolbarPosition: position })
+              })
+            )
+          ]
+        },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+        ...(isDev ? ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]) : [])
+      ]
+    },
+    { role: 'windowMenu' }
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+// ---------------------------------------------------------------- IPC
+
+function requireAllowed(path: unknown): string {
+  if (typeof path !== 'string' || !allowedPaths.has(path)) throw new Error('Access to this file was not granted.')
+  return path
+}
+
+function toArrayBuffer(buf: Buffer): ArrayBuffer {
+  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer
+}
+
+const kdbxFilters = [
+  { name: 'KeePass Database', extensions: ['kdbx'] },
+  { name: 'All Files', extensions: ['*'] }
+]
+
+let clipboardTimer: NodeJS.Timeout | null = null
+let lastSecret: string | null = null
+
+/** Clears the clipboard only if it still holds the secret KeeStore put there. */
+async function clearSecretFromClipboard(): Promise<void> {
+  const secret = lastSecret
+  lastSecret = null
+  if (clipboardTimer) clearTimeout(clipboardTimer)
+  clipboardTimer = null
+  if (secret !== null && (await clipboard.readText()) === secret) clipboard.clear()
+}
+
+function registerIpc(): void {
+  ipcMain.handle('dialog:open-database', async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, { properties: ['openFile'], filters: kdbxFilters })
+    if (r.canceled || !r.filePaths[0]) return null
+    allowedPaths.add(r.filePaths[0])
+    return r.filePaths[0]
+  })
+
+  ipcMain.handle('dialog:save-database', async (_e, name: string) => {
+    const r = await dialog.showSaveDialog(mainWindow!, {
+      defaultPath: `${String(name || 'Database').replace(/[\\/:*?"<>|]/g, '_')}.kdbx`,
+      filters: kdbxFilters
+    })
+    if (r.canceled || !r.filePath) return null
+    allowedPaths.add(r.filePath)
+    return r.filePath
+  })
+
+  ipcMain.handle('dialog:open-keyfile', async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Choose Key File', properties: ['openFile'] })
+    if (r.canceled || !r.filePaths[0]) return null
+    return { name: basename(r.filePaths[0]), data: toArrayBuffer(await readFile(r.filePaths[0])) }
+  })
+
+  ipcMain.handle('dialog:save-keyfile', async (_e, data: ArrayBuffer) => {
+    const r = await dialog.showSaveDialog(mainWindow!, { title: 'Save Key File', defaultPath: 'KeeStore.keyx' })
+    if (r.canceled || !r.filePath) return null
+    await writeFile(r.filePath, Buffer.from(data))
+    return r.filePath
+  })
+
+  ipcMain.handle('dialog:save-attachment', async (_e, name: string, data: ArrayBuffer) => {
+    const r = await dialog.showSaveDialog(mainWindow!, { defaultPath: basename(String(name)) })
+    if (r.canceled || !r.filePath) return false
+    await writeFile(r.filePath, Buffer.from(data))
+    return true
+  })
+
+  ipcMain.handle('dialog:open-attachment', async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Attach File', properties: ['openFile'] })
+    if (r.canceled || !r.filePaths[0]) return null
+    return { name: basename(r.filePaths[0]), data: toArrayBuffer(await readFile(r.filePaths[0])) }
+  })
+
+  ipcMain.handle('fs:read-database', async (_e, path: unknown) => {
+    const p = requireAllowed(path)
+    const data = toArrayBuffer(await readFile(p))
+    addRecent(p)
+    return data
+  })
+
+  ipcMain.handle('fs:write-database', async (_e, path: unknown, data: ArrayBuffer) => {
+    const p = requireAllowed(path)
+    // Write to a temporary file first, then rename, so a crash never leaves a half-written database.
+    const tmp = `${p}.keestore-tmp`
+    try {
+      await writeFile(tmp, Buffer.from(data))
+      await rename(tmp, p)
+    } catch (err) {
+      await unlink(tmp).catch(() => undefined)
+      throw err
+    }
+    addRecent(p)
+  })
+
+  ipcMain.handle('settings:get', () => settings)
+  ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => updateSettings(patch))
+
+  ipcMain.handle('dialog:open-image', async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Choose Icon Image',
+      properties: ['openFile'],
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'svg', 'bmp'] }]
+    })
+    const path = r.filePaths[0]
+    if (r.canceled || !path) return null
+    if ((await stat(path)).size > 2 * 1024 * 1024) throw new Error('The image is larger than 2 MB.')
+    return { name: basename(path), data: toArrayBuffer(await readFile(path)) }
+  })
+
+  ipcMain.handle('menu:context', (e, items: unknown) => showContextMenu(BrowserWindow.fromWebContents(e.sender), items))
+
+  ipcMain.handle('clipboard:copy-text', (_e, text: string) => clipboard.writeText(String(text)))
+  ipcMain.handle('clipboard:copy-secret', async (_e, text: string) => {
+    if (clipboardTimer) clearTimeout(clipboardTimer)
+    lastSecret = String(text)
+    await clipboard.writeText(lastSecret)
+    if (settings.clipboardClearSeconds > 0) {
+      clipboardTimer = setTimeout(() => void clearSecretFromClipboard(), settings.clipboardClearSeconds * 1000)
+    }
+  })
+
+  ipcMain.on('document:state', (_e, state: typeof documentState) => {
+    documentState = { title: String(state.title), edited: !!state.edited, open: !!state.open }
+    mainWindow?.setTitle(documentState.title)
+    if (isMac) mainWindow?.setDocumentEdited(documentState.edited)
+  })
+}
+
+// ---------------------------------------------------------------- context menus
+
+/** Builds menu items from untrusted renderer data, keeping only known, well-formed fields. */
+function contextTemplate(items: unknown, choose: (id: string) => void, depth = 0): MenuItemConstructorOptions[] {
+  if (!Array.isArray(items) || depth > 2) return []
+  return (items as ContextMenuItem[]).slice(0, 40).flatMap((item): MenuItemConstructorOptions[] => {
+    if (!item || typeof item !== 'object') return []
+    if ('type' in item && item.type === 'separator') return [{ type: 'separator' }]
+    if (!('label' in item) || typeof item.label !== 'string') return []
+    const label = item.label.slice(0, 80)
+    const enabled = item.enabled !== false
+    if (Array.isArray(item.submenu)) return [{ label, enabled, submenu: contextTemplate(item.submenu, choose, depth + 1) }]
+    if (typeof item.id !== 'string') return []
+    const id = item.id
+    return [
+      {
+        label,
+        enabled,
+        // Shortcuts are shown as hints only; the window handles the keys itself.
+        accelerator: typeof item.accelerator === 'string' ? item.accelerator.slice(0, 40) : undefined,
+        registerAccelerator: false,
+        ...(typeof item.checked === 'boolean' ? { type: 'checkbox' as const, checked: item.checked } : {}),
+        click: () => choose(id)
+      }
+    ]
+  })
+}
+
+function showContextMenu(window: BrowserWindow | null, items: unknown): Promise<string | null> {
+  return new Promise((resolve) => {
+    let chosen: string | null = null
+    const menu = Menu.buildFromTemplate(contextTemplate(items, (id) => (chosen = id)))
+    if (!window || menu.items.length === 0) return resolve(null)
+    // On some platforms the close callback runs before the click handler, so wait a tick.
+    menu.popup({ window, callback: () => setTimeout(() => resolve(chosen), 0) })
+  })
+}
+
+// ---------------------------------------------------------------- auto-lock
+
+function startLockMonitor(): void {
+  let idleLockSent = false
+  setInterval(() => {
+    const limit = settings.lockAfterIdleMinutes * 60
+    const idle = powerMonitor.getSystemIdleTime()
+    if (limit > 0 && idle >= limit) {
+      if (!idleLockSent) requestLock('idle')
+      idleLockSent = true
+    } else {
+      idleLockSent = false
+    }
+  }, 10_000)
+  powerMonitor.on('suspend', () => settings.lockOnSleep && requestLock('sleep'))
+  powerMonitor.on('lock-screen', () => settings.lockOnSleep && requestLock('screen-lock'))
+}
+
+// ---------------------------------------------------------------- startup
+
+function fileFromArgv(argv: string[]): string | null {
+  return argv.slice(app.isPackaged ? 1 : 2).find((a) => a.toLowerCase().endsWith('.kdbx')) ?? null
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', (_e, argv) => {
+    const file = fileFromArgv(argv)
+    if (file) sendOpenFile(file)
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.focus()
+    }
+  })
+
+  app.on('open-file', (e, path) => {
+    e.preventDefault()
+    if (mainWindow) sendOpenFile(path)
+    else pendingOpenPath = path
+  })
+
+  void app.whenReady().then(async () => {
+    // A password manager never needs camera, notifications, geolocation…
+    session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+    await loadSettings()
+    const argFile = fileFromArgv(process.argv)
+    if (argFile) {
+      allowedPaths.add(argFile)
+      pendingOpenPath = argFile
+    }
+    registerIpc()
+    buildMenu()
+    createWindow()
+    startLockMonitor()
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
+  })
+
+  // Clear a pending secret before quitting; the async read means we hold the quit briefly.
+  let quitting = false
+  app.on('before-quit', (e) => {
+    if (quitting || lastSecret === null) return
+    e.preventDefault()
+    quitting = true
+    void clearSecretFromClipboard().finally(() => app.quit())
+  })
+  app.on('window-all-closed', () => {
+    if (!isMac) app.quit()
+  })
+}

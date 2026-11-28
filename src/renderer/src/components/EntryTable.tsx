@@ -1,0 +1,252 @@
+import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import * as K from '../kdbx/database'
+import { copyField, entryContextMenu, selectEntry, setFocus, useStore } from '../store'
+import type { ContextMenuItem } from '@shared/api'
+import { DRAG_TYPE } from './GroupTree'
+import { ItemIcon } from './Icons'
+import { SearchField } from './Toolbar'
+
+type ColumnId = 'title' | 'username' | 'password' | 'url' | 'group' | 'modified'
+
+interface Column {
+  id: ColumnId
+  label: string
+  /** Default width in pixels. */
+  width: number
+  value: (e: K.Entry) => string
+  /** Field copied when the cell is double-clicked. */
+  copy?: 'UserName' | 'Password' | 'URL'
+}
+
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+const columns: Column[] = [
+  { id: 'title', label: 'Title', width: 200, value: (e) => K.fieldText(e, 'Title') },
+  { id: 'username', label: 'Username', width: 150, value: (e) => K.fieldText(e, 'UserName'), copy: 'UserName' },
+  { id: 'password', label: 'Password', width: 100, value: (e) => (K.fieldText(e, 'Password') ? '••••••••' : ''), copy: 'Password' },
+  { id: 'url', label: 'URL', width: 180, value: (e) => K.fieldText(e, 'URL'), copy: 'URL' },
+  { id: 'group', label: 'Group', width: 120, value: (e) => e.parentGroup?.name ?? '' },
+  { id: 'modified', label: 'Modified', width: 150, value: (e) => (e.times.lastModTime ? dateFormat.format(e.times.lastModTime) : '') }
+]
+
+const MIN_COLUMN_WIDTH = 40
+const LAYOUT_KEY = 'keestore.columns'
+
+interface ColumnLayout {
+  /** Widths in pixels of the columns the user resized; the others use their default. */
+  widths: Partial<Record<ColumnId, number>>
+  /** Columns the user hid. Title is always shown. */
+  hidden: ColumnId[]
+  /** Fit the columns to the list's width instead of scrolling sideways. */
+  fit: boolean
+}
+
+const defaultLayout: ColumnLayout = { widths: {}, hidden: [], fit: false }
+
+function loadLayout(): ColumnLayout {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<ColumnLayout>
+    return {
+      widths: raw.widths && typeof raw.widths === 'object' ? raw.widths : {},
+      hidden: Array.isArray(raw.hidden) ? raw.hidden.filter((id) => id !== 'title') : [],
+      fit: raw.fit === true
+    }
+  } catch {
+    return defaultLayout
+  }
+}
+
+function storeLayout(layout: ColumnLayout): void {
+  try {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))
+  } catch {
+    /* layout preference only */
+  }
+}
+
+function sortValue(e: K.Entry, col: ColumnId): string | number {
+  if (col === 'modified') return e.times.lastModTime?.getTime() ?? 0
+  if (col === 'password') return 0
+  return columns.find((c) => c.id === col)!.value(e).toLowerCase()
+}
+
+export function EntryTable(): ReactNode {
+  const { db, rev, selectedGroupId, selectedEntryId, search, focus, searchBarOpen, settings } = useStore()
+  const [sort, setSort] = useState<{ col: ColumnId; asc: boolean }>({ col: 'title', asc: true })
+  const [layout, setLayoutState] = useState(loadLayout)
+  const setLayout = (next: ColumnLayout): void => {
+    setLayoutState(next)
+    storeLayout(next)
+  }
+  const { widths, hidden, fit } = layout
+  const bodyRef = useRef<HTMLDivElement>(null)
+
+  const entries = useMemo(() => {
+    if (!db) return []
+    const list = search ? K.searchEntries(db, search) : (K.findGroup(db, selectedGroupId)?.entries ?? [])
+    const dir = sort.asc ? 1 : -1
+    return [...list].sort((a, b) => {
+      const x = sortValue(a, sort.col)
+      const y = sortValue(b, sort.col)
+      return x < y ? -dir : x > y ? dir : 0
+    })
+    // `rev` changes whenever the database is mutated in place.
+  }, [db, rev, selectedGroupId, search, sort])
+
+  // The Group column only makes sense in search results, which span several groups.
+  const visible = columns.filter((c) => !hidden.includes(c.id) && (c.id !== 'group' || !!search))
+  const widthOf = (c: Column): number => widths[c.id] ?? c.width
+  // Fixed: every column keeps its width and the list scrolls sideways; a filler pads the rows.
+  // Fit: columns share the list's width in proportion to their widths, down to a minimum.
+  const template = fit
+    ? `${visible.map((c) => `minmax(${MIN_COLUMN_WIDTH + 20}px, ${widthOf(c)}fr)`).join(' ')} 0px`
+    : `${visible.map((c) => `${widthOf(c)}px`).join(' ')} minmax(0, 1fr)`
+  const rowWidth = `max(100%, ${visible.reduce((sum, c) => sum + (fit ? MIN_COLUMN_WIDTH + 20 : widthOf(c)), 0)}px)`
+  const index = entries.findIndex((e) => e.uuid.id === selectedEntryId)
+
+  const startResize = (e: ReactPointerEvent, col: Column): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    const handle = e.currentTarget as HTMLElement
+    handle.setPointerCapture(e.pointerId)
+    const startX = e.clientX
+    const startWidth = Math.round(handle.parentElement!.getBoundingClientRect().width)
+    let latest = widths
+    if (fit) {
+      // Weights become the widths on screen, so the dragged column follows the pointer.
+      const cells = [...handle.closest('.table-header')!.querySelectorAll<HTMLElement>('.th[data-col]')]
+      latest = { ...widths }
+      for (const cell of cells) latest[cell.dataset.col as ColumnId] = Math.round(cell.getBoundingClientRect().width)
+    }
+    const move = (ev: PointerEvent): void => {
+      latest = { ...latest, [col.id]: Math.max(MIN_COLUMN_WIDTH, Math.round(startWidth + ev.clientX - startX)) }
+      setLayoutState((l) => ({ ...l, widths: latest }))
+    }
+    const up = (): void => {
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      setLayout({ ...layout, widths: latest })
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+  }
+
+  const resetWidth = (col: Column): void => {
+    const next = { ...widths }
+    delete next[col.id]
+    setLayout({ ...layout, widths: next })
+  }
+
+  const headerMenu = async (): Promise<void> => {
+    const items: ContextMenuItem[] = [
+      ...columns.map((c) => ({
+        id: `col:${c.id}`,
+        label: c.id === 'group' ? 'Group (in search results)' : c.label,
+        checked: !hidden.includes(c.id),
+        enabled: c.id !== 'title'
+      })),
+      { type: 'separator' },
+      { id: 'fit', label: 'Fit Columns to Width', checked: fit },
+      { id: 'reset', label: 'Reset Column Widths', enabled: Object.keys(widths).length > 0 }
+    ]
+    const choice = await window.keestore.showContextMenu(items)
+    if (choice === 'fit') setLayout({ ...layout, fit: !fit })
+    else if (choice === 'reset') setLayout({ ...layout, widths: {} })
+    else if (choice?.startsWith('col:')) {
+      const id = choice.slice(4) as ColumnId
+      if (id === 'title') return
+      setLayout({ ...layout, hidden: hidden.includes(id) ? hidden.filter((h) => h !== id) : [...hidden, id] })
+      if (sort.col === id) setSort({ col: 'title', asc: true })
+    }
+  }
+
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const next = entries[Math.max(0, Math.min(entries.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1)))]
+    if (next) {
+      selectEntry(next.uuid.id)
+      bodyRef.current?.querySelector(`[data-id="${next.uuid.id}"]`)?.scrollIntoView({ block: 'nearest' })
+    }
+  }
+
+  const showSearchBar = settings.toolbarStyle === 'hidden' && (searchBarOpen || !!search)
+
+  return (
+    <div className={`entry-table${focus === 'entry' ? ' has-focus' : ''}`}>
+      {showSearchBar && (
+        <div className="list-search">
+          <SearchField autoFocus />
+        </div>
+      )}
+      <div
+        className="table-body"
+        ref={bodyRef}
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        onFocus={() => setFocus('entry')}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          const row = (e.target as HTMLElement).closest<HTMLElement>('.tr')
+          bodyRef.current?.focus()
+          entryContextMenu(row?.dataset.id ?? null)
+        }}
+      >
+        <div
+          className="table-header"
+          style={{ gridTemplateColumns: template, width: rowWidth }}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            void headerMenu()
+          }}
+        >
+          {visible.map((c) => (
+            <div key={c.id} data-col={c.id} className={`th${sort.col === c.id ? ' sorted' : ''}`}>
+              <button className="th-label" onClick={() => setSort((s) => ({ col: c.id, asc: s.col === c.id ? !s.asc : true }))}>
+                <span className="cell-text">{c.label}</span>
+                {sort.col === c.id && <span className="sort-arrow">{sort.asc ? '▲' : '▼'}</span>}
+              </button>
+              <span className="col-resize" title="Drag to resize, double-click for the default width" onPointerDown={(e) => startResize(e, c)} onDoubleClick={() => resetWidth(c)} />
+            </div>
+          ))}
+          <div className="th th-filler" />
+        </div>
+        {entries.map((e) => {
+          const id = e.uuid.id
+          return (
+            <div
+              key={id}
+              data-id={id}
+              className={`tr${id === selectedEntryId && focus === 'entry' ? ' selected' : id === selectedEntryId ? ' selected-inactive' : ''}${K.isExpired(e) ? ' expired' : ''}`}
+              style={{ gridTemplateColumns: template, width: rowWidth }}
+              draggable
+              onDragStart={(ev) => ev.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: 'entry', id }))}
+              onClick={() => {
+                selectEntry(id)
+                bodyRef.current?.focus()
+              }}
+            >
+              {visible.map((c) => (
+                <div
+                  key={c.id}
+                  className={`td td-${c.id}`}
+                  title={c.copy ? 'Double-click to copy' : undefined}
+                  onDoubleClick={() => c.copy && void copyField(c.copy, id)}
+                >
+                  {c.id === 'title' && <ItemIcon db={db} n={e.icon ?? 0} custom={e.customIcon?.id} />}
+                  <span className="cell-text">{c.value(e)}</span>
+                </div>
+              ))}
+            </div>
+          )
+        })}
+        {entries.length === 0 && <div className="table-empty">{search ? 'No matching entries' : 'No entries in this group'}</div>}
+      </div>
+      <div className="table-footer">
+        {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
+        {search && ` matching “${search}”`}
+      </div>
+    </div>
+  )
+}

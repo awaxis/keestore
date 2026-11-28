@@ -1,0 +1,33 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
+
+function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
+  const listener = (_e: IpcRendererEvent, value: T): void => cb(value)
+  ipcRenderer.on(channel, listener)
+  return () => ipcRenderer.removeListener(channel, listener)
+}
+
+const api: KeeStoreApi = {
+  platform: process.platform,
+  openDatabaseDialog: () => ipcRenderer.invoke('dialog:open-database'),
+  saveDatabaseDialog: (name) => ipcRenderer.invoke('dialog:save-database', name),
+  openKeyFileDialog: () => ipcRenderer.invoke('dialog:open-keyfile'),
+  saveKeyFileDialog: (data) => ipcRenderer.invoke('dialog:save-keyfile', data),
+  readDatabase: (path) => ipcRenderer.invoke('fs:read-database', path),
+  writeDatabase: (path, data) => ipcRenderer.invoke('fs:write-database', path, data),
+  saveAttachment: (name, data) => ipcRenderer.invoke('dialog:save-attachment', name, data),
+  openAttachmentDialog: () => ipcRenderer.invoke('dialog:open-attachment'),
+  openImageDialog: () => ipcRenderer.invoke('dialog:open-image'),
+  showContextMenu: (items) => ipcRenderer.invoke('menu:context', items),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  copySecret: (text) => ipcRenderer.invoke('clipboard:copy-secret', text),
+  copyText: (text) => ipcRenderer.invoke('clipboard:copy-text', text),
+  setDocumentState: (state) => ipcRenderer.send('document:state', state),
+  onMenuCommand: (cb) => subscribe<MenuCommand>('menu:command', cb),
+  onLockRequest: (cb) => subscribe<LockReason>('app:lock', cb),
+  onOpenFile: (cb) => subscribe<string>('app:open-file', cb),
+  onSettingsChanged: (cb) => subscribe<Settings>('settings:changed', cb)
+}
+
+contextBridge.exposeInMainWorld('keestore', api)

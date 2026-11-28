@@ -1,0 +1,251 @@
+import { useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import type { MenuCommand } from '@shared/api'
+import { EntryTable } from './components/EntryTable'
+import { GroupTree } from './components/GroupTree'
+import { Inspector } from './components/Inspector'
+import { Modals } from './components/Modals'
+import { focusSearchEvent, Toolbar } from './components/Toolbar'
+import {
+  addEntry,
+  addGroup,
+  autoLock,
+  beginEdit,
+  cancelEdit,
+  chooseAndOpen,
+  closeDatabase,
+  copyField,
+  copyItem,
+  duplicateItem,
+  loadSettings,
+  lock,
+  pasteItem,
+  requestDelete,
+  save,
+  saveAs,
+  showOpenFile,
+  syncDocumentState,
+  updateSettings,
+  useStore
+} from './store'
+import { UnlockView, WelcomeView } from './views/StartViews'
+
+const api = window.keestore
+
+// ---------------------------------------------------------------- resizable panes
+
+function usePaneWidth(key: string, initial: number): [number, (w: number) => void] {
+  const [w, setW] = useState(() => {
+    try {
+      return Number(localStorage.getItem(key)) || initial
+    } catch {
+      return initial
+    }
+  })
+  const save = (next: number): void => {
+    setW(next)
+    try {
+      localStorage.setItem(key, String(Math.round(next)))
+    } catch {
+      /* layout preference only */
+    }
+  }
+  return [w, save]
+}
+
+function useWindowWidth(): number {
+  const [width, setWidth] = useState(window.innerWidth)
+  useEffect(() => {
+    const onResize = (): void => setWidth(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  return width
+}
+
+/**
+ * A draggable divider. Widths are computed from where the drag started, so the pane
+ * follows the pointer exactly. `side` says which pane it resizes: the one on its left or right.
+ */
+function Splitter(props: { width: number; side: 'left' | 'right'; onResize: (w: number) => void }): ReactNode {
+  const onPointerDown = (e: ReactPointerEvent): void => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startWidth = props.width
+    const sign = props.side === 'left' ? 1 : -1
+    const target = e.currentTarget as HTMLElement
+    target.setPointerCapture(e.pointerId)
+    document.body.classList.add('resizing')
+    const move = (ev: PointerEvent): void => props.onResize(startWidth + sign * (ev.clientX - startX))
+    const up = (): void => {
+      document.body.classList.remove('resizing')
+      target.removeEventListener('pointermove', move)
+      target.removeEventListener('pointerup', up)
+    }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('pointerup', up)
+  }
+  return <div className="splitter" role="separator" aria-orientation="vertical" onPointerDown={onPointerDown} />
+}
+
+const MIN_SIDEBAR = 150
+const MIN_LIST = 260
+const MIN_INSPECTOR = 260
+
+function MainView(): ReactNode {
+  const { settings, toast, draft } = useStore()
+  const [sidebarPref, setSidebar] = usePaneWidth('keestore.sidebar', 220)
+  const [inspectorPref, setInspector] = usePaneWidth('keestore.inspector', 320)
+  const windowWidth = useWindowWidth()
+  const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(Math.max(min, max), v))
+
+  // The panes may take any width as long as the entry list keeps MIN_LIST pixels.
+  const inspectorSpace = settings.showInspector ? Math.min(inspectorPref, windowWidth - MIN_SIDEBAR - MIN_LIST) : 0
+  const sidebar = clamp(sidebarPref, MIN_SIDEBAR, windowWidth - MIN_LIST - inspectorSpace)
+  const inspector = clamp(inspectorPref, MIN_INSPECTOR, windowWidth - sidebar - MIN_LIST)
+  const toolbar = <Toolbar />
+
+  return (
+    <div className={`main toolbar-at-${settings.toolbarPosition}${draft ? ' is-editing' : ''}`}>
+      {settings.toolbarPosition === 'top' && toolbar}
+      <div className="panes">
+        <div style={{ width: sidebar }} className="pane-fixed">
+          <GroupTree />
+        </div>
+        <Splitter width={sidebar} side="left" onResize={(w) => setSidebar(clamp(w, MIN_SIDEBAR, windowWidth - MIN_LIST - inspectorSpace))} />
+        <div className="pane-flex">
+          <EntryTable />
+        </div>
+        {settings.showInspector && (
+          <>
+            <Splitter width={inspector} side="right" onResize={(w) => setInspector(clamp(w, MIN_INSPECTOR, windowWidth - sidebar - MIN_LIST))} />
+            <div style={{ width: inspector }} className="pane-fixed">
+              <Inspector />
+            </div>
+          </>
+        )}
+      </div>
+      {settings.toolbarPosition === 'bottom' && toolbar}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  )
+}
+
+function find(): void {
+  if (useStore.getState().settings.toolbarStyle === 'hidden') useStore.setState({ searchBarOpen: true })
+  // Let React render the search field before focusing it.
+  setTimeout(() => window.dispatchEvent(new Event(focusSearchEvent)), 0)
+}
+
+// ---------------------------------------------------------------- app
+
+function runMenuCommand(cmd: MenuCommand): void {
+  const { db, modal } = useStore.getState()
+  if (modal && cmd !== 'preferences') return
+  switch (cmd) {
+    case 'new-database':
+      return useStore.setState({ modal: { type: 'new-database' } })
+    case 'open-database':
+      return void chooseAndOpen()
+    case 'preferences':
+      return useStore.setState({ modal: { type: 'preferences' } })
+    case 'password-generator':
+      return useStore.setState({ modal: { type: 'generator' } })
+    case 'close-database':
+      return closeDatabase()
+  }
+  if (!db) return
+  switch (cmd) {
+    case 'save':
+      return void save()
+    case 'save-as':
+      return void saveAs()
+    case 'lock':
+      return lock()
+    case 'add-entry':
+      return addEntry()
+    case 'add-group':
+      return addGroup()
+    case 'delete':
+      return requestDelete()
+    case 'edit':
+      return beginEdit()
+    case 'find':
+      return find()
+    case 'duplicate':
+      return duplicateItem()
+    case 'copy-item':
+      return copyItem()
+    case 'paste-item':
+      return pasteItem()
+    case 'copy-username':
+      return void copyField('UserName')
+    case 'copy-password':
+      return void copyField('Password')
+    case 'copy-url':
+      return void copyField('URL')
+    case 'toggle-inspector':
+      return void updateSettings({ showInspector: !useStore.getState().settings.showInspector })
+  }
+}
+
+const isTextInput = (el: Element | null): boolean =>
+  !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el as HTMLElement).isContentEditable)
+
+export default function App(): ReactNode {
+  const view = useStore((s) => s.view)
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    void loadSettings().then(() => setReady(true))
+    syncDocumentState()
+    const offs = [
+      api.onMenuCommand(runMenuCommand),
+      api.onLockRequest(() => void autoLock()),
+      api.onOpenFile((path) => showOpenFile(path)),
+      api.onSettingsChanged((settings) => useStore.setState({ settings }))
+    ]
+
+    const onKey = (e: KeyboardEvent): void => {
+      const { db, draft, modal, focus } = useStore.getState()
+      if (!db || modal) return
+      const mod = api.platform === 'darwin' ? e.metaKey : e.ctrlKey
+      const plainMod = mod && !e.shiftKey && !e.altKey
+      const inLists = !isTextInput(document.activeElement) && !!document.activeElement?.closest('.table-body, .tree')
+      const key = e.key.toLowerCase()
+      // ⌘C / Ctrl+C copies the password in the entry list (as in KeePass, KeePassXC and KeeWeb),
+      // and the group itself in the group tree.
+      if (plainMod && key === 'c' && inLists && !window.getSelection()?.toString()) {
+        e.preventDefault()
+        if (focus === 'entry') void copyField('Password')
+        else copyItem()
+      }
+      if (plainMod && key === 'v' && inLists) {
+        e.preventDefault()
+        pasteItem()
+      }
+      if (e.key === 'Escape' && draft) {
+        e.preventDefault()
+        cancelEdit()
+      }
+      if (e.key === 'Enter' && !draft && !isTextInput(document.activeElement) && document.activeElement?.closest('.table-body, .tree')) {
+        e.preventDefault()
+        beginEdit()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      offs.forEach((off) => off())
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [])
+
+  if (!ready) return null
+  return (
+    <>
+      {view === 'welcome' && <WelcomeView />}
+      {view === 'unlock' && <UnlockView />}
+      {view === 'main' && <MainView />}
+      <Modals />
+    </>
+  )
+}

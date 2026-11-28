@@ -1,0 +1,262 @@
+import type { ReactNode } from 'react'
+import type { IconDefinition } from '@fortawesome/free-solid-svg-icons'
+import * as fas from '@fortawesome/free-solid-svg-icons'
+import * as fab from '@fortawesome/free-brands-svg-icons'
+
+/**
+ * The 69 standard KeePass icons, by index, drawn with Font Awesome Free (CC BY 4.0).
+ * A .kdbx file stores only the index, so every KeePass app shows its own artwork for it.
+ * The comments give KeePass's name for each index.
+ */
+const kpIcons: IconDefinition[] = [
+  fas.faKey, //                  0  Key
+  fas.faGlobe, //                1  World
+  fas.faTriangleExclamation, //  2  Warning
+  fas.faServer, //               3  NetworkServer
+  fas.faThumbtack, //            4  MarkedDirectory
+  fas.faComments, //             5  UserCommunication
+  fas.faPuzzlePiece, //          6  Parts
+  fas.faFileLines, //            7  Notepad
+  fas.faPlug, //                 8  WorldSocket
+  fas.faIdCard, //               9  Identity
+  fas.faFileCircleCheck, //      10 PaperReady
+  fas.faCamera, //               11 Digicam
+  fas.faWifi, //                 12 IRCommunication
+  fas.faVault, //                13 MultiKeys
+  fas.faBolt, //                 14 Energy
+  fas.faBarcode, //              15 Scanner
+  fas.faBookmark, //             16 WorldStar
+  fas.faCompactDisc, //          17 CDRom
+  fas.faDesktop, //              18 Monitor
+  fas.faEnvelope, //             19 EMail
+  fas.faGear, //                 20 Configuration
+  fas.faClipboardCheck, //       21 ClipboardReady
+  fas.faFileCirclePlus, //       22 PaperNew
+  fas.faTv, //                   23 Screen
+  fas.faPlugCircleExclamation, //24 EnergyCareful
+  fas.faInbox, //                25 EMailBox
+  fas.faFloppyDisk, //           26 Disk
+  fas.faHardDrive, //            27 Drive
+  fas.faFileCircleQuestion, //   28 PaperQ
+  fas.faShieldHalved, //         29 TerminalEncrypted
+  fas.faTerminal, //             30 Console
+  fas.faPrint, //                31 Printer
+  fas.faTableCellsLarge, //      32 ProgramIcons
+  fas.faRocket, //               33 Run
+  fas.faSliders, //              34 Settings
+  fas.faNetworkWired, //         35 WorldComputer
+  fas.faBoxArchive, //           36 Archive
+  fas.faBuildingColumns, //      37 Homebanking
+  fab.faWindows, //              38 DriveWindows
+  fas.faClock, //                39 Clock
+  fas.faMagnifyingGlass, //      40 EMailSearch
+  fas.faFlag, //                 41 PaperFlag
+  fas.faMemory, //               42 Memory
+  fas.faTrashCan, //             43 TrashBin
+  fas.faNoteSticky, //           44 Note
+  fas.faCircleXmark, //          45 Expired
+  fas.faCircleInfo, //           46 Info
+  fas.faBox, //                  47 Package
+  fas.faFolder, //               48 Folder
+  fas.faFolderOpen, //           49 FolderOpen
+  fas.faFileZipper, //           50 FolderPackage
+  fas.faLockOpen, //             51 LockOpen
+  fas.faFileShield, //           52 PaperLocked
+  fas.faCircleCheck, //          53 Checked
+  fas.faPen, //                  54 Pen
+  fas.faImage, //                55 Thumbnail
+  fas.faBook, //                 56 Book
+  fas.faList, //                 57 List
+  fas.faUserLock, //             58 UserKey
+  fas.faWrench, //               59 Tool
+  fas.faHouse, //                60 Home
+  fas.faStar, //                 61 Star
+  fab.faLinux, //                62 Tux
+  fas.faFeather, //              63 Feather
+  fab.faApple, //                64 Apple
+  fab.faWikipediaW, //           65 Wiki
+  fas.faMoneyBill, //            66 Money
+  fas.faCertificate, //          67 Certificate
+  fab.faBlackberry //            68 BlackBerry
+]
+
+export const KP_ICON_COUNT = kpIcons.length
+
+/** Standard KeePass icon `n` (0–68), drawn in the current text colour so it works in light and dark themes. */
+export function KpIcon({ n, size = 16, className = '' }: { n: number; size?: number; className?: string }): ReactNode {
+  const [width, height, , , path] = (kpIcons[n] ?? kpIcons[0]).icon
+  return (
+    <svg className={`kp-icon ${className}`} width={size} height={size} viewBox={`0 0 ${width} ${height}`} fill="currentColor" aria-hidden>
+      {(Array.isArray(path) ? path : [path]).map((d, i) => (
+        <path key={i} d={d} />
+      ))}
+    </svg>
+  )
+}
+
+// ---------------------------------------------------------------- custom icons
+
+const dataUrls = new WeakMap<ArrayBuffer, string>()
+
+function imageType(b: Uint8Array): string {
+  if (b[0] === 0x89 && b[1] === 0x50) return 'image/png'
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg'
+  if (b[0] === 0x47 && b[1] === 0x49) return 'image/gif'
+  if (b[0] === 0x42 && b[1] === 0x4d) return 'image/bmp'
+  if (b[0] === 0x00 && b[1] === 0x00 && b[2] === 0x01) return 'image/x-icon'
+  if (b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp'
+  if (/^\s*(<\?xml|<svg)/i.test(new TextDecoder().decode(b.subarray(0, 100)))) return 'image/svg+xml'
+  return 'image/png'
+}
+
+/** data: URL for a custom icon's bytes, cached per buffer. */
+export function customIconUrl(data: ArrayBuffer): string {
+  let url = dataUrls.get(data)
+  if (!url) {
+    const bytes = new Uint8Array(data)
+    let bin = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    url = `data:${imageType(bytes)};base64,${btoa(bin)}`
+    dataUrls.set(data, url)
+  }
+  return url
+}
+
+/**
+ * The icon of an entry or group: its custom icon from the database when it has one
+ * (KeePassXC, for example, stores website favicons this way), otherwise standard icon `n`.
+ */
+export function ItemIcon(props: { db: { meta: { customIcons: Map<string, { data: ArrayBuffer }> } } | null; n: number; custom?: string | null; size?: number; className?: string }): ReactNode {
+  const { db, n, custom, size = 16, className = '' } = props
+  const icon = custom ? db?.meta.customIcons.get(custom) : undefined
+  if (icon) return <img className={`custom-icon ${className}`} src={customIconUrl(icon.data)} width={size} height={size} alt="" draggable={false} />
+  return <KpIcon n={n} size={size} className={className} />
+}
+
+/** Converts any image the browser can decode to a PNG of at most `max` × `max` pixels. */
+export async function toIconPng(data: ArrayBuffer, max = 64): Promise<ArrayBuffer> {
+  const url = URL.createObjectURL(new Blob([data], { type: imageType(new Uint8Array(data)) }))
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    const w = img.naturalWidth || max
+    const h = img.naturalHeight || max
+    const scale = Math.min(1, max / Math.max(w, h))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(w * scale))
+    canvas.height = Math.max(1, Math.round(h * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Canvas unavailable')
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error('Could not convert the image.')
+    return blob.arrayBuffer()
+  } catch {
+    throw new Error('This file is not an image KeeStore can read.')
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/** Line icons for toolbar buttons (24×24, stroke = currentColor). */
+const paths: Record<string, ReactNode> = {
+  'add-entry': (
+    <>
+      <circle cx="9" cy="7" r="3.2" />
+      <path d="M9 10.2V20l-1.6-1.4M9 15.5h2" />
+      <path d="M17 12v8M13 16h8" />
+    </>
+  ),
+  delete: (
+    <>
+      <path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13" />
+      <path d="M10 11v6M14 11v6" />
+    </>
+  ),
+  'add-group': (
+    <>
+      <path d="M3 7.5V18a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1h-8.5L9.8 6H4a1 1 0 0 0-1 1.5z" />
+      <path d="M12 11v6M9 14h6" />
+    </>
+  ),
+  save: (
+    <>
+      <path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z" />
+      <path d="M8 4v5h7V4M8 20v-6h8v6" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="5" y="10.5" width="14" height="9.5" rx="1.5" />
+      <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+    </>
+  ),
+  inspector: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5.5" />
+      <circle cx="12" cy="7.8" r="0.6" fill="currentColor" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="10.5" cy="10.5" r="6" />
+      <path d="M15 15l5 5" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  'eye-off': (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+      <path d="M4 4l16 16" />
+    </>
+  ),
+  copy: (
+    <>
+      <rect x="8" y="8" width="12" height="12" rx="1.5" />
+      <path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" />
+    </>
+  ),
+  dice: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="3" />
+      <circle cx="9" cy="9" r="1" fill="currentColor" />
+      <circle cx="15" cy="15" r="1" fill="currentColor" />
+      <circle cx="15" cy="9" r="1" fill="currentColor" />
+      <circle cx="9" cy="15" r="1" fill="currentColor" />
+    </>
+  ),
+  link: (
+    <>
+      <path d="M14 4h6v6M20 4l-9 9" />
+      <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  minus: <path d="M5 12h14" />,
+  chevron: <path d="M9 6l6 6-6 6" />,
+  gear: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" />
+    </>
+  ),
+  download: <path d="M12 4v11M7 10l5 5 5-5M5 19.5h14" />
+}
+
+export type GlyphName = keyof typeof paths
+
+export function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }): ReactNode {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      {paths[name]}
+    </svg>
+  )
+}

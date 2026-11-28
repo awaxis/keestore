@@ -1,0 +1,497 @@
+import * as kdbxweb from 'kdbxweb'
+import { argon2d, argon2id } from 'hash-wasm'
+
+export type Kdbx = kdbxweb.Kdbx
+export type Group = kdbxweb.KdbxGroup
+export type Entry = kdbxweb.KdbxEntry
+
+let cryptoReady = false
+
+/** kdbxweb ships without Argon2; plug in the WebAssembly implementation from hash-wasm. */
+export function initCrypto(): void {
+  if (cryptoReady) return
+  kdbxweb.CryptoEngine.setArgon2Impl(async (password, salt, memory, iterations, length, parallelism, type, version) => {
+    if (version !== 0x13) throw new Error('Argon2 version 1.0 databases are not supported.')
+    const fn = type === kdbxweb.CryptoEngine.Argon2TypeArgon2id ? argon2id : argon2d
+    const hash = await fn({
+      password: new Uint8Array(password),
+      salt: new Uint8Array(salt),
+      memorySize: memory, // kdbxweb already passes KiB
+      iterations,
+      parallelism,
+      hashLength: length,
+      outputType: 'binary'
+    })
+    return hash.buffer.slice(hash.byteOffset, hash.byteOffset + hash.byteLength) as ArrayBuffer
+  })
+  cryptoReady = true
+}
+
+export function makeCredentials(password: string, keyFile?: ArrayBuffer | null): kdbxweb.KdbxCredentials {
+  return new kdbxweb.Credentials(password ? kdbxweb.ProtectedValue.fromString(password) : null, keyFile ?? null)
+}
+
+export async function openDatabase(data: ArrayBuffer, password: string, keyFile?: ArrayBuffer | null): Promise<Kdbx> {
+  initCrypto()
+  try {
+    return await kdbxweb.Kdbx.load(data, makeCredentials(password, keyFile))
+  } catch (err) {
+    if (err instanceof kdbxweb.KdbxError && err.code === kdbxweb.Consts.ErrorCodes.InvalidKey) {
+      throw new Error('Wrong password or key file.')
+    }
+    if (err instanceof kdbxweb.KdbxError && err.code === kdbxweb.Consts.ErrorCodes.BadSignature) {
+      throw new Error('This file is not a KeePass database.')
+    }
+    throw err
+  }
+}
+
+export interface KdfStrength {
+  memoryMiB: number
+  iterations: number
+  parallelism: number
+}
+
+export const defaultKdf: KdfStrength = { memoryMiB: 64, iterations: 4, parallelism: 2 }
+
+export function createDatabase(name: string, password: string, keyFile?: ArrayBuffer | null, kdf: KdfStrength = defaultKdf): Kdbx {
+  initCrypto()
+  const db = kdbxweb.Kdbx.create(makeCredentials(password, keyFile), name)
+  db.setKdf(kdbxweb.Consts.KdfId.Argon2id)
+  const p = db.header.kdfParameters!
+  p.set('M', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(kdf.memoryMiB * 1024 * 1024))
+  p.set('I', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(kdf.iterations))
+  p.set('P', kdbxweb.VarDictionary.ValueType.UInt32, kdf.parallelism)
+  db.getDefaultGroup().icon = 48
+  return db
+}
+
+export async function saveDatabase(db: Kdbx): Promise<ArrayBuffer> {
+  return db.save()
+}
+
+export async function changeMasterKey(db: Kdbx, password: string, keyFile?: ArrayBuffer | null): Promise<void> {
+  db.credentials = makeCredentials(password, keyFile)
+  await db.credentials.ready
+  db.meta.keyChanged = new Date()
+}
+
+// ---------------------------------------------------------------- fields
+
+export const StdField = { Title: 'Title', UserName: 'UserName', Password: 'Password', URL: 'URL', Notes: 'Notes' } as const
+const stdFieldNames = new Set<string>(Object.values(StdField))
+
+export function fieldText(entry: Entry, key: string): string {
+  const v = entry.fields.get(key)
+  if (v === undefined) return ''
+  return v instanceof kdbxweb.ProtectedValue ? v.getText() : v
+}
+
+export function isProtected(entry: Entry, key: string): boolean {
+  return entry.fields.get(key) instanceof kdbxweb.ProtectedValue
+}
+
+export interface CustomField {
+  key: string
+  value: string
+  protected: boolean
+}
+
+export function customFields(entry: Entry): CustomField[] {
+  return [...entry.fields.keys()]
+    .filter((k) => !stdFieldNames.has(k))
+    .map((key) => ({ key, value: fieldText(entry, key), protected: isProtected(entry, key) }))
+}
+
+export interface Attachment {
+  name: string
+  size: number
+}
+
+function binaryBytes(b: kdbxweb.KdbxBinary | kdbxweb.KdbxBinaryWithHash): ArrayBuffer {
+  const value = 'hash' in b ? b.value : b
+  if (!(value instanceof kdbxweb.ProtectedValue)) return value
+  const u = value.getBinary()
+  return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer
+}
+
+export function attachments(entry: Entry): Attachment[] {
+  return [...entry.binaries.entries()].map(([name, b]) => ({ name, size: binaryBytes(b).byteLength }))
+}
+
+export function attachmentData(entry: Entry, name: string): ArrayBuffer | null {
+  const b = entry.binaries.get(name)
+  return b ? binaryBytes(b) : null
+}
+
+// ---------------------------------------------------------------- editing
+
+export interface EntryDraft {
+  icon: number
+  /** Id of a custom icon from the database; when set it is shown instead of `icon`. */
+  customIcon: string | null
+  title: string
+  username: string
+  password: string
+  url: string
+  notes: string
+  tags: string[]
+  expires: boolean
+  expiryTime: Date | null
+  custom: CustomField[]
+  attachments: { name: string; data: ArrayBuffer }[]
+}
+
+export function entryDraft(entry: Entry): EntryDraft {
+  return {
+    icon: entry.icon ?? 0,
+    customIcon: entry.customIcon?.id ?? null,
+    title: fieldText(entry, StdField.Title),
+    username: fieldText(entry, StdField.UserName),
+    password: fieldText(entry, StdField.Password),
+    url: fieldText(entry, StdField.URL),
+    notes: fieldText(entry, StdField.Notes),
+    tags: [...entry.tags],
+    expires: !!entry.times.expires,
+    expiryTime: entry.times.expiryTime ?? null,
+    custom: customFields(entry),
+    attachments: [...entry.binaries.keys()].map((name) => ({ name, data: attachmentData(entry, name)! }))
+  }
+}
+
+/** Applies a draft, keeping the previous version in the entry history. */
+export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Promise<void> {
+  entry.pushHistory()
+  entry.icon = d.icon
+  entry.customIcon = toUuid(d.customIcon)
+  entry.fields.set(StdField.Title, d.title)
+  entry.fields.set(StdField.UserName, d.username)
+  entry.fields.set(StdField.Password, kdbxweb.ProtectedValue.fromString(d.password))
+  entry.fields.set(StdField.URL, d.url)
+  entry.fields.set(StdField.Notes, d.notes)
+  for (const key of [...entry.fields.keys()]) if (!stdFieldNames.has(key)) entry.fields.delete(key)
+  for (const f of d.custom) {
+    const key = f.key.trim()
+    if (!key || stdFieldNames.has(key)) continue
+    entry.fields.set(key, f.protected ? kdbxweb.ProtectedValue.fromString(f.value) : f.value)
+  }
+  entry.tags = d.tags.map((t) => t.trim()).filter(Boolean)
+  entry.times.expires = d.expires
+  if (d.expires && d.expiryTime) entry.times.expiryTime = d.expiryTime
+  const keep = new Set(d.attachments.map((a) => a.name))
+  for (const name of [...entry.binaries.keys()]) if (!keep.has(name)) entry.binaries.delete(name)
+  for (const a of d.attachments) {
+    if (!entry.binaries.has(a.name)) entry.binaries.set(a.name, await db.createBinary(a.data))
+  }
+  entry.times.update()
+}
+
+export interface GroupDraft {
+  icon: number
+  customIcon: string | null
+  name: string
+  notes: string
+  expires: boolean
+  expiryTime: Date | null
+  /** null = inherit from parent group */
+  enableAutoType: boolean | null
+  defaultAutoTypeSeq: string
+  enableSearching: boolean | null
+}
+
+export function groupDraft(group: Group): GroupDraft {
+  return {
+    icon: group.icon ?? 48,
+    customIcon: group.customIcon?.id ?? null,
+    name: group.name ?? '',
+    notes: group.notes ?? '',
+    expires: !!group.times.expires,
+    expiryTime: group.times.expiryTime ?? null,
+    enableAutoType: group.enableAutoType ?? null,
+    defaultAutoTypeSeq: group.defaultAutoTypeSeq ?? '',
+    enableSearching: group.enableSearching ?? null
+  }
+}
+
+export function applyGroupDraft(group: Group, d: GroupDraft): void {
+  group.icon = d.icon
+  group.customIcon = toUuid(d.customIcon)
+  group.name = d.name
+  group.notes = d.notes
+  group.times.expires = d.expires
+  if (d.expires && d.expiryTime) group.times.expiryTime = d.expiryTime
+  group.enableAutoType = d.enableAutoType
+  group.defaultAutoTypeSeq = d.defaultAutoTypeSeq || undefined
+  group.enableSearching = d.enableSearching
+  group.times.update()
+}
+
+// ---------------------------------------------------------------- custom icons
+
+/** Custom icons are images stored in the database (KeePassXC adds website favicons this way). */
+export interface CustomIconInfo {
+  id: string
+  name: string
+  data: ArrayBuffer
+}
+
+export function customIconList(db: Kdbx): CustomIconInfo[] {
+  return [...db.meta.customIcons.entries()].map(([id, icon]) => ({ id, name: icon.name ?? '', data: icon.data }))
+}
+
+/** The item's custom icon id, if it has one that exists in the database. */
+export function customIconOf(db: Kdbx, item: { customIcon?: kdbxweb.KdbxUuid }): string | null {
+  const id = item.customIcon?.id
+  return id && db.meta.customIcons.has(id) ? id : null
+}
+
+export function addCustomIcon(db: Kdbx, data: ArrayBuffer, name?: string): string {
+  const uuid = kdbxweb.KdbxUuid.random()
+  db.meta.customIcons.set(uuid.id, { data, name: name || undefined, lastModified: new Date() })
+  return uuid.id
+}
+
+/** Number of entries and groups (not history) that use a custom icon. */
+export function customIconUsage(db: Kdbx, id: string): number {
+  const root = db.getDefaultGroup()
+  let n = 0
+  for (const g of root.allGroups()) if (g.customIcon?.id === id) n++
+  for (const e of root.allEntries()) if (e.customIcon?.id === id) n++
+  return n
+}
+
+/** Deletes a custom icon; entries and groups that used it fall back to their standard icon. */
+export function removeCustomIcon(db: Kdbx, id: string): void {
+  const root = db.getDefaultGroup()
+  for (const g of root.allGroups()) if (g.customIcon?.id === id) g.customIcon = undefined
+  for (const e of root.allEntries()) if (e.customIcon?.id === id) e.customIcon = undefined
+  db.meta.customIcons.delete(id)
+}
+
+const toUuid = (id: string | null): kdbxweb.KdbxUuid | undefined => (id ? new kdbxweb.KdbxUuid(id) : undefined)
+
+// ---------------------------------------------------------------- copy, paste, duplicate
+
+function freshTimes(src: kdbxweb.KdbxTimes): kdbxweb.KdbxTimes {
+  const t = src.clone()
+  const now = new Date()
+  t.creationTime = now
+  t.lastModTime = now
+  t.lastAccessTime = now
+  t.locationChanged = now
+  t.usageCount = 0
+  return t
+}
+
+function attach(item: Entry | Group, parent: Group | undefined, index: number | undefined): void {
+  item.parentGroup = parent
+  if (!parent) return
+  const list: (Entry | Group)[] = item instanceof kdbxweb.KdbxGroup ? parent.groups : parent.entries
+  list.splice(index ?? list.length, 0, item)
+}
+
+/**
+ * Copies an entry with a new identity and no history. With `parent` it is inserted
+ * there (at `index`, or last). Without one it stays detached, which is how the
+ * in-app clipboard keeps a snapshot.
+ */
+export function cloneEntry(src: Entry, parent?: Group, index?: number): Entry {
+  const e = new kdbxweb.KdbxEntry()
+  e.copyFrom(src)
+  e.uuid = kdbxweb.KdbxUuid.random()
+  e.times = freshTimes(src.times)
+  e.history = []
+  e.customData = src.customData ? new Map(src.customData) : undefined
+  e.qualityCheck = src.qualityCheck
+  attach(e, parent, index)
+  return e
+}
+
+/** Copies a group and everything inside it, with new identities. See {@link cloneEntry}. */
+export function cloneGroup(src: Group, parent?: Group, index?: number): Group {
+  const g = new kdbxweb.KdbxGroup()
+  g.copyFrom(src)
+  g.uuid = kdbxweb.KdbxUuid.random()
+  g.times = freshTimes(src.times)
+  g.tags = [...src.tags]
+  g.customData = src.customData ? new Map(src.customData) : undefined
+  g.groups = []
+  g.entries = []
+  for (const e of src.entries) cloneEntry(e, g)
+  for (const c of src.groups) cloneGroup(c, g)
+  attach(g, parent, index)
+  return g
+}
+
+/** Duplicates an item next to the original, adding " - Copy" to its name as KeePass does. */
+export function duplicateItem(item: Entry | Group): Entry | Group | undefined {
+  const parent = item.parentGroup
+  if (!parent) return undefined
+  if (item instanceof kdbxweb.KdbxGroup) {
+    const copy = cloneGroup(item, parent, parent.groups.indexOf(item) + 1)
+    copy.name = `${item.name ?? ''} - Copy`
+    return copy
+  }
+  const copy = cloneEntry(item, parent, parent.entries.indexOf(item) + 1)
+  copy.fields.set(StdField.Title, `${fieldText(item, StdField.Title)} - Copy`)
+  return copy
+}
+
+export function addEntry(db: Kdbx, group: Group): Entry {
+  const entry = db.createEntry(group)
+  entry.fields.set(StdField.Title, 'New Entry')
+  entry.icon = 0
+  return entry
+}
+
+export function addGroup(db: Kdbx, parent: Group): Group {
+  const group = db.createGroup(parent, 'New Group')
+  group.icon = 48
+  return group
+}
+
+/** Moves to the recycle bin, or deletes permanently when already inside it. */
+export function removeItem(db: Kdbx, item: Entry | Group): void {
+  const bin = recycleBin(db)
+  if (bin && !isInside(item, bin)) {
+    db.remove(item)
+  } else {
+    // kdbxweb's remove() would move it into the bin again; detach it and record the deletion.
+    db.move(item, null)
+  }
+}
+
+/** Whether deleting this item is permanent (it is already in the recycle bin, or there is none). */
+export function deletesPermanently(db: Kdbx, item: Entry | Group): boolean {
+  const bin = recycleBin(db)
+  return !bin || isInside(item, bin)
+}
+
+// ---------------------------------------------------------------- queries
+
+export function recycleBin(db: Kdbx): Group | undefined {
+  const id = db.meta.recycleBinUuid
+  return db.meta.recycleBinEnabled && id ? db.getGroup(id) : undefined
+}
+
+export function isInside(item: Entry | Group, ancestor: Group | undefined): boolean {
+  if (!ancestor) return false
+  const start: Group | undefined = 'groups' in item ? item : item.parentGroup
+  for (let g = start; g; g = g.parentGroup) {
+    if (g === ancestor) return true
+  }
+  return false
+}
+
+/**
+ * A KeePass UUID in the usual 8-4-4-4-12 hex form. KDBX files store the 16 raw bytes
+ * (kdbxweb exposes them as base64); KeePass shows the same bytes as 32 hex digits.
+ */
+export function formatUuid(uuid: kdbxweb.KdbxUuid): string {
+  const hex = [...new Uint8Array(uuid.bytes)].map((b) => b.toString(16).padStart(2, '0')).join('')
+  if (hex.length !== 32) return uuid.id
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+export function findGroup(db: Kdbx, id: string | null): Group | undefined {
+  return id ? db.getGroup(id) : undefined
+}
+
+export function findEntry(db: Kdbx, id: string | null): Entry | undefined {
+  if (!id) return undefined
+  for (const e of db.getDefaultGroup().allEntries()) if (e.uuid.id === id) return e
+  return undefined
+}
+
+export function searchEntries(db: Kdbx, query: string): Entry[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const bin = recycleBin(db)
+  const out: Entry[] = []
+  for (const e of db.getDefaultGroup().allEntries()) {
+    if (isInside(e, bin)) continue
+    const hay = [StdField.Title, StdField.UserName, StdField.URL, StdField.Notes]
+      .map((k) => fieldText(e, k))
+      .concat(e.tags)
+      .join('\n')
+      .toLowerCase()
+    if (words.every((w) => hay.includes(w))) out.push(e)
+  }
+  return out
+}
+
+export function isExpired(item: Entry | Group, now = new Date()): boolean {
+  return !!item.times.expires && !!item.times.expiryTime && item.times.expiryTime <= now
+}
+
+// ---------------------------------------------------------------- generator
+
+export interface GeneratorOptions {
+  length: number
+  upper: boolean
+  lower: boolean
+  digits: boolean
+  symbols: boolean
+  excludeAmbiguous: boolean
+}
+
+export const defaultGeneratorOptions: GeneratorOptions = {
+  length: 20,
+  upper: true,
+  lower: true,
+  digits: true,
+  symbols: true,
+  excludeAmbiguous: false
+}
+
+const SETS = {
+  upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+  lower: 'abcdefghijklmnopqrstuvwxyz',
+  digits: '0123456789',
+  symbols: '!#$%&()*+,-./:;<=>?@[]^_{|}~'
+}
+const AMBIGUOUS = /[Il1O0o|]/g
+
+/** Unbiased random integer in [0, max). */
+function randomInt(max: number): number {
+  const limit = Math.floor(0x1_0000_0000 / max) * max
+  const buf = new Uint32Array(1)
+  do {
+    crypto.getRandomValues(buf)
+  } while (buf[0] >= limit)
+  return buf[0] % max
+}
+
+export function generatePassword(o: GeneratorOptions): string {
+  const sets = (['upper', 'lower', 'digits', 'symbols'] as const)
+    .filter((k) => o[k])
+    .map((k) => (o.excludeAmbiguous ? SETS[k].replace(AMBIGUOUS, '') : SETS[k]))
+  if (!sets.length) return ''
+  const length = Math.max(sets.length, Math.min(256, Math.round(o.length)))
+  const all = sets.join('')
+  // One character from each chosen set, the rest from all of them, then shuffle.
+  const chars = sets.map((s) => s[randomInt(s.length)])
+  while (chars.length < length) chars.push(all[randomInt(all.length)])
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1)
+    ;[chars[i], chars[j]] = [chars[j], chars[i]]
+  }
+  return chars.join('')
+}
+
+/** Rough entropy estimate in bits, for the strength meter. */
+export function passwordEntropy(pw: string): number {
+  if (!pw) return 0
+  let pool = 0
+  if (/[a-z]/.test(pw)) pool += 26
+  if (/[A-Z]/.test(pw)) pool += 26
+  if (/[0-9]/.test(pw)) pool += 10
+  if (/[^a-zA-Z0-9]/.test(pw)) pool += 33
+  return Math.round(pw.length * Math.log2(pool || 1))
+}
+
+/** A new random key file in the KeePass 2.x XML format (version 2). */
+export async function createKeyFile(): Promise<ArrayBuffer> {
+  const u = await kdbxweb.Credentials.createRandomKeyFile(2)
+  return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer
+}

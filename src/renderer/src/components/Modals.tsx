@@ -1,0 +1,468 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import * as K from '../kdbx/database'
+import { addCustomIcon, cancelEdit, commitDraft, confirmDelete, copyValue, createNewDatabase, deleteCustomIcon, errorMessage, resolveCloseDialog, updateSettings, useStore, type Modal } from '../store'
+import { customIconUrl, Glyph, KP_ICON_COUNT, KpIcon, toIconPng } from './Icons'
+import { StrengthMeter } from './Inspector'
+
+const close = (): void => useStore.setState({ modal: null })
+
+function Dialog(props: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean }): ReactNode {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        ;(props.onClose ?? close)()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [props.onClose])
+  return (
+    <div className="modal-backdrop">
+      <div className={`modal${props.wide ? ' wide' : ''}`} role="dialog" aria-modal aria-label={props.title}>
+        <h2>{props.title}</h2>
+        {props.children}
+      </div>
+    </div>
+  )
+}
+
+function UnsavedEdit({ then }: { then: () => void }): ReactNode {
+  return (
+    <Dialog title="Save your changes?">
+      <p>You are editing an item. What should happen to your changes?</p>
+      <div className="modal-buttons">
+        <button className="button" onClick={close}>
+          Keep Editing
+        </button>
+        <span className="spacer" />
+        <button
+          className="button"
+          onClick={() => {
+            close()
+            cancelEdit()
+            then()
+          }}
+        >
+          Discard
+        </button>
+        <button
+          className="button primary"
+          autoFocus
+          onClick={async () => {
+            close()
+            await commitDraft()
+            then()
+          }}
+        >
+          Apply
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+function UnsavedDatabase(): ReactNode {
+  return (
+    <Dialog title="Save the database?" onClose={() => void resolveCloseDialog('cancel')}>
+      <p>The database has changes that are not saved to disk yet.</p>
+      <div className="modal-buttons">
+        <button className="button" onClick={() => void resolveCloseDialog('cancel')}>
+          Cancel
+        </button>
+        <span className="spacer" />
+        <button className="button danger" onClick={() => void resolveCloseDialog('discard')}>
+          Discard Changes
+        </button>
+        <button className="button primary" autoFocus onClick={() => void resolveCloseDialog('save')}>
+          Save
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+function ConfirmDelete({ kind, id }: { kind: 'entry' | 'group'; id: string }): ReactNode {
+  const db = useStore((s) => s.db)
+  if (!db) return null
+  const item = kind === 'entry' ? K.findEntry(db, id) : K.findGroup(db, id)
+  if (!item) return null
+  const name = kind === 'entry' ? K.fieldText(item as K.Entry, 'Title') : (item as K.Group).name
+  const permanent = K.deletesPermanently(db, item)
+  return (
+    <Dialog title={permanent ? `Delete “${name || 'Untitled'}” permanently?` : `Move “${name || 'Untitled'}” to the Recycle Bin?`}>
+      <p>
+        {permanent ? 'This cannot be undone once the database is saved.' : 'You can restore it from the Recycle Bin later.'}
+        {kind === 'group' && ' All entries and subgroups inside it are included.'}
+      </p>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button className="button" onClick={close} autoFocus>
+          Cancel
+        </button>
+        <button className="button danger" onClick={() => confirmDelete(kind, id)}>
+          {permanent ? 'Delete' : 'Move to Recycle Bin'}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+function NewDatabase(): ReactNode {
+  const [name, setName] = useState('Passwords')
+  const [password, setPassword] = useState('')
+  const [repeat, setRepeat] = useState('')
+  const [keyFile, setKeyFile] = useState<{ name: string; data: ArrayBuffer } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const busy = useStore((s) => s.busy)
+
+  const submit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault()
+    if (!password && !keyFile) return setError('Set a password, a key file, or both.')
+    if (password !== repeat) return setError('The passwords do not match.')
+    setError(null)
+    try {
+      if (await createNewDatabase(name.trim() || 'Passwords', password, keyFile?.data ?? null)) close()
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  const newKeyFile = async (): Promise<void> => {
+    const data = await K.createKeyFile()
+    const path = await window.keestore.saveKeyFileDialog(data)
+    if (path) setKeyFile({ name: path.split(/[\\/]/).pop()!, data })
+  }
+
+  return (
+    <Dialog title="New Database">
+      <form onSubmit={submit} className="form">
+        <label className="field">
+          <div className="field-label">Name</div>
+          <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        </label>
+        <label className="field">
+          <div className="field-label">Master password</div>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+          <StrengthMeter password={password} />
+        </label>
+        <label className="field">
+          <div className="field-label">Repeat password</div>
+          <input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
+        </label>
+        <div className="field">
+          <div className="field-label">Key file (optional)</div>
+          <div className="input-row">
+            <span className="keyfile-name">{keyFile?.name ?? 'None'}</span>
+            {keyFile ? (
+              <button type="button" className="button" onClick={() => setKeyFile(null)}>
+                Remove
+              </button>
+            ) : (
+              <>
+                <button type="button" className="button" onClick={() => void window.keestore.openKeyFileDialog().then((f) => f && setKeyFile(f))}>
+                  Choose…
+                </button>
+                <button type="button" className="button" onClick={() => void newKeyFile()}>
+                  Create…
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+        <p className="hint">The database uses KDBX 4 with Argon2id. If you forget the master password, nobody can recover your data.</p>
+        {error && <div className="error">{error}</div>}
+        <div className="modal-buttons">
+          <span className="spacer" />
+          <button type="button" className="button" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="button primary" disabled={!!busy}>
+            {busy ?? 'Create…'}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+const GENERATOR_KEY = 'keestore.generator'
+
+function loadGeneratorOptions(): K.GeneratorOptions {
+  try {
+    return { ...K.defaultGeneratorOptions, ...JSON.parse(localStorage.getItem(GENERATOR_KEY) ?? '{}') }
+  } catch {
+    return K.defaultGeneratorOptions
+  }
+}
+
+function Generator({ onUse }: { onUse?: (pw: string) => void }): ReactNode {
+  const [opts, setOpts] = useState<K.GeneratorOptions>(loadGeneratorOptions)
+  const [pw, setPw] = useState(() => K.generatePassword(opts))
+
+  const update = (p: Partial<K.GeneratorOptions>): void => {
+    const next = { ...opts, ...p }
+    setOpts(next)
+    setPw(K.generatePassword(next))
+    try {
+      localStorage.setItem(GENERATOR_KEY, JSON.stringify(next))
+    } catch {
+      /* preference only */
+    }
+  }
+  const sets = [
+    ['upper', 'A–Z'],
+    ['lower', 'a–z'],
+    ['digits', '0–9'],
+    ['symbols', '!#$%…']
+  ] as const
+
+  return (
+    <Dialog title="Password Generator">
+      <div className="generator-output">
+        <span className="monospace selectable">{pw || '—'}</span>
+        <button className="icon-button" title="Generate another" onClick={() => setPw(K.generatePassword(opts))}>
+          <Glyph name="dice" size={16} />
+        </button>
+      </div>
+      <StrengthMeter password={pw} />
+      <div className="form">
+        <label className="field">
+          <div className="field-label">Length: {opts.length}</div>
+          <input type="range" min={6} max={64} value={opts.length} onChange={(e) => update({ length: Number(e.target.value) })} />
+        </label>
+        <div className="checkbox-row">
+          {sets.map(([k, label]) => (
+            <label key={k} className="checkbox">
+              <input type="checkbox" checked={opts[k]} onChange={(e) => update({ [k]: e.target.checked })} />
+              {label}
+            </label>
+          ))}
+        </div>
+        <label className="checkbox">
+          <input type="checkbox" checked={opts.excludeAmbiguous} onChange={(e) => update({ excludeAmbiguous: e.target.checked })} />
+          Avoid look-alike characters (I l 1 O 0 o |)
+        </label>
+      </div>
+      <div className="modal-buttons">
+        <button className="button" onClick={() => void copyValue(pw, true, 'Password copied')}>
+          Copy
+        </button>
+        <span className="spacer" />
+        <button className="button" onClick={close}>
+          {onUse ? 'Cancel' : 'Close'}
+        </button>
+        {onUse && (
+          <button
+            className="button primary"
+            disabled={!pw}
+            onClick={() => {
+              onUse(pw)
+              close()
+            }}
+          >
+            Use Password
+          </button>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
+function Preferences(): ReactNode {
+  const settings = useStore((s) => s.settings)
+  return (
+    <Dialog title="Settings">
+      <div className="form">
+        <div className="field">
+          <div className="field-label">Toolbar position</div>
+          <div className="segmented">
+            {(['top', 'bottom'] as const).map((pos) => (
+              <button key={pos} className={settings.toolbarPosition === pos ? 'on' : ''} onClick={() => void updateSettings({ toolbarPosition: pos })}>
+                {pos === 'top' ? 'Top' : 'Bottom'}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field">
+          <div className="field-label">Toolbar buttons</div>
+          <div className="segmented">
+            {(
+              [
+                ['icons-text', 'Icon and Text'],
+                ['icons', 'Icon Only'],
+                ['hidden', 'Hide Toolbar']
+              ] as const
+            ).map(([style, label]) => (
+              <button key={style} className={settings.toolbarStyle === style ? 'on' : ''} onClick={() => void updateSettings({ toolbarStyle: style })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <label className="field">
+          <div className="field-label">Clear copied passwords after</div>
+          <select value={settings.clipboardClearSeconds} onChange={(e) => void updateSettings({ clipboardClearSeconds: Number(e.target.value) })}>
+            {[10, 20, 30, 60, 120, 0].map((s) => (
+              <option key={s} value={s}>
+                {s ? `${s} seconds` : 'Never'}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <div className="field-label">Lock after the computer is idle for</div>
+          <select value={settings.lockAfterIdleMinutes} onChange={(e) => void updateSettings({ lockAfterIdleMinutes: Number(e.target.value) })}>
+            {[1, 5, 10, 15, 30, 60, 0].map((m) => (
+              <option key={m} value={m}>
+                {m ? `${m} minute${m > 1 ? 's' : ''}` : 'Never'}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="checkbox">
+          <input type="checkbox" checked={settings.lockOnSleep} onChange={(e) => void updateSettings({ lockOnSleep: e.target.checked })} />
+          Lock when the computer sleeps or the screen locks
+        </label>
+      </div>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button className="button primary" onClick={close} autoFocus>
+          Done
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+function IconPicker(props: { current: number; currentCustom: string | null; onPick: (n: number, customIcon: string | null) => void }): ReactNode {
+  const db = useStore((s) => s.db)
+  useStore((s) => s.rev) // re-render when icons are added or removed
+  const [tab, setTab] = useState<'standard' | 'custom'>(props.currentCustom ? 'custom' : 'standard')
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  if (!db) return null
+  const custom = K.customIconList(db)
+
+  const pick = (n: number, customIcon: string | null): void => {
+    props.onPick(n, customIcon)
+    close()
+  }
+
+  const addImage = async (): Promise<void> => {
+    setError(null)
+    try {
+      const file = await window.keestore.openImageDialog()
+      if (!file) return
+      const png = await toIconPng(file.data)
+      const id = addCustomIcon(png, file.name.replace(/\.[^.]+$/, ''))
+      if (id) pick(props.current, id)
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  const usage = confirming ? K.customIconUsage(db, confirming) : 0
+
+  return (
+    <Dialog title="Choose Icon" wide>
+      <div className="segmented" role="tablist">
+        <button role="tab" className={tab === 'standard' ? 'on' : ''} onClick={() => setTab('standard')}>
+          Standard
+        </button>
+        <button role="tab" className={tab === 'custom' ? 'on' : ''} onClick={() => setTab('custom')}>
+          Custom {custom.length > 0 && <span className="tab-count">{custom.length}</span>}
+        </button>
+      </div>
+
+      {tab === 'standard' && (
+        <div className="icon-grid">
+          {Array.from({ length: KP_ICON_COUNT }, (_, n) => (
+            <button key={n} className={`icon-cell${n === props.current && !props.currentCustom ? ' on' : ''}`} onClick={() => pick(n, null)}>
+              <KpIcon n={n} size={24} />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {tab === 'custom' && (
+        <>
+          {custom.length === 0 ? (
+            <p className="hint">This database has no custom icons yet. Add an image, or open a database where another app (such as KeePassXC) stored website icons.</p>
+          ) : (
+            <div className="icon-grid">
+              {custom.map((icon) => (
+                <button
+                  key={icon.id}
+                  className={`icon-cell${icon.id === props.currentCustom ? ' on' : ''}${icon.id === confirming ? ' marked' : ''}`}
+                  title={`${icon.name || 'Custom icon'} (right-click to delete)`}
+                  onClick={() => pick(props.current, icon.id)}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    void window.keestore
+                      .showContextMenu([{ id: 'delete', label: 'Delete Icon…' }])
+                      .then((choice) => choice === 'delete' && setConfirming(icon.id))
+                  }}
+                >
+                  <img src={customIconUrl(icon.data)} width={24} height={24} alt={icon.name} draggable={false} className="custom-icon" />
+                </button>
+              ))}
+            </div>
+          )}
+          {confirming && (
+            <div className="confirm-bar">
+              <span>
+                Delete this icon?{' '}
+                {usage > 0 ? `${usage} ${usage === 1 ? 'item uses it and goes' : 'items use it and go'} back to a standard icon.` : 'No entry or group uses it.'}
+              </span>
+              <button className="button" onClick={() => setConfirming(null)}>
+                Cancel
+              </button>
+              <button
+                className="button danger"
+                onClick={() => {
+                  deleteCustomIcon(confirming)
+                  setConfirming(null)
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {error && <div className="error">{error}</div>}
+      <div className="modal-buttons">
+        <button className="button" onClick={() => void addImage()}>
+          Add Image…
+        </button>
+        <span className="spacer" />
+        <button className="button" onClick={close}>
+          Cancel
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+export function Modals(): ReactNode {
+  const modal: Modal | null = useStore((s) => s.modal)
+  if (!modal) return null
+  switch (modal.type) {
+    case 'unsaved':
+      return <UnsavedEdit then={modal.then} />
+    case 'unsaved-database':
+      return <UnsavedDatabase />
+    case 'confirm-delete':
+      return <ConfirmDelete {...modal.ids} />
+    case 'new-database':
+      return <NewDatabase />
+    case 'generator':
+      return <Generator onUse={modal.onUse} />
+    case 'preferences':
+      return <Preferences />
+    case 'icon-picker':
+      return <IconPicker current={modal.current} currentCustom={modal.currentCustom} onPick={modal.onPick} />
+  }
+}
