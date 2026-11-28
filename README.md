@@ -1,6 +1,6 @@
 # KeeStore
 
-A KeePass-compatible password manager for **macOS, Windows and Linux**, with a three-pane interface inspired by [MacPass](https://github.com/MacPass/MacPass).
+A cross-platform KeePass-compatible password manager, runs on **macOS, Windows and Linux**.
 
 KeeStore opens and saves standard `.kdbx` files (KDBX 3.1 and 4), so it works alongside KeePass, KeePassXC, MacPass, KeeWeb and the mobile KeePass apps.
 
@@ -8,14 +8,11 @@ KeeStore opens and saves standard `.kdbx` files (KDBX 3.1 and 4), so it works al
 
 ## Why another KeePass client?
 
-MacPass has a clear, three-pane layout, but it only runs on macOS. KeeStore keeps that layout on every desktop OS and adds a few behaviours:
+User interfaces for KeePass databases are often cluttered and confusing. KeeStore is designed to be simple, fast and secure, with a modern interface that follows the conventions of the operating system.
+Preserve your existing databases and workflow, but with a better experience.
 
-- **One click selects a group.** The disclosure triangle opens and closes it. Nothing needs a double-click.
-- **Group details show in the inspector.** Selecting a group shows its notes, expiry and autotype settings right away.
-- **Read-only while browsing.** Entries and groups only become editable after you click **Edit** (⌘E / Ctrl+E). **Done** applies the changes and **Cancel** or Esc throws them away. If you select another item with edits pending, KeeStore asks what to do with them.
-- **The toolbar is yours to arrange.** It can sit at the top or the bottom, show icons with text or icons only, or be hidden (View → Toolbar, right-click the toolbar, or Settings).
 
-## Features (0.1)
+## Features (0.2)
 
 - Open, create, lock and save KDBX databases with a password, a key file, or both
 - New databases use KDBX 4 with Argon2id (64 MiB, 4 iterations)
@@ -26,6 +23,9 @@ MacPass has a clear, three-pane layout, but it only runs on macOS. KeeStore keep
 - Custom icons: shows the icons other apps store in the database (KeePassXC's website icons, for example), and lets you add your own from an image file
 - Resizable sidebar and inspector
 - Inspector tabs: General, Files (attachments), Custom fields, History
+- Entry history: view any earlier version of an entry, restore it (the current version is kept in the history), or delete it
+- Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin and history limits
+- Browser integration with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) extension (see below)
 - Password generator with a strength meter
 - Copied passwords are cleared from the clipboard after a delay (30 s by default)
 - Auto-lock after idle time, on sleep and when the screen locks
@@ -49,6 +49,21 @@ MacPass has a clear, three-pane layout, but it only runs on macOS. KeeStore keep
 | Lock | ⌘L | Ctrl+L |
 | Toggle inspector | ⌘I | Ctrl+I |
 | Password generator | ⌘G | Ctrl+G |
+| Database settings | ⇧⌘, | Ctrl+Shift+, |
+
+## Browser integration
+
+KeeStore works with the official KeePassXC-Browser extension for Chrome, Chromium, Edge, Brave, Vivaldi and Firefox. It speaks the same protocol as KeePassXC, so the extension needs no changes.
+
+1. In KeeStore, open Settings, turn on **Browser integration** and check your browsers.
+2. Install KeePassXC-Browser in the browser, open a database in KeeStore, and click **Connect** in the extension. Give the connection a name when KeeStore asks.
+3. The first time a site asks for a login, KeeStore asks you which entries it may use. Check **Remember this decision** to skip that question next time.
+
+What the extension can do once connected: fill logins, save new logins (into the "KeePassXC-Browser Passwords" group, or a group you pick), update a password (KeeStore asks first and keeps the old one in the entry history), generate passwords, and lock the database. TOTP codes and passkeys are not supported yet.
+
+KeeStore stores connections and per-site permissions in the database the same way KeePassXC does, so a database works with both apps. Only one app can be the extension's host at a time: when KeePassXC is registered for a browser, KeeStore backs up its registration and puts it back when you uncheck that browser.
+
+How it works: the browser starts KeeStore's program as a small relay with no window. The relay forwards the extension's messages over a local socket (a named pipe on Windows) that only your user account can open, to the KeeStore window you already have open. Messages are encrypted end to end between the extension and that window with NaCl (X25519, XSalsa20-Poly1305). Browsers installed as Snap or Flatpak packages on Linux cannot start outside programs, so the integration does not work with them.
 
 ## Development
 
@@ -66,6 +81,7 @@ npm run dist         # build installers for the current OS into dist/
 
 ```
 src/main/       Electron main process: windows, menus, file access, clipboard, auto-lock
+  browser/      KeePassXC-Browser protocol: native messaging relay, encrypted session server, browser registration
 src/preload/    The small API the window may call (contextBridge)
 src/shared/     Types shared by both sides
 src/renderer/   React UI
@@ -85,8 +101,8 @@ tests/          Vitest tests
 
 - Autotype (global hotkey, window matching). Under Wayland, Linux restricts typing into other apps, so support there will be limited.
 - TOTP codes
-- Database settings (name, KDF parameters, recycle bin, history limits) and changing the master key
-- Restoring an entry from its history, and merging changes when the file changed on disk
+- Merging changes when the file changed on disk
+- TOTP codes and passkeys in the browser integration
 - Signed and notarized releases, and auto-update
 
 ## Credits and licence
@@ -95,4 +111,5 @@ KeeStore is free software under the **MIT License**. See [LICENSE](LICENSE).
 
 - The entry and group icons are drawn with [Font Awesome Free](https://fontawesome.com) by Fonticons, Inc. The icons are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and the code under MIT.
 - The KDBX format support comes from [kdbxweb](https://github.com/keeweb/kdbxweb) (MIT), with Argon2 from [hash-wasm](https://github.com/Daninet/hash-wasm) (MIT).
+- The browser integration uses [TweetNaCl.js](https://github.com/dchest/tweetnacl-js) (public domain) and is compatible with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) protocol. KeeStore contains no KeePassXC code.
 - The layout is inspired by [MacPass](https://github.com/MacPass/MacPass). KeeStore is an independent project, shares no code with MacPass and is not affiliated with it.

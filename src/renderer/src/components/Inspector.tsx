@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
-import { beginEdit, cancelEdit, commitDraft, copyValue, showToast, updateDraft, useStore, type Draft } from '../store'
+import { beginEdit, cancelEdit, commitDraft, copyValue, deleteVersion, restoreVersion, showToast, updateDraft, useStore, type Draft } from '../store'
 import { Glyph, ItemIcon } from './Icons'
 
 const api = window.keestore
@@ -307,20 +307,116 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
           </div>
         )}
 
-        {tab === 'history' && (
-          <div className="list">
-            {entry.history.length === 0 && <div className="empty-note">No previous versions</div>}
-            {[...entry.history].reverse().map((h, i) => (
-              <div key={i} className="list-row">
-                <ItemIcon db={useStore.getState().db} n={h.icon ?? 0} custom={h.customIcon?.id} />
-                <span className="list-main">{K.fieldText(h, 'Title') || 'Untitled'}</span>
-                <span className="list-dim">{fmt(h.times.lastModTime)}</span>
-              </div>
-            ))}
-          </div>
-        )}
+        {tab === 'history' && <HistoryTab entry={entry} editing={editing} />}
       </div>
     </>
+  )
+}
+
+// ---------------------------------------------------------------- history
+
+/** What differs between a version and the one after it, for the history list. */
+function changedFields(version: K.Entry, next: K.Entry): string {
+  const labels: [string, string][] = [
+    ['Title', 'title'],
+    ['UserName', 'username'],
+    ['Password', 'password'],
+    ['URL', 'URL'],
+    ['Notes', 'notes']
+  ]
+  const changed = labels.filter(([k]) => K.fieldText(version, k) !== K.fieldText(next, k)).map(([, label]) => label)
+  if (version.binaries.size !== next.binaries.size) changed.push('files')
+  return changed.length ? `Changed: ${changed.join(', ')}` : 'Other changes'
+}
+
+function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): ReactNode {
+  const db = useStore((s) => s.db)
+  /** Index into entry.history of the version being viewed. */
+  const [selected, setSelected] = useState<number | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const version = selected !== null ? entry.history[selected] : undefined
+
+  if (!version) {
+    if (entry.history.length === 0) return <div className="empty-note">No previous versions</div>
+    // Newest first. Each row says what the following edit changed.
+    return (
+      <div className="list">
+        {entry.history
+          .map((h, i) => ({ h, i }))
+          .reverse()
+          .map(({ h, i }) => (
+            <button key={i} className="list-row history-row" onClick={() => setSelected(i)}>
+              <ItemIcon db={db} n={h.icon ?? 0} custom={h.customIcon?.id} />
+              <span className="list-main">
+                <span className="history-date">{fmt(h.times.lastModTime)}</span>
+                <span className="list-dim">{changedFields(h, entry.history[i + 1] ?? entry)}</span>
+              </span>
+              <Glyph name="chevron" size={10} />
+            </button>
+          ))}
+      </div>
+    )
+  }
+
+  const v = K.entryDraft(version)
+  return (
+    <div className="history-version">
+      <div className="history-bar">
+        <button className="button" onClick={() => (setSelected(null), setConfirming(false))}>
+          ‹ All Versions
+        </button>
+        <span className="list-dim">{fmt(version.times.lastModTime)}</span>
+      </div>
+      <ReadField label="Title" value={v.title} />
+      <ReadField label="Username" value={v.username} />
+      <ReadField label="Password" value={v.password} secret />
+      <ReadField label="URL" value={v.url} />
+      <ReadField label="Notes" value={v.notes} multiline />
+      {v.custom.map((f) => (
+        <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected} />
+      ))}
+      {v.attachments.length > 0 && (
+        <div className="field">
+          <div className="field-label">Files</div>
+          <div className="field-value">{v.attachments.map((a) => a.name).join(', ')}</div>
+        </div>
+      )}
+      {confirming ? (
+        <div className="confirm-bar">
+          <span>Delete this version for good?</span>
+          <button className="button" onClick={() => setConfirming(false)}>
+            Cancel
+          </button>
+          <button
+            className="button danger"
+            onClick={() => {
+              deleteVersion(entry, selected!)
+              setSelected(null)
+              setConfirming(false)
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      ) : (
+        <div className="history-actions">
+          <button
+            className="button primary"
+            disabled={editing}
+            title={editing ? 'Finish editing first' : 'The current version is kept in the history'}
+            onClick={() => {
+              restoreVersion(entry, selected!)
+              setSelected(null)
+            }}
+          >
+            Restore This Version
+          </button>
+          <button className="button" disabled={editing} onClick={() => setConfirming(true)}>
+            Delete
+          </button>
+        </div>
+      )}
+    </div>
   )
 }
 

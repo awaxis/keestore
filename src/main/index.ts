@@ -2,13 +2,23 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, ses
 import type { MenuItemConstructorOptions } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { defaultSettings, type ContextMenuItem, type LockReason, type MenuCommand, type Settings } from '../shared/api'
+import { defaultSettings, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings } from '../shared/api'
+import { isNativeMessagingHost, runNativeMessagingHost } from './browser/host'
+import { BrowserServer, ERR } from './browser/server'
+import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
 
 // Keep settings in a "KeeStore" folder even when Electron is started on a bare script path.
 app.setName('KeeStore')
 // Unpackaged builds can use a separate profile (settings, single-instance lock) for automated tests.
 const testProfile = !app.isPackaged ? process.env.KEESTORE_USER_DATA : undefined
 app.setPath('userData', testProfile || join(app.getPath('appData'), 'KeeStore'))
+
+/** Started by a browser as the KeePassXC-Browser native messaging host: relay only, no window. */
+const nativeHost = isNativeMessagingHost(process.argv)
+if (nativeHost) {
+  app.disableHardwareAcceleration()
+  app.dock?.hide()
+}
 
 const isMac = process.platform === 'darwin'
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
@@ -51,6 +61,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.showInspector === 'boolean') out.showInspector = patch.showInspector
   if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep
   if (Number.isFinite(patch.clipboardClearSeconds)) out.clipboardClearSeconds = Math.max(0, Math.min(600, Math.round(patch.clipboardClearSeconds!)))
+  if (typeof patch.browserIntegration === 'boolean') out.browserIntegration = patch.browserIntegration
   if (Number.isFinite(patch.lockAfterIdleMinutes)) out.lockAfterIdleMinutes = Math.max(0, Math.min(1440, Math.round(patch.lockAfterIdleMinutes!)))
   return out
 }
@@ -60,6 +71,7 @@ async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   settings = { ...settings, ...sanitizeSettings(patch ?? {}) }
   await saveSettings()
   buildMenu()
+  applyBrowserIntegration()
   return settings
 }
 
@@ -120,7 +132,13 @@ function createWindow(): void {
     })
     if (choice === 0) e.preventDefault()
   })
-  mainWindow.on('closed', () => (mainWindow = null))
+  mainWindow.on('closed', () => {
+    mainWindow = null
+    failBrowserRequests()
+  })
+  // A reloaded page has forgotten the requests it was answering.
+  mainWindow.webContents.on('did-start-loading', failBrowserRequests)
+  mainWindow.webContents.on('render-process-gone', failBrowserRequests)
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -185,6 +203,8 @@ function buildMenu(): void {
         { type: 'separator' },
         cmd('save', 'Save', 'CmdOrCtrl+S'),
         cmd('save-as', 'Save As…', 'CmdOrCtrl+Shift+S'),
+        { type: 'separator' },
+        cmd('database-settings', 'Database Settings…', 'CmdOrCtrl+Shift+,'),
         { type: 'separator' },
         cmd('lock', 'Lock Database', 'CmdOrCtrl+L'),
         cmd('close-database', 'Close Database', 'CmdOrCtrl+W'),
@@ -398,10 +418,69 @@ function registerIpc(): void {
   })
 
   ipcMain.on('document:state', (_e, state: typeof documentState) => {
+    const wasOpen = documentState.open
     documentState = { title: String(state.title), edited: !!state.edited, open: !!state.open }
+    if (wasOpen !== documentState.open) browserServer.broadcastLockState(documentState.open)
     mainWindow?.setTitle(documentState.title)
     if (isMac) mainWindow?.setDocumentEdited(documentState.edited)
   })
+}
+
+// ---------------------------------------------------------------- browser integration
+
+const pendingBrowserRequests = new Map<number, (reply: BrowserReply) => void>()
+
+const browserServer = new BrowserServer({
+  isOpen: () => documentState.open && !!mainWindow,
+  focus: focusWindow,
+  handle: (request) =>
+    new Promise<BrowserReply>((resolve) => {
+      if (!mainWindow) return resolve({ error: ERR.DATABASE_NOT_OPENED })
+      pendingBrowserRequests.set(request.id, resolve)
+      send('browser:request', request)
+    })
+})
+
+function failBrowserRequests(): void {
+  for (const resolve of pendingBrowserRequests.values()) resolve({ error: ERR.TIMEOUT_OR_NOT_CONNECTED })
+  pendingBrowserRequests.clear()
+}
+
+function applyBrowserIntegration(): void {
+  if (settings.browserIntegration) browserServer.start()
+  else {
+    browserServer.stop()
+    failBrowserRequests()
+  }
+}
+
+function focusWindow(): void {
+  if (!mainWindow) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  if (isMac) app.focus({ steal: true })
+  mainWindow.focus()
+}
+
+/** Keeps only a well-formed reply from the renderer. */
+function sanitizeBrowserReply(reply: unknown): BrowserReply {
+  const r = reply as { params?: unknown; error?: unknown } | null
+  if (r && typeof r.error === 'number' && Number.isInteger(r.error)) return { error: r.error }
+  if (r && r.params && typeof r.params === 'object' && !Array.isArray(r.params)) return { params: r.params as Record<string, unknown> }
+  return { error: ERR.TIMEOUT_OR_NOT_CONNECTED }
+}
+
+function registerBrowserIpc(): void {
+  ipcMain.on('browser:reply', (e, id: unknown, reply: unknown) => {
+    if (e.sender !== mainWindow?.webContents || typeof id !== 'number') return
+    const resolve = pendingBrowserRequests.get(id)
+    if (!resolve) return
+    pendingBrowserRequests.delete(id)
+    resolve(sanitizeBrowserReply(reply))
+  })
+  ipcMain.handle('browser:hosts', () => browserHosts())
+  ipcMain.handle('browser:set-host', (_e, id: unknown, enabled: unknown) => setBrowserHost(String(id), !!enabled))
+  ipcMain.on('window:focus', focusWindow)
 }
 
 // ---------------------------------------------------------------- context menus
@@ -466,7 +545,9 @@ function fileFromArgv(argv: string[]): string | null {
   return argv.slice(app.isPackaged ? 1 : 2).find((a) => a.toLowerCase().endsWith('.kdbx')) ?? null
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (nativeHost) {
+  runNativeMessagingHost()
+} else if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', (_e, argv) => {
@@ -494,9 +575,14 @@ if (!app.requestSingleInstanceLock()) {
       pendingOpenPath = argFile
     }
     registerIpc()
+    registerBrowserIpc()
     buildMenu()
     createWindow()
     startLockMonitor()
+    applyBrowserIntegration()
+    // Keep the registered program path current if KeeStore was moved or updated. (Not for
+    // development copies: the manifests are shared, and a test profile must not take them over.)
+    if (app.isPackaged) void refreshBrowserHosts()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
@@ -513,4 +599,5 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {
     if (!isMac) app.quit()
   })
+  app.on('will-quit', () => browserServer.stop())
 }

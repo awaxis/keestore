@@ -11,7 +11,21 @@ export type Modal =
   | { type: 'new-database' }
   | { type: 'generator'; onUse?: (pw: string) => void }
   | { type: 'preferences' }
+  | { type: 'database-settings' }
   | { type: 'icon-picker'; current: number; currentCustom: string | null; onPick: (icon: number, customIcon: string | null) => void }
+
+/** A question from the browser extension. Kept apart from `modal`, so it never replaces the user's own dialog. */
+export type BrowserPrompt =
+  | { type: 'associate'; resolve: (name: string | null) => void }
+  | {
+      type: 'access'
+      site: string
+      entries: { id: string; title: string; username: string }[]
+      resolve: (answer: { allow: string[]; deny: string[]; remember: boolean } | null) => void
+    }
+  | { type: 'update-login'; title: string; oldLogin: string; login: string; resolve: (ok: boolean) => void }
+  | { type: 'create-group'; path: string; resolve: (ok: boolean) => void }
+  | { type: 'generate'; resolve: (password: string | null) => void }
 
 export type Draft = { kind: 'entry'; id: string; data: K.EntryDraft } | { kind: 'group'; id: string; data: K.GroupDraft }
 
@@ -33,6 +47,7 @@ interface State {
   draft: Draft | null
   draftChanged: boolean
   modal: Modal | null
+  browserPrompts: BrowserPrompt[]
   toast: string | null
   busy: string | null
 }
@@ -55,6 +70,7 @@ export const useStore = create<State>(() => ({
   draft: null,
   draftChanged: false,
   modal: null,
+  browserPrompts: [],
   toast: null,
   busy: null
 }))
@@ -88,6 +104,55 @@ export function syncDocumentState(): void {
   api.setDocumentState({ title: dirty ? `${name} — Edited` : name, edited: dirty, open: !!db })
 }
 
+// ---------------------------------------------------------------- browser prompts
+
+/** Queues a question from the browser and brings KeeStore to the front. */
+export function askBrowser<T>(make: (resolve: (value: T) => void) => BrowserPrompt): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const prompt = make((value: T) => {
+      set((s) => ({ browserPrompts: s.browserPrompts.filter((p) => p !== prompt) }))
+      resolve(value)
+    })
+    set((s) => ({ browserPrompts: [...s.browserPrompts, prompt] }))
+    api.focusWindow()
+  })
+}
+
+/** Answers every open browser question with "no", for example when the database locks. */
+function cancelBrowserPrompts(): void {
+  for (const p of get().browserPrompts) {
+    if (p.type === 'associate' || p.type === 'access' || p.type === 'generate') p.resolve(null)
+    else p.resolve(false)
+  }
+  set({ browserPrompts: [] })
+}
+
+/** Marks the database as edited after a change made outside the draft (settings, history). */
+export function markChanged(): void {
+  touch()
+}
+
+/** Makes an old version of an entry current. The current one goes into the history. */
+export function restoreVersion(entry: K.Entry, index: number): void {
+  const { db, draft } = get()
+  if (!db || draft || !entry.history[index]) return
+  K.restoreHistory(db, entry, index)
+  touch()
+  showToast('Version restored')
+}
+
+export function deleteVersion(entry: K.Entry, index: number): void {
+  if (get().draft || !entry.history[index]) return
+  K.deleteHistory(entry, index)
+  touch()
+}
+
+/** The browser changed the database: save it, unless the user is in the middle of an edit. */
+export function browserChanged(): void {
+  touch()
+  if (!get().draft && get().filePath) void save()
+}
+
 // ---------------------------------------------------------------- settings
 
 export async function loadSettings(): Promise<void> {
@@ -117,7 +182,11 @@ export function guard(action: () => void): void {
 // ---------------------------------------------------------------- lifecycle
 
 export function showOpenFile(path: string): void {
-  guardClose(() => set({ view: 'unlock', filePath: path, db: null, draft: null, dirty: false }))
+  guardClose(() => {
+    cancelBrowserPrompts()
+    set({ view: 'unlock', filePath: path, db: null, draft: null, dirty: false })
+    syncDocumentState()
+  })
 }
 
 export async function chooseAndOpen(): Promise<void> {
@@ -232,6 +301,7 @@ async function saveNow(chooseFile: boolean): Promise<boolean> {
 /** Forgets the decrypted database and shows the unlock screen. */
 function doLock(): void {
   itemClipboard = null
+  cancelBrowserPrompts()
   set({ db: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, search: '', modal: null, rev: get().rev + 1 })
   syncDocumentState()
 }
@@ -256,6 +326,7 @@ export function closeDatabase(): void {
   if (!get().db && get().view !== 'unlock') return
   guardClose(() => {
     itemClipboard = null
+    cancelBrowserPrompts()
     set({ db: null, filePath: null, view: 'welcome', draft: null, dirty: false, modal: null })
     syncDocumentState()
   })

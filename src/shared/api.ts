@@ -10,6 +10,8 @@ export interface Settings {
   /** Minutes of system idle time before the database locks. 0 disables auto-lock. */
   lockAfterIdleMinutes: number
   lockOnSleep: boolean
+  /** Answer the KeePassXC-Browser extension. */
+  browserIntegration: boolean
   recentFiles: string[]
 }
 
@@ -20,6 +22,7 @@ export const defaultSettings: Settings = {
   clipboardClearSeconds: 30,
   lockAfterIdleMinutes: 10,
   lockOnSleep: true,
+  browserIntegration: false,
   recentFiles: []
 }
 
@@ -44,12 +47,34 @@ export type MenuCommand =
   | 'toggle-inspector'
   | 'password-generator'
   | 'preferences'
+  | 'database-settings'
 
 /** An item of a native context menu. `id` comes back from showContextMenu when it is chosen. */
 export type ContextMenuItem =
   | { type: 'separator' }
   | { id: string; label: string; enabled?: boolean; checked?: boolean; accelerator?: string; submenu?: undefined }
   | { label: string; submenu: ContextMenuItem[]; enabled?: boolean; id?: undefined }
+
+/** A decrypted request from the browser extension, for the renderer to answer. */
+export interface BrowserRequest {
+  id: number
+  action: string
+  message: Record<string, unknown>
+}
+
+/** The renderer's answer: the reply's parameters, or a KeePassXC-Browser error code. */
+export type BrowserReply = { params: Record<string, unknown> } | { error: number }
+
+export interface BrowserHostStatus {
+  id: string
+  name: string
+  /** The browser seems to be installed for this user. */
+  available: boolean
+  /** KeeStore is registered as this browser's KeePassXC-Browser host. */
+  installed: boolean
+  /** Another app (KeePassXC) is registered instead. */
+  otherHost: boolean
+}
 
 export type LockReason = 'idle' | 'sleep' | 'screen-lock'
 
@@ -79,4 +104,11 @@ export interface KeeStoreApi {
   onOpenFile(cb: (path: string) => void): () => void
   /** Settings changed from the main process (for example from the View menu). */
   onSettingsChanged(cb: (settings: Settings) => void): () => void
+  /** Requests from the browser extension. Answer each with replyToBrowser. */
+  onBrowserRequest(cb: (request: BrowserRequest) => void): () => void
+  replyToBrowser(id: number, reply: BrowserReply): void
+  getBrowserHosts(): Promise<BrowserHostStatus[]>
+  setBrowserHost(id: string, enabled: boolean): Promise<BrowserHostStatus[]>
+  /** Brings the KeeStore window to the front. */
+  focusWindow(): void
 }

@@ -70,10 +70,194 @@ export async function saveDatabase(db: Kdbx): Promise<ArrayBuffer> {
   return db.save()
 }
 
-export async function changeMasterKey(db: Kdbx, password: string, keyFile?: ArrayBuffer | null): Promise<void> {
-  db.credentials = makeCredentials(password, keyFile)
-  await db.credentials.ready
+/**
+ * Changes the master key. `keyFile`: new key file bytes, `null` to remove the key file,
+ * or `'keep'` to keep the current one. Takes effect on the next save.
+ */
+export async function changeMasterKey(db: Kdbx, password: string, keyFile: ArrayBuffer | null | 'keep'): Promise<void> {
+  if (!password && (keyFile === null || (keyFile === 'keep' && !db.credentials.keyFileHash))) {
+    throw new Error('Set a password, a key file, or both.')
+  }
+  await db.credentials.setPassword(password ? kdbxweb.ProtectedValue.fromString(password) : null)
+  if (keyFile !== 'keep') await db.credentials.setKeyFile(keyFile)
   db.meta.keyChanged = new Date()
+}
+
+export const hasKeyFile = (db: Kdbx): boolean => !!db.credentials.keyFileHash
+
+// ---------------------------------------------------------------- database settings
+
+export type CipherName = 'aes' | 'chacha20'
+export type KdfName = 'argon2id' | 'argon2d' | 'aes'
+
+export interface DatabaseSettings {
+  name: string
+  description: string
+  defaultUser: string
+  cipher: CipherName
+  kdf: KdfName
+  argonMemoryMiB: number
+  argonIterations: number
+  argonParallelism: number
+  aesRounds: number
+  recycleBinEnabled: boolean
+  /** Group used as the recycle bin; null = KeeStore creates one when needed. */
+  recycleBinGroup: string | null
+  /** -1 = unlimited */
+  historyMaxItems: number
+  /** -1 = unlimited */
+  historyMaxSizeMiB: number
+}
+
+const MiB = 1024 * 1024
+const num = (v: unknown): number => (v instanceof kdbxweb.Int64 ? v.value : Number(v ?? 0))
+
+export function formatVersion(db: Kdbx): string {
+  return `KDBX ${db.header.versionMajor}.${db.header.versionMinor}`
+}
+
+export function databaseSettings(db: Kdbx): DatabaseSettings {
+  const p = db.header.kdfParameters
+  const kdfId = p ? kdbxweb.ByteUtils.bytesToBase64(p.get('$UUID') as ArrayBuffer) : kdbxweb.Consts.KdfId.Aes
+  const kdf: KdfName = kdfId === kdbxweb.Consts.KdfId.Argon2id ? 'argon2id' : kdfId === kdbxweb.Consts.KdfId.Argon2d ? 'argon2d' : 'aes'
+  const isArgon = kdf !== 'aes'
+  return {
+    name: db.meta.name ?? '',
+    description: db.meta.desc ?? '',
+    defaultUser: db.meta.defaultUser ?? '',
+    cipher: db.header.dataCipherUuid?.id === kdbxweb.Consts.CipherId.ChaCha20 ? 'chacha20' : 'aes',
+    kdf,
+    argonMemoryMiB: isArgon ? Math.round(num(p!.get('M')) / MiB) : defaultKdf.memoryMiB,
+    argonIterations: isArgon ? num(p!.get('I')) : defaultKdf.iterations,
+    argonParallelism: isArgon ? num(p!.get('P')) : defaultKdf.parallelism,
+    aesRounds: !isArgon ? (p ? num(p.get('R')) : (db.header.keyEncryptionRounds ?? 60000)) : 600000,
+    recycleBinEnabled: db.meta.recycleBinEnabled !== false,
+    recycleBinGroup: recycleBinId(db),
+    historyMaxItems: db.meta.historyMaxItems ?? 10,
+    historyMaxSizeMiB: db.meta.historyMaxSize === undefined || db.meta.historyMaxSize < 0 ? -1 : Math.round(db.meta.historyMaxSize / MiB)
+  }
+}
+
+function recycleBinId(db: Kdbx): string | null {
+  const id = db.meta.recycleBinUuid
+  return id && !id.empty && db.getGroup(id) ? id.id : null
+}
+
+/** Applies database settings in memory; they are written on the next save. */
+export function applyDatabaseSettings(db: Kdbx, s: DatabaseSettings): void {
+  const now = new Date()
+  if ((db.meta.name ?? '') !== s.name) db.meta.name = s.name
+  if ((db.meta.desc ?? '') !== s.description) db.meta.desc = s.description
+  if ((db.meta.defaultUser ?? '') !== s.defaultUser) db.meta.defaultUser = s.defaultUser
+
+  if (db.header.versionMajor >= 4) {
+    db.header.dataCipherUuid = new kdbxweb.KdbxUuid(s.cipher === 'chacha20' ? kdbxweb.Consts.CipherId.ChaCha20 : kdbxweb.Consts.CipherId.Aes)
+    const kdfId = s.kdf === 'argon2id' ? kdbxweb.Consts.KdfId.Argon2id : s.kdf === 'argon2d' ? kdbxweb.Consts.KdfId.Argon2d : kdbxweb.Consts.KdfId.Aes
+    const current = db.header.kdfParameters ? kdbxweb.ByteUtils.bytesToBase64(db.header.kdfParameters.get('$UUID') as ArrayBuffer) : null
+    if (current !== kdfId) db.setKdf(kdfId)
+    const p = db.header.kdfParameters!
+    if (s.kdf === 'aes') {
+      p.set('R', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(clampInt(s.aesRounds, 1000, 1e9)))
+    } else {
+      p.set('M', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(clampInt(s.argonMemoryMiB, 1, 4096) * MiB))
+      p.set('I', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(clampInt(s.argonIterations, 1, 1000)))
+      p.set('P', kdbxweb.VarDictionary.ValueType.UInt32, clampInt(s.argonParallelism, 1, 64))
+    }
+  } else {
+    db.header.keyEncryptionRounds = clampInt(s.aesRounds, 1000, 1e9)
+  }
+
+  if (db.meta.recycleBinEnabled !== s.recycleBinEnabled || recycleBinId(db) !== s.recycleBinGroup) {
+    db.meta.recycleBinEnabled = s.recycleBinEnabled
+    db.meta.recycleBinUuid = s.recycleBinGroup ? new kdbxweb.KdbxUuid(s.recycleBinGroup) : undefined
+    db.meta.recycleBinChanged = now
+  }
+  db.meta.historyMaxItems = s.historyMaxItems < 0 ? -1 : clampInt(s.historyMaxItems, 0, 10000)
+  db.meta.historyMaxSize = s.historyMaxSizeMiB < 0 ? -1 : clampInt(s.historyMaxSizeMiB, 0, 1024) * MiB
+  db.meta.settingsChanged = now
+  for (const e of db.getDefaultGroup().allEntries()) trimHistory(db, e)
+}
+
+const clampInt = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, Math.round(Number.isFinite(v) ? v : min)))
+
+/** Converts a KDBX 3.1 database to KDBX 4, which allows Argon2 and ChaCha20. */
+export function upgradeToKdbx4(db: Kdbx): void {
+  if (db.header.versionMajor >= 4) return
+  db.upgrade()
+  db.setKdf(kdbxweb.Consts.KdfId.Argon2id)
+  const p = db.header.kdfParameters!
+  p.set('M', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(defaultKdf.memoryMiB * MiB))
+  p.set('I', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(defaultKdf.iterations))
+  p.set('P', kdbxweb.VarDictionary.ValueType.UInt32, defaultKdf.parallelism)
+}
+
+/** Time in milliseconds to derive a key with these Argon2 settings on this computer. */
+export async function benchmarkArgon2(s: Pick<DatabaseSettings, 'kdf' | 'argonMemoryMiB' | 'argonIterations' | 'argonParallelism'>): Promise<number> {
+  const fn = s.kdf === 'argon2d' ? argon2d : argon2id
+  const start = performance.now()
+  await fn({
+    password: 'benchmark',
+    salt: new Uint8Array(32),
+    memorySize: clampInt(s.argonMemoryMiB, 1, 4096) * 1024,
+    iterations: clampInt(s.argonIterations, 1, 1000),
+    parallelism: clampInt(s.argonParallelism, 1, 64),
+    hashLength: 32,
+    outputType: 'binary'
+  })
+  return performance.now() - start
+}
+
+// ---------------------------------------------------------------- history
+
+/** Approximate size in bytes of one entry version (fields and attachments), as KeePass counts it. */
+function entrySize(e: Entry): number {
+  let size = 0
+  for (const [k, v] of e.fields) size += k.length + (v instanceof kdbxweb.ProtectedValue ? v.byteLength : v.length)
+  for (const b of e.binaries.values()) {
+    const value = 'hash' in b ? b.value : b
+    size += value instanceof kdbxweb.ProtectedValue ? value.byteLength : value.byteLength
+  }
+  return size
+}
+
+/** Removes the oldest versions beyond the database's history limits. */
+export function trimHistory(db: Kdbx, entry: Entry): void {
+  const maxItems = db.meta.historyMaxItems
+  if (typeof maxItems === 'number' && maxItems >= 0 && entry.history.length > maxItems) {
+    entry.removeHistory(0, entry.history.length - maxItems)
+  }
+  const maxSize = db.meta.historyMaxSize
+  if (typeof maxSize === 'number' && maxSize >= 0) {
+    let total = entry.history.reduce((sum, h) => sum + entrySize(h), 0)
+    while (entry.history.length && total > maxSize) {
+      total -= entrySize(entry.history[0])
+      entry.removeHistory(0)
+    }
+  }
+}
+
+/**
+ * Makes an old version current again. The current version goes into the history first,
+ * so restoring can itself be undone.
+ */
+export function restoreHistory(db: Kdbx, entry: Entry, index: number): void {
+  const version = entry.history[index]
+  if (!version) return
+  entry.pushHistory()
+  const { uuid, times } = entry
+  const customData = entry.customData
+  entry.copyFrom(version)
+  entry.uuid = uuid
+  entry.customData = customData
+  times.expires = version.times.expires
+  times.expiryTime = version.times.expiryTime
+  entry.times = times
+  entry.times.update()
+  trimHistory(db, entry)
+}
+
+export function deleteHistory(entry: Entry, index: number): void {
+  if (entry.history[index]) entry.removeHistory(index)
 }
 
 // ---------------------------------------------------------------- fields
@@ -184,6 +368,7 @@ export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Pr
     if (!entry.binaries.has(a.name)) entry.binaries.set(a.name, await db.createBinary(a.data))
   }
   entry.times.update()
+  trimHistory(db, entry)
 }
 
 export interface GroupDraft {

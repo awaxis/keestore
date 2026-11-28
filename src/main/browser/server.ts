@@ -1,0 +1,298 @@
+/**
+ * KeePassXC-Browser protocol server, running inside the KeeStore window process.
+ *
+ * The native messaging host (KeeStore started by the browser) connects to a local
+ * socket and relays the extension's messages. Each connection holds its own TweetNaCl
+ * session: the keys are exchanged with `change-public-keys`, and every later message
+ * is a NaCl box encrypted with the extension's public key and our session secret key.
+ *
+ * This file only does the transport and cryptography. The database work (which entries
+ * match, whether the user allows access) is done by the renderer, which receives the
+ * decrypted request and returns the reply parameters.
+ */
+import { createServer, type Server, type Socket } from 'node:net'
+import { chmodSync, existsSync, unlinkSync } from 'node:fs'
+import nacl from 'tweetnacl'
+import type { BrowserReply, BrowserRequest } from '../../shared/api'
+import { frame, frameReader, socketPath } from './transport'
+
+/** The KeePassXC version we speak for. The extension checks it for feature support. */
+const PROTOCOL_VERSION = '2.7.10'
+/** How long the renderer may take, including the time the user takes to answer a prompt. */
+const REQUEST_TIMEOUT_MS = 5 * 60 * 1000
+
+export const ERR = {
+  DATABASE_NOT_OPENED: 1,
+  DATABASE_HASH_NOT_RECEIVED: 2,
+  CLIENT_PUBLIC_KEY_NOT_RECEIVED: 3,
+  CANNOT_DECRYPT_MESSAGE: 4,
+  TIMEOUT_OR_NOT_CONNECTED: 5,
+  ACTION_CANCELLED_OR_DENIED: 6,
+  CANNOT_ENCRYPT_MESSAGE: 7,
+  ASSOCIATION_FAILED: 8,
+  KEY_CHANGE_FAILED: 9,
+  ENCRYPTION_KEY_UNRECOGNIZED: 10,
+  NO_SAVED_DATABASES_FOUND: 11,
+  INCORRECT_ACTION: 12,
+  EMPTY_MESSAGE_RECEIVED: 13,
+  NO_URL_PROVIDED: 14,
+  NO_LOGINS_FOUND: 15,
+  NO_GROUPS_FOUND: 16,
+  CANNOT_CREATE_NEW_GROUP: 17,
+  NO_VALID_UUID_PROVIDED: 18,
+  ACCESS_TO_ALL_ENTRIES_DENIED: 19
+} as const
+
+const ERROR_MESSAGES: Record<number, string> = {
+  1: 'Database not opened',
+  2: 'Database hash not available',
+  3: 'Client public key not received',
+  4: 'Cannot decrypt message',
+  5: 'Timeout or not connected to KeeStore',
+  6: 'Action cancelled or denied',
+  7: 'Message encryption failed.',
+  8: 'KeeStore association failed, try again',
+  9: 'Encryption key is not recognized',
+  10: 'Encryption key is not recognized',
+  11: 'No saved databases found',
+  12: 'Incorrect action',
+  13: 'Empty message received',
+  14: 'No URL provided',
+  15: 'No logins found',
+  16: 'No groups found',
+  17: 'Cannot create new group',
+  18: 'No valid UUID provided',
+  19: 'Access to all entries is denied'
+}
+
+/** Actions that need a connection the user has approved (associate or test-associate first). */
+const NEEDS_ASSOCIATION = new Set(['get-logins', 'set-login', 'get-database-groups', 'create-new-group', 'get-totp'])
+/** Actions handed to the renderer. Everything else is answered with "incorrect action". */
+const RENDERER_ACTIONS = new Set([
+  'get-databasehash',
+  'associate',
+  'test-associate',
+  'get-logins',
+  'set-login',
+  'generate-password',
+  'get-database-groups',
+  'create-new-group',
+  'lock-database',
+  'get-totp'
+])
+
+interface Session {
+  socket: Socket
+  clientKey: Uint8Array | null
+  keyPair: nacl.BoxKeyPair | null
+  associated: boolean
+  /** One password generator at a time per connection, as in KeePassXC. */
+  generating: boolean
+}
+
+export interface BrowserServerHooks {
+  /** Whether a database is open and unlocked. */
+  isOpen(): boolean
+  /** Hands a decrypted request to the renderer. */
+  handle(request: BrowserRequest): Promise<BrowserReply>
+  /** Brings KeeStore to the front, for example to unlock it. */
+  focus(): void
+}
+
+const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64')
+function unb64(text: unknown, length?: number): Uint8Array | null {
+  if (typeof text !== 'string' || !text) return null
+  const bytes = new Uint8Array(Buffer.from(text, 'base64'))
+  return length === undefined || bytes.length === length ? bytes : null
+}
+
+/** Little-endian increment of a nonce, like libsodium's sodium_increment. */
+export function incrementNonce(nonce: Uint8Array): Uint8Array {
+  const out = new Uint8Array(nonce)
+  for (let i = 0, carry = 1; i < out.length && carry; i++) {
+    const sum = out[i] + carry
+    out[i] = sum & 0xff
+    carry = sum >> 8
+  }
+  return out
+}
+
+function errorReply(action: string, code: number, requestID?: string): Record<string, unknown> {
+  const reply: Record<string, unknown> = { action, errorCode: String(code), error: ERROR_MESSAGES[code] ?? 'Unknown error' }
+  if (requestID) reply.requestID = requestID
+  return reply
+}
+
+export class BrowserServer {
+  private server: Server | null = null
+  private sessions = new Set<Session>()
+  private nextId = 1
+
+  constructor(private hooks: BrowserServerHooks) {}
+
+  get running(): boolean {
+    return this.server !== null
+  }
+
+  start(): void {
+    if (this.server) return
+    const path = socketPath()
+    // A socket left behind by a KeeStore that crashed. The single-instance lock means
+    // no other KeeStore of this user is listening on it.
+    if (process.platform !== 'win32' && existsSync(path)) {
+      try {
+        unlinkSync(path)
+      } catch {
+        /* listen reports the problem */
+      }
+    }
+    const server = createServer((socket) => this.accept(socket))
+    server.on('error', (err) => {
+      console.error('Browser integration server:', err.message)
+      this.stop()
+    })
+    server.listen(path, () => {
+      if (process.platform !== 'win32') {
+        try {
+          chmodSync(path, 0o600)
+        } catch {
+          /* the folder is private to the user anyway */
+        }
+      }
+    })
+    this.server = server
+  }
+
+  stop(): void {
+    for (const s of this.sessions) s.socket.destroy()
+    this.sessions.clear()
+    this.server?.close()
+    this.server = null
+  }
+
+  /** Tells every connected extension that the database was locked or unlocked. */
+  broadcastLockState(open: boolean): void {
+    for (const s of this.sessions) {
+      if (!open) s.associated = false
+      if (s.keyPair) this.write(s, { action: open ? 'database-unlocked' : 'database-locked' })
+    }
+  }
+
+  private accept(socket: Socket): void {
+    const session: Session = { socket, clientKey: null, keyPair: null, associated: false, generating: false }
+    this.sessions.add(session)
+    socket.on(
+      'data',
+      frameReader(
+        (body) => void this.receive(session, body),
+        () => socket.destroy()
+      )
+    )
+    socket.on('error', () => undefined)
+    socket.on('close', () => this.sessions.delete(session))
+  }
+
+  private write(session: Session, message: unknown): void {
+    if (!session.socket.destroyed) session.socket.write(frame(message))
+  }
+
+  private async receive(session: Session, body: Buffer): Promise<void> {
+    let json: Record<string, unknown>
+    try {
+      const parsed: unknown = JSON.parse(body.toString('utf8'))
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error()
+      json = parsed as Record<string, unknown>
+    } catch {
+      return this.write(session, errorReply('', ERR.EMPTY_MESSAGE_RECEIVED))
+    }
+    const reply = await this.process(session, json)
+    if (reply) this.write(session, reply)
+  }
+
+  private async process(session: Session, json: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+    const action = typeof json.action === 'string' ? json.action : ''
+    if (!action) return errorReply('', ERR.INCORRECT_ACTION)
+    if (action === 'change-public-keys') return this.changePublicKeys(session, json)
+
+    if (!session.clientKey || !session.keyPair) return errorReply(action, ERR.CLIENT_PUBLIC_KEY_NOT_RECEIVED)
+    if (!RENDERER_ACTIONS.has(action)) return errorReply(action, ERR.INCORRECT_ACTION)
+
+    const nonce = unb64(json.nonce, nacl.box.nonceLength)
+    const box = unb64(json.message)
+    if (!nonce || !box) return errorReply(action, ERR.CANNOT_DECRYPT_MESSAGE)
+    const opened = nacl.box.open(box, nonce, session.clientKey, session.keyPair.secretKey)
+    if (!opened) return errorReply(action, ERR.CANNOT_DECRYPT_MESSAGE)
+    let message: Record<string, unknown>
+    try {
+      const parsed: unknown = JSON.parse(Buffer.from(opened).toString('utf8'))
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error()
+      message = parsed as Record<string, unknown>
+    } catch {
+      return errorReply(action, ERR.CANNOT_DECRYPT_MESSAGE)
+    }
+    // The outer action is the one that counts; the inner one must agree if it is there.
+    if (message.action !== undefined && message.action !== action) return errorReply(action, ERR.INCORRECT_ACTION)
+    const requestID = typeof message.requestID === 'string' ? message.requestID : typeof json.requestID === 'string' ? json.requestID : undefined
+
+    if (!this.hooks.isOpen()) {
+      if (json.triggerUnlock === 'true' || json.triggerUnlock === true) this.hooks.focus()
+      return errorReply(action, ERR.DATABASE_NOT_OPENED, requestID)
+    }
+
+    if (action === 'associate') {
+      // The extension proves it holds the session key it is asking us to remember.
+      if (typeof message.key !== 'string' || message.key !== b64(session.clientKey)) return errorReply(action, ERR.ASSOCIATION_FAILED)
+    }
+    if (NEEDS_ASSOCIATION.has(action) && !session.associated) return errorReply(action, ERR.ASSOCIATION_FAILED)
+
+    if (action === 'generate-password') {
+      if (session.generating) {
+        this.hooks.focus()
+        return errorReply(action, ERR.ACTION_CANCELLED_OR_DENIED, requestID)
+      }
+      session.generating = true
+    }
+
+    const id = this.nextId++
+    let reply: BrowserReply
+    try {
+      reply = await Promise.race([
+        this.hooks.handle({ id, action, message }),
+        new Promise<BrowserReply>((resolve) => setTimeout(() => resolve({ error: ERR.TIMEOUT_OR_NOT_CONNECTED }), REQUEST_TIMEOUT_MS))
+      ])
+    } catch {
+      reply = { error: ERR.TIMEOUT_OR_NOT_CONNECTED }
+    } finally {
+      if (action === 'generate-password') session.generating = false
+    }
+
+    // The session may have changed keys (or closed) while the user was answering a prompt.
+    if (session.socket.destroyed || !session.clientKey || !session.keyPair) return null
+    if ('error' in reply) return errorReply(action, reply.error, requestID)
+    if (action === 'associate' || action === 'test-associate') session.associated = true
+
+    const replyNonce = incrementNonce(nonce)
+    const inner = { ...reply.params, version: PROTOCOL_VERSION, success: 'true', nonce: b64(replyNonce) }
+    const sealed = nacl.box(Buffer.from(JSON.stringify(inner), 'utf8'), replyNonce, session.clientKey, session.keyPair.secretKey)
+    const outer: Record<string, unknown> = { action, message: b64(sealed), nonce: b64(replyNonce) }
+    if (requestID) outer.requestID = requestID
+    return outer
+  }
+
+  private changePublicKeys(session: Session, json: Record<string, unknown>): Record<string, unknown> {
+    const action = 'change-public-keys'
+    const clientKey = unb64(json.publicKey, nacl.box.publicKeyLength)
+    const nonce = unb64(json.nonce, nacl.box.nonceLength)
+    if (!clientKey || !nonce) return errorReply(action, ERR.CLIENT_PUBLIC_KEY_NOT_RECEIVED)
+    session.clientKey = clientKey
+    session.keyPair = nacl.box.keyPair()
+    session.associated = false
+    return {
+      action,
+      version: PROTOCOL_VERSION,
+      publicKey: b64(session.keyPair.publicKey),
+      success: 'true',
+      nonce: b64(incrementNonce(nonce))
+    }
+  }
+}

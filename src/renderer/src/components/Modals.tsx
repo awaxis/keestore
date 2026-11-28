@@ -3,10 +3,12 @@ import * as K from '../kdbx/database'
 import { addCustomIcon, cancelEdit, commitDraft, confirmDelete, copyValue, createNewDatabase, deleteCustomIcon, errorMessage, resolveCloseDialog, updateSettings, useStore, type Modal } from '../store'
 import { customIconUrl, Glyph, KP_ICON_COUNT, KpIcon, toIconPng } from './Icons'
 import { StrengthMeter } from './Inspector'
+import { DatabaseSettings } from './DatabaseSettings'
+import type { BrowserHostStatus } from '@shared/api'
 
 const close = (): void => useStore.setState({ modal: null })
 
-function Dialog(props: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean }): ReactNode {
+export function Dialog(props: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean }): ReactNode {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
@@ -196,7 +198,9 @@ function loadGeneratorOptions(): K.GeneratorOptions {
   }
 }
 
-function Generator({ onUse }: { onUse?: (pw: string) => void }): ReactNode {
+/** With `onClose`, the generator belongs to someone else (the browser): it closes through that. */
+export function Generator({ onUse, onClose, title = 'Password Generator' }: { onUse?: (pw: string) => void; onClose?: () => void; title?: string }): ReactNode {
+  const done = onClose ?? close
   const [opts, setOpts] = useState<K.GeneratorOptions>(loadGeneratorOptions)
   const [pw, setPw] = useState(() => K.generatePassword(opts))
 
@@ -218,7 +222,7 @@ function Generator({ onUse }: { onUse?: (pw: string) => void }): ReactNode {
   ] as const
 
   return (
-    <Dialog title="Password Generator">
+    <Dialog title={title} onClose={done}>
       <div className="generator-output">
         <span className="monospace selectable">{pw || '—'}</span>
         <button className="icon-button" title="Generate another" onClick={() => setPw(K.generatePassword(opts))}>
@@ -249,7 +253,7 @@ function Generator({ onUse }: { onUse?: (pw: string) => void }): ReactNode {
           Copy
         </button>
         <span className="spacer" />
-        <button className="button" onClick={close}>
+        <button className="button" onClick={done}>
           {onUse ? 'Cancel' : 'Close'}
         </button>
         {onUse && (
@@ -258,7 +262,7 @@ function Generator({ onUse }: { onUse?: (pw: string) => void }): ReactNode {
             disabled={!pw}
             onClick={() => {
               onUse(pw)
-              close()
+              if (!onClose) close()
             }}
           >
             Use Password
@@ -266,6 +270,41 @@ function Generator({ onUse }: { onUse?: (pw: string) => void }): ReactNode {
         )}
       </div>
     </Dialog>
+  )
+}
+
+/** Which browsers KeeStore answers, as the KeePassXC-Browser extension's host. */
+function BrowserHosts(): ReactNode {
+  const [hosts, setHosts] = useState<BrowserHostStatus[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    void window.keestore.getBrowserHosts().then(setHosts)
+  }, [])
+  const toggle = async (id: string, on: boolean): Promise<void> => {
+    setError(null)
+    try {
+      setHosts(await window.keestore.setBrowserHost(id, on))
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+  if (!hosts) return null
+  const shown = hosts.filter((h) => h.available || h.installed)
+  return (
+    <div className="field">
+      <div className="field-label">Connect to these browsers</div>
+      {shown.length === 0 && <p className="hint">No supported browser was found.</p>}
+      {shown.map((h) => (
+        <div key={h.id}>
+          <label className="checkbox">
+            <input type="checkbox" checked={h.installed} onChange={(e) => void toggle(h.id, e.target.checked)} />
+            {h.name}
+          </label>
+          {h.otherHost && <p className="hint browser-note">KeePassXC is connected to {h.name} now. Checking this switches it to KeeStore; unchecking switches it back.</p>}
+        </div>
+      ))}
+      {error && <div className="error">{error}</div>}
+    </div>
   )
 }
 
@@ -324,6 +363,12 @@ function Preferences(): ReactNode {
           <input type="checkbox" checked={settings.lockOnSleep} onChange={(e) => void updateSettings({ lockOnSleep: e.target.checked })} />
           Lock when the computer sleeps or the screen locks
         </label>
+        <div className="section-title">Browser integration</div>
+        <label className="checkbox">
+          <input type="checkbox" checked={settings.browserIntegration} onChange={(e) => void updateSettings({ browserIntegration: e.target.checked })} />
+          Fill logins in the browser with the KeePassXC-Browser extension
+        </label>
+        {settings.browserIntegration && <BrowserHosts />}
       </div>
       <div className="modal-buttons">
         <span className="spacer" />
@@ -462,6 +507,8 @@ export function Modals(): ReactNode {
       return <Generator onUse={modal.onUse} />
     case 'preferences':
       return <Preferences />
+    case 'database-settings':
+      return <DatabaseSettings />
     case 'icon-picker':
       return <IconPicker current={modal.current} currentCustom={modal.currentCustom} onPick={modal.onPick} />
   }

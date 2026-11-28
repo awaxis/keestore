@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
+import type { BrowserRequest, KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
 
 function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, value: T): void => cb(value)
@@ -27,7 +27,12 @@ const api: KeeStoreApi = {
   onMenuCommand: (cb) => subscribe<MenuCommand>('menu:command', cb),
   onLockRequest: (cb) => subscribe<LockReason>('app:lock', cb),
   onOpenFile: (cb) => subscribe<string>('app:open-file', cb),
-  onSettingsChanged: (cb) => subscribe<Settings>('settings:changed', cb)
+  onSettingsChanged: (cb) => subscribe<Settings>('settings:changed', cb),
+  onBrowserRequest: (cb) => subscribe<BrowserRequest>('browser:request', cb),
+  replyToBrowser: (id, reply) => ipcRenderer.send('browser:reply', id, reply),
+  getBrowserHosts: () => ipcRenderer.invoke('browser:hosts'),
+  setBrowserHost: (id, enabled) => ipcRenderer.invoke('browser:set-host', id, enabled),
+  focusWindow: () => ipcRenderer.send('window:focus')
 }
 
 contextBridge.exposeInMainWorld('keestore', api)

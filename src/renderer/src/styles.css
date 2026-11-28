@@ -1059,3 +1059,119 @@ body.resizing * {
   text-overflow: ellipsis;
   min-width: 0;
 }
+
+/* ---------------------------------------------------------------- browser prompts */
+
+.browser-prompt .modal-backdrop {
+  z-index: 20;
+}
+.access-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.access-title {
+  font-weight: 500;
+}
+.access-user {
+  color: var(--text-dim);
+  margin-left: 6px;
+}
+
+/* ---------------------------------------------------------------- database settings */
+
+.section-title {
+  font-weight: 600;
+  font-size: 12px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.form.nested {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.number-input {
+  width: 96px;
+}
+.connection-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+.connection + .connection {
+  border-top: 1px solid var(--border);
+}
+.connection.removed .connection-name {
+  text-decoration: line-through;
+  color: var(--text-dim);
+}
+.connection-name {
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------------- entry history */
+
+.history-row {
+  width: 100%;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 0;
+  padding: 6px 4px;
+}
+.history-row:hover {
+  background: var(--hover, color-mix(in srgb, var(--text) 6%, transparent));
+}
+.history-row .list-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.history-row .list-dim {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.history-version {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.history-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.history-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.browser-note {
+  margin: 2px 0 4px 24px;
+}

@@ -3,7 +3,9 @@ import type { MenuCommand } from '@shared/api'
 import { EntryTable } from './components/EntryTable'
 import { GroupTree } from './components/GroupTree'
 import { Inspector } from './components/Inspector'
+import { BrowserPrompts } from './components/BrowserPrompts'
 import { Modals } from './components/Modals'
+import { startBrowserBridge } from './browserBridge'
 import { focusSearchEvent, Toolbar } from './components/Toolbar'
 import {
   addEntry,
@@ -16,6 +18,7 @@ import {
   copyField,
   copyItem,
   duplicateItem,
+  guard,
   loadSettings,
   lock,
   pasteItem,
@@ -183,6 +186,8 @@ function runMenuCommand(cmd: MenuCommand): void {
       return void copyField('Password')
     case 'copy-url':
       return void copyField('URL')
+    case 'database-settings':
+      return guard(() => useStore.setState({ modal: { type: 'database-settings' } }))
     case 'toggle-inspector':
       return void updateSettings({ showInspector: !useStore.getState().settings.showInspector })
   }
@@ -202,12 +207,13 @@ export default function App(): ReactNode {
       api.onMenuCommand(runMenuCommand),
       api.onLockRequest(() => void autoLock()),
       api.onOpenFile((path) => showOpenFile(path)),
-      api.onSettingsChanged((settings) => useStore.setState({ settings }))
+      api.onSettingsChanged((settings) => useStore.setState({ settings })),
+      startBrowserBridge()
     ]
 
     const onKey = (e: KeyboardEvent): void => {
-      const { db, draft, modal, focus } = useStore.getState()
-      if (!db || modal) return
+      const { db, draft, modal, focus, browserPrompts } = useStore.getState()
+      if (!db || modal || browserPrompts.length) return
       const mod = api.platform === 'darwin' ? e.metaKey : e.ctrlKey
       const plainMod = mod && !e.shiftKey && !e.altKey
       const inLists = !isTextInput(document.activeElement) && !!document.activeElement?.closest('.table-body, .tree')
@@ -246,6 +252,7 @@ export default function App(): ReactNode {
       {view === 'unlock' && <UnlockView />}
       {view === 'main' && <MainView />}
       <Modals />
+      <BrowserPrompts />
     </>
   )
 }
