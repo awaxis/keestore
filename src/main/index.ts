@@ -26,7 +26,7 @@ const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
 
 let mainWindow: BrowserWindow | null = null
 let settings: Settings = { ...defaultSettings }
-let documentState = { title: 'KeeStore', edited: false, open: false }
+let documentState = { title: 'KeeStore', edited: false, open: false, browserDoc: null as string | null }
 let pendingOpenPath: string | null = null
 
 /**
@@ -501,9 +501,12 @@ function registerIpc(): void {
   })
 
   ipcMain.on('document:state', (_e, state: typeof documentState) => {
-    const wasOpen = documentState.open
-    documentState = { title: String(state.title), edited: !!state.edited, open: !!state.open }
-    if (wasOpen !== documentState.open) browserServer.broadcastLockState(documentState.open)
+    const before = documentState.browserDoc
+    const browserDoc = typeof state.browserDoc === 'string' ? state.browserDoc : null
+    documentState = { title: String(state.title), edited: !!state.edited, open: !!state.open, browserDoc }
+    // Like KeePassXC: the extension asks for the database hash again and re-tests its
+    // connection whenever the database answering it changes (tab switch, lock, unlock).
+    if (before !== browserDoc) browserServer.broadcastLockState(browserDoc !== null)
     mainWindow?.setTitle(documentState.title)
     if (isMac) mainWindow?.setDocumentEdited(documentState.edited)
   })

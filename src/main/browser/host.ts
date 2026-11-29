@@ -49,8 +49,11 @@ export function runNativeMessagingHost(): void {
     )
     s.on('error', () => undefined)
     s.on('close', () => {
-      if (socket === s) socket = null
-      // KeeStore isn't running (or quit): keep trying, so the extension connects once it starts.
+      // KeeStore quit after we were connected: the extension's session keys died with it.
+      // Exit, like keepassxc-proxy, so the browser reports the disconnection and the
+      // extension starts a new session (new keys, new association test) on its own.
+      if (socket === s) return quit()
+      // KeeStore isn't running yet: keep trying, so the extension connects once it starts.
       if (!stopped) setTimeout(open, 1000)
     })
   }

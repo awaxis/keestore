@@ -196,8 +196,10 @@ export function openDocs(): { id: string; db: K.Kdbx; filePath: string | null }[
   })
 }
 
-/** Shows another tab. Each tab keeps its selection, search and any edit in progress. */
-/** Switching tabs from the UI waits until any open dialog is closed. */
+/**
+ * Shows another tab. Each tab keeps its selection, search and any edit in progress.
+ * Switching tabs from the UI waits until any open dialog is closed.
+ */
 export function switchTab(id: string): void {
   if (!get().modal) showTab(id)
 }
@@ -277,7 +279,12 @@ export function syncDocumentState(): void {
   if (tabs.length !== prev.length || tabs.some((t, i) => JSON.stringify(t) !== JSON.stringify(prev[i]))) set({ tabs })
   const name = view === 'welcome' || !docId ? 'KeeStore' : fileName(filePath)
   const anyDirty = tabs.some((t) => t.dirty)
-  api.setDocumentState({ title: dirty ? `${name} — Edited` : name, edited: anyDirty, open: tabs.some((t) => !t.locked) })
+  api.setDocumentState({
+    title: dirty ? `${name} — Edited` : name,
+    edited: anyDirty,
+    open: tabs.some((t) => !t.locked),
+    browserDoc: openDocs()[0]?.id ?? null
+  })
   // Watch the files of unlocked databases for changes made elsewhere.
   const paths = [...new Set(tabs.filter((t) => !t.locked && t.filePath).map((t) => t.filePath!))].sort()
   const key = paths.join('\n')

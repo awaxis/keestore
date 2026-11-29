@@ -185,7 +185,11 @@ export interface KeeStoreApi {
   setSettings(patch: Partial<Settings>): Promise<Settings>
   copySecret(text: string): Promise<void>
   copyText(text: string): Promise<void>
-  setDocumentState(state: { title: string; edited: boolean; open: boolean }): void
+  /**
+   * `browserDoc` names the database that answers the browser extension (the active tab, or
+   * the first unlocked one), so the extension can be told when it changes.
+   */
+  setDocumentState(state: { title: string; edited: boolean; open: boolean; browserDoc: string | null }): void
   onMenuCommand(cb: (cmd: MenuCommand) => void): () => void
   onLockRequest(cb: (reason: LockReason) => void): () => void
   onOpenFile(cb: (path: string) => void): () => void
