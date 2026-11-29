@@ -1,4 +1,6 @@
 # Forgejo Actions. Forgejo uses this folder instead of .github/workflows.
+# Pushes to main and pull requests run the tests only. A manual run also builds the installers,
+# and a `v*` tag builds them and publishes a release.
 # Linux and Windows installers are built in containers on a Linux runner labelled `ubuntu-latest`.
 # The macOS job needs a runner on a Mac labelled `macos-latest:host`, and the repository
 # (or organization) variable MACOS_RUNNER set to `true`. Without it, the job is skipped.
@@ -9,6 +11,12 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  workflow_dispatch:
+
+# A newer push to a branch cancels the run in progress. A tag's run is never cancelled.
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   # Unsigned builds.
@@ -22,12 +30,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check that the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="v$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "The tag is $TAG but package.json is at $VERSION."
+            exit 1
+          fi
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
 
   linux:
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +66,7 @@ jobs:
 
   windows:
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     container:
       # Node 22 and Wine
@@ -65,7 +85,9 @@ jobs:
   macos:
     needs: test
     # Runs directly on the Mac, so never for pull requests.
-    if: vars.MACOS_RUNNER == 'true' && github.event_name != 'pull_request'
+    if: >-
+      vars.MACOS_RUNNER == 'true' && github.event_name != 'pull_request'
+      && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -87,7 +109,7 @@ jobs:
     needs: [linux, windows, macos]
     # macos may be skipped, but must not have failed.
     if: >-
-      always() && startsWith(github.ref, 'refs/tags/v')
+      always() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
       && needs.linux.result == 'success' && needs.windows.result == 'success'
       && (needs.macos.result == 'success' || needs.macos.result == 'skipped')
     runs-on: ubuntu-latest

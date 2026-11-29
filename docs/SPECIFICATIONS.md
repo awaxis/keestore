@@ -745,7 +745,7 @@ electron-builder: application id `io.github.keestore.app`, ASAR, output in `dist
 
 CI (GitHub Actions, Node 22): on pushes to `main`, `v*` tags and pull requests, type check and test on Ubuntu, then package on macOS, Windows and Ubuntu. A `v*` tag creates a draft release with the installers. Builds are unsigned.
 
-CI (Forgejo Actions): the same checks, then Linux and Windows (with Wine) x64 installers built on a Linux runner. The macOS installers are built only when the variable `MACOS_RUNNER` is `true`, on a Mac runner, and never for pull requests. A `v*` tag publishes a release with the installers.
+CI (Forgejo Actions): pushes to `main` and pull requests run the type check and the tests only. A manual run also builds the Linux and Windows (with Wine) x64 installers on a Linux runner, and the macOS installers on a Mac runner when the variable `MACOS_RUNNER` is `true`. A `v*` tag must match the version in `package.json`; it does the same, then publishes a release with the installers. A newer push to a branch cancels the run in progress; a tag's run is never cancelled.
 
 ### Required test coverage
 
