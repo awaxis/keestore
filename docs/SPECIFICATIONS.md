@@ -1,12 +1,12 @@
 # KeeStore product specifications
 
-Reference version: **1.0.1** (commit `bb75473`), with the corrections listed in [section 21](#21-corrected-defects-and-limits).
+Reference version: **1.0.2** (tag `v1.0.2`).
 
 This document describes what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; this document defines it.
 
 - **Must** marks a requirement. Plain present tense describes behavior that is equally part of the specification.
 - Text in quotation marks or in **bold** in the interface sections is the exact interface text.
-- **D1**, **D2**… refer to defects of 1.0.1, corrected since, in [section 21](#21-corrected-defects-and-limits).
+- **D1**, **D2**… refer to defects of 1.0.1, corrected in 1.0.2, in [section 21](#21-corrected-defects-and-limits).
 
 ## Contents
 
@@ -56,7 +56,7 @@ The interface language is English.
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.0.1 |
+| Role | Component | Version in 1.0.2 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -775,7 +775,7 @@ A rebuild conforms when:
 
 ## 21. Corrected defects and limits
 
-### Defects of 1.0.1, corrected since
+### Defects of 1.0.1, corrected in 1.0.2
 
 A rebuild must follow the requirements. These are the points where 1.0.1 itself did not.
 
@@ -803,7 +803,7 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 
 ## 22. Out of scope
 
-Not in 1.0.1. The first four are on the roadmap:
+Not in 1.0.2. The first four are on the roadmap:
 
 - autotype (limited under Wayland);
 - TOTP codes;

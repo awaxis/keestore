@@ -1,7 +1,7 @@
 {
   "name": "keestore",
   "productName": "KeeStore",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "A cross-platform KeePass password manager with a three-pane interface",
   "license": "MIT",
   "author": "KeeStore contributors",
