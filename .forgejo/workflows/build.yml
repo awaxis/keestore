@@ -1,0 +1,103 @@
+# Forgejo Actions. Forgejo uses this folder instead of .github/workflows.
+# Linux and Windows installers are built in containers on a Linux runner labelled `ubuntu-latest`.
+# The macOS job needs a runner on a Mac labelled `macos-latest:host`, and the repository
+# (or organization) variable MACOS_RUNNER set to `true`. Without it, the job is skipped.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+env:
+  # Unsigned builds.
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  linux:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx electron-vite build
+      - run: npx electron-builder --linux --x64 --publish never
+      - uses: https://code.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: keestore-linux
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+          if-no-files-found: error
+
+  windows:
+    needs: test
+    runs-on: ubuntu-latest
+    container:
+      # Node 22 and Wine
+      image: docker.io/electronuserland/builder:22-wine
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npx electron-vite build
+      - run: npx electron-builder --win --x64 --publish never
+      - uses: https://code.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: keestore-windows
+          path: dist/*.exe
+          if-no-files-found: error
+
+  macos:
+    needs: test
+    # Runs directly on the Mac, so never for pull requests.
+    if: vars.MACOS_RUNNER == 'true' && github.event_name != 'pull_request'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx electron-vite build
+      - run: npx electron-builder --mac --publish never
+      - uses: https://code.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: keestore-macos
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: [linux, windows, macos]
+    # macos may be skipped, but must not have failed.
+    if: >-
+      always() && startsWith(github.ref, 'refs/tags/v')
+      && needs.linux.result == 'success' && needs.windows.result == 'success'
+      && (needs.macos.result == 'success' || needs.macos.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: https://code.forgejo.org/forgejo/download-artifact@v4
+        with:
+          path: dist/release
+          merge-multiple: true
+      # Publishes the release directly: this action cannot leave it as a draft.
+      - uses: https://code.forgejo.org/actions/forgejo-release@v2.13.4
+        with:
+          direction: upload
+          release-dir: dist/release

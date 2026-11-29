@@ -745,6 +745,8 @@ electron-builder: application id `io.github.keestore.app`, ASAR, output in `dist
 
 CI (GitHub Actions, Node 22): on pushes to `main`, `v*` tags and pull requests, type check and test on Ubuntu, then package on macOS, Windows and Ubuntu. A `v*` tag creates a draft release with the installers. Builds are unsigned.
 
+CI (Forgejo Actions): the same checks, then Linux and Windows (with Wine) x64 installers built on a Linux runner. The macOS installers are built only when the variable `MACOS_RUNNER` is `true`, on a Mac runner, and never for pull requests. A `v*` tag publishes a release with the installers.
+
 ### Required test coverage
 
 The database layer is tested without the interface, using a small key derivation (1 MiB, 2 iterations, parallelism 1). Tests must cover:

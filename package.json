@@ -5,6 +5,7 @@
   "description": "A cross-platform KeePass password manager with a three-pane interface",
   "license": "MIT",
   "author": "KeeStore contributors",
+  "homepage": "https://tree.awaxis.me/awaxis/keestore",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
