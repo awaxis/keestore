@@ -58,9 +58,23 @@ async function loadSettings(): Promise<void> {
   settings.recentFiles.forEach((p) => allowedPaths.add(p))
 }
 
-async function saveSettings(): Promise<void> {
-  await mkdir(dirname(settingsPath()), { recursive: true })
-  await writeFile(settingsPath(), JSON.stringify(settings, null, 2), 'utf8')
+let settingsWrite: Promise<void> = Promise.resolve()
+let pendingSettingsWrites = 0
+
+/** Saves the settings. Writes run one at a time, each to a temporary file first, so the file is always complete. */
+function saveSettings(): Promise<void> {
+  const write = async (): Promise<void> => {
+    const tmp = `${settingsPath()}.tmp`
+    await mkdir(dirname(settingsPath()), { recursive: true })
+    await writeFile(tmp, JSON.stringify(settings, null, 2), { encoding: 'utf8', flush: true })
+    await rename(tmp, settingsPath())
+  }
+  pendingSettingsWrites++
+  settingsWrite = settingsWrite
+    .catch(() => undefined)
+    .then(write)
+    .finally(() => pendingSettingsWrites--)
+  return settingsWrite
 }
 
 function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
@@ -676,13 +690,25 @@ if (nativeHost) {
     })
   })
 
-  // Clear a pending secret before quitting; the async read means we hold the quit briefly.
-  let quitting = false
+  // Clear a pending secret and finish saving settings before quitting: hold the quit briefly.
+  let holdingQuit = false
+  let readyToQuit = false
   app.on('before-quit', (e) => {
-    if (quitting || lastSecret === null) return
+    if (readyToQuit) {
+      // Let this one through. If the user then cancels (unsaved changes), the next quit is held again.
+      readyToQuit = false
+      return
+    }
+    if (lastSecret === null && pendingSettingsWrites === 0) return
     e.preventDefault()
-    quitting = true
-    void clearSecretFromClipboard().finally(() => app.quit())
+    if (holdingQuit) return
+    holdingQuit = true
+    const clear = lastSecret === null ? Promise.resolve() : clearSecretFromClipboard()
+    void Promise.allSettled([clear, settingsWrite]).then(() => {
+      holdingQuit = false
+      readyToQuit = true
+      app.quit()
+    })
   })
   app.on('window-all-closed', () => {
     if (!isMac) app.quit()
