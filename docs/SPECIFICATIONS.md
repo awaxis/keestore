@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.0.2** (tag `v1.0.2`).
+Reference version: **1.0.3** (tag `v1.0.3`).
 
 This document describes what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; this document defines it.
 
@@ -56,7 +56,7 @@ The interface language is English.
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.0.2 |
+| Role | Component | Version in 1.0.3 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -805,7 +805,7 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 
 ## 22. Out of scope
 
-Not in 1.0.2. The first four are on the roadmap:
+Not in 1.0.3. The first four are on the roadmap:
 
 - autotype (limited under Wayland);
 - TOTP codes;
