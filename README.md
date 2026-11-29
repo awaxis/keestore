@@ -15,12 +15,13 @@ Preserve your existing databases and workflow, but with a better experience.
 ## Features
 
 - Open, create, lock and save KDBX databases with a password, a key file, or both
+- **File → Open Recent** lists the last ten databases, as the start screen does
 - Several databases open at once, each in its own tab. Each tab keeps its own selection and search, and you can copy entries and groups from one database to another
 - Works with databases in a synced folder (iCloud Drive, Dropbox, OneDrive, Google Drive, Nextcloud…): when another computer changes the file, KeeStore merges those changes in, and keeps any edits you haven't saved yet. Saving merges first too, so nobody's changes are lost
 - New databases use KDBX 4 with Argon2id (64 MiB, 4 iterations)
 - Group tree with entry counts, drag-and-drop moves and a recycle bin. Right-click the recycle bin to empty it
 - Export a group, with its subgroups, to a new database protected by its own master key
-- Search field above the entry list, with options: which fields to search (title, username, website, notes, custom fields, tags), case-sensitive, regular expressions, passwords and protected fields, history, and the selected group only. Field prefixes such as `tag:work` or `user:alice` search one field (see below)
+- Search field in the toolbar (above the entry list when the toolbar is hidden), with options: which fields to search (title, username, website, notes, custom fields, tags), case-sensitive, regular expressions, passwords and protected fields, history, and the selected group only. Field prefixes such as `tag:work` or `user:alice` search one field (see below)
 - **Searches & Tags** at the top of the sidebar: pinned searches (saved in the database), your last ten searches (kept on this computer only), and every tag. Click one to run it
 - Remembers the key file of each database if you want it to (off by default; choose per database on the unlock screen, and clear them all in Settings). Only the file's location is stored, never its contents
 - Sortable entry list with resizable columns. Right-click the header to show or hide columns, or to fit them to the window instead of scrolling sideways. Double-click a username, password or URL cell to copy it
@@ -36,7 +37,7 @@ Preserve your existing databases and workflow, but with a better experience.
 - Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most
 - Copied passwords are cleared from the clipboard after a delay (30 s by default)
 - Auto-lock after idle time, on sleep and when the screen locks
-- Light and dark themes that follow the OS
+- Light and dark themes: follow the OS, or choose one in Settings
 
 ## Installing
 

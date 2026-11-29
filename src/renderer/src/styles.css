@@ -320,9 +320,6 @@ body.resizing * {
   display: flex;
   gap: 2px;
 }
-.toolbar-spacer {
-  flex: 1;
-}
 .tool-button {
   display: flex;
   flex-direction: column;
@@ -1303,6 +1300,39 @@ body.resizing * {
 .link-button:disabled {
   color: var(--text-faint);
   cursor: default;
+}
+
+/* In the toolbar: centred on the window, and narrower when the buttons need the room. */
+.list-search.in-toolbar {
+  position: relative;
+  flex: none;
+  width: max(140px, min(420px, 100% - 540px));
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.toolbar-group {
+  flex: 1 0 0;
+  min-width: max-content;
+}
+.toolbar-group:last-child {
+  justify-content: flex-end;
+}
+.in-toolbar .search-panel {
+  position: absolute;
+  z-index: 8;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(420px, 100vw - 20px);
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  box-shadow: var(--shadow);
+}
+.toolbar-bottom .search-panel {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 6px;
 }
 
 /* ---------------------------------------------------------------- searches & tags */

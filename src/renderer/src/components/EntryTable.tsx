@@ -72,6 +72,7 @@ function sortValue(e: K.Entry, col: ColumnId): string | number {
 }
 
 export function EntryTable(): ReactNode {
+  const toolbarHidden = useStore((s) => s.settings.toolbarStyle === 'hidden')
   const { db, rev, selectedGroupId, selectedEntryId, search, searchOptions, focus } = useStore()
   const searching = !!search.trim()
   const [sort, setSort] = useState<{ col: ColumnId; asc: boolean }>({ col: 'title', asc: true })
@@ -174,7 +175,7 @@ export function EntryTable(): ReactNode {
 
   return (
     <div className={`entry-table${focus === 'entry' ? ' has-focus' : ''}`}>
-      <SearchBox />
+      {toolbarHidden && <SearchBox />}
       <div
         className="table-body"
         ref={bodyRef}

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { addEntry, addGroup, lock, requestDelete, save, toolbarContextMenu, updateSettings, useStore } from '../store'
 import { Glyph, type GlyphName } from './Icons'
+import { SearchBox } from './SearchBox'
 
 function ToolButton(props: { icon: GlyphName; label: string; title: string; onClick: () => void; disabled?: boolean; active?: boolean }): ReactNode {
   return (
@@ -33,7 +34,7 @@ export function Toolbar(): ReactNode {
     <div
       className={`toolbar toolbar-${settings.toolbarPosition} toolbar-${settings.toolbarStyle}`}
       onContextMenu={(e) => {
-        if ((e.target as HTMLElement).closest('input')) return
+        if ((e.target as HTMLElement).closest('input, .search-panel')) return
         e.preventDefault()
         toolbarContextMenu()
       }}
@@ -44,7 +45,7 @@ export function Toolbar(): ReactNode {
         <ToolButton icon="add-group" label="Add Group" title="Add Group" onClick={addGroup} />
         <ToolButton icon="save" label="Save" title={`Save (${mod}S)`} onClick={() => void save()} disabled={!dirty && !draft} />
       </div>
-      <div className="toolbar-spacer" />
+      <SearchBox inToolbar />
       <div className="toolbar-group">
         <ToolButton icon="lock" label="Lock" title={`Lock (${mod}L)`} onClick={lock} />
         <ToolButton

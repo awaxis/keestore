@@ -1,9 +1,9 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, session, shell } from 'electron'
 import type { MenuItemConstructorOptions } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir, unlink } from 'node:fs/promises'
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings } from '../shared/api'
+import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme } from '../shared/api'
 import { isNativeMessagingHost, runNativeMessagingHost } from './browser/host'
 import { BrowserServer, ERR } from './browser/server'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
@@ -44,6 +44,8 @@ const watchedFiles = new Set<string>()
 
 const settingsPath = (): string => join(app.getPath('userData'), 'settings.json')
 
+const isTheme = (v: unknown): v is Theme => v === 'system' || v === 'light' || v === 'dark'
+
 async function loadSettings(): Promise<void> {
   try {
     const raw = JSON.parse(await readFile(settingsPath(), 'utf8'))
@@ -52,9 +54,11 @@ async function loadSettings(): Promise<void> {
     if (!settings.recentSearches || typeof settings.recentSearches !== 'object') settings.recentSearches = {}
     settings.generatorPresets = sanitizePresets(settings.generatorPresets)
     settings.browserDecisions = sanitizeDecisions(settings.browserDecisions)
+    if (!isTheme(settings.theme)) settings.theme = defaultSettings.theme
   } catch {
     settings = { ...defaultSettings }
   }
+  nativeTheme.themeSource = settings.theme
   settings.recentFiles.forEach((p) => allowedPaths.add(p))
 }
 
@@ -79,6 +83,7 @@ function saveSettings(): Promise<void> {
 
 function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   const out: Partial<Settings> = {}
+  if (isTheme(patch.theme)) out.theme = patch.theme
   if (patch.toolbarPosition === 'top' || patch.toolbarPosition === 'bottom') out.toolbarPosition = patch.toolbarPosition
   if (patch.toolbarStyle === 'icons-text' || patch.toolbarStyle === 'icons' || patch.toolbarStyle === 'hidden') out.toolbarStyle = patch.toolbarStyle
   if (typeof patch.showInspector === 'boolean') out.showInspector = patch.showInspector
@@ -105,6 +110,8 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
 /** Applies a settings change, saves it, and refreshes the menu checkmarks. */
 async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   settings = { ...settings, ...sanitizeSettings(patch ?? {}) }
+  // Also switches menus, dialogs and the title bar, and the window's prefers-color-scheme.
+  nativeTheme.themeSource = settings.theme
   await saveSettings()
   buildMenu()
   applyBrowserIntegration()
@@ -118,7 +125,11 @@ function updateSettingsFromMenu(patch: Partial<Settings>): void {
 
 function addRecent(path: string): void {
   allowedPaths.add(path)
-  settings.recentFiles = [path, ...settings.recentFiles.filter((p) => p !== path)].slice(0, 10)
+  if (settings.recentFiles[0] !== path) {
+    settings.recentFiles = [path, ...settings.recentFiles.filter((p) => p !== path)].slice(0, 10)
+    buildMenu()
+    send('settings:changed', settings)
+  }
   if (isMac || process.platform === 'win32') app.addRecentDocument(path)
   void saveSettings()
 }
@@ -205,6 +216,41 @@ function requestLock(reason: LockReason): void {
 
 // ---------------------------------------------------------------- menu
 
+/** File > Open Recent: the same list as the start screen. */
+function recentMenu(): MenuItemConstructorOptions {
+  const files = settings.recentFiles
+  const label = (path: string): string => {
+    const name = basename(path)
+    // Two databases with the same name: show their folders too.
+    const twin = files.some((p) => p !== path && basename(p) === name)
+    return (twin ? `${name} — ${dirname(path)}` : name).replaceAll('&', '&&')
+  }
+  return {
+    label: 'Open Recent',
+    enabled: files.length > 0,
+    submenu: [
+      ...files.map((path): MenuItemConstructorOptions => ({ label: label(path), toolTip: path, click: () => openRecent(path) })),
+      { type: 'separator' },
+      { label: 'Clear Menu', click: clearRecent }
+    ]
+  }
+}
+
+function openRecent(path: string): void {
+  if (mainWindow) return sendOpenFile(path)
+  // macOS: the app keeps running without a window.
+  pendingOpenPath = path
+  createWindow()
+}
+
+function clearRecent(): void {
+  settings.recentFiles = []
+  app.clearRecentDocuments()
+  void saveSettings()
+  buildMenu()
+  send('settings:changed', settings)
+}
+
 function buildMenu(): void {
   const cmd = (id: MenuCommand, label: string, accelerator?: string): MenuItemConstructorOptions => ({
     label,
@@ -236,6 +282,7 @@ function buildMenu(): void {
       submenu: [
         cmd('new-database', 'New Database…', 'CmdOrCtrl+Shift+N'),
         cmd('open-database', 'Open Database…', 'CmdOrCtrl+O'),
+        recentMenu(),
         { type: 'separator' },
         cmd('save', 'Save', 'CmdOrCtrl+S'),
         cmd('save-as', 'Save As…', 'CmdOrCtrl+Shift+S'),

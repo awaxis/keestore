@@ -1,3 +1,4 @@
+export type Theme = 'system' | 'light' | 'dark'
 export type ToolbarPosition = 'top' | 'bottom'
 export type ToolbarStyle = 'icons-text' | 'icons' | 'hidden'
 
@@ -72,6 +73,8 @@ export function sanitizeDecisions(map: unknown): Record<string, boolean> {
 }
 
 export interface Settings {
+  /** 'system' follows the OS. */
+  theme: Theme
   toolbarPosition: ToolbarPosition
   toolbarStyle: ToolbarStyle
   showInspector: boolean
@@ -98,6 +101,7 @@ export interface Settings {
 }
 
 export const defaultSettings: Settings = {
+  theme: 'system',
   toolbarPosition: 'top',
   toolbarStyle: 'icons-text',
   showInspector: true,

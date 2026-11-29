@@ -593,6 +593,22 @@ function Preferences(): ReactNode {
       {tab === 'general' && (
         <div className="form">
           <div className="field">
+            <div className="field-label">Theme</div>
+            <div className="segmented">
+              {(
+                [
+                  ['system', 'System'],
+                  ['light', 'Light'],
+                  ['dark', 'Dark']
+                ] as const
+              ).map(([theme, label]) => (
+                <button key={theme} className={settings.theme === theme ? 'on' : ''} onClick={() => void updateSettings({ theme })}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
             <div className="field-label">Toolbar position</div>
             <div className="segmented">
               {(['top', 'bottom'] as const).map((pos) => (

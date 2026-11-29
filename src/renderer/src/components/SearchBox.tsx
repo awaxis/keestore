@@ -34,8 +34,8 @@ function Check(props: { label: string; checked: boolean; onChange: (on: boolean)
   )
 }
 
-/** The search field above the entry list. The magnifier opens the options; the pin saves the search. */
-export function SearchBox(): ReactNode {
+/** The search field, in the toolbar (or above the entry list when the toolbar is hidden). The magnifier opens the options; the pin saves the search. */
+export function SearchBox({ inToolbar = false }: { inToolbar?: boolean }): ReactNode {
   const { db, search, searchOptions: o, searchPanelOpen } = useStore()
   useStore((s) => s.rev) // pinned state lives in the database
   const inputRef = useRef<HTMLInputElement>(null)
@@ -46,6 +46,17 @@ export function SearchBox(): ReactNode {
     return () => window.removeEventListener(focusSearchEvent, onFocus)
   }, [])
 
+  // In the toolbar the options are a popover: a click anywhere else closes it.
+  const boxRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!inToolbar || !searchPanelOpen) return
+    const onDown = (e: PointerEvent): void => {
+      if (!boxRef.current?.contains(e.target as Node)) useStore.setState({ searchPanelOpen: false })
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    return () => window.removeEventListener('pointerdown', onDown, true)
+  }, [inToolbar, searchPanelOpen])
+
   const query = search.trim()
   const pinned = !!db && !!query && Q.isPinned(db, query)
   const error = search ? Q.queryError(search, o) : null
@@ -53,7 +64,16 @@ export function SearchBox(): ReactNode {
   const togglePanel = (): void => useStore.setState({ searchPanelOpen: !searchPanelOpen })
 
   return (
-    <div className="list-search">
+    <div
+      ref={boxRef}
+      className={`list-search${inToolbar ? ' in-toolbar' : ''}`}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !searchPanelOpen) return
+        e.preventDefault()
+        e.stopPropagation() // Escape closes the options, and doesn't also cancel an edit
+        useStore.setState({ searchPanelOpen: false })
+      }}
+    >
       <div className={`search-field${error ? ' invalid' : ''}`} title={error ?? undefined}>
         <button
           className={`search-options-button${searchPanelOpen ? ' open' : ''}${customized ? ' customized' : ''}`}
@@ -73,9 +93,8 @@ export function SearchBox(): ReactNode {
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') recordSearch()
-            if (e.key !== 'Escape') return
+            if (e.key !== 'Escape' || searchPanelOpen) return
             e.preventDefault()
-            if (searchPanelOpen) return useStore.setState({ searchPanelOpen: false })
             ;(e.target as HTMLInputElement).blur()
             setSearch('')
           }}
