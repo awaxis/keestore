@@ -579,6 +579,7 @@ function Preferences(): ReactNode {
     sessionStorage.setItem('keestore.prefTab', t)
   }
   const keyFileCount = Object.keys(settings.keyFiles).length
+  const decisionCount = Object.keys(settings.browserDecisions ?? {}).length
   return (
     <Dialog title="Settings">
       <div className="pref-tabs" role="tablist">
@@ -670,6 +671,16 @@ function Preferences(): ReactNode {
             Fill logins in the browser with the KeePassXC-Browser extension
           </label>
           {settings.browserIntegration && <BrowserHosts />}
+          <div className="field">
+            <div className="field-label">Access to logins</div>
+            <div className="input-row">
+              <button className="button" disabled={decisionCount === 0} onClick={() => void updateSettings({ browserDecisions: {} })}>
+                Forget All Decisions
+              </button>
+              <span className="hint">{decisionCount === 0 ? 'None remembered' : `${decisionCount} remembered`}</span>
+            </div>
+            <p className="hint">Your answers are remembered on this computer only. They are never written to the database.</p>
+          </div>
           <p className="hint">
             The extension finds logins in every unlocked database. Connecting a browser and saving new logins use the database in the active tab.
           </p>

@@ -121,13 +121,13 @@ KeeStore works with the official KeePassXC-Browser extension for Chrome, Chromiu
 
 1. In KeeStore, open Settings, turn on **Browser integration** and check your browsers.
 2. Install KeePassXC-Browser in the browser, open a database in KeeStore, and click **Connect** in the extension. Give the connection a name when KeeStore asks.
-3. The first time a site asks for a login, KeeStore asks you which entries it may use. Check **Remember this decision** to skip that question next time.
+3. The first time a site asks for a login, KeeStore asks you which entries it may use. With **Remember this decision on this computer** checked (the default), it doesn't ask again for those logins on that site.
 
 With several databases open, the extension finds logins in every unlocked database it is connected to, and saves new logins in the database of the active tab. Connecting, groups and locking apply to the active tab.
 
 What the extension can do once connected: fill logins, save new logins (into the "KeePassXC-Browser Passwords" group, or a group you pick), update a password (KeeStore asks first and keeps the old one in the entry history), generate passwords, and lock the database. TOTP codes and passkeys are not supported yet.
 
-KeeStore stores connections and per-site permissions in the database the same way KeePassXC does, so a database works with both apps. Only one app can be the extension's host at a time: when KeePassXC is registered for a browser, KeeStore backs up its registration and puts it back when you uncheck that browser.
+KeeStore stores connections in the database the same way KeePassXC does, so a database works with both apps. Your answers to access requests are remembered on each computer instead, so allowing a site never changes the database; clear them in **Settings → Browser**. Permissions KeePassXC stored in the database still apply, unless you decided otherwise on this computer. Only one app can be the extension's host at a time: when KeePassXC is registered for a browser, KeeStore backs up its registration and puts it back when you uncheck that browser.
 
 How it works: the browser starts KeeStore's program as a small relay with no window. The relay forwards the extension's messages over a local socket (a named pipe on Windows) that only your user account can open, to the KeeStore window you already have open. Messages are encrypted end to end between the extension and that window with NaCl (X25519, XSalsa20-Poly1305). Browsers installed as Snap or Flatpak packages on Linux cannot start outside programs, so the integration does not work with them.
 
@@ -161,7 +161,7 @@ tests/          Vitest tests
 - The window runs sandboxed with context isolation, no Node.js access, a strict Content Security Policy and no remote content. It cannot navigate away or open new windows.
 - Decryption happens in the window, using [kdbxweb](https://github.com/keeweb/kdbxweb) with Argon2 from [hash-wasm](https://github.com/Daninet/hash-wasm). The main process only reads and writes files. It refuses any path the user did not choose in a dialog, open from the OS, or have in the recent-files list.
 - Saves are atomic: KeeStore writes a temporary file, then renames it over the database.
-- Settings (`settings.json` in the app's data folder) hold no secrets, but they do list recent files, remembered key file locations and recent searches, in plain text. Clear them in Settings and from the sidebar's right-click menu.
+- Settings (`settings.json` in the app's data folder) hold no secrets, but they do list recent files, remembered key file locations and recent searches, in plain text. Remembered browser decisions are stored as hashes that don't reveal the site or the login. Clear them in Settings and from the sidebar's right-click menu.
 - Passwords are stored in memory as kdbxweb `ProtectedValue`s. JavaScript strings cannot be wiped from memory, so unlocked secrets can stay in the process until garbage collection. Lock the database when you step away.
 
 ## Roadmap

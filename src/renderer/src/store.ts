@@ -354,6 +354,19 @@ export async function updateSettings(patch: Partial<Settings>): Promise<void> {
   set({ settings: await api.setSettings(patch) })
 }
 
+/** Keeps answers to browser access requests on this computer. */
+export async function rememberDecisions(decided: Record<string, boolean>): Promise<void> {
+  const settings = get().settings
+  const all = { ...settings.browserDecisions }
+  for (const [id, allow] of Object.entries(decided)) {
+    delete all[id] // so it moves to the end: the oldest decisions are dropped first
+    all[id] = allow
+  }
+  // Known at once, so a request arriving before the settings are saved doesn't ask again.
+  set({ settings: { ...settings, browserDecisions: all } })
+  await updateSettings({ browserDecisions: all })
+}
+
 // ---------------------------------------------------------------- edit guard
 
 /**

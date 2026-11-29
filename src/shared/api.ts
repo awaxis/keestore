@@ -64,6 +64,13 @@ export function sanitizePresets(list: unknown): GeneratorPreset[] {
   return [def, ...out]
 }
 
+/** Cleans the remembered browser decisions. The newest 5000 are kept. */
+export function sanitizeDecisions(map: unknown): Record<string, boolean> {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return {}
+  const valid = Object.entries(map).filter(([id, allow]) => /^[0-9a-f]{64}$/.test(id) && typeof allow === 'boolean')
+  return Object.fromEntries(valid.slice(-5000))
+}
+
 export interface Settings {
   toolbarPosition: ToolbarPosition
   toolbarStyle: ToolbarStyle
@@ -86,6 +93,8 @@ export interface Settings {
   generatorPresets: GeneratorPreset[]
   /** The preset selected when the generator opens. Falls back to Default if it's gone. */
   generatorStartPreset: string
+  /** Remembered answers to browser access requests: hashed entry and site → allowed. Kept on this computer only. */
+  browserDecisions: Record<string, boolean>
 }
 
 export const defaultSettings: Settings = {
@@ -101,7 +110,8 @@ export const defaultSettings: Settings = {
   keyFiles: {},
   recentSearches: {},
   generatorPresets: [defaultGeneratorPreset],
-  generatorStartPreset: DEFAULT_PRESET_ID
+  generatorStartPreset: DEFAULT_PRESET_ID,
+  browserDecisions: {}
 }
 
 export type MenuCommand =

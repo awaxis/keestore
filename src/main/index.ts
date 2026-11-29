@@ -3,7 +3,7 @@ import type { MenuItemConstructorOptions } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir, unlink } from 'node:fs/promises'
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { defaultSettings, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings } from '../shared/api'
+import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings } from '../shared/api'
 import { isNativeMessagingHost, runNativeMessagingHost } from './browser/host'
 import { BrowserServer, ERR } from './browser/server'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
@@ -51,6 +51,7 @@ async function loadSettings(): Promise<void> {
     if (!settings.keyFiles || typeof settings.keyFiles !== 'object') settings.keyFiles = {}
     if (!settings.recentSearches || typeof settings.recentSearches !== 'object') settings.recentSearches = {}
     settings.generatorPresets = sanitizePresets(settings.generatorPresets)
+    settings.browserDecisions = sanitizeDecisions(settings.browserDecisions)
   } catch {
     settings = { ...defaultSettings }
   }
@@ -81,6 +82,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
     out.recentSearches = clean
   }
   if (Array.isArray(patch.generatorPresets)) out.generatorPresets = sanitizePresets(patch.generatorPresets)
+  if (patch.browserDecisions) out.browserDecisions = sanitizeDecisions(patch.browserDecisions)
   if (typeof patch.generatorStartPreset === 'string' && patch.generatorStartPreset.length <= 64) out.generatorStartPreset = patch.generatorStartPreset
   if (Number.isFinite(patch.lockAfterIdleMinutes)) out.lockAfterIdleMinutes = Math.max(0, Math.min(1440, Math.round(patch.lockAfterIdleMinutes!)))
   return out

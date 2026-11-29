@@ -68,7 +68,7 @@ function Access({ prompt }: { prompt: Extract<BrowserPrompt, { type: 'access' }>
       </div>
       <label className="checkbox">
         <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-        Remember this decision
+        Remember this decision on this computer
       </label>
       <div className="modal-buttons">
         <span className="spacer" />

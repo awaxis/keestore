@@ -2,17 +2,16 @@
  * Database side of the KeePassXC-Browser protocol: connections ("associations"),
  * login lookup by URL, per-site access decisions and saving logins.
  *
- * Everything is stored where KeePassXC stores it, so a database works with both
- * apps: connection keys in the database custom data (KPXC_BROWSER_<name>), access
- * decisions in the entry custom data ("KeePassXC-Browser Settings"), and new logins
- * in the "KeePassXC-Browser Passwords" group.
+ * Connections and logins are stored where KeePassXC stores them, so a database works with
+ * both apps: connection keys in the database custom data (KPXC_BROWSER_<name>), and new
+ * logins in the "KeePassXC-Browser Passwords" group. Access decisions: see browserAccess.ts.
  */
 import * as kdbxweb from 'kdbxweb'
 import { addEntry, fieldText, findEntry, isExpired, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
+import { decisionFor, type Decisions } from './browserAccess'
 
 const KEY_PREFIX = 'KPXC_BROWSER_'
 const CREATED_PREFIX = '_CREATED_'
-const ENTRY_SETTINGS = 'KeePassXC-Browser Settings'
 const HIDE_ENTRY = 'BrowserHideEntry'
 const SKIP_AUTO_SUBMIT = 'BrowserSkipAutoSubmit'
 export const BROWSER_GROUP_NAME = 'KeePassXC-Browser Passwords'
@@ -122,41 +121,6 @@ export function urlMatchScore(entryUrl: string, siteUrl: string): number {
   return 0
 }
 
-// ---------------------------------------------------------------- access decisions
-
-interface EntryAccess {
-  Allow: string[]
-  Deny: string[]
-  Realm: string
-}
-
-function readAccess(e: Entry): EntryAccess | null {
-  const raw = e.customData?.get(ENTRY_SETTINGS)?.value
-  if (!raw) return null
-  try {
-    const o = JSON.parse(raw)
-    return {
-      Allow: Array.isArray(o.Allow) ? o.Allow.map(String) : [],
-      Deny: Array.isArray(o.Deny) ? o.Deny.map(String) : [],
-      Realm: typeof o.Realm === 'string' ? o.Realm : ''
-    }
-  } catch {
-    return null
-  }
-}
-
-/** Remembers that the user allowed or denied this entry for these hosts. */
-export function rememberAccess(e: Entry, hosts: string[], allow: boolean): void {
-  const access = readAccess(e) ?? { Allow: [], Deny: [], Realm: '' }
-  for (const host of hosts.filter(Boolean)) {
-    access.Allow = access.Allow.filter((h) => h !== host)
-    access.Deny = access.Deny.filter((h) => h !== host)
-    ;(allow ? access.Allow : access.Deny).push(host)
-  }
-  e.customData ??= new Map()
-  e.customData.set(ENTRY_SETTINGS, { value: JSON.stringify(access), lastModified: new Date() })
-}
-
 const hostOf = (url: string): string => parseUrl(url)?.url.hostname ?? ''
 
 // ---------------------------------------------------------------- finding logins
@@ -170,7 +134,8 @@ export interface LoginMatches {
   formHost: string
 }
 
-export function findLogins(db: Kdbx, siteUrl: string, formUrl: string): LoginMatches {
+/** `decisions` are the ones remembered on this computer. */
+export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, decisions: Decisions = {}): Promise<LoginMatches> {
   const bin = recycleBin(db)
   const siteHost = hostOf(siteUrl)
   const formHost = hostOf(formUrl)
@@ -187,14 +152,11 @@ export function findLogins(db: Kdbx, siteUrl: string, formUrl: string): LoginMat
   for (const { e } of scored) {
     // As in KeePassXC: expired credentials are never sent to the browser.
     if (isExpired(e)) continue
-    const access = readAccess(e)
-    if (access) {
-      const isAllowed = (h: string): boolean => access.Allow.includes(h)
-      if (isAllowed(siteHost) && (!formHost || isAllowed(formHost))) {
-        allowed.push(e)
-        continue
-      }
-      if (access.Deny.includes(siteHost) || (formHost && access.Deny.includes(formHost))) continue
+    const answers = await Promise.all([siteHost, formHost].filter(Boolean).map((h) => decisionFor(db, e, h, decisions)))
+    if (answers.includes(false)) continue
+    if (answers.length && answers.every((a) => a === true)) {
+      allowed.push(e)
+      continue
     }
     toConfirm.push(e)
   }

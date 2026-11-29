@@ -5,8 +5,9 @@
  */
 import type { BrowserReply, BrowserRequest } from '@shared/api'
 import * as B from './kdbx/browser'
+import { decisionId, type Decisions } from './kdbx/browserAccess'
 import * as K from './kdbx/database'
-import { askBrowser, browserChanged, fileName, lockDocNow, openDocs } from './store'
+import { askBrowser, browserChanged, fileName, lockDocNow, openDocs, rememberDecisions, useStore } from './store'
 
 // Error codes of the KeePassXC-Browser protocol.
 const DATABASE_NOT_OPENED = 1
@@ -74,7 +75,9 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
       const url = str(m.url)
       if (!url) return fail(NO_URL_PROVIDED)
       if (!connected.length) return fail(ASSOCIATION_FAILED)
-      const found = connected.map((d) => ({ doc: d, ...B.findLogins(d.db, url, str(m.submitUrl)) }))
+      const decisions = useStore.getState().settings.browserDecisions ?? {}
+      const found = await Promise.all(connected.map(async (d) => ({ doc: d, ...(await B.findLogins(d.db, url, str(m.submitUrl), decisions)) })))
+      if (!found.every((f) => stillOpen(f.doc))) return fail(DATABASE_NOT_OPENED)
       const entries: K.Entry[] = found.flatMap((f) => f.allowed)
       const toConfirm = found.flatMap((f) => f.toConfirm.map((e) => ({ e, doc: f.doc })))
       const { siteHost, formHost } = found[0]
@@ -92,22 +95,24 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
         }))
         if (answer) {
           const hosts = [siteHost, formHost].filter(Boolean)
-          const changed = new Set<string>()
+          // Remembered on this computer: the database isn't changed.
+          const decided: Decisions = {}
           for (const { e, doc } of toConfirm) {
             if (!stillOpen(doc)) continue
             const key = `${doc.id}:${e.uuid.id}`
             const allow = answer.allow.includes(key)
             if (allow) entries.push(e)
             if (answer.remember && (allow || answer.deny.includes(key))) {
-              B.rememberAccess(e, hosts, allow)
-              changed.add(doc.id)
+              for (const host of hosts) decided[await decisionId(doc.db, e, host)] = allow
             }
           }
-          changed.forEach((id) => browserChanged(id))
+          if (answer.remember) await rememberDecisions(decided)
         }
         if (!entries.length) return fail(ACCESS_TO_ALL_ENTRIES_DENIED)
       }
       if (!entries.length) return fail(NO_LOGINS_FOUND)
+      // Locked while we waited for the answer: its logins must not leave.
+      if (!found.every((f) => stillOpen(f.doc))) return fail(DATABASE_NOT_OPENED)
       return { params: { hash, count: entries.length, entries: entries.map(B.loginJson), id: str(m.id) } }
     }
 

@@ -1,6 +1,7 @@
 import * as kdbxweb from 'kdbxweb'
 import { argon2d, argon2id } from 'hash-wasm'
 import type { GeneratorPreset } from '../../../shared/api'
+import { collectAccess, combineAccess } from './browserAccess'
 
 export type Kdbx = kdbxweb.Kdbx
 export type Group = kdbxweb.KdbxGroup
@@ -622,7 +623,10 @@ export async function mergeFromDisk(db: Kdbx, data: ArrayBuffer): Promise<void> 
     }
     throw err
   }
+  const local = collectAccess(db)
+  const onDisk = collectAccess(remote)
   db.merge(remote)
+  combineAccess(db, local, onDisk)
 }
 
 /** Call after a successful save: local edits are now part of the file. */

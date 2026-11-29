@@ -12,14 +12,15 @@ import {
   groupTree,
   isConnected,
   loginJson,
-  rememberAccess,
   removeConnection,
   updateLogin,
   urlMatchScore,
   uuidFromHex,
   uuidHex
 } from '../src/renderer/src/kdbx/browser'
-import { addEntry, createDatabase, fieldText, openDatabase, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
+import { addEntry, createDatabase, fieldText, mergeFromDisk, openDatabase, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
+import { sanitizeDecisions } from '../src/shared/api'
+import { decisionId } from '../src/renderer/src/kdbx/browserAccess'
 
 const fastKdf = { memoryMiB: 1, iterations: 2, parallelism: 1 }
 
@@ -30,6 +31,11 @@ function login(db: kdbxweb.Kdbx, title: string, url: string, user = 'u'): kdbxwe
   e.fields.set('UserName', user)
   e.fields.set('Password', kdbxweb.ProtectedValue.fromString('pw'))
   return e
+}
+
+/** A decision as KeePassXC stores it in the entry. */
+function setAccess(e: kdbxweb.KdbxEntry, Allow: string[], Deny: string[]): void {
+  e.customData = new Map([['KeePassXC-Browser Settings', { value: JSON.stringify({ Allow, Deny, Realm: '' }) }]])
 }
 
 describe('URL matching', () => {
@@ -47,7 +53,7 @@ describe('URL matching', () => {
 })
 
 describe('browser logins', () => {
-  it('asks first, then remembers allow and deny decisions per host', () => {
+  it('asks first, then follows the decisions remembered on this computer, per host', async () => {
     const db = createDatabase('T', 'pw', null, fastKdf)
     const gh = login(db, 'GitHub', 'https://github.com')
     const ghWork = login(db, 'GitHub work', 'github.com', 'work')
@@ -58,13 +64,14 @@ describe('browser logins', () => {
     const binned = login(db, 'Deleted', 'github.com')
     removeItem(db, binned)
 
-    let m = findLogins(db, 'https://github.com/login', '')
+    let m = await findLogins(db, 'https://github.com/login', '')
     expect(m.allowed).toEqual([])
     expect(m.toConfirm.map((e) => fieldText(e, 'Title'))).toEqual(['GitHub', 'GitHub work'])
 
-    rememberAccess(gh, [m.siteHost], true)
-    rememberAccess(ghWork, [m.siteHost], false)
-    m = findLogins(db, 'https://github.com/login', '')
+    const before = gh.customData
+    const decisions = { [await decisionId(db, gh, m.siteHost)]: true, [await decisionId(db, ghWork, m.siteHost)]: false }
+    m = await findLogins(db, 'https://github.com/login', '', decisions)
+    expect(gh.customData).toBe(before) // nothing written to the database
     expect(m.allowed).toEqual([gh])
     expect(m.toConfirm).toEqual([])
 
@@ -74,13 +81,16 @@ describe('browser logins', () => {
     expect(findEntryByHex(db, json.uuid as string)).toBe(gh)
   })
 
-  it('stores access decisions where KeePassXC reads them', async () => {
+  it('honours decisions stored in the database, unless this computer decided otherwise', async () => {
     const db = createDatabase('T', 'pw', null, fastKdf)
     const e = login(db, 'GitHub', 'github.com')
-    rememberAccess(e, ['github.com'], true)
-    const re = await openDatabase(await saveDatabase(db), 'pw')
-    const value = re.getDefaultGroup().entries[0].customData?.get('KeePassXC-Browser Settings')?.value
-    expect(JSON.parse(value!)).toEqual({ Allow: ['github.com'], Deny: [], Realm: '' })
+    setAccess(e, ['github.com'], [])
+    const url = 'https://github.com/login'
+    expect((await findLogins(db, url, url)).allowed).toEqual([e])
+    const denied = await findLogins(db, url, url, { [await decisionId(db, e, 'github.com')]: false })
+    expect([denied.allowed, denied.toConfirm]).toEqual([[], []])
+    // The form sends the login to another site, which nobody allowed yet: ask.
+    expect((await findLogins(db, url, 'https://evil.test/')).toConfirm).toEqual([e])
   })
 
   it('adds new logins to the KeePassXC-Browser group and updates existing ones with history', () => {
@@ -126,4 +136,49 @@ describe('browser connections', () => {
       .join('')
     expect(await databaseHash(db)).toBe(expected)
   })
+})
+
+describe('merging access decisions stored in the database', () => {
+  const entry = (db: kdbxweb.Kdbx): kdbxweb.KdbxEntry => db.getDefaultGroup().entries[0]
+  const access = (db: kdbxweb.Kdbx): { Allow: string[]; Deny: string[] } => JSON.parse(entry(db).customData!.get('KeePassXC-Browser Settings')!.value!)
+  async function twoCopies(): Promise<[kdbxweb.Kdbx, kdbxweb.Kdbx]> {
+    const db = createDatabase('T', 'pw', null, fastKdf)
+    login(db, 'GitHub', 'github.com')
+    const file = await saveDatabase(db)
+    return [await openDatabase(file, 'pw'), await openDatabase(file, 'pw')]
+  }
+
+  it('combines both sides when the entry has the same date', async () => {
+    const [here, there] = await twoCopies()
+    setAccess(entry(here), ['a.com', 'x.com'], [])
+    setAccess(entry(there), ['b.com'], ['x.com'])
+    await mergeFromDisk(here, await saveDatabase(there))
+    expect(access(here).Allow.sort()).toEqual(['a.com', 'b.com'])
+    expect(access(here).Deny).toEqual(['x.com']) // no way to tell which is newer: deny
+  })
+
+  it('keeps a decision made on one side only', async () => {
+    const [here, there] = await twoCopies()
+    setAccess(entry(there), ['b.com'], [])
+    await mergeFromDisk(here, await saveDatabase(there))
+    expect(access(here).Allow).toEqual(['b.com'])
+  })
+
+  it('keeps a newer password, and the most recent decision', async () => {
+    const [here, there] = await twoCopies()
+    setAccess(entry(here), ['a.com'], ['x.com'])
+    setAccess(entry(there), ['x.com'], [])
+    entry(there).fields.set('Password', kdbxweb.ProtectedValue.fromString('new'))
+    entry(there).times.lastModTime = new Date(Date.now() + 5000)
+    await mergeFromDisk(here, await saveDatabase(there))
+    expect(fieldText(entry(here), 'Password')).toBe('new')
+    expect(access(here).Allow.sort()).toEqual(['a.com', 'x.com'])
+    expect(access(here).Deny).toEqual([])
+  })
+})
+
+it('keeps only valid decisions from the settings file', () => {
+  const id = 'a'.repeat(64)
+  expect(sanitizeDecisions({ [id]: true, short: true, ['b'.repeat(64)]: 'yes' })).toEqual({ [id]: true })
+  expect(sanitizeDecisions(null)).toEqual({})
 })
