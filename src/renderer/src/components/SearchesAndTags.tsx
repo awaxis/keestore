@@ -1,0 +1,184 @@
+import { useState, type ReactNode } from 'react'
+import type { ContextMenuItem } from '@shared/api'
+import * as Q from '../kdbx/search'
+import { clearRecentSearches, recentSearches, removeRecentSearch, runSearch, togglePinnedSearch, useStore } from '../store'
+import { Glyph, type GlyphName } from './Icons'
+
+const RECENT_SHOWN = 10
+const COLLAPSE_KEY = 'keestore.sidebarSections'
+
+type Part = 'section' | 'searches' | 'tags'
+
+function loadCollapsed(): Record<Part, boolean> {
+  try {
+    return { section: false, searches: false, tags: false, ...JSON.parse(localStorage.getItem(COLLAPSE_KEY) ?? '{}') }
+  } catch {
+    return { section: false, searches: false, tags: false }
+  }
+}
+
+function Disclosure({ open }: { open: boolean }): ReactNode {
+  return (
+    <span className={`disclosure${open ? ' open' : ''}`}>
+      <Glyph name="chevron" size={11} />
+    </span>
+  )
+}
+
+function Row(props: {
+  icon: GlyphName
+  iconClass?: string
+  label: string
+  title?: string
+  badge?: number
+  active: boolean
+  onClick: () => void
+  onContextMenu: () => void
+  action?: { icon: GlyphName; title: string; run: () => void; className?: string }
+}): ReactNode {
+  return (
+    <div
+      className={`tree-row search-row${props.active ? ' selected' : ''}`}
+      title={props.title ?? props.label}
+      onClick={props.onClick}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        props.onContextMenu()
+      }}
+    >
+      <span className={`search-row-icon ${props.iconClass ?? ''}`}>
+        <Glyph name={props.icon} size={13} />
+      </span>
+      <span className="tree-label">{props.label}</span>
+      {props.badge !== undefined && <span className="badge">{props.badge}</span>}
+      {props.action && (
+        <button
+          className={`row-action ${props.action.className ?? ''}`}
+          title={props.action.title}
+          aria-label={props.action.title}
+          onClick={(e) => {
+            e.stopPropagation()
+            props.action!.run()
+          }}
+        >
+          <Glyph name={props.action.icon} size={12} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+async function menu(items: ContextMenuItem[], actions: Record<string, () => void>): Promise<void> {
+  const choice = await window.keestore.showContextMenu(items)
+  if (choice) actions[choice]?.()
+}
+
+/**
+ * The top of the sidebar: pinned searches (stored in the database), the last ten other
+ * searches (kept on this computer), and every tag. Clicking one runs that search.
+ */
+export function SearchesAndTags(): ReactNode {
+  const { db, search } = useStore()
+  useStore((s) => s.rev)
+  useStore((s) => s.settings.recentSearches)
+  const [collapsed, setCollapsedState] = useState(loadCollapsed)
+  if (!db) return null
+
+  const toggle = (part: Part): void => {
+    const next = { ...collapsed, [part]: !collapsed[part] }
+    setCollapsedState(next)
+    try {
+      localStorage.setItem(COLLAPSE_KEY, JSON.stringify(next))
+    } catch {
+      /* layout preference only */
+    }
+  }
+
+  const current = search.trim()
+  const pinned = Q.pinnedSearches(db)
+  const pinnedQueries = new Set(pinned.map((p) => p.query))
+  const recent = recentSearches()
+    .filter((q) => !pinnedQueries.has(q))
+    .slice(0, RECENT_SHOWN)
+  const tags = Q.allTags(db)
+
+  return (
+    <div className="sidebar-section">
+      <button className="sidebar-section-header" onClick={() => toggle('section')} aria-expanded={!collapsed.section}>
+        <Disclosure open={!collapsed.section} />
+        Searches &amp; Tags
+      </button>
+      {!collapsed.section && (
+        <>
+          <button className="sidebar-subheader" onClick={() => toggle('searches')} aria-expanded={!collapsed.searches}>
+            <Disclosure open={!collapsed.searches} />
+            Searches
+          </button>
+          {!collapsed.searches && (
+            <div className="search-rows">
+              {pinned.length === 0 && recent.length === 0 && <div className="sidebar-empty">Searches you run appear here</div>}
+              {pinned.map((p) => (
+                <Row
+                  key={`pin:${p.query}`}
+                  icon="pin"
+                  iconClass="pinned"
+                  label={p.query}
+                  active={current === p.query}
+                  onClick={() => runSearch(p.query, p.options)}
+                  onContextMenu={() => void menu([{ id: 'unpin', label: 'Unpin Search' }], { unpin: () => togglePinnedSearch(p.query) })}
+                  action={{ icon: 'pin', title: 'Unpin', className: 'pinned', run: () => togglePinnedSearch(p.query) }}
+                />
+              ))}
+              {recent.map((q) => (
+                <Row
+                  key={`recent:${q}`}
+                  icon="recent"
+                  label={q}
+                  active={current === q}
+                  onClick={() => runSearch(q)}
+                  onContextMenu={() =>
+                    void menu(
+                      [
+                        { id: 'pin', label: 'Pin Search' },
+                        { id: 'remove', label: 'Remove from Recent Searches' },
+                        { type: 'separator' },
+                        { id: 'clear', label: 'Clear Recent Searches' }
+                      ],
+                      { pin: () => togglePinnedSearch(q), remove: () => removeRecentSearch(q), clear: clearRecentSearches }
+                    )
+                  }
+                  action={{ icon: 'pin', title: 'Pin with the current search options', run: () => togglePinnedSearch(q) }}
+                />
+              ))}
+            </div>
+          )}
+          <button className="sidebar-subheader" onClick={() => toggle('tags')} aria-expanded={!collapsed.tags}>
+            <Disclosure open={!collapsed.tags} />
+            Tags
+          </button>
+          {!collapsed.tags && (
+            <div className="search-rows">
+              {tags.length === 0 && <div className="sidebar-empty">No tags</div>}
+              {tags.map(({ tag, count }) => {
+                const query = Q.tagQuery(tag)
+                return (
+                  <Row
+                    key={tag}
+                    icon="tag"
+                    label={tag}
+                    badge={count}
+                    active={current === query}
+                    onClick={() => runSearch(query)}
+                    onContextMenu={() =>
+                      void menu([{ id: 'pin', label: pinnedQueries.has(query) ? 'Unpin Search' : 'Pin Search' }], { pin: () => togglePinnedSearch(query) })
+                    }
+                  />
+                )
+              })}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

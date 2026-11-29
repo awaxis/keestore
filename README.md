@@ -15,8 +15,14 @@ Preserve your existing databases and workflow, but with a better experience.
 ## Features (0.2)
 
 - Open, create, lock and save KDBX databases with a password, a key file, or both
+- Several databases open at once, each in its own tab. Each tab keeps its own selection and search, and you can copy entries and groups from one database to another
+- Works with databases in a synced folder (iCloud Drive, Dropbox, OneDrive, Google Drive, Nextcloud…): when another computer changes the file, KeeStore merges those changes in, and keeps any edits you haven't saved yet. Saving merges first too, so nobody's changes are lost
 - New databases use KDBX 4 with Argon2id (64 MiB, 4 iterations)
-- Group tree with entry counts, drag-and-drop moves and a recycle bin
+- Group tree with entry counts, drag-and-drop moves and a recycle bin. Right-click the recycle bin to empty it
+- Export a group, with its subgroups, to a new database protected by its own master key
+- Search field above the entry list, with options: which fields to search (title, username, website, notes, custom fields, tags), case-sensitive, regular expressions, passwords and protected fields, history, and the selected group only. Field prefixes such as `tag:work` or `user:alice` search one field (see below)
+- **Searches & Tags** at the top of the sidebar: pinned searches (saved in the database), your last ten searches (kept on this computer only), and every tag. Click one to run it
+- Remembers the key file of each database if you want it to (off by default; choose per database on the unlock screen, and clear them all in Settings). Only the file's location is stored, never its contents
 - Sortable entry list with resizable columns. Right-click the header to show or hide columns, or to fit them to the window instead of scrolling sideways. Double-click a username, password or URL cell to copy it
 - Copy, paste and duplicate entries and whole groups
 - Right-click menus in the group tree, the entry list and the toolbar
@@ -24,6 +30,7 @@ Preserve your existing databases and workflow, but with a better experience.
 - Resizable sidebar and inspector
 - Inspector tabs: General, Files (attachments), Custom fields, History
 - Entry history: view any earlier version of an entry, restore it (the current version is kept in the history), or delete it
+- Settings in three tabs: General, Security, Browser
 - Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin and history limits
 - Browser integration with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) extension (see below)
 - Password generator with a strength meter
@@ -50,6 +57,28 @@ Preserve your existing databases and workflow, but with a better experience.
 | Toggle inspector | ⌘I | Ctrl+I |
 | Password generator | ⌘G | Ctrl+G |
 | Database settings | ⇧⌘, | Ctrl+Shift+, |
+| Next / previous database tab | ⌃Tab / ⌃⇧Tab | Ctrl+Tab / Ctrl+Shift+Tab |
+
+## Searching
+
+Type words to find entries containing all of them. Click the magnifier for the search options; click the pin at the right of the field to save the search in the database.
+
+| Query | Finds |
+|---|---|
+| `git alice` | entries containing both words in any checked field |
+| `"my bank"` | the exact phrase |
+| `tag:work` | entries tagged exactly "work" (`tag:"two words"` for tags with spaces) |
+| `title:bank` `user:alice` `url:github` `notes:pin` | the word in that field only |
+| `"API key":abc` | a custom field, by its name |
+| `pass:abc` | the password (only with "Passwords and protected fields" checked) |
+
+A prefix searches its field even when that field is unchecked in the options. Anything else before a colon, such as `https://`, is plain text. A search counts as recent when you press Enter or open one of its results.
+
+## Databases in a synced folder
+
+KeeStore checks every open database file for changes made by another app or computer, every couple of seconds. When the file changes, KeeStore merges it into what you have open, entry by entry, the way KeePass does: the most recently modified version of each entry wins, earlier versions stay in its history, and deletions are applied. Your unsaved edits stay unsaved, and nothing is written back until you save. When you save, KeeStore reads the file once more and merges any changes it hasn't seen yet before writing.
+
+If the file on disk now has a different master key, KeeStore can't merge it. It tells you once, and Save refuses to overwrite that file: use **Save As** to keep your changes in another file.
 
 ## Browser integration
 
@@ -58,6 +87,8 @@ KeeStore works with the official KeePassXC-Browser extension for Chrome, Chromiu
 1. In KeeStore, open Settings, turn on **Browser integration** and check your browsers.
 2. Install KeePassXC-Browser in the browser, open a database in KeeStore, and click **Connect** in the extension. Give the connection a name when KeeStore asks.
 3. The first time a site asks for a login, KeeStore asks you which entries it may use. Check **Remember this decision** to skip that question next time.
+
+With several databases open, the extension finds logins in every unlocked database it is connected to, and saves new logins in the database of the active tab. Connecting, groups and locking apply to the active tab.
 
 What the extension can do once connected: fill logins, save new logins (into the "KeePassXC-Browser Passwords" group, or a group you pick), update a password (KeeStore asks first and keeps the old one in the entry history), generate passwords, and lock the database. TOTP codes and passkeys are not supported yet.
 
@@ -95,13 +126,13 @@ tests/          Vitest tests
 - The window runs sandboxed with context isolation, no Node.js access, a strict Content Security Policy and no remote content. It cannot navigate away or open new windows.
 - Decryption happens in the window, using [kdbxweb](https://github.com/keeweb/kdbxweb) with Argon2 from [hash-wasm](https://github.com/Daninet/hash-wasm). The main process only reads and writes files. It refuses any path the user did not choose in a dialog, open from the OS, or have in the recent-files list.
 - Saves are atomic: KeeStore writes a temporary file, then renames it over the database.
+- Settings (`settings.json` in the app's data folder) hold no secrets, but they do list recent files, remembered key file locations and recent searches, in plain text. Clear them in Settings and from the sidebar's right-click menu.
 - Passwords are stored in memory as kdbxweb `ProtectedValue`s. JavaScript strings cannot be wiped from memory, so unlocked secrets can stay in the process until garbage collection. Lock the database when you step away.
 
 ## Roadmap
 
 - Autotype (global hotkey, window matching). Under Wayland, Linux restricts typing into other apps, so support there will be limited.
 - TOTP codes
-- Merging changes when the file changed on disk
 - TOTP codes and passkeys in the browser integration
 - Signed and notarized releases, and auto-update
 

@@ -50,22 +50,65 @@ export function WelcomeView(): ReactNode {
   )
 }
 
+/** A key file picked in the dialog (with its bytes), or the one remembered for this database (read on unlock). */
+type KeyFileChoice = { name: string; path: string; data?: ArrayBuffer }
+
+const baseName = (p: string): string => p.split(/[\\/]/).pop() ?? p
+
 export function UnlockView(): ReactNode {
   const { filePath, busy } = useStore()
+  const rememberByDefault = useStore((s) => s.settings.rememberKeyFiles)
   const [password, setPassword] = useState('')
-  const [keyFile, setKeyFile] = useState<{ name: string; data: ArrayBuffer } | null>(null)
+  const [keyFile, setKeyFile] = useState<KeyFileChoice | null>(null)
+  /** A remembered key file that is no longer where it was. */
+  const [missing, setMissing] = useState<string | null>(null)
+  const [remember, setRemember] = useState(rememberByDefault)
   const [error, setError] = useState<string | null>(null)
   const [reveal, setReveal] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => inputRef.current?.focus(), [filePath])
 
+  useEffect(() => {
+    setKeyFile(null)
+    setMissing(null)
+    setRemember(rememberByDefault)
+    if (!filePath) return
+    let current = true
+    window.keestore
+      .keyFileStatus(filePath)
+      .then((status) => {
+        if (!current || !status) return
+        if (status.exists) {
+          setKeyFile({ name: baseName(status.path), path: status.path })
+          setRemember(true)
+        } else setMissing(status.path)
+      })
+      .catch(() => undefined)
+    return () => {
+      current = false
+    }
+    // The default only matters when the screen opens.
+  }, [filePath])
+
+  const chooseKeyFile = (): void =>
+    void window.keestore.openKeyFileDialog().then((f) => {
+      if (!f) return
+      setKeyFile(f)
+      setMissing(null)
+    })
+
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
     setError(null)
+    if (!filePath) return
     try {
-      await unlock(password, keyFile?.data ?? null)
+      const data = keyFile ? (keyFile.data ?? (await window.keestore.readRememberedKeyFile(filePath)).data) : null
+      await unlock(password, data)
       setPassword('')
+      // Remember this key file, or forget the remembered one (unchecked, or no key file used).
+      const settings = await window.keestore.rememberKeyFile(filePath, keyFile && remember ? keyFile.path : null)
+      useStore.setState({ settings })
     } catch (err) {
       setError(errorMessage(err))
       inputRef.current?.select()
@@ -99,17 +142,32 @@ export function UnlockView(): ReactNode {
         <div className="keyfile-row">
           {keyFile ? (
             <>
-              <span>Key file: {keyFile.name}</span>
+              <span title={keyFile.path}>Key file: {keyFile.name}</span>
               <button type="button" className="link-button" onClick={() => setKeyFile(null)}>
                 Remove
               </button>
             </>
+          ) : missing ? (
+            <>
+              <span className="keyfile-missing" title={missing}>
+                <Glyph name="warning" size={13} /> Key file not found: {baseName(missing)}
+              </span>
+              <button type="button" className="link-button" onClick={chooseKeyFile}>
+                Choose…
+              </button>
+            </>
           ) : (
-            <button type="button" className="link-button" onClick={() => void window.keestore.openKeyFileDialog().then((f) => f && setKeyFile(f))}>
+            <button type="button" className="link-button" onClick={chooseKeyFile}>
               Use a key file…
             </button>
           )}
         </div>
+        {keyFile && (
+          <label className="checkbox small keyfile-remember">
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            Remember this key file for this database
+          </label>
+        )}
         {error && <div className="error">{error}</div>}
         <div className="start-buttons">
           <button type="button" className="button large" onClick={closeDatabase} disabled={!!busy}>

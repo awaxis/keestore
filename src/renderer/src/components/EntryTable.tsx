@@ -4,7 +4,8 @@ import { copyField, entryContextMenu, selectEntry, setFocus, useStore } from '..
 import type { ContextMenuItem } from '@shared/api'
 import { DRAG_TYPE } from './GroupTree'
 import { ItemIcon } from './Icons'
-import { SearchField } from './Toolbar'
+import { SearchBox } from './SearchBox'
+import * as Q from '../kdbx/search'
 
 type ColumnId = 'title' | 'username' | 'password' | 'url' | 'group' | 'modified'
 
@@ -71,7 +72,8 @@ function sortValue(e: K.Entry, col: ColumnId): string | number {
 }
 
 export function EntryTable(): ReactNode {
-  const { db, rev, selectedGroupId, selectedEntryId, search, focus, searchBarOpen, settings } = useStore()
+  const { db, rev, selectedGroupId, selectedEntryId, search, searchOptions, focus } = useStore()
+  const searching = !!search.trim()
   const [sort, setSort] = useState<{ col: ColumnId; asc: boolean }>({ col: 'title', asc: true })
   const [layout, setLayoutState] = useState(loadLayout)
   const setLayout = (next: ColumnLayout): void => {
@@ -83,7 +85,7 @@ export function EntryTable(): ReactNode {
 
   const entries = useMemo(() => {
     if (!db) return []
-    const list = search ? K.searchEntries(db, search) : (K.findGroup(db, selectedGroupId)?.entries ?? [])
+    const list = searching ? Q.searchEntries(db, search, searchOptions, K.findGroup(db, selectedGroupId)) : (K.findGroup(db, selectedGroupId)?.entries ?? [])
     const dir = sort.asc ? 1 : -1
     return [...list].sort((a, b) => {
       const x = sortValue(a, sort.col)
@@ -91,10 +93,10 @@ export function EntryTable(): ReactNode {
       return x < y ? -dir : x > y ? dir : 0
     })
     // `rev` changes whenever the database is mutated in place.
-  }, [db, rev, selectedGroupId, search, sort])
+  }, [db, rev, selectedGroupId, search, searchOptions, sort])
 
   // The Group column only makes sense in search results, which span several groups.
-  const visible = columns.filter((c) => !hidden.includes(c.id) && (c.id !== 'group' || !!search))
+  const visible = columns.filter((c) => !hidden.includes(c.id) && (c.id !== 'group' || searching))
   const widthOf = (c: Column): number => widths[c.id] ?? c.width
   // Fixed: every column keeps its width and the list scrolls sideways; a filler pads the rows.
   // Fit: columns share the list's width in proportion to their widths, down to a minimum.
@@ -170,15 +172,9 @@ export function EntryTable(): ReactNode {
     }
   }
 
-  const showSearchBar = settings.toolbarStyle === 'hidden' && (searchBarOpen || !!search)
-
   return (
     <div className={`entry-table${focus === 'entry' ? ' has-focus' : ''}`}>
-      {showSearchBar && (
-        <div className="list-search">
-          <SearchField autoFocus />
-        </div>
-      )}
+      <SearchBox />
       <div
         className="table-body"
         ref={bodyRef}
@@ -241,11 +237,11 @@ export function EntryTable(): ReactNode {
             </div>
           )
         })}
-        {entries.length === 0 && <div className="table-empty">{search ? 'No matching entries' : 'No entries in this group'}</div>}
+        {entries.length === 0 && <div className="table-empty">{searching ? 'No matching entries' : 'No entries in this group'}</div>}
       </div>
       <div className="table-footer">
         {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
-        {search && ` matching “${search}”`}
+        {searching && ` matching “${search}”`}
       </div>
     </div>
   )

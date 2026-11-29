@@ -2,6 +2,7 @@ import { useMemo, useRef, type DragEvent, type KeyboardEvent, type ReactNode } f
 import * as K from '../kdbx/database'
 import { groupContextMenu, moveItem, selectGroup, setFocus, toggleExpanded, useStore } from '../store'
 import { Glyph, ItemIcon } from './Icons'
+import { SearchesAndTags } from './SearchesAndTags'
 
 interface Row {
   group: K.Group
@@ -27,13 +28,14 @@ function flatten(root: K.Group, expanded: Set<string>, bin: K.Group | undefined)
 }
 
 export function GroupTree(): ReactNode {
-  const { db, rev, expanded, selectedGroupId, focus, search } = useStore()
+  const { db, rev, expanded, selectedGroupId, focus, search, searchOptions } = useStore()
   const listRef = useRef<HTMLDivElement>(null)
   const rows = useMemo(() => (db ? flatten(db.getDefaultGroup(), expanded, K.recycleBin(db)) : []), [db, rev, expanded])
   if (!db) return null
   const bin = K.recycleBin(db)
   const selectedIndex = rows.findIndex((r) => r.group.uuid.id === selectedGroupId)
-  const highlightSelection = !search
+  // Search results span the whole database, unless they are limited to the selected group.
+  const highlightSelection = !search.trim() || searchOptions.groupOnly
 
   const onKeyDown = (e: KeyboardEvent): void => {
     const row = rows[selectedIndex]
@@ -73,50 +75,53 @@ export function GroupTree(): ReactNode {
 
   return (
     <div className={`sidebar${focus === 'group' ? ' has-focus' : ''}`}>
-      <div className="sidebar-header">{db.meta.name || 'Database'}</div>
-      <div className="tree" role="tree" tabIndex={0} ref={listRef} onKeyDown={onKeyDown} onFocus={() => setFocus('group')}>
-        {rows.map(({ group, depth, hasChildren, open }) => {
-          const id = group.uuid.id
-          const selected = highlightSelection && id === selectedGroupId
-          const isRoot = depth === 0
-          const expired = K.isExpired(group)
-          return (
-            <div
-              key={id}
-              role="treeitem"
-              aria-selected={selected}
-              aria-expanded={hasChildren ? open : undefined}
-              className={`tree-row${selected ? ' selected' : ''}${group === bin ? ' recycle-bin' : ''}${expired ? ' expired' : ''}`}
-              style={{ paddingLeft: 6 + depth * 16 }}
-              draggable={!isRoot && group !== bin}
-              onDragStart={(e) => e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: 'group', id }))}
-              onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()}
-              onDrop={(e) => onDrop(e, group)}
-              onClick={() => {
-                selectGroup(id)
-                listRef.current?.focus()
-              }}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                listRef.current?.focus()
-                groupContextMenu(id)
-              }}
-            >
-              <span
-                className={`disclosure${hasChildren ? '' : ' empty'}${open ? ' open' : ''}`}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  if (hasChildren) toggleExpanded(id)
+      <div className="sidebar-scroll">
+        <SearchesAndTags />
+        <div className="sidebar-header">{db.meta.name || 'Database'}</div>
+        <div className="tree" role="tree" tabIndex={0} ref={listRef} onKeyDown={onKeyDown} onFocus={() => setFocus('group')}>
+          {rows.map(({ group, depth, hasChildren, open }) => {
+            const id = group.uuid.id
+            const selected = highlightSelection && id === selectedGroupId
+            const isRoot = depth === 0
+            const expired = K.isExpired(group)
+            return (
+              <div
+                key={id}
+                role="treeitem"
+                aria-selected={selected}
+                aria-expanded={hasChildren ? open : undefined}
+                className={`tree-row${selected ? ' selected' : ''}${group === bin ? ' recycle-bin' : ''}${expired ? ' expired' : ''}`}
+                style={{ paddingLeft: 6 + depth * 16 }}
+                draggable={!isRoot && group !== bin}
+                onDragStart={(e) => e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: 'group', id }))}
+                onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()}
+                onDrop={(e) => onDrop(e, group)}
+                onClick={() => {
+                  selectGroup(id)
+                  listRef.current?.focus()
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  listRef.current?.focus()
+                  groupContextMenu(id)
                 }}
               >
-                {hasChildren && <Glyph name="chevron" size={11} />}
-              </span>
-              <ItemIcon db={db} n={group === bin ? 43 : (group.icon ?? 48)} custom={group.customIcon?.id} />
-              <span className="tree-label">{group.name || 'Untitled'}</span>
-              {group.entries.length > 0 && <span className="badge">{group.entries.length}</span>}
-            </div>
-          )
-        })}
+                <span
+                  className={`disclosure${hasChildren ? '' : ' empty'}${open ? ' open' : ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (hasChildren) toggleExpanded(id)
+                  }}
+                >
+                  {hasChildren && <Glyph name="chevron" size={11} />}
+                </span>
+                <ItemIcon db={db} n={group === bin ? 43 : (group.icon ?? 48)} custom={group.customIcon?.id} />
+                <span className="tree-label">{group.name || 'Untitled'}</span>
+                {group.entries.length > 0 && <span className="badge">{group.entries.length}</span>}
+              </div>
+            )
+          })}
+        </div>
       </div>
     </div>
   )

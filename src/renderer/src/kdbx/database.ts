@@ -546,6 +546,89 @@ export function removeItem(db: Kdbx, item: Entry | Group): void {
   }
 }
 
+/** Deletes everything in the recycle bin for good. Returns how many items were in it. */
+export function emptyRecycleBin(db: Kdbx): number {
+  const bin = recycleBin(db)
+  if (!bin) return 0
+  const items = [...bin.groups, ...bin.entries]
+  for (const item of items) db.move(item, null)
+  return items.length
+}
+
+/** Copies a group's properties, entries and subgroups from another database into `to`. */
+function copyGroupInto(db: Kdbx, src: Kdbx, from: Group, to: Group): void {
+  to.name = from.name
+  to.notes = from.notes
+  to.icon = from.icon
+  to.tags = [...from.tags]
+  to.expanded = from.expanded
+  if (from.customIcon) {
+    const icon = src.meta.customIcons.get(from.customIcon.id)
+    if (icon) {
+      db.meta.customIcons.set(from.customIcon.id, icon)
+      to.customIcon = from.customIcon
+    }
+  }
+  for (const e of from.entries) importItem(db, src, e, to)
+  for (const g of from.groups) copyGroupInto(db, src, g, db.createGroup(to, g.name ?? ''))
+}
+
+/**
+ * Copies an entry or a group from another database into `parent`, with the attachments
+ * and custom icons it uses, under new identities.
+ */
+export function importItem<T extends Entry | Group>(db: Kdbx, src: Kdbx, item: T, parent: Group): T {
+  if (item instanceof kdbxweb.KdbxEntry) {
+    const e = db.importEntry(item, parent, src)
+    e.customData = item.customData ? new Map(item.customData) : undefined
+    return e as T
+  }
+  const g = db.createGroup(parent, item.name ?? '')
+  copyGroupInto(db, src, item as Group, g)
+  return g as T
+}
+
+/**
+ * A new database holding a copy of a group: its entries (with history and attachments),
+ * its subgroups and the custom icons they use. The group becomes the new root.
+ */
+export function exportGroup(src: Kdbx, group: Group, password: string, keyFile: ArrayBuffer | null, kdf: KdfStrength = defaultKdf): Kdbx {
+  const out = createDatabase(group.name || 'Export', password, keyFile, kdf)
+  copyGroupInto(out, src, group, out.getDefaultGroup())
+  return out
+}
+
+// ---------------------------------------------------------------- changes on disk
+
+/** SHA-256 of a file's bytes, to notice when it changed on disk. */
+export async function fileHash(data: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', data)
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * Merges the version of the database found on disk into the open one: newer changes
+ * win item by item, deletions on either side are kept, and history is combined.
+ */
+export async function mergeFromDisk(db: Kdbx, data: ArrayBuffer): Promise<void> {
+  initCrypto()
+  let remote: Kdbx
+  try {
+    remote = await kdbxweb.Kdbx.load(data, db.credentials)
+  } catch (err) {
+    if (err instanceof kdbxweb.KdbxError && err.code === kdbxweb.Consts.ErrorCodes.InvalidKey) {
+      throw new Error('The file on disk now uses a different master key.')
+    }
+    throw err
+  }
+  db.merge(remote)
+}
+
+/** Call after a successful save: local edits are now part of the file. */
+export function markSaved(db: Kdbx): void {
+  db.removeLocalEditState()
+}
+
 /** Whether deleting this item is permanent (it is already in the recycle bin, or there is none). */
 export function deletesPermanently(db: Kdbx, item: Entry | Group): boolean {
   const bin = recycleBin(db)
@@ -586,23 +669,6 @@ export function findEntry(db: Kdbx, id: string | null): Entry | undefined {
   if (!id) return undefined
   for (const e of db.getDefaultGroup().allEntries()) if (e.uuid.id === id) return e
   return undefined
-}
-
-export function searchEntries(db: Kdbx, query: string): Entry[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  if (!words.length) return []
-  const bin = recycleBin(db)
-  const out: Entry[] = []
-  for (const e of db.getDefaultGroup().allEntries()) {
-    if (isInside(e, bin)) continue
-    const hay = [StdField.Title, StdField.UserName, StdField.URL, StdField.Notes]
-      .map((k) => fieldText(e, k))
-      .concat(e.tags)
-      .join('\n')
-      .toLowerCase()
-    if (words.every((w) => hay.includes(w))) out.push(e)
-  }
-  return out
 }
 
 export function isExpired(item: Entry | Group, now = new Date()): boolean {

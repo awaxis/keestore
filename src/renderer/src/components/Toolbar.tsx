@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import { addEntry, addGroup, closeSearchBar, lock, requestDelete, save, setSearch, toolbarContextMenu, updateSettings, useStore } from '../store'
+import type { ReactNode } from 'react'
+import { addEntry, addGroup, lock, requestDelete, save, toolbarContextMenu, updateSettings, useStore } from '../store'
 import { Glyph, type GlyphName } from './Icons'
 
 function ToolButton(props: { icon: GlyphName; label: string; title: string; onClick: () => void; disabled?: boolean; active?: boolean }): ReactNode {
@@ -20,46 +20,7 @@ function ToolButton(props: { icon: GlyphName; label: string; title: string; onCl
   )
 }
 
-/** Dispatched by Find (⌘F / Ctrl+F) to focus whichever search field is on screen. */
-export const focusSearchEvent = 'keestore:focus-search'
-
 const mod = window.keestore.platform === 'darwin' ? '⌘' : 'Ctrl+'
-
-/** The search field. It lives in the toolbar, or above the entry list when the toolbar is hidden. */
-export function SearchField({ autoFocus }: { autoFocus?: boolean }): ReactNode {
-  const search = useStore((s) => s.search)
-  const toolbarHidden = useStore((s) => s.settings.toolbarStyle === 'hidden')
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    const onFocus = (): void => inputRef.current?.select()
-    window.addEventListener(focusSearchEvent, onFocus)
-    return () => window.removeEventListener(focusSearchEvent, onFocus)
-  }, [])
-
-  return (
-    <label className="search-field" title={`Search (${mod}F)`}>
-      <span className="search-glyph">
-        <Glyph name="search" size={14} />
-      </span>
-      <input
-        ref={inputRef}
-        type="search"
-        placeholder="Search"
-        value={search}
-        spellCheck={false}
-        autoFocus={autoFocus}
-        onChange={(e) => setSearch(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape') return
-          ;(e.target as HTMLInputElement).blur()
-          if (toolbarHidden) closeSearchBar()
-          else setSearch('')
-        }}
-      />
-    </label>
-  )
-}
 
 export function Toolbar(): ReactNode {
   const { focus, selectedEntryId, selectedGroupId, db, dirty, settings, draft } = useStore()
@@ -84,9 +45,6 @@ export function Toolbar(): ReactNode {
         <ToolButton icon="save" label="Save" title={`Save (${mod}S)`} onClick={() => void save()} disabled={!dirty && !draft} />
       </div>
       <div className="toolbar-spacer" />
-      <div className="toolbar-search">
-        <SearchField />
-      </div>
       <div className="toolbar-group">
         <ToolButton icon="lock" label="Lock" title={`Lock (${mod}L)`} onClick={lock} />
         <ToolButton

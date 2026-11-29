@@ -242,6 +242,54 @@ const paths: Record<string, ReactNode> = {
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M5 12h14" />,
   chevron: <path d="M9 6l6 6-6 6" />,
+  close: <path d="M7 7l10 10M17 7 7 17" />,
+  export: (
+    <>
+      <path d="M12 15V4M8 8l4-4 4 4" />
+      <path d="M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6" />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5c2.5 2.4 3.6 5.2 3.6 8.5s-1.1 6.1-3.6 8.5c-2.5-2.4-3.6-5.2-3.6-8.5s1.1-6.1 3.6-8.5z" />
+    </>
+  ),
+  sliders: (
+    <>
+      <path d="M4 6h16M4 12h16M4 18h16" />
+      <circle cx="9" cy="6" r="2" fill="var(--panel)" />
+      <circle cx="15" cy="12" r="2" fill="var(--panel)" />
+      <circle cx="7" cy="18" r="2" fill="var(--panel)" />
+    </>
+  ),
+  warning: (
+    <>
+      <path d="M12 3.5 2.5 20h19z" />
+      <path d="M12 10v4.5" />
+      <circle cx="12" cy="17.3" r="0.6" fill="currentColor" />
+    </>
+  ),
+  pin: <path className="pin-head" d="M8.5 3.5h7M10 3.5v6.5L7 13.5h10L14 10V3.5M12 13.5v7" />,
+  tag: (
+    <>
+      <path d="M3.5 12.3V4.5a1 1 0 0 1 1-1h7.8l8.2 8.2-8.8 8.8z" />
+      <circle cx="8" cy="8" r="1.4" />
+    </>
+  ),
+  recent: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
+  options: (
+    <>
+      <path d="M4 7h9M19 7h1M4 17h3M13 17h7" />
+      <circle cx="16" cy="7" r="2.3" />
+      <circle cx="10" cy="17" r="2.3" />
+    </>
+  ),
   gear: (
     <>
       <circle cx="12" cy="12" r="3" />

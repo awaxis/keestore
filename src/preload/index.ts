@@ -13,6 +13,10 @@ const api: KeeStoreApi = {
   saveDatabaseDialog: (name) => ipcRenderer.invoke('dialog:save-database', name),
   openKeyFileDialog: () => ipcRenderer.invoke('dialog:open-keyfile'),
   saveKeyFileDialog: (data) => ipcRenderer.invoke('dialog:save-keyfile', data),
+  keyFileStatus: (db) => ipcRenderer.invoke('keyfile:status', db),
+  readRememberedKeyFile: (db) => ipcRenderer.invoke('keyfile:read', db),
+  rememberKeyFile: (db, key) => ipcRenderer.invoke('keyfile:remember', db, key),
+  forgetAllKeyFiles: () => ipcRenderer.invoke('keyfile:forget-all'),
   readDatabase: (path) => ipcRenderer.invoke('fs:read-database', path),
   writeDatabase: (path, data) => ipcRenderer.invoke('fs:write-database', path, data),
   saveAttachment: (name, data) => ipcRenderer.invoke('dialog:save-attachment', name, data),
@@ -32,7 +36,9 @@ const api: KeeStoreApi = {
   replyToBrowser: (id, reply) => ipcRenderer.send('browser:reply', id, reply),
   getBrowserHosts: () => ipcRenderer.invoke('browser:hosts'),
   setBrowserHost: (id, enabled) => ipcRenderer.invoke('browser:set-host', id, enabled),
-  focusWindow: () => ipcRenderer.send('window:focus')
+  focusWindow: () => ipcRenderer.send('window:focus'),
+  watchFiles: (paths) => ipcRenderer.send('fs:watch', paths),
+  onFileChanged: (cb) => subscribe<string>('fs:changed', cb)
 }
 
 contextBridge.exposeInMainWorld('keestore', api)

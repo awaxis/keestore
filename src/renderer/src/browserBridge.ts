@@ -6,7 +6,7 @@
 import type { BrowserReply, BrowserRequest } from '@shared/api'
 import * as B from './kdbx/browser'
 import * as K from './kdbx/database'
-import { askBrowser, autoLock, browserChanged, useStore } from './store'
+import { askBrowser, browserChanged, fileName, lockDocNow, openDocs } from './store'
 
 // Error codes of the KeePassXC-Browser protocol.
 const DATABASE_NOT_OPENED = 1
@@ -32,14 +32,23 @@ function keyList(message: Record<string, unknown>): { id: string; key: string }[
     .filter((k) => k.id && k.key)
 }
 
+type Doc = { id: string; db: K.Kdbx }
+
+/** False once the user locked or closed this database while we waited for an answer. */
+const stillOpen = (d: Doc): boolean => openDocs().some((o) => o.id === d.id && o.db === d.db)
+
 async function handle(request: BrowserRequest): Promise<BrowserReply> {
-  const db = useStore.getState().db
-  if (!db) return fail(DATABASE_NOT_OPENED)
+  // Several databases can be open: the active tab answers questions about "the" database
+  // (hash, connecting, groups), and logins are looked up in every unlocked one.
+  const docs = openDocs()
+  const active = docs[0]
+  if (!active) return fail(DATABASE_NOT_OPENED)
   const m = request.message
-  const hash = await B.databaseHash(db)
-  /** False once the user locked or switched databases while we waited for an answer. */
-  const stillOpen = (): boolean => useStore.getState().db === db
-  const ok = (params: Record<string, unknown> = {}): BrowserReply => (stillOpen() ? { params: { hash, ...params } } : fail(DATABASE_NOT_OPENED))
+  const hash = await B.databaseHash(active.db)
+  const ok = (params: Record<string, unknown> = {}, doc: Doc = active): BrowserReply =>
+    stillOpen(doc) ? { params: { hash, ...params } } : fail(DATABASE_NOT_OPENED)
+  const keys = keyList(m)
+  const connected = docs.filter((d) => B.isConnected(d.db, keys))
 
   switch (request.action) {
     case 'get-databasehash':
@@ -47,9 +56,9 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
 
     case 'associate': {
       const name = await askBrowser<string | null>((resolve) => ({ type: 'associate', resolve }))
-      if (!name || !stillOpen()) return fail(ACTION_CANCELLED_OR_DENIED)
-      B.addConnection(db, name, str(m.idKey) || str(m.key))
-      browserChanged()
+      if (!name || !stillOpen(active)) return fail(ACTION_CANCELLED_OR_DENIED)
+      B.addConnection(active.db, name, str(m.idKey) || str(m.key))
+      browserChanged(active.id)
       return ok({ id: name })
     }
 
@@ -57,61 +66,72 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
       const id = str(m.id)
       const key = str(m.key)
       if (!id || !key) return fail(DATABASE_NOT_OPENED)
-      if (B.connectionKey(db, id) !== key) return fail(ASSOCIATION_FAILED)
+      if (B.connectionKey(active.db, id) !== key) return fail(ASSOCIATION_FAILED)
       return ok({ id })
     }
 
     case 'get-logins': {
       const url = str(m.url)
       if (!url) return fail(NO_URL_PROVIDED)
-      if (!B.isConnected(db, keyList(m))) return fail(ASSOCIATION_FAILED)
-      const found = B.findLogins(db, url, str(m.submitUrl))
-      const entries = [...found.allowed]
-      if (found.toConfirm.length) {
+      if (!connected.length) return fail(ASSOCIATION_FAILED)
+      const found = connected.map((d) => ({ doc: d, ...B.findLogins(d.db, url, str(m.submitUrl)) }))
+      const entries: K.Entry[] = found.flatMap((f) => f.allowed)
+      const toConfirm = found.flatMap((f) => f.toConfirm.map((e) => ({ e, doc: f.doc })))
+      const { siteHost, formHost } = found[0]
+      if (toConfirm.length) {
         const answer = await askBrowser<{ allow: string[]; deny: string[]; remember: boolean } | null>((resolve) => ({
           type: 'access',
-          site: found.siteHost || url,
-          entries: found.toConfirm.map((e) => ({
-            id: e.uuid.id,
+          site: siteHost || url,
+          entries: toConfirm.map(({ e, doc }) => ({
+            id: `${doc.id}:${e.uuid.id}`,
             title: K.fieldText(e, K.StdField.Title),
-            username: K.fieldText(e, K.StdField.UserName)
+            username: K.fieldText(e, K.StdField.UserName),
+            database: docs.length > 1 ? fileName(openDocs().find((o) => o.id === doc.id)?.filePath ?? null) : undefined
           })),
           resolve
         }))
-        if (!stillOpen()) return fail(DATABASE_NOT_OPENED)
         if (answer) {
-          const hosts = [found.siteHost, found.formHost].filter(Boolean)
-          const allowed = found.toConfirm.filter((e) => answer.allow.includes(e.uuid.id))
-          const denied = found.toConfirm.filter((e) => answer.deny.includes(e.uuid.id))
-          entries.push(...allowed)
-          if (answer.remember && (allowed.length || denied.length)) {
-            allowed.forEach((e) => B.rememberAccess(e, hosts, true))
-            denied.forEach((e) => B.rememberAccess(e, hosts, false))
-            browserChanged()
+          const hosts = [siteHost, formHost].filter(Boolean)
+          const changed = new Set<string>()
+          for (const { e, doc } of toConfirm) {
+            if (!stillOpen(doc)) continue
+            const key = `${doc.id}:${e.uuid.id}`
+            const allow = answer.allow.includes(key)
+            if (allow) entries.push(e)
+            if (answer.remember && (allow || answer.deny.includes(key))) {
+              B.rememberAccess(e, hosts, allow)
+              changed.add(doc.id)
+            }
           }
+          changed.forEach((id) => browserChanged(id))
         }
         if (!entries.length) return fail(ACCESS_TO_ALL_ENTRIES_DENIED)
       }
       if (!entries.length) return fail(NO_LOGINS_FOUND)
-      return ok({ count: entries.length, entries: entries.map(B.loginJson), id: str(m.id) })
+      return { params: { hash, count: entries.length, entries: entries.map(B.loginJson), id: str(m.id) } }
     }
 
     case 'set-login': {
       const url = str(m.url)
       if (!url) return fail(NO_URL_PROVIDED)
-      if (!B.isConnected(db, [{ id: str(m.id), key: B.connectionKey(db, str(m.id)) ?? '' }])) return fail(ASSOCIATION_FAILED)
+      const id = str(m.id)
+      const allowed = docs.filter((d) => id && B.connectionKey(d.db, id) !== null)
+      if (!allowed.length) return fail(ASSOCIATION_FAILED)
       const login = str(m.login)
       const password = str(m.password)
       if (/\{REF:/i.test(login) || /\{REF:/i.test(password)) return fail(CANNOT_USE_REFERENCES)
       const result = { count: null, entries: null }
       const uuid = str(m.uuid)
       if (!uuid) {
-        B.addLogin(db, { url, login, password, groupUuid: str(m.groupUuid) || undefined })
-        browserChanged()
-        return ok({ ...result, error: 'success' })
+        // New logins go to the active database when it is connected, else the first connected one.
+        const target = allowed.find((d) => d.id === active.id) ?? allowed[0]
+        B.addLogin(target.db, { url, login, password, groupUuid: target === active ? str(m.groupUuid) || undefined : undefined })
+        browserChanged(target.id)
+        return ok({ ...result, error: 'success' }, target)
       }
-      const entry = B.findEntryByHex(db, uuid)
-      if (!entry) return fail(NO_VALID_UUID_PROVIDED)
+      const owner = allowed.map((d) => ({ doc: d, entry: B.findEntryByHex(d.db, uuid) })).find((x) => x.entry)
+      if (!owner?.entry) return fail(NO_VALID_UUID_PROVIDED)
+      const { doc, entry } = owner
       const confirmed = await askBrowser<boolean>((resolve) => ({
         type: 'update-login',
         title: K.fieldText(entry, K.StdField.Title),
@@ -119,40 +139,40 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
         login,
         resolve
       }))
-      if (!stillOpen()) return fail(DATABASE_NOT_OPENED)
-      if (!confirmed) return ok({ ...result, error: 'error' })
+      if (!stillOpen(doc)) return fail(DATABASE_NOT_OPENED)
+      if (!confirmed) return ok({ ...result, error: 'error' }, doc)
       if (B.updateLogin(entry, login, password)) {
-        K.trimHistory(db, entry)
-        browserChanged()
+        K.trimHistory(doc.db, entry)
+        browserChanged(doc.id)
       }
-      return ok({ ...result, error: 'success' })
+      return ok({ ...result, error: 'success' }, doc)
     }
 
     case 'generate-password': {
       const password = await askBrowser<string | null>((resolve) => ({ type: 'generate', resolve }))
       if (!password) return fail(ACTION_CANCELLED_OR_DENIED)
-      return ok({ password })
+      return { params: { hash, password } }
     }
 
     case 'get-database-groups':
-      return ok({ defaultGroup: B.BROWSER_GROUP_NAME, defaultGroupAlwaysAllow: false, groups: { groups: B.groupTree(db) } })
+      return ok({ defaultGroup: B.BROWSER_GROUP_NAME, defaultGroupAlwaysAllow: false, groups: { groups: B.groupTree(active.db) } })
 
     case 'create-new-group': {
       const path = str(m.groupName).trim()
       if (!path) return fail(CANNOT_CREATE_NEW_GROUP)
-      const existing = B.findGroupByPath(db, path)
+      const existing = B.findGroupByPath(active.db, path)
       if (existing) return ok({ name: existing.name ?? '', uuid: B.uuidHex(existing.uuid) })
       const confirmed = await askBrowser<boolean>((resolve) => ({ type: 'create-group', path, resolve }))
-      if (!stillOpen()) return fail(DATABASE_NOT_OPENED)
+      if (!stillOpen(active)) return fail(DATABASE_NOT_OPENED)
       if (!confirmed) return fail(ACTION_CANCELLED_OR_DENIED)
-      const group = B.createGroupPath(db, path)
-      browserChanged()
+      const group = B.createGroupPath(active.db, path)
+      browserChanged(active.id)
       return ok({ name: group.name ?? '', uuid: B.uuidHex(group.uuid) })
     }
 
     case 'lock-database':
       // Saves pending changes first, like the idle lock. Lock after replying.
-      setTimeout(() => void autoLock(), 0)
+      setTimeout(() => void lockDocNow(active.id), 0)
       return ok()
 
     case 'get-totp':

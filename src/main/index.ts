@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, session, shell } from 'electron'
 import type { MenuItemConstructorOptions } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir, unlink } from 'node:fs/promises'
+import { unwatchFile, watchFile, type Stats } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { defaultSettings, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings } from '../shared/api'
 import { isNativeMessagingHost, runNativeMessagingHost } from './browser/host'
@@ -34,6 +35,10 @@ let pendingOpenPath: string | null = null
  * renderer from reading arbitrary files.
  */
 const allowedPaths = new Set<string>()
+/** Key files the user picked in a dialog during this session: only these may be remembered. */
+const chosenKeyFiles = new Set<string>()
+/** Database files watched for changes made elsewhere. */
+const watchedFiles = new Set<string>()
 
 // ---------------------------------------------------------------- settings
 
@@ -43,6 +48,8 @@ async function loadSettings(): Promise<void> {
   try {
     const raw = JSON.parse(await readFile(settingsPath(), 'utf8'))
     settings = { ...defaultSettings, ...raw }
+    if (!settings.keyFiles || typeof settings.keyFiles !== 'object') settings.keyFiles = {}
+    if (!settings.recentSearches || typeof settings.recentSearches !== 'object') settings.recentSearches = {}
   } catch {
     settings = { ...defaultSettings }
   }
@@ -62,6 +69,16 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep
   if (Number.isFinite(patch.clipboardClearSeconds)) out.clipboardClearSeconds = Math.max(0, Math.min(600, Math.round(patch.clipboardClearSeconds!)))
   if (typeof patch.browserIntegration === 'boolean') out.browserIntegration = patch.browserIntegration
+  if (typeof patch.rememberKeyFiles === 'boolean') out.rememberKeyFiles = patch.rememberKeyFiles
+  if (patch.recentSearches && typeof patch.recentSearches === 'object' && !Array.isArray(patch.recentSearches)) {
+    const clean: Record<string, string[]> = {}
+    for (const [db, list] of Object.entries(patch.recentSearches).slice(0, 100)) {
+      if (!Array.isArray(list) || db.length > 4096) continue
+      const queries = list.filter((q): q is string => typeof q === 'string' && !!q.trim() && q.length <= 1000).slice(0, 20)
+      if (queries.length) clean[db] = queries
+    }
+    out.recentSearches = clean
+  }
   if (Number.isFinite(patch.lockAfterIdleMinutes)) out.lockAfterIdleMinutes = Math.max(0, Math.min(1440, Math.round(patch.lockAfterIdleMinutes!)))
   return out
 }
@@ -127,8 +144,8 @@ function createWindow(): void {
       buttons: ['Cancel', 'Discard Changes'],
       defaultId: 0,
       cancelId: 0,
-      message: 'The database has unsaved changes.',
-      detail: 'Save with Ctrl+S / ⌘S before closing, or discard the changes.'
+      message: 'Some databases have unsaved changes.',
+      detail: 'Save them with Ctrl+S / ⌘S before closing (tabs with changes show a dot), or discard the changes.'
     })
     if (choice === 0) e.preventDefault()
   })
@@ -292,7 +309,18 @@ function buildMenu(): void {
         ...(isDev ? ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]) : [])
       ]
     },
-    { role: 'windowMenu' }
+    {
+      label: 'Window',
+      submenu: [
+        { role: 'minimize' },
+        { role: 'zoom' },
+        { type: 'separator' },
+        // Tabs: one per open database.
+        cmd('next-tab', 'Show Next Database', 'Ctrl+Tab'),
+        cmd('previous-tab', 'Show Previous Database', 'Ctrl+Shift+Tab'),
+        ...(isMac ? ([{ type: 'separator' }, { role: 'front' }] as MenuItemConstructorOptions[]) : [])
+      ]
+    }
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
@@ -346,7 +374,40 @@ function registerIpc(): void {
   ipcMain.handle('dialog:open-keyfile', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, { title: 'Choose Key File', properties: ['openFile'] })
     if (r.canceled || !r.filePaths[0]) return null
-    return { name: basename(r.filePaths[0]), data: toArrayBuffer(await readFile(r.filePaths[0])) }
+    chosenKeyFiles.add(r.filePaths[0])
+    return { name: basename(r.filePaths[0]), path: r.filePaths[0], data: toArrayBuffer(await readFile(r.filePaths[0])) }
+  })
+
+  // Remembered key files: the window names a database it may open, never a key file path to read.
+  ipcMain.handle('keyfile:status', async (_e, dbPath: unknown) => {
+    const keyPath = settings.keyFiles[requireAllowed(dbPath)]
+    if (!keyPath) return null
+    const exists = await stat(keyPath).then((st) => st.isFile(), () => false)
+    return { path: keyPath, exists }
+  })
+  ipcMain.handle('keyfile:read', async (_e, dbPath: unknown) => {
+    const keyPath = settings.keyFiles[requireAllowed(dbPath)]
+    if (!keyPath) throw new Error('No key file is remembered for this database.')
+    return { name: basename(keyPath), data: toArrayBuffer(await readFile(keyPath)) }
+  })
+  ipcMain.handle('keyfile:remember', async (_e, dbPath: unknown, keyPath: unknown) => {
+    const db = requireAllowed(dbPath)
+    if (keyPath === null) {
+      if (!(db in settings.keyFiles)) return settings
+      delete settings.keyFiles[db]
+    } else {
+      if (typeof keyPath !== 'string' || (!chosenKeyFiles.has(keyPath) && settings.keyFiles[db] !== keyPath)) {
+        throw new Error('Only a key file chosen in KeeStore can be remembered.')
+      }
+      settings.keyFiles[db] = keyPath
+    }
+    await saveSettings()
+    return settings
+  })
+  ipcMain.handle('keyfile:forget-all', async () => {
+    settings.keyFiles = {}
+    await saveSettings()
+    return settings
   })
 
   ipcMain.handle('dialog:save-keyfile', async (_e, data: ArrayBuffer) => {
@@ -388,6 +449,25 @@ function registerIpc(): void {
       throw err
     }
     addRecent(p)
+  })
+
+  // Polling, rather than native file events: it also works for files that cloud drives
+  // replace or update in the background, and for network folders.
+  ipcMain.on('fs:watch', (_e, paths: unknown) => {
+    const wanted = new Set(Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string' && allowedPaths.has(p)) : [])
+    for (const p of watchedFiles) {
+      if (!wanted.has(p)) {
+        unwatchFile(p)
+        watchedFiles.delete(p)
+      }
+    }
+    for (const p of wanted) {
+      if (watchedFiles.has(p)) continue
+      watchedFiles.add(p)
+      watchFile(p, { interval: 2000 }, (cur: Stats, prev: Stats) => {
+        if (cur.mtimeMs !== prev.mtimeMs || cur.size !== prev.size) send('fs:changed', p)
+      })
+    }
   })
 
   ipcMain.handle('settings:get', () => settings)

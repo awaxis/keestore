@@ -1,0 +1,299 @@
+/**
+ * Entry search: plain words, field prefixes (`title:bank`, `tag:work`, `"API key":abc`),
+ * and options (fields, case, regex, passwords, history, selected group only).
+ * Pinned searches are stored in the database, the same way other apps store custom data.
+ */
+import * as kdbxweb from 'kdbxweb'
+import { isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
+
+export interface SearchFields {
+  title: boolean
+  username: boolean
+  url: boolean
+  notes: boolean
+  custom: boolean
+  tags: boolean
+}
+
+export interface SearchOptions {
+  fields: SearchFields
+  caseSensitive: boolean
+  regex: boolean
+  /** Also search passwords and other protected fields. */
+  protectedFields: boolean
+  history: boolean
+  /** Only the selected group and its subgroups. */
+  groupOnly: boolean
+}
+
+export const defaultSearchOptions: SearchOptions = {
+  fields: { title: true, username: true, url: true, notes: true, custom: true, tags: true },
+  caseSensitive: false,
+  regex: false,
+  protectedFields: false,
+  history: false,
+  groupOnly: false
+}
+
+/** Keeps only well-formed options, filling the rest with defaults. */
+export function normalizeSearchOptions(raw: unknown): SearchOptions {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SearchOptions>
+  const f = (r.fields && typeof r.fields === 'object' ? r.fields : {}) as Partial<SearchFields>
+  const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d)
+  const d = defaultSearchOptions
+  return {
+    fields: {
+      title: bool(f.title, d.fields.title),
+      username: bool(f.username, d.fields.username),
+      url: bool(f.url, d.fields.url),
+      notes: bool(f.notes, d.fields.notes),
+      custom: bool(f.custom, d.fields.custom),
+      tags: bool(f.tags, d.fields.tags)
+    },
+    caseSensitive: bool(r.caseSensitive, d.caseSensitive),
+    regex: bool(r.regex, d.regex),
+    protectedFields: bool(r.protectedFields, d.protectedFields),
+    history: bool(r.history, d.history),
+    groupOnly: bool(r.groupOnly, d.groupOnly)
+  }
+}
+
+export const sameOptions = (a: SearchOptions, b: SearchOptions): boolean => JSON.stringify(normalizeSearchOptions(a)) === JSON.stringify(normalizeSearchOptions(b))
+
+// ---------------------------------------------------------------- query parsing
+
+/** Prefix → standard field. Anything else before a colon may name a custom field. */
+const PREFIXES: Record<string, string> = {
+  title: StdField.Title,
+  user: StdField.UserName,
+  username: StdField.UserName,
+  url: StdField.URL,
+  website: StdField.URL,
+  notes: StdField.Notes,
+  pass: StdField.Password,
+  password: StdField.Password,
+  tag: 'tag',
+  tags: 'tag'
+}
+
+export interface SearchTerm {
+  /** null: any of the checked fields; 'tag': the tags; otherwise a field name. */
+  field: string | null
+  value: string
+}
+
+/** Quotes a value for a query when it contains spaces or quotes. */
+export const quoteTerm = (v: string): string => (/[\s"]/.test(v) || v === '' ? `"${v.replace(/"/g, '')}"` : v)
+
+/** The query that finds entries with this tag. */
+export const tagQuery = (tag: string): string => `tag:${quoteTerm(tag)}`
+
+/**
+ * Splits a query into terms. `fieldNames` holds the custom field names of the database
+ * (lowercase); a prefix that names neither a standard nor a custom field is plain text,
+ * so `https://example.com` is not mistaken for a field.
+ */
+export function parseQuery(query: string, fieldNames: Map<string, string>, allowProtected: boolean): SearchTerm[] {
+  const terms: SearchTerm[] = []
+  let i = 0
+  const readPart = (stopAtColon: boolean): { text: string; quoted: boolean } => {
+    if (query[i] === '"') {
+      const end = query.indexOf('"', i + 1)
+      const text = query.slice(i + 1, end < 0 ? query.length : end)
+      i = end < 0 ? query.length : end + 1
+      return { text, quoted: true }
+    }
+    const start = i
+    while (i < query.length && !/\s/.test(query[i]) && !(stopAtColon && query[i] === ':')) i++
+    return { text: query.slice(start, i), quoted: false }
+  }
+  while (i < query.length) {
+    if (/\s/.test(query[i])) {
+      i++
+      continue
+    }
+    const start = i
+    const head = readPart(true)
+    if (query[i] === ':' && head.text) {
+      i++
+      const value = readPart(false)
+      const name = head.text.toLowerCase()
+      const std = PREFIXES[name]
+      const field = std ?? fieldNames.get(name)
+      const usable = field !== undefined && (field !== StdField.Password || allowProtected)
+      if (usable) {
+        if (value.text) terms.push({ field, value: value.text })
+        continue
+      }
+      // Not a field: the whole token is plain text, up to the next space.
+      i = start
+      while (i < query.length && !/\s/.test(query[i])) i++
+      const raw = query.slice(start, i)
+      terms.push({ field: null, value: raw })
+      continue
+    }
+    // A plain word or quoted phrase. A word may run on past a colon handled above.
+    while (!head.quoted && i < query.length && !/\s/.test(query[i])) i++
+    const text = head.quoted ? head.text : query.slice(start, i)
+    if (text) terms.push({ field: null, value: text })
+  }
+  return terms
+}
+
+// ---------------------------------------------------------------- matching
+
+type Matcher = (text: string) => boolean
+
+/** A matcher for one term, or null when the term is an invalid regular expression. */
+function matcher(value: string, o: SearchOptions, exact = false): Matcher | null {
+  if (o.regex) {
+    try {
+      const re = new RegExp(value, o.caseSensitive ? 'u' : 'iu')
+      return (t) => re.test(t)
+    } catch {
+      return null
+    }
+  }
+  const needle = o.caseSensitive ? value : value.toLowerCase()
+  const norm = (t: string): string => (o.caseSensitive ? t : t.toLowerCase())
+  return exact ? (t) => norm(t) === needle : (t) => norm(t).includes(needle)
+}
+
+/** Whether a query is usable: false for an invalid regular expression. */
+export function queryError(query: string, o: SearchOptions): string | null {
+  if (!o.regex) return null
+  for (const t of parseQuery(query, new Map(), true)) {
+    try {
+      new RegExp(t.value, 'u')
+    } catch (err) {
+      return err instanceof Error ? err.message : 'Invalid regular expression'
+    }
+  }
+  return null
+}
+
+const std = new Set<string>(Object.values(StdField))
+
+function fieldValue(e: Entry, key: string, allowProtected: boolean): string | null {
+  const v = e.fields.get(key)
+  if (v === undefined) return null
+  if (v instanceof kdbxweb.ProtectedValue) return allowProtected ? v.getText() : null
+  return v
+}
+
+/** The texts a plain term is compared against, following the checked fields. */
+function plainTexts(e: Entry, o: SearchOptions): string[] {
+  const out: string[] = []
+  const add = (key: string): void => {
+    const v = fieldValue(e, key, o.protectedFields)
+    if (v) out.push(v)
+  }
+  if (o.fields.title) add(StdField.Title)
+  if (o.fields.username) add(StdField.UserName)
+  if (o.fields.url) add(StdField.URL)
+  if (o.fields.notes) add(StdField.Notes)
+  if (o.protectedFields) add(StdField.Password)
+  if (o.fields.custom) for (const key of e.fields.keys()) if (!std.has(key)) add(key)
+  if (o.fields.tags) out.push(...e.tags)
+  return out
+}
+
+function versionMatches(e: Entry, terms: { term: SearchTerm; test: Matcher }[], o: SearchOptions): boolean {
+  let plain: string[] | null = null
+  return terms.every(({ term, test }) => {
+    if (term.field === null) return (plain ??= plainTexts(e, o)).some(test)
+    if (term.field === 'tag') return e.tags.some(test)
+    const v = fieldValue(e, term.field, o.protectedFields)
+    return v !== null && test(v)
+  })
+}
+
+/** Custom field names of the database, lowercase → as written. */
+function customFieldNames(entries: Entry[]): Map<string, string> {
+  const names = new Map<string, string>()
+  for (const e of entries) for (const key of e.fields.keys()) if (!std.has(key)) names.set(key.toLowerCase(), key)
+  return names
+}
+
+export function searchEntries(db: Kdbx, query: string, o: SearchOptions = defaultSearchOptions, group?: Group): Entry[] {
+  const bin = recycleBin(db)
+  const scope = o.groupOnly && group ? group : db.getDefaultGroup()
+  const searchBin = !!bin && (scope === bin || isInside(scope, bin))
+  const entries = [...scope.allEntries()].filter((e) => searchBin || !isInside(e, bin))
+  const terms = parseQuery(query, customFieldNames(entries), o.protectedFields)
+  if (!terms.length) return []
+  const tests: { term: SearchTerm; test: Matcher }[] = []
+  for (const term of terms) {
+    // A tag prefix (clicked in the sidebar) means that exact tag; typed words are partial.
+    const test = matcher(term.value, o, term.field === 'tag' && !o.regex)
+    if (!test) return []
+    tests.push({ term, test })
+  }
+  return entries.filter((e) => versionMatches(e, tests, o) || (o.history && e.history.some((h) => versionMatches(h, tests, o))))
+}
+
+/** Every tag in the database (outside the recycle bin) with its number of entries. */
+export function allTags(db: Kdbx): { tag: string; count: number }[] {
+  const bin = recycleBin(db)
+  const counts = new Map<string, { tag: string; count: number }>()
+  for (const e of db.getDefaultGroup().allEntries()) {
+    if (isInside(e, bin)) continue
+    for (const tag of e.tags) {
+      const key = tag.toLowerCase()
+      const c = counts.get(key) ?? { tag, count: 0 }
+      c.count++
+      counts.set(key, c)
+    }
+  }
+  return [...counts.values()].sort((a, b) => a.tag.localeCompare(b.tag))
+}
+
+// ---------------------------------------------------------------- pinned searches
+
+const PINNED_KEY = 'KeeStore.PinnedSearches'
+
+export interface PinnedSearch {
+  query: string
+  options: SearchOptions
+}
+
+export function pinnedSearches(db: Kdbx): PinnedSearch[] {
+  const raw = db.meta.customData.get(PINNED_KEY)?.value
+  if (!raw) return []
+  try {
+    const list: unknown = JSON.parse(raw)
+    if (!Array.isArray(list)) return []
+    return list
+      .filter((p): p is { query: string; options: unknown } => !!p && typeof p.query === 'string' && !!p.query.trim())
+      .map((p) => ({ query: p.query, options: normalizeSearchOptions(p.options) }))
+  } catch {
+    return []
+  }
+}
+
+function storePinned(db: Kdbx, list: PinnedSearch[]): void {
+  if (list.length) db.meta.customData.set(PINNED_KEY, { value: JSON.stringify(list), lastModified: new Date() })
+  else db.meta.customData.delete(PINNED_KEY)
+}
+
+export const isPinned = (db: Kdbx, query: string): boolean => pinnedSearches(db).some((p) => p.query === query)
+
+export function pinSearch(db: Kdbx, query: string, options: SearchOptions): void {
+  const q = query.trim()
+  if (!q || isPinned(db, q)) return
+  storePinned(db, [...pinnedSearches(db), { query: q, options: normalizeSearchOptions(options) }])
+}
+
+export function unpinSearch(db: Kdbx, query: string): void {
+  storePinned(
+    db,
+    pinnedSearches(db).filter((p) => p.query !== query)
+  )
+}
+
+/** Adds a query to the front of a recent list, without duplicates. */
+export function addRecent(list: string[], query: string, max = 20): string[] {
+  const q = query.trim()
+  if (!q) return list
+  return [q, ...list.filter((x) => x !== q)].slice(0, max)
+}

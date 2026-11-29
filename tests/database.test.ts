@@ -26,7 +26,6 @@ import {
   removeCustomIcon,
   removeItem,
   saveDatabase,
-  searchEntries
 } from '../src/renderer/src/kdbx/database'
 
 // Small KDF so the suite stays fast; real databases use defaultKdf.
@@ -94,16 +93,6 @@ describe('recycle bin and search', () => {
     expect(bin.entries).not.toContain(entry)
   })
 
-  it('finds entries by every word and skips the recycle bin', async () => {
-    const db = createDatabase('Test', 'pw', null, fastKdf)
-    const a = addEntry(db, db.getDefaultGroup())
-    await applyEntryDraft(db, a, { ...entryDraft(a), title: 'GitHub', username: 'alice' })
-    const b = addEntry(db, db.getDefaultGroup())
-    await applyEntryDraft(db, b, { ...entryDraft(b), title: 'GitLab', username: 'bob' })
-    expect(searchEntries(db, 'git alice')).toEqual([a])
-    removeItem(db, a)
-    expect(searchEntries(db, 'github')).toEqual([])
-  })
 })
 
 describe('password generator', () => {

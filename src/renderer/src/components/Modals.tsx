@@ -1,7 +1,22 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
-import { addCustomIcon, cancelEdit, commitDraft, confirmDelete, copyValue, createNewDatabase, deleteCustomIcon, errorMessage, resolveCloseDialog, updateSettings, useStore, type Modal } from '../store'
-import { customIconUrl, Glyph, KP_ICON_COUNT, KpIcon, toIconPng } from './Icons'
+import {
+  addCustomIcon,
+  cancelEdit,
+  commitDraft,
+  confirmDelete,
+  confirmEmptyBin,
+  copyValue,
+  createNewDatabase,
+  deleteCustomIcon,
+  errorMessage,
+  exportGroupToFile,
+  resolveCloseDialog,
+  updateSettings,
+  useStore,
+  type Modal
+} from '../store'
+import { customIconUrl, Glyph, KP_ICON_COUNT, KpIcon, toIconPng, type GlyphName } from './Icons'
 import { StrengthMeter } from './Inspector'
 import { DatabaseSettings } from './DatabaseSettings'
 import type { BrowserHostStatus } from '@shared/api'
@@ -106,6 +121,132 @@ function ConfirmDelete({ kind, id }: { kind: 'entry' | 'group'; id: string }): R
           {permanent ? 'Delete' : 'Move to Recycle Bin'}
         </button>
       </div>
+    </Dialog>
+  )
+}
+
+function EmptyBin(): ReactNode {
+  const db = useStore((s) => s.db)
+  const bin = db && K.recycleBin(db)
+  if (!bin) return null
+  const count = [...bin.allEntries()].length
+  const groups = [...bin.allGroups()].length - 1
+  return (
+    <Dialog title="Empty the Recycle Bin?">
+      <p>
+        {count} entr{count === 1 ? 'y' : 'ies'}
+        {groups > 0 && ` and ${groups} group${groups === 1 ? '' : 's'}`} will be deleted for good. This cannot be undone once the database is saved.
+      </p>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button className="button" onClick={close} autoFocus>
+          Cancel
+        </button>
+        <button className="button danger" onClick={confirmEmptyBin}>
+          Empty Recycle Bin
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** Password, repeat and optional key file: the master key of a new database. */
+function MasterKeyFields(props: {
+  password: string
+  repeat: string
+  keyFile: { name: string; data: ArrayBuffer } | null
+  onChange: (p: { password?: string; repeat?: string; keyFile?: { name: string; data: ArrayBuffer } | null }) => void
+  autoFocus?: boolean
+}): ReactNode {
+  const newKeyFile = async (): Promise<void> => {
+    const data = await K.createKeyFile()
+    const path = await window.keestore.saveKeyFileDialog(data)
+    if (path) props.onChange({ keyFile: { name: path.split(/[\\/]/).pop()!, data } })
+  }
+  return (
+    <>
+      <label className="field">
+        <div className="field-label">Master password</div>
+        <input type="password" value={props.password} onChange={(e) => props.onChange({ password: e.target.value })} autoComplete="new-password" autoFocus={props.autoFocus} />
+        <StrengthMeter password={props.password} />
+      </label>
+      <label className="field">
+        <div className="field-label">Repeat password</div>
+        <input type="password" value={props.repeat} onChange={(e) => props.onChange({ repeat: e.target.value })} autoComplete="new-password" />
+      </label>
+      <div className="field">
+        <div className="field-label">Key file (optional)</div>
+        <div className="input-row">
+          <span className="keyfile-name">{props.keyFile?.name ?? 'None'}</span>
+          {props.keyFile ? (
+            <button type="button" className="button" onClick={() => props.onChange({ keyFile: null })}>
+              Remove
+            </button>
+          ) : (
+            <>
+              <button type="button" className="button" onClick={() => void window.keestore.openKeyFileDialog().then((f) => f && props.onChange({ keyFile: f }))}>
+                Choose…
+              </button>
+              <button type="button" className="button" onClick={() => void newKeyFile()}>
+                Create…
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  )
+}
+
+function ExportGroup({ groupId }: { groupId: string }): ReactNode {
+  const db = useStore((s) => s.db)
+  const busy = useStore((s) => s.busy)
+  const [key, setKey] = useState<{ password: string; repeat: string; keyFile: { name: string; data: ArrayBuffer } | null }>({
+    password: '',
+    repeat: '',
+    keyFile: null
+  })
+  const [open, setOpen] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const group = db && K.findGroup(db, groupId)
+  if (!db || !group) return null
+  const entries = [...group.allEntries()].length
+
+  const submit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault()
+    if (!key.password && !key.keyFile) return setError('Set a password, a key file, or both.')
+    if (key.password !== key.repeat) return setError('The passwords do not match.')
+    setError(null)
+    try {
+      if (await exportGroupToFile(groupId, key.password, key.keyFile?.data ?? null, open)) close()
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  return (
+    <Dialog title={`Export “${group.name || 'Untitled'}” to a New Database`}>
+      <form onSubmit={submit} className="form">
+        <p className="hint">
+          Copies the group, its {entries} entr{entries === 1 ? 'y' : 'ies'} and subgroups (with history, attachments and icons) into a new file. This
+          database doesn’t change. Choose the new file’s master key:
+        </p>
+        <MasterKeyFields {...key} onChange={(p) => setKey({ ...key, ...p })} autoFocus />
+        <label className="checkbox">
+          <input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} />
+          Open the new database in a tab
+        </label>
+        {error && <div className="error">{error}</div>}
+        <div className="modal-buttons">
+          <span className="spacer" />
+          <button type="button" className="button" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="button primary" disabled={!!busy}>
+            {busy ?? 'Export…'}
+          </button>
+        </div>
+      </form>
     </Dialog>
   )
 }
@@ -308,68 +449,118 @@ function BrowserHosts(): ReactNode {
   )
 }
 
+type PrefTab = 'general' | 'security' | 'browser'
+
+const PREF_TABS: [PrefTab, string, GlyphName][] = [
+  ['general', 'General', 'sliders'],
+  ['security', 'Security', 'lock'],
+  ['browser', 'Browser', 'globe']
+]
+
 function Preferences(): ReactNode {
   const settings = useStore((s) => s.settings)
+  const [tab, setTab] = useState<PrefTab>(() => (sessionStorage.getItem('keestore.prefTab') as PrefTab) || 'general')
+  const choose = (t: PrefTab): void => {
+    setTab(t)
+    sessionStorage.setItem('keestore.prefTab', t)
+  }
+  const keyFileCount = Object.keys(settings.keyFiles).length
   return (
     <Dialog title="Settings">
-      <div className="form">
-        <div className="field">
-          <div className="field-label">Toolbar position</div>
-          <div className="segmented">
-            {(['top', 'bottom'] as const).map((pos) => (
-              <button key={pos} className={settings.toolbarPosition === pos ? 'on' : ''} onClick={() => void updateSettings({ toolbarPosition: pos })}>
-                {pos === 'top' ? 'Top' : 'Bottom'}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="field">
-          <div className="field-label">Toolbar buttons</div>
-          <div className="segmented">
-            {(
-              [
-                ['icons-text', 'Icon and Text'],
-                ['icons', 'Icon Only'],
-                ['hidden', 'Hide Toolbar']
-              ] as const
-            ).map(([style, label]) => (
-              <button key={style} className={settings.toolbarStyle === style ? 'on' : ''} onClick={() => void updateSettings({ toolbarStyle: style })}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <label className="field">
-          <div className="field-label">Clear copied passwords after</div>
-          <select value={settings.clipboardClearSeconds} onChange={(e) => void updateSettings({ clipboardClearSeconds: Number(e.target.value) })}>
-            {[10, 20, 30, 60, 120, 0].map((s) => (
-              <option key={s} value={s}>
-                {s ? `${s} seconds` : 'Never'}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <div className="field-label">Lock after the computer is idle for</div>
-          <select value={settings.lockAfterIdleMinutes} onChange={(e) => void updateSettings({ lockAfterIdleMinutes: Number(e.target.value) })}>
-            {[1, 5, 10, 15, 30, 60, 0].map((m) => (
-              <option key={m} value={m}>
-                {m ? `${m} minute${m > 1 ? 's' : ''}` : 'Never'}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="checkbox">
-          <input type="checkbox" checked={settings.lockOnSleep} onChange={(e) => void updateSettings({ lockOnSleep: e.target.checked })} />
-          Lock when the computer sleeps or the screen locks
-        </label>
-        <div className="section-title">Browser integration</div>
-        <label className="checkbox">
-          <input type="checkbox" checked={settings.browserIntegration} onChange={(e) => void updateSettings({ browserIntegration: e.target.checked })} />
-          Fill logins in the browser with the KeePassXC-Browser extension
-        </label>
-        {settings.browserIntegration && <BrowserHosts />}
+      <div className="pref-tabs" role="tablist">
+        {PREF_TABS.map(([id, label, icon]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={`pref-tab${tab === id ? ' on' : ''}`} onClick={() => choose(id)}>
+            <Glyph name={icon} size={20} />
+            <span>{label}</span>
+          </button>
+        ))}
       </div>
+      {tab === 'general' && (
+        <div className="form">
+          <div className="field">
+            <div className="field-label">Toolbar position</div>
+            <div className="segmented">
+              {(['top', 'bottom'] as const).map((pos) => (
+                <button key={pos} className={settings.toolbarPosition === pos ? 'on' : ''} onClick={() => void updateSettings({ toolbarPosition: pos })}>
+                  {pos === 'top' ? 'Top' : 'Bottom'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <div className="field-label">Toolbar buttons</div>
+            <div className="segmented">
+              {(
+                [
+                  ['icons-text', 'Icon and Text'],
+                  ['icons', 'Icon Only'],
+                  ['hidden', 'Hide Toolbar']
+                ] as const
+              ).map(([style, label]) => (
+                <button key={style} className={settings.toolbarStyle === style ? 'on' : ''} onClick={() => void updateSettings({ toolbarStyle: style })}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {tab === 'security' && (
+        <div className="form">
+          <label className="field">
+            <div className="field-label">Clear copied passwords after</div>
+            <select value={settings.clipboardClearSeconds} onChange={(e) => void updateSettings({ clipboardClearSeconds: Number(e.target.value) })}>
+              {[10, 20, 30, 60, 120, 0].map((s) => (
+                <option key={s} value={s}>
+                  {s ? `${s} seconds` : 'Never'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <div className="field-label">Lock after the computer is idle for</div>
+            <select value={settings.lockAfterIdleMinutes} onChange={(e) => void updateSettings({ lockAfterIdleMinutes: Number(e.target.value) })}>
+              {[1, 5, 10, 15, 30, 60, 0].map((m) => (
+                <option key={m} value={m}>
+                  {m ? `${m} minute${m > 1 ? 's' : ''}` : 'Never'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="checkbox">
+            <input type="checkbox" checked={settings.lockOnSleep} onChange={(e) => void updateSettings({ lockOnSleep: e.target.checked })} />
+            Lock when the computer sleeps or the screen locks
+          </label>
+          <div className="section-title">Key files</div>
+          <label className="checkbox">
+            <input type="checkbox" checked={settings.rememberKeyFiles} onChange={(e) => void updateSettings({ rememberKeyFiles: e.target.checked })} />
+            Remember the key file of each database
+          </label>
+          <p className="hint">KeeStore stores where each key file is, never its contents. You can change this for each database when you unlock it.</p>
+          <div className="input-row">
+            <button
+              className="button"
+              disabled={keyFileCount === 0}
+              onClick={() => void window.keestore.forgetAllKeyFiles().then((s) => useStore.setState({ settings: s }))}
+            >
+              Forget All Key File Locations
+            </button>
+            <span className="hint">{keyFileCount === 0 ? 'None stored' : `${keyFileCount} stored`}</span>
+          </div>
+        </div>
+      )}
+      {tab === 'browser' && (
+        <div className="form">
+          <label className="checkbox">
+            <input type="checkbox" checked={settings.browserIntegration} onChange={(e) => void updateSettings({ browserIntegration: e.target.checked })} />
+            Fill logins in the browser with the KeePassXC-Browser extension
+          </label>
+          {settings.browserIntegration && <BrowserHosts />}
+          <p className="hint">
+            The extension finds logins in every unlocked database. Connecting a browser and saving new logins use the database in the active tab.
+          </p>
+        </div>
+      )}
       <div className="modal-buttons">
         <span className="spacer" />
         <button className="button primary" onClick={close} autoFocus>
@@ -509,6 +700,10 @@ export function Modals(): ReactNode {
       return <Preferences />
     case 'database-settings':
       return <DatabaseSettings />
+    case 'empty-bin':
+      return <EmptyBin />
+    case 'export-group':
+      return <ExportGroup groupId={modal.groupId} />
     case 'icon-picker':
       return <IconPicker current={modal.current} currentCustom={modal.currentCustom} onPick={modal.onPick} />
   }

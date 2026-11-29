@@ -4,9 +4,11 @@ import { EntryTable } from './components/EntryTable'
 import { GroupTree } from './components/GroupTree'
 import { Inspector } from './components/Inspector'
 import { BrowserPrompts } from './components/BrowserPrompts'
+import { TabBar } from './components/TabBar'
 import { Modals } from './components/Modals'
 import { startBrowserBridge } from './browserBridge'
-import { focusSearchEvent, Toolbar } from './components/Toolbar'
+import { Toolbar } from './components/Toolbar'
+import { focusSearchEvent } from './components/SearchBox'
 import {
   addEntry,
   addGroup,
@@ -18,6 +20,7 @@ import {
   copyField,
   copyItem,
   duplicateItem,
+  fileChanged,
   guard,
   loadSettings,
   lock,
@@ -27,6 +30,7 @@ import {
   saveAs,
   showOpenFile,
   syncDocumentState,
+  switchTabBy,
   updateSettings,
   useStore
 } from './store'
@@ -95,7 +99,7 @@ const MIN_LIST = 260
 const MIN_INSPECTOR = 260
 
 function MainView(): ReactNode {
-  const { settings, toast, draft } = useStore()
+  const { settings, draft } = useStore()
   const [sidebarPref, setSidebar] = usePaneWidth('keestore.sidebar', 220)
   const [inspectorPref, setInspector] = usePaneWidth('keestore.inspector', 320)
   const windowWidth = useWindowWidth()
@@ -128,13 +132,11 @@ function MainView(): ReactNode {
         )}
       </div>
       {settings.toolbarPosition === 'bottom' && toolbar}
-      {toast && <div className="toast">{toast}</div>}
     </div>
   )
 }
 
 function find(): void {
-  if (useStore.getState().settings.toolbarStyle === 'hidden') useStore.setState({ searchBarOpen: true })
   // Let React render the search field before focusing it.
   setTimeout(() => window.dispatchEvent(new Event(focusSearchEvent)), 0)
 }
@@ -155,6 +157,10 @@ function runMenuCommand(cmd: MenuCommand): void {
       return useStore.setState({ modal: { type: 'generator' } })
     case 'close-database':
       return closeDatabase()
+    case 'next-tab':
+      return switchTabBy(1)
+    case 'previous-tab':
+      return switchTabBy(-1)
   }
   if (!db) return
   switch (cmd) {
@@ -198,6 +204,8 @@ const isTextInput = (el: Element | null): boolean =>
 
 export default function App(): ReactNode {
   const view = useStore((s) => s.view)
+  const toast = useStore((s) => s.toast)
+  const toolbarAtBottom = useStore((s) => s.settings.toolbarPosition === 'bottom')
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
@@ -208,7 +216,8 @@ export default function App(): ReactNode {
       api.onLockRequest(() => void autoLock()),
       api.onOpenFile((path) => showOpenFile(path)),
       api.onSettingsChanged((settings) => useStore.setState({ settings })),
-      startBrowserBridge()
+      startBrowserBridge(),
+      api.onFileChanged(fileChanged)
     ]
 
     const onKey = (e: KeyboardEvent): void => {
@@ -247,12 +256,16 @@ export default function App(): ReactNode {
 
   if (!ready) return null
   return (
-    <>
-      {view === 'welcome' && <WelcomeView />}
-      {view === 'unlock' && <UnlockView />}
-      {view === 'main' && <MainView />}
+    <div className={`app${view === 'main' && toolbarAtBottom ? ' toolbar-at-bottom' : ''}`}>
+      <TabBar />
+      <div className="app-body">
+        {view === 'welcome' && <WelcomeView />}
+        {view === 'unlock' && <UnlockView />}
+        {view === 'main' && <MainView />}
+      </div>
+      {toast && <div className="toast">{toast}</div>}
       <Modals />
       <BrowserPrompts />
-    </>
+    </div>
   )
 }

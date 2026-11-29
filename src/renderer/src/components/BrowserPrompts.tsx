@@ -62,6 +62,7 @@ function Access({ prompt }: { prompt: Extract<BrowserPrompt, { type: 'access' }>
             <input type="checkbox" checked={checked.has(e.id)} onChange={(ev) => toggle(e.id, ev.target.checked)} />
             <span className="access-title">{e.title || '(no title)'}</span>
             {e.username && <span className="access-user">{e.username}</span>}
+            {e.database && <span className="access-user">· {e.database}</span>}
           </label>
         ))}
       </div>

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { defaultSettings, type ContextMenuItem, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
+import * as Q from './kdbx/search'
 
 export type Focus = 'group' | 'entry'
 
@@ -12,6 +13,8 @@ export type Modal =
   | { type: 'generator'; onUse?: (pw: string) => void }
   | { type: 'preferences' }
   | { type: 'database-settings' }
+  | { type: 'export-group'; groupId: string }
+  | { type: 'empty-bin' }
   | { type: 'icon-picker'; current: number; currentCustom: string | null; onPick: (icon: number, customIcon: string | null) => void }
 
 /** A question from the browser extension. Kept apart from `modal`, so it never replaces the user's own dialog. */
@@ -20,7 +23,7 @@ export type BrowserPrompt =
   | {
       type: 'access'
       site: string
-      entries: { id: string; title: string; username: string }[]
+      entries: { id: string; title: string; username: string; database?: string }[]
       resolve: (answer: { allow: string[]; deny: string[]; remember: boolean } | null) => void
     }
   | { type: 'update-login'; title: string; oldLogin: string; login: string; resolve: (ok: boolean) => void }
@@ -29,8 +32,19 @@ export type BrowserPrompt =
 
 export type Draft = { kind: 'entry'; id: string; data: K.EntryDraft } | { kind: 'group'; id: string; data: K.GroupDraft }
 
+/** A database tab, for the tab bar. */
+export interface Tab {
+  id: string
+  filePath: string | null
+  dirty: boolean
+  locked: boolean
+}
+
 interface State {
   settings: Settings
+  /** Open databases, in tab order. The active one's state is the fields below. */
+  tabs: Tab[]
+  docId: string | null
   view: 'welcome' | 'unlock' | 'main'
   filePath: string | null
   db: K.Kdbx | null
@@ -42,8 +56,9 @@ interface State {
   focus: Focus
   expanded: Set<string>
   search: string
-  /** Search field shown above the entry list while the toolbar is hidden. */
-  searchBarOpen: boolean
+  searchOptions: Q.SearchOptions
+  /** The search options panel under the search field. */
+  searchPanelOpen: boolean
   draft: Draft | null
   draftChanged: boolean
   modal: Modal | null
@@ -56,6 +71,8 @@ const api = window.keestore
 
 export const useStore = create<State>(() => ({
   settings: defaultSettings,
+  tabs: [],
+  docId: null,
   view: 'welcome',
   filePath: null,
   db: null,
@@ -66,7 +83,8 @@ export const useStore = create<State>(() => ({
   focus: 'group',
   expanded: new Set(),
   search: '',
-  searchBarOpen: false,
+  searchOptions: loadSearchOptions(),
+  searchPanelOpen: false,
   draft: null,
   draftChanged: false,
   modal: null,
@@ -93,15 +111,180 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+// ---------------------------------------------------------------- documents (tabs)
+
+/** The per-database part of the state. The active tab's lives in the store; the others are parked here. */
+type DocFields = Pick<
+  State,
+  'view' | 'filePath' | 'db' | 'dirty' | 'selectedGroupId' | 'selectedEntryId' | 'focus' | 'expanded' | 'search' | 'draft' | 'draftChanged'
+>
+
+/** Bookkeeping that never needs a re-render. */
+interface DocMeta {
+  /** SHA-256 of the file as last read or written, to notice changes made elsewhere. */
+  diskHash: string | null
+  /** Bumped on every change, so a save knows whether edits happened while it ran. */
+  changes: number
+  /** A version on disk that could not be merged; reported once. */
+  failedHash: string | null
+}
+
+const parked = new Map<string, DocFields>()
+const docMeta = new Map<string, DocMeta>()
+let tabOrder: string[] = []
+let nextDocId = 1
+
+function snapshot(): DocFields {
+  const s = get()
+  return {
+    view: s.view,
+    filePath: s.filePath,
+    db: s.db,
+    dirty: s.dirty,
+    selectedGroupId: s.selectedGroupId,
+    selectedEntryId: s.selectedEntryId,
+    focus: s.focus,
+    expanded: s.expanded,
+    search: s.search,
+    draft: s.draft,
+    draftChanged: s.draftChanged
+  }
+}
+
+function blankDoc(filePath: string | null, view: DocFields['view'] = 'unlock'): DocFields {
+  return {
+    view,
+    filePath,
+    db: null,
+    dirty: false,
+    selectedGroupId: null,
+    selectedEntryId: null,
+    focus: 'group',
+    expanded: new Set(),
+    search: '',
+    draft: null,
+    draftChanged: false
+  }
+}
+
+/** A document's current state, whether it is the active tab or not. */
+function docOf(id: string): DocFields | undefined {
+  return id === get().docId ? snapshot() : parked.get(id)
+}
+
+function patchDoc(id: string, patch: Partial<DocFields>): void {
+  if (id === get().docId) set(patch)
+  else {
+    const d = parked.get(id)
+    if (d) parked.set(id, { ...d, ...patch })
+  }
+}
+
+const metaOf = (id: string): DocMeta => {
+  let m = docMeta.get(id)
+  if (!m) docMeta.set(id, (m = { diskHash: null, changes: 0, failedHash: null }))
+  return m
+}
+
+/** Unlocked databases, active one first. */
+export function openDocs(): { id: string; db: K.Kdbx; filePath: string | null }[] {
+  const active = get().docId
+  const ids = active ? [active, ...tabOrder.filter((id) => id !== active)] : tabOrder
+  return ids.flatMap((id) => {
+    const d = docOf(id)
+    return d?.db ? [{ id, db: d.db, filePath: d.filePath }] : []
+  })
+}
+
+/** Shows another tab. Each tab keeps its selection, search and any edit in progress. */
+/** Switching tabs from the UI waits until any open dialog is closed. */
+export function switchTab(id: string): void {
+  if (!get().modal) showTab(id)
+}
+
+/** Makes a tab the active one, even while a dialog (such as the one that created it) is open. */
+function showTab(id: string): void {
+  const { docId } = get()
+  if (id === docId || !parked.has(id)) return
+  if (docId) parked.set(docId, snapshot())
+  const next = parked.get(id)!
+  parked.delete(id)
+  set({ ...next, docId: id, searchPanelOpen: false, rev: get().rev + 1 })
+  syncDocumentState()
+}
+
+export function switchTabBy(step: number): void {
+  const { docId } = get()
+  if (tabOrder.length < 2 || !docId) return
+  const i = tabOrder.indexOf(docId)
+  switchTab(tabOrder[(i + step + tabOrder.length) % tabOrder.length])
+}
+
+/** Opens a new tab and shows it. */
+function openTab(fields: DocFields): string {
+  const id = `doc${nextDocId++}`
+  tabOrder = [...tabOrder, id]
+  parked.set(id, fields)
+  metaOf(id)
+  showTab(id)
+  return id
+}
+
+/** Removes the active tab and shows its neighbour, or the welcome screen. */
+function closeActiveTab(): void {
+  const { docId } = get()
+  if (!docId) return
+  const i = tabOrder.indexOf(docId)
+  tabOrder = tabOrder.filter((id) => id !== docId)
+  docMeta.delete(docId)
+  if (itemClipboard && itemClipboard.source === get().db) itemClipboard = null
+  const nextId = tabOrder[Math.min(i, tabOrder.length - 1)]
+  if (nextId) {
+    const next = parked.get(nextId)!
+    parked.delete(nextId)
+    set({ ...next, docId: nextId, modal: null, rev: get().rev + 1 })
+  } else {
+    set({ ...blankDoc(null, 'welcome'), docId: null, modal: null, rev: get().rev + 1 })
+  }
+  syncDocumentState()
+}
+
 function touch(dirty = true): void {
+  const { docId } = get()
+  if (docId) metaOf(docId).changes++
   set((s) => ({ rev: s.rev + 1, dirty: s.dirty || dirty }))
   syncDocumentState()
 }
 
+/** A change to a document that may not be the active tab (browser requests, merges). */
+function touchDoc(id: string): void {
+  if (id === get().docId) return touch()
+  metaOf(id).changes++
+  patchDoc(id, { dirty: true })
+  set({ rev: get().rev + 1 })
+  syncDocumentState()
+}
+
+let watched = ''
+
 export function syncDocumentState(): void {
-  const { filePath, dirty, db, view } = get()
-  const name = view === 'welcome' ? 'KeeStore' : fileName(filePath)
-  api.setDocumentState({ title: dirty ? `${name} — Edited` : name, edited: dirty, open: !!db })
+  const { filePath, dirty, view, docId } = get()
+  const tabs: Tab[] = tabOrder.map((id) => {
+    const d = docOf(id)!
+    return { id, filePath: d.filePath, dirty: d.dirty, locked: !d.db }
+  })
+  const prev = get().tabs
+  if (tabs.length !== prev.length || tabs.some((t, i) => JSON.stringify(t) !== JSON.stringify(prev[i]))) set({ tabs })
+  const name = view === 'welcome' || !docId ? 'KeeStore' : fileName(filePath)
+  const anyDirty = tabs.some((t) => t.dirty)
+  api.setDocumentState({ title: dirty ? `${name} — Edited` : name, edited: anyDirty, open: tabs.some((t) => !t.locked) })
+  // Watch the files of unlocked databases for changes made elsewhere.
+  const paths = [...new Set(tabs.filter((t) => !t.locked && t.filePath).map((t) => t.filePath!))].sort()
+  const key = paths.join('\n')
+  if (key !== watched) {
+    watched = key
+    api.watchFiles(paths)
+  }
 }
 
 // ---------------------------------------------------------------- browser prompts
@@ -147,10 +330,11 @@ export function deleteVersion(entry: K.Entry, index: number): void {
   touch()
 }
 
-/** The browser changed the database: save it, unless the user is in the middle of an edit. */
-export function browserChanged(): void {
-  touch()
-  if (!get().draft && get().filePath) void save()
+/** The browser changed a database: save it, unless the user is in the middle of an edit there. */
+export function browserChanged(id: string): void {
+  touchDoc(id)
+  const d = docOf(id)
+  if (d && !d.draft && d.filePath) void enqueueSave(id, false)
 }
 
 // ---------------------------------------------------------------- settings
@@ -181,12 +365,12 @@ export function guard(action: () => void): void {
 
 // ---------------------------------------------------------------- lifecycle
 
+/** Opens a database file in a tab, or shows its tab when it is already open. */
 export function showOpenFile(path: string): void {
-  guardClose(() => {
-    cancelBrowserPrompts()
-    set({ view: 'unlock', filePath: path, db: null, draft: null, dirty: false })
-    syncDocumentState()
-  })
+  const existing = tabOrder.find((id) => docOf(id)?.filePath === path)
+  if (existing) return switchTab(existing)
+  if (get().modal) return
+  openTab(blankDoc(path))
 }
 
 export async function chooseAndOpen(): Promise<void> {
@@ -194,7 +378,7 @@ export async function chooseAndOpen(): Promise<void> {
   if (path) showOpenFile(path)
 }
 
-/** Runs `action` once pending edits and unsaved database changes are dealt with. */
+/** Runs `action` once pending edits and unsaved database changes (of the active tab) are dealt with. */
 function guardClose(action: () => void): void {
   guard(() => {
     if (get().dirty) set({ modal: { type: 'unsaved-database', then: action } })
@@ -212,20 +396,22 @@ export async function resolveCloseDialog(choice: 'save' | 'discard' | 'cancel'):
 }
 
 export async function unlock(password: string, keyFile: ArrayBuffer | null): Promise<void> {
-  const { filePath } = get()
-  if (!filePath) return
+  const { filePath, docId } = get()
+  if (!filePath || !docId) return
   set({ busy: 'Unlocking…' })
   try {
     const data = await api.readDatabase(filePath)
     const db = await K.openDatabase(data, password, keyFile)
-    loadIntoView(db, filePath)
+    const meta = metaOf(docId)
+    meta.diskHash = await K.fileHash(data)
+    meta.failedHash = null
+    if (get().docId === docId) loadIntoView(db, filePath)
   } finally {
     set({ busy: null })
   }
 }
 
 function loadIntoView(db: K.Kdbx, filePath: string | null, dirty = false): void {
-  itemClipboard = null
   const root = db.getDefaultGroup()
   const expanded = new Set<string>([root.uuid.id])
   for (const g of root.allGroups()) if (g.expanded) expanded.add(g.uuid.id)
@@ -245,13 +431,20 @@ function loadIntoView(db: K.Kdbx, filePath: string | null, dirty = false): void 
   syncDocumentState()
 }
 
-export async function createNewDatabase(name: string, password: string, keyFile: ArrayBuffer | null): Promise<boolean> {
-  const path = await api.saveDatabaseDialog(name)
+/** Writes a new database to a file chosen by the user and opens it in a new tab. */
+async function createAndOpen(db: K.Kdbx, suggestedName: string, open: boolean): Promise<boolean> {
+  const path = await api.saveDatabaseDialog(suggestedName)
   if (!path) return false
   set({ busy: 'Creating database…' })
   try {
-    const db = K.createDatabase(name, password, keyFile)
-    await api.writeDatabase(path, await K.saveDatabase(db))
+    const data = await K.saveDatabase(db)
+    await api.writeDatabase(path, data)
+    if (!open) return true
+    const existing = tabOrder.find((id) => docOf(id)?.filePath === path)
+    // Replacing a file that is open in a tab: that tab now shows the new database.
+    if (existing) showTab(existing)
+    else openTab(blankDoc(path))
+    metaOf(get().docId!).diskHash = await K.fileHash(data)
     loadIntoView(db, path)
     return true
   } finally {
@@ -259,89 +452,208 @@ export async function createNewDatabase(name: string, password: string, keyFile:
   }
 }
 
-/** The last save started. Saves never overlap: each one waits for the previous one. */
+export async function createNewDatabase(name: string, password: string, keyFile: ArrayBuffer | null): Promise<boolean> {
+  return createAndOpen(K.createDatabase(name, password, keyFile), name, true)
+}
+
+/** Copies a group into a new database file, protected by its own master key. */
+export async function exportGroupToFile(groupId: string, password: string, keyFile: ArrayBuffer | null, open: boolean): Promise<boolean> {
+  const { db } = get()
+  const group = db && K.findGroup(db, groupId)
+  if (!db || !group) return false
+  const out = K.exportGroup(db, group, password, keyFile)
+  const ok = await createAndOpen(out, group.name || 'Export', open)
+  if (ok && !open) showToast(`“${group.name}” exported`)
+  return ok
+}
+
+/** The last save started. Saves (and merges) never overlap: each one waits for the previous one. */
 let saving: Promise<boolean> = Promise.resolve(true)
 
-function enqueueSave(chooseFile: boolean): Promise<boolean> {
-  const run = (): Promise<boolean> => saveNow(chooseFile)
+function enqueueSave(id: string, chooseFile: boolean): Promise<boolean> {
+  const run = (): Promise<boolean> => saveDoc(id, chooseFile)
   saving = saving.then(run, run)
   return saving
 }
 
-export const save = (): Promise<boolean> => enqueueSave(false)
-export const saveAs = (): Promise<boolean> => enqueueSave(true)
+function enqueue(task: () => Promise<void>): Promise<void> {
+  const run = (): Promise<boolean> => task().then(() => true)
+  saving = saving.then(run, run)
+  return saving.then(() => undefined)
+}
 
-async function saveNow(chooseFile: boolean): Promise<boolean> {
-  const { db, draft } = get()
-  if (!db) return false
-  if (draft) await commitDraft()
-  if (chooseFile || !get().filePath) {
-    const path = await api.saveDatabaseDialog(db.meta.name ?? 'Database')
-    if (!path) return false
-    set({ filePath: path })
-  }
-  const filePath = get().filePath!
-  set({ busy: 'Saving…' })
-  // Edits made while the file is being encrypted are not in it, so they keep the database "edited".
-  const revAtStart = get().rev
+export const save = (): Promise<boolean> => (get().docId ? enqueueSave(get().docId!, false) : Promise.resolve(false))
+export const saveAs = (): Promise<boolean> => (get().docId ? enqueueSave(get().docId!, true) : Promise.resolve(false))
+
+/** Reads the file; if it changed since we last read or wrote it, merges that version in. */
+async function mergeIfChanged(id: string, db: K.Kdbx, path: string): Promise<'unchanged' | 'merged' | 'missing'> {
+  let data: ArrayBuffer
   try {
-    await api.writeDatabase(filePath, await K.saveDatabase(db))
-    if (get().db === db && get().rev === revAtStart) set({ dirty: false })
+    data = await api.readDatabase(path)
+  } catch {
+    return 'missing'
+  }
+  const meta = metaOf(id)
+  const hash = await K.fileHash(data)
+  if (hash === meta.diskHash) return 'unchanged'
+  await K.mergeFromDisk(db, data)
+  meta.diskHash = hash
+  meta.failedHash = null
+  return 'merged'
+}
+
+async function saveDoc(id: string, chooseFile: boolean): Promise<boolean> {
+  const active = id === get().docId
+  if (active && get().draft) await commitDraft()
+  const doc = docOf(id)
+  const db = doc?.db
+  if (!doc || !db) return false
+  let path = doc.filePath
+  const newFile = chooseFile || !path
+  if (newFile) {
+    if (!active) return false
+    path = await api.saveDatabaseDialog(db.meta.name ?? 'Database')
+    if (!path) return false
+    patchDoc(id, { filePath: path })
+  }
+  if (active) set({ busy: 'Saving…' })
+  const meta = metaOf(id)
+  try {
+    // Never overwrite changes made elsewhere (another computer, through a cloud drive): merge them first.
+    if (!newFile && (await mergeIfChanged(id, db, path!)) === 'merged') {
+      set({ rev: get().rev + 1 })
+      showToast(`Merged changes made elsewhere into ${fileName(path)}`)
+    }
+    // Edits made while the file is being encrypted are not in it, so they keep the database "edited".
+    const changesAtStart = meta.changes
+    const data = await K.saveDatabase(db)
+    await api.writeDatabase(path!, data)
+    meta.diskHash = await K.fileHash(data)
+    K.markSaved(db)
+    if (docOf(id)?.db === db && meta.changes === changesAtStart) patchDoc(id, { dirty: false })
     syncDocumentState()
-    showToast('Saved')
+    if (active) showToast('Saved')
     return true
   } catch (err) {
-    showToast(`Save failed: ${errorMessage(err)}`)
+    showToast(`${fileName(path)} was not saved: ${errorMessage(err)}${/master key/.test(errorMessage(err)) ? ' Use Save As to keep your changes.' : ''}`)
     return false
   } finally {
-    set({ busy: null })
+    if (active) set({ busy: null })
   }
 }
 
-/** Forgets the decrypted database and shows the unlock screen. */
-function doLock(): void {
-  itemClipboard = null
-  cancelBrowserPrompts()
-  set({ db: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, search: '', modal: null, rev: get().rev + 1 })
+/** The file of an open database changed on disk (main process notice): merge it in. */
+export function fileChanged(path: string): void {
+  for (const id of tabOrder) {
+    const d = docOf(id)
+    if (!d?.db || d.filePath !== path) continue
+    const db = d.db
+    void enqueue(async () => {
+      if (docOf(id)?.db !== db) return
+      let data: ArrayBuffer
+      try {
+        data = await api.readDatabase(path)
+      } catch {
+        return // being replaced right now; the next notice will catch it
+      }
+      const meta = metaOf(id)
+      const hash = await K.fileHash(data)
+      if (hash === meta.diskHash || hash === meta.failedHash) return
+      try {
+        await K.mergeFromDisk(db, data)
+      } catch (err) {
+        meta.failedHash = hash
+        showToast(`${fileName(path)} changed elsewhere and can’t be merged: ${errorMessage(err)}`)
+        return
+      }
+      meta.diskHash = hash
+      meta.failedHash = null
+      // With no unsaved edits, the database now matches the file exactly.
+      if (!docOf(id)?.dirty) K.markSaved(db)
+      set({ rev: get().rev + 1 })
+      syncDocumentState()
+      showToast(`${fileName(path)} was updated with changes made elsewhere`)
+    })
+  }
+}
+
+/** Applies a tab's edit in progress without showing it (auto-lock of a background tab). */
+async function commitDraftOf(id: string): Promise<void> {
+  if (id === get().docId) return commitDraft()
+  const d = parked.get(id)
+  if (!d?.db || !d.draft) return
+  const { db, draft, draftChanged } = d
+  parked.set(id, { ...d, draft: null, draftChanged: false })
+  if (!draftChanged) return
+  if (draft.kind === 'entry') {
+    const e = K.findEntry(db, draft.id)
+    if (e) await K.applyEntryDraft(db, e, draft.data)
+  } else {
+    const g = K.findGroup(db, draft.id)
+    if (g) K.applyGroupDraft(g, draft.data)
+  }
+  touchDoc(id)
+}
+
+/** Forgets a decrypted database and shows its unlock screen. */
+function lockDoc(id: string): void {
+  const d = docOf(id)
+  if (!d) return
+  if (itemClipboard && itemClipboard.source === d.db) itemClipboard = null
+  patchDoc(id, { db: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, search: '' })
+  if (id === get().docId) set({ modal: null, rev: get().rev + 1 })
+  if (!openDocs().length) cancelBrowserPrompts()
   syncDocumentState()
 }
 
 export function lock(): void {
-  if (!get().db) return
-  guardClose(doLock)
+  const { db, docId } = get()
+  if (!db || !docId) return
+  guardClose(() => lockDoc(docId))
 }
 
-/** Auto-lock (idle, sleep): cannot ask the user, so it saves pending work first. */
+/** Auto-lock (idle, sleep): locks every database. It can't ask, so it saves pending work first. */
 export async function autoLock(): Promise<void> {
-  if (!get().db) return
-  if (get().draft) await commitDraft()
-  if (get().dirty && !(await save())) {
-    showToast('Auto-lock skipped: the database could not be saved.')
-    return
+  for (const { id, filePath } of openDocs()) {
+    await commitDraftOf(id)
+    if (docOf(id)?.dirty && !(await enqueueSave(id, false))) {
+      showToast(`Auto-lock skipped for ${fileName(filePath)}: it could not be saved.`)
+      continue
+    }
+    lockDoc(id)
   }
-  doLock()
 }
 
+/** Locks one database without asking, saving first (the browser's lock request). */
+export async function lockDocNow(id: string): Promise<void> {
+  await commitDraftOf(id)
+  if (docOf(id)?.dirty && !(await enqueueSave(id, false))) return
+  lockDoc(id)
+}
+
+/** Closes the active tab. */
 export function closeDatabase(): void {
-  if (!get().db && get().view !== 'unlock') return
-  guardClose(() => {
-    itemClipboard = null
-    cancelBrowserPrompts()
-    set({ db: null, filePath: null, view: 'welcome', draft: null, dirty: false, modal: null })
-    syncDocumentState()
-  })
+  if (!get().docId) return
+  guardClose(closeActiveTab)
 }
 
 // ---------------------------------------------------------------- selection
 
 export function selectGroup(id: string): void {
-  if (get().selectedGroupId === id && get().focus === 'group' && !get().search) return
-  guard(() => set({ selectedGroupId: id, selectedEntryId: null, focus: 'group', search: '' }))
+  const { search, searchOptions } = get()
+  // "Selected group only": picking another group searches that group instead.
+  const keepSearch = !!search && searchOptions.groupOnly
+  if (get().selectedGroupId === id && get().focus === 'group' && (!search || keepSearch)) return
+  guard(() => set({ selectedGroupId: id, selectedEntryId: null, focus: keepSearch ? 'entry' : 'group', search: keepSearch ? search : '' }))
 }
 
 export function selectEntry(id: string): void {
   if (get().selectedEntryId === id && get().focus === 'entry') return
-  guard(() => set({ selectedEntryId: id, focus: 'entry' }))
+  guard(() => {
+    set({ selectedEntryId: id, focus: 'entry' })
+    // Opening a result makes the search a recent one.
+    recordSearch()
+  })
 }
 
 /**
@@ -366,8 +678,73 @@ export function setSearch(search: string): void {
   guard(() => set({ search, selectedEntryId: null, focus: 'entry' }))
 }
 
-export function closeSearchBar(): void {
-  guard(() => set({ search: '', searchBarOpen: false }))
+const SEARCH_OPTIONS_KEY = 'keestore.searchOptions'
+
+function loadSearchOptions(): Q.SearchOptions {
+  try {
+    return Q.normalizeSearchOptions(JSON.parse(localStorage.getItem(SEARCH_OPTIONS_KEY) ?? '{}'))
+  } catch {
+    return Q.defaultSearchOptions
+  }
+}
+
+export function setSearchOptions(options: Q.SearchOptions): void {
+  set({ searchOptions: options })
+  try {
+    localStorage.setItem(SEARCH_OPTIONS_KEY, JSON.stringify(options))
+  } catch {
+    /* preference only */
+  }
+}
+
+/** Runs a saved search, a recent one or a tag from the sidebar. Pinned searches bring their options. */
+export function runSearch(query: string, options?: Q.SearchOptions): void {
+  guard(() => {
+    if (options) setSearchOptions(options)
+    set({ search: query, selectedEntryId: null, focus: 'entry' })
+  })
+}
+
+/** Recent searches of the open database, newest first. Kept in this computer's settings. */
+export function recentSearches(): string[] {
+  const { filePath, settings } = get()
+  return (filePath && settings.recentSearches[filePath]) || []
+}
+
+function setRecentSearches(list: string[]): void {
+  const { filePath, settings } = get()
+  if (!filePath) return
+  const all = { ...settings.recentSearches }
+  if (list.length) all[filePath] = list
+  else delete all[filePath]
+  void updateSettings({ recentSearches: all })
+}
+
+/** Called when the user presses Enter in the search field or opens a result. */
+export function recordSearch(): void {
+  const { search } = get()
+  if (!search.trim()) return
+  const list = recentSearches()
+  const next = Q.addRecent(list, search)
+  if (next.join('\n') !== list.join('\n')) setRecentSearches(next)
+}
+
+export function removeRecentSearch(query: string): void {
+  setRecentSearches(recentSearches().filter((q) => q !== query))
+}
+
+export function clearRecentSearches(): void {
+  setRecentSearches([])
+}
+
+/** Pins a search (stored in the database) or unpins it. */
+export function togglePinnedSearch(query: string, options = get().searchOptions): void {
+  const { db } = get()
+  const q = query.trim()
+  if (!db || !q) return
+  if (Q.isPinned(db, q)) Q.unpinSearch(db, q)
+  else Q.pinSearch(db, q, options)
+  touch()
 }
 
 // ---------------------------------------------------------------- editing
@@ -452,6 +829,9 @@ export function requestDelete(): void {
     if (!db) return
     if (focus === 'entry' && selectedEntryId) {
       set({ modal: { type: 'confirm-delete', ids: { kind: 'entry', id: selectedEntryId } } })
+    } else if (focus === 'group' && selectedGroupId && selectedGroupId === K.recycleBin(db)?.uuid.id) {
+      // Deleting the recycle bin itself means emptying it.
+      requestEmptyBin()
     } else if (focus === 'group' && selectedGroupId && selectedGroupId !== db.getDefaultGroup().uuid.id) {
       set({ modal: { type: 'confirm-delete', ids: { kind: 'group', id: selectedGroupId } } })
     }
@@ -469,6 +849,24 @@ export function confirmDelete(kind: 'entry' | 'group', id: string): void {
   if (kind === 'entry') set({ selectedEntryId: null, focus: 'entry' })
   else set({ selectedGroupId: parent?.uuid.id ?? db.getDefaultGroup().uuid.id, focus: 'group' })
   touch()
+}
+
+export function requestEmptyBin(): void {
+  const { db } = get()
+  const bin = db && K.recycleBin(db)
+  if (!bin) return
+  if (!bin.entries.length && !bin.groups.length) return showToast('The recycle bin is empty')
+  set({ modal: { type: 'empty-bin' } })
+}
+
+export function confirmEmptyBin(): void {
+  const { db, selectedEntryId } = get()
+  set({ modal: null })
+  if (!db) return
+  const n = K.emptyRecycleBin(db)
+  if (selectedEntryId && !K.findEntry(db, selectedEntryId)) set({ selectedEntryId: null })
+  touch()
+  showToast(`${n} item${n === 1 ? '' : 's'} deleted for good`)
 }
 
 export function moveItem(kind: 'entry' | 'group', id: string, targetGroupId: string): void {
@@ -517,7 +915,7 @@ export { errorMessage }
  * Entries and groups copied inside KeeStore. It holds a detached snapshot taken at copy
  * time, never touches the system clipboard, and is cleared when the database locks or closes.
  */
-let itemClipboard: { kind: 'entry'; item: K.Entry } | { kind: 'group'; item: K.Group } | null = null
+let itemClipboard: ({ kind: 'entry'; item: K.Entry } | { kind: 'group'; item: K.Group }) & { source: K.Kdbx } | null = null
 
 export const hasCopiedItem = (): boolean => itemClipboard !== null
 
@@ -545,7 +943,8 @@ export function copyItem(): void {
     const cur = currentItem()
     if (!db || !cur) return
     if (cur.kind === 'group' && isSpecialGroup(db, cur.item)) return showToast('This group can’t be copied')
-    itemClipboard = cur.kind === 'entry' ? { kind: 'entry', item: K.cloneEntry(cur.item) } : { kind: 'group', item: K.cloneGroup(cur.item) }
+    itemClipboard =
+      cur.kind === 'entry' ? { kind: 'entry', item: K.cloneEntry(cur.item), source: db } : { kind: 'group', item: K.cloneGroup(cur.item), source: db }
     showToast(cur.kind === 'entry' ? 'Entry copied' : 'Group copied')
   })
 }
@@ -558,7 +957,15 @@ export function pasteItem(): void {
     if (!db || !clip) return
     const selected = K.findGroup(db, selectedGroupId) ?? db.getDefaultGroup()
     const target = K.isInside(selected, K.recycleBin(db)) ? db.getDefaultGroup() : selected
-    if (clip.kind === 'entry') {
+    // Between databases, attachments and custom icons have to come along.
+    if (clip.source !== db) {
+      const copy = K.importItem(db, clip.source, clip.item, target)
+      if (clip.kind === 'entry') set({ selectedGroupId: target.uuid.id, selectedEntryId: copy.uuid.id, focus: 'entry', search: '' })
+      else {
+        toggleExpanded(target.uuid.id, true)
+        set({ selectedGroupId: copy.uuid.id, selectedEntryId: null, focus: 'group', search: '' })
+      }
+    } else if (clip.kind === 'entry') {
       const e = K.cloneEntry(clip.item, target)
       set({ selectedGroupId: target.uuid.id, selectedEntryId: e.uuid.id, focus: 'entry', search: '' })
     } else {
@@ -677,6 +1084,7 @@ export function groupContextMenu(id: string): void {
     const special = isSpecialGroup(db, group)
     const isRoot = group === db.getDefaultGroup()
     const inBin = K.isInside(group, K.recycleBin(db))
+    const isBin = group === K.recycleBin(db)
     const hasChildren = group.groups.length > 0
     void popup(
       [
@@ -690,7 +1098,11 @@ export function groupContextMenu(id: string): void {
         { id: 'copy', label: 'Copy Group', accelerator: accel.copyItem, enabled: !special },
         pasteMenuItem(),
         sep,
-        { id: 'delete', label: K.deletesPermanently(db, group) ? 'Delete…' : 'Move to Recycle Bin…', accelerator: accel.delete, enabled: !isRoot }
+        { id: 'export', label: 'Export to New Database…', enabled: !isBin && !inBin },
+        sep,
+        isBin
+          ? { id: 'empty-bin', label: 'Empty Recycle Bin…', enabled: group.entries.length + group.groups.length > 0 }
+          : { id: 'delete', label: K.deletesPermanently(db, group) ? 'Delete…' : 'Move to Recycle Bin…', accelerator: accel.delete, enabled: !isRoot }
       ],
       {
         'add-entry': addEntry,
@@ -700,6 +1112,8 @@ export function groupContextMenu(id: string): void {
         toggle: () => toggleExpanded(id),
         copy: copyItem,
         paste: pasteItem,
+        export: () => set({ modal: { type: 'export-group', groupId: id } }),
+        'empty-bin': requestEmptyBin,
         delete: requestDelete
       }
     )

@@ -13,6 +13,12 @@ export interface Settings {
   /** Answer the KeePassXC-Browser extension. */
   browserIntegration: boolean
   recentFiles: string[]
+  /** Default of the "Remember key file" checkbox on the unlock screen. */
+  rememberKeyFiles: boolean
+  /** Database path → key file path. Managed by the main process; read-only for the window. */
+  keyFiles: Record<string, string>
+  /** Database path → recent search queries, newest first. Kept on this computer only. */
+  recentSearches: Record<string, string[]>
 }
 
 export const defaultSettings: Settings = {
@@ -23,7 +29,10 @@ export const defaultSettings: Settings = {
   lockAfterIdleMinutes: 10,
   lockOnSleep: true,
   browserIntegration: false,
-  recentFiles: []
+  recentFiles: [],
+  rememberKeyFiles: false,
+  keyFiles: {},
+  recentSearches: {}
 }
 
 export type MenuCommand =
@@ -48,6 +57,8 @@ export type MenuCommand =
   | 'password-generator'
   | 'preferences'
   | 'database-settings'
+  | 'next-tab'
+  | 'previous-tab'
 
 /** An item of a native context menu. `id` comes back from showContextMenu when it is chosen. */
 export type ContextMenuItem =
@@ -83,7 +94,14 @@ export interface KeeStoreApi {
   openDatabaseDialog(): Promise<string | null>
   saveDatabaseDialog(defaultName: string): Promise<string | null>
   /** Opens a key file chosen by the user and returns its bytes. */
-  openKeyFileDialog(): Promise<{ name: string; data: ArrayBuffer } | null>
+  openKeyFileDialog(): Promise<{ name: string; path: string; data: ArrayBuffer } | null>
+  /** The key file location remembered for a database, and whether the file is still there. */
+  keyFileStatus(databasePath: string): Promise<{ path: string; exists: boolean } | null>
+  /** Reads the key file remembered for a database. */
+  readRememberedKeyFile(databasePath: string): Promise<{ name: string; data: ArrayBuffer }>
+  /** Remembers (or with null, forgets) the key file of a database. The key file must have been chosen in a dialog. */
+  rememberKeyFile(databasePath: string, keyFilePath: string | null): Promise<Settings>
+  forgetAllKeyFiles(): Promise<Settings>
   /** Saves a newly generated key file through a save dialog. */
   saveKeyFileDialog(data: ArrayBuffer): Promise<string | null>
   readDatabase(path: string): Promise<ArrayBuffer>
@@ -111,4 +129,7 @@ export interface KeeStoreApi {
   setBrowserHost(id: string, enabled: boolean): Promise<BrowserHostStatus[]>
   /** Brings the KeeStore window to the front. */
   focusWindow(): void
+  /** Watches these database files (replacing the previous list) for changes made by other apps or computers. */
+  watchFiles(paths: string[]): void
+  onFileChanged(cb: (path: string) => void): () => void
 }

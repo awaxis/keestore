@@ -23,6 +23,8 @@
   --danger: #d0322c;
   --warning: #c26a00;
   --badge: #8e8e93;
+  --hover: rgba(0, 0, 0, 0.07);
+  --pressed: rgba(0, 0, 0, 0.12);
   --shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
   color-scheme: light;
 }
@@ -49,6 +51,8 @@
     --danger: #ff5a52;
     --warning: #f0a030;
     --badge: #6e6e73;
+    --hover: rgba(255, 255, 255, 0.09);
+    --pressed: rgba(255, 255, 255, 0.16);
     --shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
     color-scheme: dark;
   }
@@ -337,15 +341,17 @@ body.resizing * {
   width: 36px;
   height: 24px;
   border-radius: 6px;
-  border: 1px solid var(--button-border);
-  background: var(--button-bg);
-  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.08);
+}
+.tool-button:hover:not(:disabled) .tool-icon {
+  background: var(--hover);
 }
 .tool-button:active:not(:disabled) .tool-icon {
-  filter: brightness(0.9);
+  background: var(--pressed);
 }
+/* Toggle buttons that are on keep a filled background. */
 .tool-button.active .tool-icon {
   color: var(--accent);
+  background: var(--pressed);
 }
 .tool-button:disabled {
   opacity: 0.4;
@@ -354,18 +360,8 @@ body.resizing * {
   font-size: 11px;
   color: var(--text-dim);
 }
-.toolbar-search {
-  width: 240px;
-  min-width: 120px;
-  flex-shrink: 1;
-  /* lines the field up with the button icons, above their labels */
-  margin-bottom: 15px;
-}
 .toolbar-icons {
   padding: 5px 10px;
-}
-.toolbar-icons .toolbar-search {
-  margin-bottom: 0;
 }
 .toolbar-icons .tool-label {
   display: none;
@@ -410,9 +406,12 @@ body.resizing * {
   font-weight: 600;
   color: var(--text-dim);
 }
-.tree {
+.sidebar-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+}
+.tree {
   outline: none;
   padding-bottom: 8px;
 }
@@ -1174,4 +1173,325 @@ body.resizing * {
 }
 .browser-note {
   margin: 2px 0 4px 24px;
+}
+
+/* ---------------------------------------------------------------- remembered key files */
+
+.keyfile-missing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warning, #c27c0e);
+}
+.keyfile-remember {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+/* ---------------------------------------------------------------- search field and options */
+
+.list-search .search-field {
+  gap: 0;
+}
+.list-search .search-field input {
+  padding-left: 38px;
+  padding-right: 28px;
+}
+.search-field.invalid input {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 20%, transparent);
+}
+.search-options-button {
+  position: absolute;
+  left: 3px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 20px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.search-options-button:hover {
+  background: var(--hover);
+}
+.search-options-button.open {
+  background: var(--pressed);
+}
+.search-options-button svg:last-child {
+  transform: rotate(90deg);
+}
+.search-options-button.open svg:last-child {
+  transform: rotate(-90deg);
+}
+/* Options that differ from the defaults: tint the magnifier. */
+.search-options-button.customized {
+  color: var(--accent);
+}
+.search-pin {
+  position: absolute;
+  right: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.search-pin:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.search-pin:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.pinned,
+.search-pin.pinned {
+  color: var(--accent);
+}
+.pinned svg path {
+  fill: currentColor;
+}
+/* The native clear button would sit under the pin. */
+.list-search input[type='search']::-webkit-search-cancel-button {
+  margin-right: 2px;
+}
+.search-panel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.search-panel-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.search-panel-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  margin-bottom: 1px;
+}
+.search-panel-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.search-panel-footer .hint {
+  flex: 1;
+}
+.search-panel-footer code {
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+.link-button:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+/* ---------------------------------------------------------------- searches & tags */
+
+.sidebar-section {
+  padding-bottom: 4px;
+}
+.sidebar-section-header,
+.sidebar-subheader {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-dim);
+}
+.sidebar-section-header {
+  padding: 10px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.sidebar-subheader {
+  padding: 3px 8px 3px 20px;
+  font-size: 11px;
+}
+.sidebar-section-header:hover,
+.sidebar-subheader:hover {
+  color: var(--text);
+}
+.sidebar-empty {
+  padding: 2px 12px 4px 40px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+.search-row {
+  padding-left: 30px;
+  cursor: default;
+}
+.search-row:not(.selected):hover {
+  background: var(--hover);
+}
+.search-row.selected {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.search-row-icon {
+  display: flex;
+  flex: none;
+  color: var(--text-dim);
+}
+.search-row.selected .search-row-icon,
+.search-row.selected .pinned {
+  color: inherit;
+}
+.row-action {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.search-row:hover .row-action {
+  display: flex;
+}
+.search-row:hover .badge {
+  display: none;
+}
+.row-action:hover {
+  background: var(--pressed);
+}
+
+/* ---------------------------------------------------------------- app shell and database tabs */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.app-body {
+  flex: 1;
+  min-height: 0;
+}
+.tab-bar {
+  flex: none;
+  display: flex;
+  gap: 1px;
+  padding: 0 6px;
+  background: var(--toolbar-border);
+  border-bottom: 1px solid var(--toolbar-border);
+}
+.doc-tab {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 24px;
+  font-size: 12px;
+  color: var(--text-dim);
+  background: color-mix(in srgb, var(--toolbar) 80%, var(--toolbar-border));
+  cursor: default;
+}
+.doc-tab:hover:not(.active) {
+  background: color-mix(in srgb, var(--toolbar) 65%, var(--toolbar-border));
+}
+.doc-tab.active {
+  color: var(--text);
+  background: var(--toolbar);
+}
+.doc-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-tab-lock {
+  display: flex;
+  flex: none;
+}
+.doc-tab-dirty {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.doc-tab-close {
+  position: absolute;
+  left: 5px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.doc-tab:hover .doc-tab-close {
+  display: flex;
+}
+.doc-tab-close:hover {
+  background: var(--pressed);
+}
+
+/* ---------------------------------------------------------------- settings tabs */
+
+.pref-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.pref-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 76px;
+  padding: 6px 10px 5px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.pref-tab:hover:not(.on) {
+  background: var(--hover);
+}
+.pref-tab.on {
+  background: var(--pressed);
+  color: var(--accent);
 }
