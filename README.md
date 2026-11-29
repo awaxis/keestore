@@ -15,21 +15,11 @@ Preserve your existing databases and workflow, but with a better experience.
 ## Features
 
 - Open, create, lock and save KDBX databases with a password, a key file, or both
-- **File → Open Recent** lists the last ten databases, as the start screen does
 - Several databases open at once, each in its own tab. Each tab keeps its own selection and search, and you can copy entries and groups from one database to another
 - Works with databases in a synced folder (iCloud Drive, Dropbox, OneDrive, Google Drive, Nextcloud…): when another computer changes the file, KeeStore merges those changes in, and keeps any edits you haven't saved yet. Saving merges first too, so nobody's changes are lost
 - New databases use KDBX 4 with Argon2id (64 MiB, 4 iterations)
-- Group tree with entry counts, drag-and-drop moves and a recycle bin. Right-click the recycle bin to empty it
 - Export a group, with its subgroups, to a new database protected by its own master key
-- Search field in the toolbar (above the entry list when the toolbar is hidden), with options: which fields to search (title, username, website, notes, custom fields, tags), case-sensitive, regular expressions, passwords and protected fields, history, and the selected group only. Field prefixes such as `tag:work` or `user:alice` search one field (see below)
-- **Searches & Tags** at the top of the sidebar: pinned searches (saved in the database), your last ten searches (kept on this computer only), and every tag. Click one to run it
-- Remembers the key file of each database if you want it to (off by default; choose per database on the unlock screen, and clear them all in Settings). Only the file's location is stored, never its contents
-- Sortable entry list with resizable columns. Right-click the header to show or hide columns, or to fit them to the window instead of scrolling sideways. Double-click a username, password or URL cell to copy it
-- Copy, paste and duplicate entries and whole groups
-- Right-click menus in the group tree, the entry list and the toolbar
 - Custom icons: shows the icons other apps store in the database (KeePassXC's website icons, for example), and lets you add your own from an image file
-- Resizable sidebar and inspector
-- Inspector tabs: General, Files (attachments), Custom fields, History
 - Entry history: view any earlier version of an entry, restore it (the current version is kept in the history), or delete it
 - Settings in three tabs: General, Security, Browser
 - Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin and history limits
@@ -37,7 +27,6 @@ Preserve your existing databases and workflow, but with a better experience.
 - Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most
 - Copied passwords are cleared from the clipboard after a delay (30 s by default)
 - Auto-lock after idle time, on sleep and when the screen locks
-- Light and dark themes: follow the OS, or choose one in Settings
 
 ## Installing
 
@@ -128,7 +117,7 @@ With several databases open, the extension finds logins in every unlocked databa
 
 What the extension can do once connected: fill logins, save new logins (into the "KeePassXC-Browser Passwords" group, or a group you pick), update a password (KeeStore asks first and keeps the old one in the entry history), generate passwords, and lock the database. TOTP codes and passkeys are not supported yet.
 
-KeeStore stores connections in the database the same way KeePassXC does, so a database works with both apps. Your answers to access requests are remembered on each computer instead, so allowing a site never changes the database; clear them in **Settings → Browser**. Permissions KeePassXC stored in the database still apply, unless you decided otherwise on this computer. Only one app can be the extension's host at a time: when KeePassXC is registered for a browser, KeeStore backs up its registration and puts it back when you uncheck that browser.
+KeeStore stores connections in the database, so a database works with both apps. Your answers to access requests are remembered on each computer instead, so allowing a site never changes the database; clear them in **Settings → Browser**. Permissions KeePassXC stored in the database still apply, unless you decided otherwise on this computer. Only one app can be the extension's host at a time: when KeePassXC is registered for a browser, KeeStore backs up its registration and puts it back when you uncheck that browser.
 
 How it works: the browser starts KeeStore's program as a small relay with no window. The relay forwards the extension's messages over a local socket (a named pipe on Windows) that only your user account can open, to the KeeStore window you already have open. Messages are encrypted end to end between the extension and that window with NaCl (X25519, XSalsa20-Poly1305). Browsers installed as Snap or Flatpak packages on Linux cannot start outside programs, so the integration does not work with them.
 
