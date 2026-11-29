@@ -1,3 +1,5 @@
+import type { WindowState } from './windowState'
+
 export type Theme = 'system' | 'light' | 'dark'
 export type ToolbarPosition = 'top' | 'bottom'
 export type ToolbarStyle = 'icons-text' | 'icons' | 'hidden'
@@ -98,6 +100,8 @@ export interface Settings {
   generatorStartPreset: string
   /** Remembered answers to browser access requests: hashed entry and site → allowed. Kept on this computer only. */
   browserDecisions: Record<string, boolean>
+  /** Size and position of the window. Managed by the main process; null until there has been a window. */
+  windowState: WindowState | null
 }
 
 export const defaultSettings: Settings = {
@@ -115,7 +119,8 @@ export const defaultSettings: Settings = {
   recentSearches: {},
   generatorPresets: [defaultGeneratorPreset],
   generatorStartPreset: DEFAULT_PRESET_ID,
-  browserDecisions: {}
+  browserDecisions: {},
+  windowState: null
 }
 
 export type MenuCommand =

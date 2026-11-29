@@ -1,9 +1,10 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell } from 'electron'
 import type { MenuItemConstructorOptions } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir, unlink } from 'node:fs/promises'
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme } from '../shared/api'
+import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState } from '../shared/windowState'
 import { isNativeMessagingHost, runNativeMessagingHost } from './browser/host'
 import { BrowserServer, ERR } from './browser/server'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
@@ -54,6 +55,7 @@ async function loadSettings(): Promise<void> {
     if (!settings.recentSearches || typeof settings.recentSearches !== 'object') settings.recentSearches = {}
     settings.generatorPresets = sanitizePresets(settings.generatorPresets)
     settings.browserDecisions = sanitizeDecisions(settings.browserDecisions)
+    settings.windowState = sanitizeWindowState(settings.windowState)
     if (!isTheme(settings.theme)) settings.theme = defaultSettings.theme
   } catch {
     settings = { ...defaultSettings }
@@ -136,12 +138,39 @@ function addRecent(path: string): void {
 
 // ---------------------------------------------------------------- window
 
+/** Remembers the window's size and position, for the next start. */
+function saveWindowState(): void {
+  clearTimeout(windowStateTimer)
+  const w = mainWindow
+  if (!w || w.isDestroyed()) return
+  const old = settings.windowState
+  // Full screen is not restored: keep what came before it.
+  if (w.isFullScreen() || (isMac && w.isMinimized())) return
+  // On macOS a zoomed window is an ordinary size.
+  const { x, y, width, height } = isMac ? w.getBounds() : w.getNormalBounds()
+  const maximized = !isMac && (w.isMinimized() ? (old?.maximized ?? false) : w.isMaximized())
+  if (old && old.x === x && old.y === y && old.width === width && old.height === height && old.maximized === maximized) return
+  settings.windowState = { x, y, width, height, maximized }
+  void saveSettings().catch(() => undefined)
+}
+
+let windowStateTimer: NodeJS.Timeout | undefined
+
+/** Moving and resizing send many events: save once they stop. */
+function windowChanged(): void {
+  clearTimeout(windowStateTimer)
+  windowStateTimer = setTimeout(saveWindowState, 500)
+}
+
 function createWindow(): void {
+  const saved = settings.windowState
+  const primary = screen.getPrimaryDisplay()
+  const others = screen.getAllDisplays().filter((d) => d.id !== primary.id)
+  const bounds = saved && placeWindow(saved, [primary, ...others].map((d) => d.workArea))
   mainWindow = new BrowserWindow({
-    width: 1100,
-    height: 720,
-    minWidth: 760,
-    minHeight: 480,
+    ...(bounds ?? DEFAULT_WINDOW),
+    minWidth: MIN_WINDOW.width,
+    minHeight: MIN_WINDOW.height,
     show: false,
     title: 'KeeStore',
     backgroundColor: '#00000000',
@@ -156,7 +185,16 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  // On Windows the size given above is scaled for the primary screen: set it again where the window is.
+  if (bounds) mainWindow.setBounds(bounds)
+  mainWindow.once('ready-to-show', () => {
+    if (saved?.maximized && !isMac) mainWindow?.maximize()
+    mainWindow?.show()
+    mainWindow?.on('resize', windowChanged)
+    mainWindow?.on('move', windowChanged)
+    mainWindow?.on('maximize', windowChanged)
+    mainWindow?.on('unmaximize', windowChanged)
+  })
   // The window title follows the open database (set over IPC), not the page's <title>.
   mainWindow.on('page-title-updated', (e) => e.preventDefault())
 
@@ -168,6 +206,7 @@ function createWindow(): void {
   })
 
   mainWindow.on('close', (e) => {
+    saveWindowState()
     if (!documentState.edited || !mainWindow) return
     const choice = dialog.showMessageBoxSync(mainWindow, {
       type: 'warning',
@@ -746,6 +785,7 @@ if (nativeHost) {
       readyToQuit = false
       return
     }
+    saveWindowState()
     if (lastSecret === null && pendingSettingsWrites === 0) return
     e.preventDefault()
     if (holdingQuit) return

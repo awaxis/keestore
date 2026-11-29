@@ -134,7 +134,8 @@ Electron fuses: `runAsNode` off, Node options variable off, Node inspect argumen
 - An unpackaged build uses the folder in the `KEESTORE_USER_DATA` environment variable when set. Packaged builds ignore it.
 - **Single instance.** A second start hands its `.kdbx` argument to the first, whose window is restored and focused, and exits. The relay mode is exempt.
 - A `.kdbx` file can be opened by double-click (file association), command-line argument or the macOS `open-file` event. A file received before the window has loaded is opened once it has.
-- One window: 1100 × 720, minimum 760 × 480, shown when ready. Its title is "KeeStore" with no database, otherwise the file name, followed by " — Edited" when the active database has unsaved changes. On macOS the window's edited mark is set if *any* tab has unsaved changes.
+- One window: 1100 × 720 the first time, minimum 760 × 480, shown when ready. Its title is "KeeStore" with no database, otherwise the file name, followed by " — Edited" when the active database has unsaved changes. On macOS the window's edited mark is set if *any* tab has unsaved changes.
+- **Size and position** are saved half a second after the window stops moving or resizing, when it closes and on quit, and restored when a window is created. Maximized is restored too (on macOS a zoomed window is an ordinary size); full screen and minimized are not, and leave the saved state as it was. The window goes exactly where it was, even across screens or partly off one. It is centered on the primary screen, and reduced to it if larger, when less than 100 px of its width is on a screen, its top is above a screen or within 100 px of its bottom, or it is larger than all screens together (10 px of tolerance for invisible borders). Under Wayland, apps cannot know or set their position: only the size is restored.
 - Startup order: deny permissions, load settings, register IPC, build the menu, create the window, start the lock monitor, start the browser server if enabled, refresh browser registrations (packaged builds only).
 - **Closing the window** with unsaved changes asks: "Some databases have unsaved changes." with **Cancel** (default) and **Discard Changes**. An edit in progress counts as an unsaved change (**D6**).
 - Closing the last window quits, except on macOS, where the app stays and clicking the Dock icon, or choosing a recent file, opens a window again.
@@ -163,6 +164,7 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `generatorPresets` | presets | Default only | see 15 |
 | `generatorStartPreset` | preset id | `default` | 64 characters at most |
 | `browserDecisions` | SHA-256 hex → boolean | `{}` | newest 5000 kept, see 18.6 |
+| `windowState` | `{ x, y, width, height, maximized }` or null | `null` | managed by main, see 4; an invalid value counts as null |
 
 Writes are serialized, one at a time. Each goes to `settings.json.tmp`, is flushed to disk, then renamed over the file, so the file is always complete. A change rebuilds the menu, applies the theme and starts or stops the browser server. Changes made by the main process (menu, recent files) are sent to the window.
 
@@ -749,6 +751,7 @@ The database layer is tested without the interface, using a small key derivation
 
 - **Database:** create, edit, save, reopen; wrong password; key file; recycle bin then permanent deletion, surviving a save; duplicate, copy and paste; custom icons; UUID form.
 - **Settings and history:** round trip, switching key derivation, master key change, restore, version limit.
+- **Window state:** exact restoration, screen gone, title bar out of reach, too large, cleaning.
 - **Generator:** length, sets, additional characters, only additional characters, preset cleaning.
 - **Search:** parsing, all terms, fields, prefixes, tags, protected fields, case, regular expressions, history, group, bin excluded, tag counts, pinned, recent.
 - **Merge and export:** changes on both sides, changed master key, export with attachments and icons, emptying the bin, copying between databases.
