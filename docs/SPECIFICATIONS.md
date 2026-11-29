@@ -1,12 +1,12 @@
 # KeeStore product specifications
 
-Reference version: **1.0.1** (commit `bb75473`).
+Reference version: **1.0.1** (commit `bb75473`), with the corrections listed in [section 21](#21-corrected-defects-and-limits).
 
 This document describes what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; this document defines it.
 
 - **Must** marks a requirement. Plain present tense describes behavior that is equally part of the specification.
 - Text in quotation marks or in **bold** in the interface sections is the exact interface text.
-- Where 1.0.1 falls short of the intended behavior, the requirement states the intention and refers to a known defect (**D1**, **D2**…) in [section 21](#21-known-defects-and-limits-of-101).
+- **D1**, **D2**… refer to defects of 1.0.1, corrected since, in [section 21](#21-corrected-defects-and-limits).
 
 ## Contents
 
@@ -30,7 +30,7 @@ This document describes what KeeStore does in enough detail to rebuild it withou
 18. [Browser integration](#18-browser-integration)
 19. [Visual design](#19-visual-design)
 20. [Build, packaging and tests](#20-build-packaging-and-tests)
-21. [Known defects and limits of 1.0.1](#21-known-defects-and-limits-of-101)
+21. [Corrected defects and limits](#21-corrected-defects-and-limits)
 22. [Out of scope](#22-out-of-scope)
 - [Appendix A: standard icons](#appendix-a-standard-icons)
 - [Appendix B: window API and IPC channels](#appendix-b-window-api-and-ipc-channels)
@@ -79,7 +79,7 @@ src/main/browser/server.ts     encrypted protocol server
 src/main/browser/install.ts    registration with the browsers
 src/preload/               the API exposed to the window
 src/shared/api.ts          types, default settings and sanitizers used by both sides
-src/renderer/src/kdbx/     database layer, no interface code: database, search, browser, browserAccess
+src/renderer/src/kdbx/     database layer, no interface code: database, search, browser, browserAccess, customData
 src/renderer/src/store.ts  application state and every user action
 src/renderer/src/browserBridge.ts  answers the browser extension
 src/renderer/src/components, views
@@ -210,11 +210,11 @@ Applying an edit, in order: push the current version to the history, write all f
 
 Fields: name, notes, icon, custom icon, expiry, autotype (inherit / enabled / disabled), default autotype sequence, include in search (inherit / enabled / disabled). New groups are named "New Group" with icon 48.
 
-Autotype values are stored for other apps; KeeStore does not perform autotype. "Include in search" must be honored by search, with inheritance (**D3**).
+Autotype values are stored for other apps; KeeStore does not perform autotype. "Include in search" must be honored by search and the tag list, with inheritance (**D3**). "Selected group only" includes the selected group whatever its setting.
 
 ### 6.4 Recycle bin
 
-The bin exists when it is enabled and its group is found. Deleting an item outside the bin moves it there. Deleting an item inside the bin, or when the bin is disabled, deletes it permanently. Enabled with no group chosen ("Create one when needed") must create the bin at the first deletion (**D1**).
+The bin is enabled unless the database says otherwise. It exists when it is enabled and its group is found. Deleting an item outside the bin moves it there. Deleting an item inside the bin, or when the bin is disabled, deletes it permanently. Enabled with no group chosen ("Create one when needed") must create the bin at the first deletion (**D1**).
 
 Permanent deletion detaches the item and records a deleted object for it and, for a group, everything inside it. Emptying the bin does this for each of its children.
 
@@ -228,7 +228,7 @@ Restoring a version first pushes the current one, then copies the old version wh
 
 - **Within a database** (duplicate, paste): new UUIDs for everything, creation, modification, access and location times set to now, usage count 0, no history. Custom data is copied.
 - **Duplicate** inserts the copy just after the original and adds " - Copy" to its name.
-- **Between databases** (paste, export): new UUIDs; history, attachments and the custom icons in use come along. Group properties must be copied too (**D4**).
+- **Between databases** (paste, export): new UUIDs; history, attachments and the custom icons in use come along. Group properties must be copied too (**D4**), except that the root of an export always has "Include in search" set to inherit: otherwise nothing in it could be found.
 - **Export**: a new database with a copy of a group as its root, named after the group ("Export" if unnamed), with its own master key and the default key derivation.
 
 ### 6.7 Custom icons
@@ -327,7 +327,8 @@ The file is decrypted with the open database's credentials and merged by UUID:
 - deletions on either side apply;
 - database name, description, default username and bin follow the most recent change;
 - history limits follow the file unless changed locally since the last save;
-- custom data and custom icons are combined by key, the most recent value winning. A value removed on one side must not come back (**D5**);
+- database custom data is merged three ways, against the file as last read or successfully written: a change or removal on one side wins over no change; a new value wins over a removal; if both sides have new values, the most recent dated one wins, else the local one. Pinned searches are merged one by one, where a removal always wins and, if both sides changed the options, the local ones are kept (**D5**). Changes made while a file is being written are not part of it, and a failed write does not count;
+- custom icons are combined, the most recent winning;
 - unused custom icons and attachments are removed, and history limits applied.
 
 Browser permissions stored in entries need extra care, since kdbxweb keeps only one side. Both sides are collected before the merge and their Allow and Deny lists combined afterwards. If they disagree about a host, the most recent wins: by the custom data item's date when both sides have one, otherwise by the entry's date. If they are equal, deny wins. A permission on one side only is kept.
@@ -624,7 +625,7 @@ Every other message is `{ action, message, nonce, clientID }`, where `message` i
 
 Requests time out after 5 minutes, including the user's answer. They fail if the window closes or reloads. With no open database the reply is error 1, and `triggerUnlock` brings KeeStore to the front.
 
-`get-logins`, `set-login`, `get-database-groups`, `create-new-group` and `get-totp` require a successful `associate` or `test-associate` in the session, and must also verify that the database concerned is the one the extension proved it is connected to (**D7**).
+`get-logins`, `set-login`, `get-database-groups`, `create-new-group` and `get-totp` require a successful `associate` or `test-associate` in the session, and the group and `set-login` requests also verify the database concerned (**D7**). The session keeps up to 100 connections the extension presented (the `id` and `key` of `test-associate`, the `keys` of `get-logins`, an accepted `associate`), and the request is refused with error 8 unless the database stores one of them with the same key. A key exchange and locking the last database clear them.
 
 The server sends `database-unlocked` or `database-locked` to every session whenever the database that answers changes (tab switch, lock, unlock), so the extension tests its connection again. Locking resets associations.
 
@@ -668,8 +669,8 @@ The active tab answers for "the" database. If it is locked, the first unlocked t
 | `get-logins` | searches every unlocked database the extension's `keys` prove connected. Asks for undecided entries. Errors: 14 no URL, 8 not connected, 15 none found, 19 all denied |
 | `set-login` | without `uuid`: adds a login (title = host, with port) to the active database if connected, else the first connected one, in `groupUuid` or the browser group. With `uuid`: asks, then updates username and password, keeping history. Values containing `{REF:` are refused (34) |
 | `generate-password` | opens the generator; one at a time per session |
-| `get-database-groups` | tree without the recycle bin |
-| `create-new-group` | path such as `Internet/Shops`; returns it if it exists, else asks and creates the missing groups |
+| `get-database-groups` | the active database must be connected; tree without the recycle bin |
+| `create-new-group` | the active database must be connected; path such as `Internet/Shops`; returns it if it exists, else asks and creates the missing groups |
 | `lock-database` | replies, then saves and locks the active database |
 | `get-totp` | empty code (not supported) |
 | anything else | error 12 |
@@ -751,6 +752,7 @@ The database layer is tested without the interface, using a small key derivation
 - **Generator:** length, sets, additional characters, only additional characters, preset cleaning.
 - **Search:** parsing, all terms, fields, prefixes, tags, protected fields, case, regular expressions, history, group, bin excluded, tag counts, pinned, recent.
 - **Merge and export:** changes on both sides, changed master key, export with attachments and icons, emptying the bin, copying between databases.
+- **Corrections:** every defect of section 21. D6 and D7 need the running app.
 - **Browser:** URL scores, remembered and stored decisions, adding and updating logins, connections, hash, merging permissions, cleaning decisions.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
@@ -766,29 +768,30 @@ A rebuild conforms when:
 5. allowing a site leaves the database file unchanged;
 6. the window cannot read a file the user did not choose;
 7. no network connection is made;
-8. every item of section 21 marked as a defect is corrected.
+8. none of the defects of section 21 is present.
 
-## 21. Known defects and limits of 1.0.1
+## 21. Corrected defects and limits
 
-### Defects
+### Defects of 1.0.1, corrected since
 
-A rebuild must follow the requirement, not 1.0.1. "Tested" means reproduced by running the code; "code" means found by reading it.
+A rebuild must follow the requirements. These are the points where 1.0.1 itself did not.
 
-| # | Defect in 1.0.1 | Requirement | Evidence |
-|---|---|---|---|
-| **D1** | With the bin enabled and "Create one when needed", no bin is created: deletion is permanent (the dialog does say so) | 6.4 | tested |
-| **D2** | Removing an attachment and adding another with the same name in one edit keeps the **old** content | 6.2 | tested |
-| **D3** | "Include in search: Disabled" is ignored | 6.3 | tested |
-| **D4** | Exporting a group, or pasting it into another database, drops its expiry, autotype, search setting and custom data | 6.6 | tested on export (expiry, autotype, search setting); code for the rest |
-| **D5** | A removed browser connection comes back if the file on disk still has it when merged. The code treats other custom data, such as removing the last pinned search, the same way. Pinned searches merge as one list: the newer list replaces the other | 8.3 | tested (connection and pinned list) |
-| **D6** | Closing the window or quitting during an edit in an otherwise saved database loses the edit without asking | 4 | code |
-| **D7** | The browser association belongs to the session, not to a database. After a switch to another unlocked tab, group requests apply to it even if the extension is not connected to it. `set-login` checks only that a connection of that *name* exists, not its key | 18.4 | code |
-| **D8** | Error 34 has no text ("Unknown error") | 18.8 | code |
+| # | Defect in 1.0.1 | Requirement |
+|---|---|---|
+| **D1** | With the bin enabled and "Create one when needed", no bin was created: deletion was permanent | 6.4 |
+| **D2** | Removing an attachment and adding another with the same name in one edit kept the old content | 6.2 |
+| **D3** | "Include in search: Disabled" was ignored | 6.3 |
+| **D4** | Exporting a group, or pasting it into another database, dropped its expiry, autotype, search setting and custom data | 6.6 |
+| **D5** | A removed browser connection or pinned search came back when merging, and pinned searches were merged as one list | 8.3 |
+| **D6** | Closing the window during an edit, in an otherwise saved database, lost the edit without asking | 4 |
+| **D7** | Browser requests for groups, and saving logins, did not verify the connection to the database concerned | 18.4 |
+| **D8** | Error 34 had no text | 18.8 |
 
 To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux), used as menu shortcuts for Delete, interfere with editing text.
 
 ### Limits
 
+- A connection or pinned search removed elsewhere is recognized only by comparison with the file last read or written. If another app rewrites the file from an old copy, it comes back.
 - A permission in the database, removed on one side, comes back after a merge if the other side has it.
 - Saving replaces the file by renaming: a symbolic link is replaced by a file, and permissions are those of a new file. Database writes are not explicitly flushed to disk.
 - Custom icons used by no entry or group are removed by a merge.
@@ -865,7 +868,7 @@ An unknown index shows icon 0.
 | `onLockRequest` | `app:lock` | event | `idle`, `sleep`, `screen-lock` |
 | `onOpenFile` | `app:open-file` | event | path |
 | `onSettingsChanged` | `settings:changed` | event | settings |
-| `onBrowserRequest` | `browser:request` | event | `{ id, action, message }` |
+| `onBrowserRequest` | `browser:request` | event | `{ id, action, message, connections }` |
 | `onFileChanged` | `fs:changed` | event | path |
 
 Menu commands: `new-database`, `open-database`, `save`, `save-as`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-url`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `previous-tab`.

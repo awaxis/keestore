@@ -154,6 +154,13 @@ export interface BrowserRequest {
   id: number
   action: string
   message: Record<string, unknown>
+  /** Connections the extension has shown it holds in this session, to check against the database concerned. */
+  connections: BrowserConnectionKey[]
+}
+
+export interface BrowserConnectionKey {
+  id: string
+  key: string
 }
 
 /** The renderer's answer: the reply's parameters, or a KeePassXC-Browser error code. */

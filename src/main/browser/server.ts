@@ -13,11 +13,13 @@
 import { createServer, type Server, type Socket } from 'node:net'
 import { chmodSync, existsSync, unlinkSync } from 'node:fs'
 import nacl from 'tweetnacl'
-import type { BrowserReply, BrowserRequest } from '../../shared/api'
+import type { BrowserConnectionKey, BrowserReply, BrowserRequest } from '../../shared/api'
 import { frame, frameReader, socketPath } from './transport'
 
 /** The KeePassXC version we speak for. The extension checks it for feature support. */
 const PROTOCOL_VERSION = '2.7.10'
+/** Connection keys kept per session. */
+const MAX_CONNECTIONS = 100
 /** How long the renderer may take, including the time the user takes to answer a prompt. */
 const REQUEST_TIMEOUT_MS = 5 * 60 * 1000
 
@@ -40,7 +42,8 @@ export const ERR = {
   NO_GROUPS_FOUND: 16,
   CANNOT_CREATE_NEW_GROUP: 17,
   NO_VALID_UUID_PROVIDED: 18,
-  ACCESS_TO_ALL_ENTRIES_DENIED: 19
+  ACCESS_TO_ALL_ENTRIES_DENIED: 19,
+  CANNOT_USE_REFERENCES: 34
 } as const
 
 const ERROR_MESSAGES: Record<number, string> = {
@@ -62,7 +65,8 @@ const ERROR_MESSAGES: Record<number, string> = {
   16: 'No groups found',
   17: 'Cannot create new group',
   18: 'No valid UUID provided',
-  19: 'Access to all entries is denied'
+  19: 'Access to all entries is denied',
+  34: 'Field references can’t be saved from the browser'
 }
 
 /** Actions that need a connection the user has approved (associate or test-associate first). */
@@ -86,6 +90,8 @@ interface Session {
   clientKey: Uint8Array | null
   keyPair: nacl.BoxKeyPair | null
   associated: boolean
+  /** Connection keys the extension presented. The renderer compares them with the database it is asked about. */
+  connections: Map<string, BrowserConnectionKey>
   /** One password generator at a time per connection, as in KeePassXC. */
   generating: boolean
 }
@@ -173,13 +179,16 @@ export class BrowserServer {
   /** Tells every connected extension that the database was locked or unlocked. */
   broadcastLockState(open: boolean): void {
     for (const s of this.sessions) {
-      if (!open) s.associated = false
+      if (!open) {
+        s.associated = false
+        s.connections.clear()
+      }
       if (s.keyPair) this.write(s, { action: open ? 'database-unlocked' : 'database-locked' })
     }
   }
 
   private accept(socket: Socket): void {
-    const session: Session = { socket, clientKey: null, keyPair: null, associated: false, generating: false }
+    const session: Session = { socket, clientKey: null, keyPair: null, associated: false, connections: new Map(), generating: false }
     this.sessions.add(session)
     socket.on(
       'data',
@@ -253,11 +262,14 @@ export class BrowserServer {
       session.generating = true
     }
 
+    if (action === 'test-associate') this.present(session, message)
+    if (action === 'get-logins' && Array.isArray(message.keys)) message.keys.forEach((k) => this.present(session, k))
+
     const id = this.nextId++
     let reply: BrowserReply
     try {
       reply = await Promise.race([
-        this.hooks.handle({ id, action, message }),
+        this.hooks.handle({ id, action, message, connections: [...session.connections.values()] }),
         new Promise<BrowserReply>((resolve) => setTimeout(() => resolve({ error: ERR.TIMEOUT_OR_NOT_CONNECTED }), REQUEST_TIMEOUT_MS))
       ])
     } catch {
@@ -270,6 +282,7 @@ export class BrowserServer {
     if (session.socket.destroyed || !session.clientKey || !session.keyPair) return null
     if ('error' in reply) return errorReply(action, reply.error, requestID)
     if (action === 'associate' || action === 'test-associate') session.associated = true
+    if (action === 'associate') this.present(session, { id: reply.params.id, key: message.idKey || message.key })
 
     const replyNonce = incrementNonce(nonce)
     const inner = { ...reply.params, version: PROTOCOL_VERSION, success: 'true', nonce: b64(replyNonce) }
@@ -277,6 +290,13 @@ export class BrowserServer {
     const outer: Record<string, unknown> = { action, message: b64(sealed), nonce: b64(replyNonce) }
     if (requestID) outer.requestID = requestID
     return outer
+  }
+
+  /** Notes a connection key the extension says it holds. It grants nothing unless a database has the same one. */
+  private present(session: Session, value: unknown): void {
+    const { id, key } = (value ?? {}) as { id?: unknown; key?: unknown }
+    if (typeof id !== 'string' || typeof key !== 'string' || !id || !key) return
+    if (session.connections.size < MAX_CONNECTIONS) session.connections.set(JSON.stringify([id, key]), { id, key })
   }
 
   private changePublicKeys(session: Session, json: Record<string, unknown>): Record<string, unknown> {
@@ -287,6 +307,7 @@ export class BrowserServer {
     session.clientKey = clientKey
     session.keyPair = nacl.box.keyPair()
     session.associated = false
+    session.connections.clear()
     return {
       action,
       version: PROTOCOL_VERSION,

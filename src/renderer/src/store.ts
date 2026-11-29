@@ -269,6 +269,13 @@ function touchDoc(id: string): void {
 
 let watched = ''
 
+/** Whether any tab has an edit that was not applied yet. */
+const editInProgress = (): boolean =>
+  tabOrder.some((id) => {
+    const d = docOf(id)
+    return !!d?.draft && d.draftChanged
+  })
+
 export function syncDocumentState(): void {
   const { filePath, dirty, view, docId } = get()
   const tabs: Tab[] = tabOrder.map((id) => {
@@ -278,7 +285,8 @@ export function syncDocumentState(): void {
   const prev = get().tabs
   if (tabs.length !== prev.length || tabs.some((t, i) => JSON.stringify(t) !== JSON.stringify(prev[i]))) set({ tabs })
   const name = view === 'welcome' || !docId ? 'KeeStore' : fileName(filePath)
-  const anyDirty = tabs.some((t) => t.dirty)
+  // An edit in progress is lost on closing too, so it counts.
+  const anyDirty = tabs.some((t) => t.dirty) || editInProgress()
   api.setDocumentState({
     title: dirty ? `${name} — Edited` : name,
     edited: anyDirty,
@@ -293,6 +301,16 @@ export function syncDocumentState(): void {
     api.watchFiles(paths)
   }
 }
+
+// Edits start and end in many places: keep the main process, which asks before closing, up to date.
+let knownEdit = false
+useStore.subscribe((s, prev) => {
+  if (s.draft === prev.draft && s.draftChanged === prev.draftChanged) return
+  const edit = editInProgress()
+  if (edit === knownEdit) return
+  knownEdit = edit
+  syncDocumentState()
+})
 
 // ---------------------------------------------------------------- browser prompts
 
@@ -459,6 +477,7 @@ async function createAndOpen(db: K.Kdbx, suggestedName: string, open: boolean): 
   try {
     const data = await K.saveDatabase(db)
     await api.writeDatabase(path, data)
+    K.markSaved(db)
     if (!open) return true
     const existing = tabOrder.find((id) => docOf(id)?.filePath === path)
     // Replacing a file that is open in a tab: that tab now shows the new database.

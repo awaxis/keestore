@@ -1,0 +1,93 @@
+/**
+ * Merging the database's custom data (browser connections, pinned searches). The file
+ * format has no record of removed custom data, so a plain merge brings it back. Comparing
+ * both sides with the file as we last read or wrote it tells a removal from an addition.
+ */
+import type * as kdbxweb from 'kdbxweb'
+
+type Kdbx = kdbxweb.Kdbx
+type Items = Map<string, kdbxweb.KdbxCustomDataItem>
+
+/** Pinned searches: a JSON array of { query, options }, merged search by search. */
+export const PINNED_KEY = 'KeeStore.PinnedSearches'
+
+/** Custom data in the file as last read or written. */
+const synced = new WeakMap<Kdbx, Items>()
+/** Custom data in the file being written: becomes `synced` if the write succeeds. */
+const writing = new WeakMap<Kdbx, Items>()
+
+const copy = (db: Kdbx): Items => new Map(db.meta.customData)
+
+/** The database matches the file: it was just read. */
+export function customDataRead(db: Kdbx): void {
+  synced.set(db, copy(db))
+}
+
+/** The database is about to be encrypted. Later changes aren't in that file. */
+export function customDataWriting(db: Kdbx): void {
+  writing.set(db, copy(db))
+}
+
+/** The file was written. */
+export function customDataWritten(db: Kdbx): void {
+  const items = writing.get(db)
+  if (items) synced.set(db, items)
+  writing.delete(db)
+}
+
+interface Pin {
+  query: string
+}
+
+function pins(value: string | undefined): Map<string, Pin> {
+  try {
+    const list: unknown = JSON.parse(value ?? '[]')
+    if (!Array.isArray(list)) return new Map()
+    return new Map(list.filter((p): p is Pin => !!p && typeof p.query === 'string').map((p) => [p.query, p]))
+  } catch {
+    return new Map()
+  }
+}
+
+/** A change on one side wins over no change; otherwise `conflict` decides. */
+function threeWay<T>(base: T | undefined, local: T | undefined, remote: T | undefined, conflict: T | undefined, text: (v: T | undefined) => string | undefined): T | undefined {
+  const [b, l, r] = [text(base), text(local), text(remote)]
+  if (l === r) return local
+  if (l === b) return remote
+  if (r === b) return local
+  // Both sides changed it. A removal loses to a new value, such as a browser connected again.
+  return local === undefined ? remote : remote === undefined ? local : conflict
+}
+
+function mergePins(base: string | undefined, local: string | undefined, remote: string | undefined): string | undefined {
+  const [b, l, r] = [pins(base), pins(local), pins(remote)]
+  const out: Pin[] = []
+  for (const query of new Set([...l.keys(), ...r.keys()])) {
+    const [inBase, inLocal, inRemote] = [b.get(query), l.get(query), r.get(query)]
+    const pin = inBase && (!inLocal || !inRemote) ? undefined : threeWay(inBase, inLocal, inRemote, inLocal, (p) => p && JSON.stringify(p))
+    if (pin) out.push(pin)
+  }
+  return out.length ? JSON.stringify(out) : undefined
+}
+
+/** Merges with kdbxweb, then settles the custom data. The result's base is the file read. */
+export function mergeWithCustomData(db: Kdbx, remote: Kdbx): void {
+  const base = synced.get(db) ?? new Map()
+  const local = copy(db)
+  const other = copy(remote)
+  db.merge(remote)
+  const merged = copy(db)
+  const result: Items = new Map()
+  for (const key of new Set([...local.keys(), ...other.keys()])) {
+    let item = threeWay(base.get(key), local.get(key), other.get(key), merged.get(key), (i) => i?.value)
+    if (key === PINNED_KEY) {
+      const value = mergePins(base.get(key)?.value, local.get(key)?.value, other.get(key)?.value)
+      item = value === undefined ? undefined : value === item?.value ? item : { value, lastModified: new Date() }
+    }
+    // Removed on one side and unchanged on the other.
+    if (item) result.set(key, item)
+  }
+  db.meta.customData = result
+  synced.set(db, other)
+  writing.delete(db)
+}

@@ -2,6 +2,7 @@ import * as kdbxweb from 'kdbxweb'
 import { argon2d, argon2id } from 'hash-wasm'
 import type { GeneratorPreset } from '../../../shared/api'
 import { collectAccess, combineAccess } from './browserAccess'
+import { customDataRead, customDataWriting, customDataWritten, mergeWithCustomData } from './customData'
 
 export type Kdbx = kdbxweb.Kdbx
 export type Group = kdbxweb.KdbxGroup
@@ -36,7 +37,9 @@ export function makeCredentials(password: string, keyFile?: ArrayBuffer | null):
 export async function openDatabase(data: ArrayBuffer, password: string, keyFile?: ArrayBuffer | null): Promise<Kdbx> {
   initCrypto()
   try {
-    return await kdbxweb.Kdbx.load(data, makeCredentials(password, keyFile))
+    const db = await kdbxweb.Kdbx.load(data, makeCredentials(password, keyFile))
+    customDataRead(db)
+    return db
   } catch (err) {
     if (err instanceof kdbxweb.KdbxError && err.code === kdbxweb.Consts.ErrorCodes.InvalidKey) {
       throw new Error('Wrong password or key file.')
@@ -69,6 +72,7 @@ export function createDatabase(name: string, password: string, keyFile?: ArrayBu
 }
 
 export async function saveDatabase(db: Kdbx): Promise<ArrayBuffer> {
+  customDataWriting(db)
   return db.save()
 }
 
@@ -133,7 +137,7 @@ export function databaseSettings(db: Kdbx): DatabaseSettings {
     argonIterations: isArgon ? num(p!.get('I')) : defaultKdf.iterations,
     argonParallelism: isArgon ? num(p!.get('P')) : defaultKdf.parallelism,
     aesRounds: !isArgon ? (p ? num(p.get('R')) : (db.header.keyEncryptionRounds ?? 60000)) : 600000,
-    recycleBinEnabled: db.meta.recycleBinEnabled !== false,
+    recycleBinEnabled: binEnabled(db),
     recycleBinGroup: recycleBinId(db),
     historyMaxItems: db.meta.historyMaxItems ?? 10,
     historyMaxSizeMiB: db.meta.historyMaxSize === undefined || db.meta.historyMaxSize < 0 ? -1 : Math.round(db.meta.historyMaxSize / MiB)
@@ -345,6 +349,13 @@ export function entryDraft(entry: Entry): EntryDraft {
   }
 }
 
+function sameBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
+  if (a.byteLength !== b.byteLength) return false
+  const x = new Uint8Array(a)
+  const y = new Uint8Array(b)
+  return x.every((v, i) => v === y[i])
+}
+
 /** Applies a draft, keeping the previous version in the entry history. */
 export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Promise<void> {
   entry.pushHistory()
@@ -367,7 +378,9 @@ export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Pr
   const keep = new Set(d.attachments.map((a) => a.name))
   for (const name of [...entry.binaries.keys()]) if (!keep.has(name)) entry.binaries.delete(name)
   for (const a of d.attachments) {
-    if (!entry.binaries.has(a.name)) entry.binaries.set(a.name, await db.createBinary(a.data))
+    // A file removed and replaced by another of the same name has new content.
+    const current = attachmentData(entry, a.name)
+    if (!current || !sameBytes(current, a.data)) entry.binaries.set(a.name, await db.createBinary(a.data))
   }
   entry.times.update()
   trimHistory(db, entry)
@@ -539,9 +552,10 @@ export function addGroup(db: Kdbx, parent: Group): Group {
 
 /** Moves to the recycle bin, or deletes permanently when already inside it. */
 export function removeItem(db: Kdbx, item: Entry | Group): void {
-  const bin = recycleBin(db)
-  if (bin && !isInside(item, bin)) {
-    db.remove(item)
+  if (!deletesPermanently(db, item)) {
+    // Enabled but not there yet: "Create one when needed".
+    if (!recycleBin(db)) db.createRecycleBin()
+    db.move(item, recycleBin(db))
   } else {
     // kdbxweb's remove() would move it into the bin again; detach it and record the deletion.
     db.move(item, null)
@@ -564,6 +578,12 @@ function copyGroupInto(db: Kdbx, src: Kdbx, from: Group, to: Group): void {
   to.icon = from.icon
   to.tags = [...from.tags]
   to.expanded = from.expanded
+  to.times.expires = from.times.expires
+  to.times.expiryTime = from.times.expiryTime
+  to.enableAutoType = from.enableAutoType
+  to.defaultAutoTypeSeq = from.defaultAutoTypeSeq
+  to.enableSearching = from.enableSearching
+  to.customData = from.customData ? new Map(from.customData) : undefined
   if (from.customIcon) {
     const icon = src.meta.customIcons.get(from.customIcon.id)
     if (icon) {
@@ -597,6 +617,8 @@ export function importItem<T extends Entry | Group>(db: Kdbx, src: Kdbx, item: T
 export function exportGroup(src: Kdbx, group: Group, password: string, keyFile: ArrayBuffer | null, kdf: KdfStrength = defaultKdf): Kdbx {
   const out = createDatabase(group.name || 'Export', password, keyFile, kdf)
   copyGroupInto(out, src, group, out.getDefaultGroup())
+  // As the root, a group left out of searches would make the whole database unsearchable.
+  out.getDefaultGroup().enableSearching = null
   return out
 }
 
@@ -625,26 +647,29 @@ export async function mergeFromDisk(db: Kdbx, data: ArrayBuffer): Promise<void> 
   }
   const local = collectAccess(db)
   const onDisk = collectAccess(remote)
-  db.merge(remote)
+  mergeWithCustomData(db, remote)
   combineAccess(db, local, onDisk)
 }
 
 /** Call after a successful save: local edits are now part of the file. */
 export function markSaved(db: Kdbx): void {
   db.removeLocalEditState()
+  customDataWritten(db)
 }
 
-/** Whether deleting this item is permanent (it is already in the recycle bin, or there is none). */
+/** Whether deleting this item is permanent (it is already in the recycle bin, or the bin is off). */
 export function deletesPermanently(db: Kdbx, item: Entry | Group): boolean {
-  const bin = recycleBin(db)
-  return !bin || isInside(item, bin)
+  return !binEnabled(db) || isInside(item, recycleBin(db))
 }
 
 // ---------------------------------------------------------------- queries
 
+/** On unless the database says otherwise, as in KeePass. */
+const binEnabled = (db: Kdbx): boolean => db.meta.recycleBinEnabled !== false
+
 export function recycleBin(db: Kdbx): Group | undefined {
   const id = db.meta.recycleBinUuid
-  return db.meta.recycleBinEnabled && id ? db.getGroup(id) : undefined
+  return binEnabled(db) && id && !id.empty ? db.getGroup(id) : undefined
 }
 
 export function isInside(item: Entry | Group, ancestor: Group | undefined): boolean {

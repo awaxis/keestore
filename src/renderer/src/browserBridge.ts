@@ -50,6 +50,8 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
     stillOpen(doc) ? { params: { hash, ...params } } : fail(DATABASE_NOT_OPENED)
   const keys = keyList(m)
   const connected = docs.filter((d) => B.isConnected(d.db, keys))
+  // The session may be connected to another database than the one concerned (tab switch, removed connection).
+  const proven = (d: Doc): boolean => B.isConnected(d.db, request.connections)
 
   switch (request.action) {
     case 'get-databasehash':
@@ -119,8 +121,7 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
     case 'set-login': {
       const url = str(m.url)
       if (!url) return fail(NO_URL_PROVIDED)
-      const id = str(m.id)
-      const allowed = docs.filter((d) => id && B.connectionKey(d.db, id) !== null)
+      const allowed = docs.filter(proven)
       if (!allowed.length) return fail(ASSOCIATION_FAILED)
       const login = str(m.login)
       const password = str(m.password)
@@ -160,9 +161,11 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
     }
 
     case 'get-database-groups':
+      if (!proven(active)) return fail(ASSOCIATION_FAILED)
       return ok({ defaultGroup: B.BROWSER_GROUP_NAME, defaultGroupAlwaysAllow: false, groups: { groups: B.groupTree(active.db) } })
 
     case 'create-new-group': {
+      if (!proven(active)) return fail(ASSOCIATION_FAILED)
       const path = str(m.groupName).trim()
       if (!path) return fail(CANNOT_CREATE_NEW_GROUP)
       const existing = B.findGroupByPath(active.db, path)

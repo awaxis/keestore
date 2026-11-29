@@ -4,6 +4,7 @@
  * Pinned searches are stored in the database, the same way other apps store custom data.
  */
 import * as kdbxweb from 'kdbxweb'
+import { PINNED_KEY } from './customData'
 import { isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
 
 export interface SearchFields {
@@ -215,11 +216,20 @@ function customFieldNames(entries: Entry[]): Map<string, string> {
   return names
 }
 
+/**
+ * The group's "Include in search" setting, inherited from its parents. A group searched
+ * on purpose ("Selected group only", `scope`) is included whatever its setting says.
+ */
+function searchable(g: Group | undefined, scope?: Group): boolean {
+  for (; g && g !== scope; g = g.parentGroup) if (typeof g.enableSearching === 'boolean') return g.enableSearching
+  return true
+}
+
 export function searchEntries(db: Kdbx, query: string, o: SearchOptions = defaultSearchOptions, group?: Group): Entry[] {
   const bin = recycleBin(db)
   const scope = o.groupOnly && group ? group : db.getDefaultGroup()
   const searchBin = !!bin && (scope === bin || isInside(scope, bin))
-  const entries = [...scope.allEntries()].filter((e) => searchBin || !isInside(e, bin))
+  const entries = [...scope.allEntries()].filter((e) => (searchBin || !isInside(e, bin)) && searchable(e.parentGroup, o.groupOnly ? scope : undefined))
   const terms = parseQuery(query, customFieldNames(entries), o.protectedFields)
   if (!terms.length) return []
   const tests: { term: SearchTerm; test: Matcher }[] = []
@@ -232,12 +242,12 @@ export function searchEntries(db: Kdbx, query: string, o: SearchOptions = defaul
   return entries.filter((e) => versionMatches(e, tests, o) || (o.history && e.history.some((h) => versionMatches(h, tests, o))))
 }
 
-/** Every tag in the database (outside the recycle bin) with its number of entries. */
+/** Every tag in the database (outside the recycle bin and groups left out of searches) with its number of entries. */
 export function allTags(db: Kdbx): { tag: string; count: number }[] {
   const bin = recycleBin(db)
   const counts = new Map<string, { tag: string; count: number }>()
   for (const e of db.getDefaultGroup().allEntries()) {
-    if (isInside(e, bin)) continue
+    if (isInside(e, bin) || !searchable(e.parentGroup)) continue
     for (const tag of e.tags) {
       const key = tag.toLowerCase()
       const c = counts.get(key) ?? { tag, count: 0 }
@@ -249,8 +259,6 @@ export function allTags(db: Kdbx): { tag: string; count: number }[] {
 }
 
 // ---------------------------------------------------------------- pinned searches
-
-const PINNED_KEY = 'KeeStore.PinnedSearches'
 
 export interface PinnedSearch {
   query: string
