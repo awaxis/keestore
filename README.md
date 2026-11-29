@@ -38,6 +38,41 @@ Preserve your existing databases and workflow, but with a better experience.
 - Auto-lock after idle time, on sleep and when the screen locks
 - Light and dark themes that follow the OS
 
+## Installing
+
+Download the file for your system from the releases page:
+
+| System | File | How to install |
+|---|---|---|
+| macOS | `KeeStore-1.0.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.0.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.0.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.0.0_amd64.deb` | `sudo apt install ./keestore_1.0.0_amd64.deb` |
+| Linux (any) | `KeeStore-1.0.0.AppImage` | `chmod +x KeeStore-1.0.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+
+KeeStore opens `.kdbx` files you double-click once it is installed.
+
+### The first time you open it
+
+The 1.0 releases are not signed yet, so your system warns you the first time:
+
+- **macOS:** "KeeStore can't be opened" or "Apple could not verify…". Click **Done**, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to KeeStore, then confirm. You only do this once.
+- **Windows:** "Windows protected your PC" (SmartScreen). Click **More info**, then **Run anyway**.
+- **Linux:** no warning.
+
+### Updating
+
+KeeStore doesn't update itself yet. Download the new version and install it over the old one; your settings and databases are kept.
+
+### Uninstalling
+
+If you turned on browser integration, uncheck your browsers in **Settings → Browser** first: KeeStore then puts back KeePassXC's registration if it replaced it. Then remove the app (drag it to the Trash on macOS, **Settings → Apps** on Windows, `sudo apt remove keestore` for the .deb, or delete the AppImage).
+
+Your databases are never stored inside the app. KeeStore's settings (recent files, presets, remembered key file locations) are in:
+
+- macOS: `~/Library/Application Support/KeeStore`
+- Windows: `%APPDATA%\KeeStore`
+- Linux: `~/.config/KeeStore`
+
 ## Keyboard shortcuts
 
 | Action | macOS | Windows / Linux |
