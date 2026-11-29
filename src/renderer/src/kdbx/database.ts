@@ -1,5 +1,6 @@
 import * as kdbxweb from 'kdbxweb'
 import { argon2d, argon2id } from 'hash-wasm'
+import type { GeneratorPreset } from '../../../shared/api'
 
 export type Kdbx = kdbxweb.Kdbx
 export type Group = kdbxweb.KdbxGroup
@@ -677,23 +678,8 @@ export function isExpired(item: Entry | Group, now = new Date()): boolean {
 
 // ---------------------------------------------------------------- generator
 
-export interface GeneratorOptions {
-  length: number
-  upper: boolean
-  lower: boolean
-  digits: boolean
-  symbols: boolean
-  excludeAmbiguous: boolean
-}
-
-export const defaultGeneratorOptions: GeneratorOptions = {
-  length: 20,
-  upper: true,
-  lower: true,
-  digits: true,
-  symbols: true,
-  excludeAmbiguous: false
-}
+/** What the generator needs from a preset. */
+export type GeneratorOptions = Omit<GeneratorPreset, 'id' | 'name'>
 
 const SETS = {
   upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
@@ -713,14 +699,21 @@ function randomInt(max: number): number {
   return buf[0] % max
 }
 
+/**
+ * A random password with at least one character of each checked set. The additional
+ * characters join the pool (look-alikes among them are kept: the user asked for them).
+ */
 export function generatePassword(o: GeneratorOptions): string {
   const sets = (['upper', 'lower', 'digits', 'symbols'] as const)
     .filter((k) => o[k])
-    .map((k) => (o.excludeAmbiguous ? SETS[k].replace(AMBIGUOUS, '') : SETS[k]))
-  if (!sets.length) return ''
+    .map((k) => [...(o.excludeAmbiguous ? SETS[k].replace(AMBIGUOUS, '') : SETS[k])])
+  const used = new Set(sets.flat())
+  // Characters, not UTF-16 units, so "€" or an emoji stays whole; no control characters.
+  const extra = [...new Set(o.include ?? '')].filter((c) => !used.has(c) && !/\p{Cc}/u.test(c))
+  const all = [...sets.flat(), ...extra]
+  if (!all.length) return ''
   const length = Math.max(sets.length, Math.min(256, Math.round(o.length)))
-  const all = sets.join('')
-  // One character from each chosen set, the rest from all of them, then shuffle.
+  // One character from each checked set, the rest from the whole pool, then shuffle.
   const chars = sets.map((s) => s[randomInt(s.length)])
   while (chars.length < length) chars.push(all[randomInt(all.length)])
   for (let i = chars.length - 1; i > 0; i--) {

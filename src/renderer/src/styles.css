@@ -1495,3 +1495,118 @@ body.resizing * {
   background: var(--pressed);
   color: var(--accent);
 }
+
+/* ---------------------------------------------------------------- password generator presets */
+.modal.generator-dialog {
+  width: 620px;
+}
+.generator {
+  display: flex;
+  gap: 16px;
+  align-items: stretch;
+}
+.preset-sidebar {
+  width: 160px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+.preset-list {
+  flex: 1;
+  min-height: 160px;
+  overflow-y: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px 6px 0 0;
+  padding: 4px;
+}
+.preset-row {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.preset-row:hover {
+  background: var(--hover);
+}
+.preset-row.selected {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.preset-untitled {
+  font-style: italic;
+  opacity: 0.7;
+}
+.list-controls {
+  display: flex;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
+}
+.list-control {
+  width: 28px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+}
+.list-control:hover:not(:disabled) {
+  background: var(--hover);
+}
+.list-control:active:not(:disabled) {
+  background: var(--pressed);
+}
+.list-control:disabled {
+  color: var(--text-faint);
+}
+.list-control:first-child {
+  border-bottom-left-radius: 5px;
+}
+.preset-details {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.preset-details input[type='text']:disabled {
+  color: var(--text-dim);
+  background: transparent;
+}
+.preset-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.preset-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.preset-start {
+  flex: none;
+  display: flex;
+  color: var(--accent);
+}
+.preset-row.selected .preset-start {
+  color: inherit;
+}
+.preset-start-option {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}

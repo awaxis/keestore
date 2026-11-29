@@ -1,3 +1,4 @@
+import { defaultGeneratorPreset, sanitizePresets } from '../src/shared/api'
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
 import {
@@ -98,7 +99,7 @@ describe('recycle bin and search', () => {
 describe('password generator', () => {
   it('respects length and includes each chosen character set', () => {
     for (let i = 0; i < 50; i++) {
-      const pw = generatePassword({ length: 12, upper: true, lower: true, digits: true, symbols: false, excludeAmbiguous: true })
+      const pw = generatePassword({ length: 12, upper: true, lower: true, digits: true, symbols: false, excludeAmbiguous: true, include: '' })
       expect(pw).toHaveLength(12)
       expect(pw).toMatch(/[A-Z]/)
       expect(pw).toMatch(/[a-z]/)
@@ -106,6 +107,39 @@ describe('password generator', () => {
       expect(pw).not.toMatch(/[^A-Za-z0-9]/)
       expect(pw).not.toMatch(/[Il1O0o]/)
     }
+  })
+
+  it('adds the additional characters to the pool, whole', () => {
+    const seen = new Set<string>()
+    for (let i = 0; i < 50; i++) {
+      const pw = generatePassword({ length: 30, upper: false, lower: false, digits: true, symbols: false, excludeAmbiguous: true, include: '€😀0\n' })
+      const chars = [...pw]
+      expect(chars).toHaveLength(30)
+      chars.forEach((c) => seen.add(c))
+      expect(pw).not.toMatch(/\n/)
+    }
+    expect(seen.has('€') && seen.has('😀')).toBe(true)
+    expect(seen.has('0')).toBe(true) // asked for explicitly, so kept despite "avoid look-alikes"
+  })
+
+  it('uses only the additional characters when no set is checked', () => {
+    const pw = generatePassword({ length: 8, upper: false, lower: false, digits: false, symbols: false, excludeAmbiguous: false, include: 'ab' })
+    expect(pw).toMatch(/^[ab]{8}$/)
+  })
+})
+
+describe('generator presets', () => {
+  it('always keeps Default first and cleans the rest', () => {
+    const out = sanitizePresets([
+      { id: 'x', name: 'PIN', length: 1, upper: false, lower: 'yes', digits: true, include: 5 },
+      { id: 'default', name: 'Renamed', length: 999 },
+      { id: 'x', name: 'duplicate' },
+      null
+    ])
+    expect(out.map((p) => p.id)).toEqual(['default', 'x'])
+    expect(out[0]).toMatchObject({ name: 'Default', length: 64 })
+    expect(out[1]).toMatchObject({ name: 'PIN', length: 4, upper: false, lower: true, include: '' })
+    expect(sanitizePresets(undefined)).toEqual([defaultGeneratorPreset])
   })
 })
 

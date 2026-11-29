@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
 import {
   addCustomIcon,
@@ -19,11 +19,17 @@ import {
 import { customIconUrl, Glyph, KP_ICON_COUNT, KpIcon, toIconPng, type GlyphName } from './Icons'
 import { StrengthMeter } from './Inspector'
 import { DatabaseSettings } from './DatabaseSettings'
-import type { BrowserHostStatus } from '@shared/api'
+import {
+  DEFAULT_PRESET_ID,
+  GENERATOR_MAX_LENGTH,
+  GENERATOR_MIN_LENGTH,
+  type BrowserHostStatus,
+  type GeneratorPreset
+} from '@shared/api'
 
 const close = (): void => useStore.setState({ modal: null })
 
-export function Dialog(props: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean }): ReactNode {
+export function Dialog(props: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean; className?: string }): ReactNode {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
@@ -36,7 +42,7 @@ export function Dialog(props: { title: string; children: ReactNode; onClose?: ()
   }, [props.onClose])
   return (
     <div className="modal-backdrop">
-      <div className={`modal${props.wide ? ' wide' : ''}`} role="dialog" aria-modal aria-label={props.title}>
+      <div className={`modal${props.wide ? ' wide' : ''}${props.className ? ` ${props.className}` : ''}`} role="dialog" aria-modal aria-label={props.title}>
         <h2>{props.title}</h2>
         {props.children}
       </div>
@@ -329,32 +335,69 @@ function NewDatabase(): ReactNode {
   )
 }
 
-const GENERATOR_KEY = 'keestore.generator'
-
-function loadGeneratorOptions(): K.GeneratorOptions {
-  try {
-    return { ...K.defaultGeneratorOptions, ...JSON.parse(localStorage.getItem(GENERATOR_KEY) ?? '{}') }
-  } catch {
-    return K.defaultGeneratorOptions
-  }
+/** A name not used by another preset: "New Preset", "New Preset 2"… */
+function uniqueName(base: string, list: GeneratorPreset[]): string {
+  const taken = new Set(list.map((p) => p.name))
+  if (!taken.has(base)) return base
+  for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`)) return `${base} ${n}`
 }
 
-/** With `onClose`, the generator belongs to someone else (the browser): it closes through that. */
+/**
+ * The password generator: presets on the left (Default first, always there), the
+ * selected preset's options on the right. Changes to a preset are saved as you make them.
+ * With `onClose`, the generator belongs to someone else (the browser): it closes through that.
+ */
 export function Generator({ onUse, onClose, title = 'Password Generator' }: { onUse?: (pw: string) => void; onClose?: () => void; title?: string }): ReactNode {
   const done = onClose ?? close
-  const [opts, setOpts] = useState<K.GeneratorOptions>(loadGeneratorOptions)
-  const [pw, setPw] = useState(() => K.generatePassword(opts))
+  // A local copy, so typing a name doesn't wait for the settings round trip.
+  const [presets, setPresets] = useState<GeneratorPreset[]>(() => useStore.getState().settings.generatorPresets)
+  const [startId, setStartId] = useState(() => {
+    const id = useStore.getState().settings.generatorStartPreset
+    return presets.some((p) => p.id === id) ? id : DEFAULT_PRESET_ID
+  })
+  const [selectedId, setSelectedId] = useState(startId)
+  const preset = presets.find((p) => p.id === selectedId) ?? presets[0]
+  const [pw, setPw] = useState(() => K.generatePassword(preset))
+  const nameInput = useRef<HTMLInputElement>(null)
+  const [focusName, setFocusName] = useState(false)
 
-  const update = (p: Partial<K.GeneratorOptions>): void => {
-    const next = { ...opts, ...p }
-    setOpts(next)
-    setPw(K.generatePassword(next))
-    try {
-      localStorage.setItem(GENERATOR_KEY, JSON.stringify(next))
-    } catch {
-      /* preference only */
-    }
+  useEffect(() => {
+    if (!focusName) return
+    nameInput.current?.focus()
+    nameInput.current?.select()
+    setFocusName(false)
+  }, [focusName])
+
+  const store = (list: GeneratorPreset[], start = startId): void => {
+    setPresets(list)
+    setStartId(start)
+    void updateSettings({ generatorPresets: list, generatorStartPreset: start })
   }
+  const select = (p: GeneratorPreset): void => {
+    setSelectedId(p.id)
+    setPw(K.generatePassword(p))
+  }
+  const edit = (patch: Partial<GeneratorPreset>): void => {
+    const next = { ...preset, ...patch }
+    store(presets.map((p) => (p.id === next.id ? next : p)))
+    if (!('name' in patch)) setPw(K.generatePassword(next))
+  }
+  const add = (): void => {
+    const p: GeneratorPreset = { ...preset, id: crypto.randomUUID(), name: uniqueName('New Preset', presets) }
+    store([...presets, p])
+    select(p)
+    setFocusName(true)
+  }
+  const remove = (): void => {
+    if (preset.id === DEFAULT_PRESET_ID) return
+    const i = presets.indexOf(preset)
+    const list = presets.filter((p) => p !== preset)
+    // The preset the generator opened with is gone: Default takes over.
+    store(list, startId === preset.id ? DEFAULT_PRESET_ID : startId)
+    select(list[Math.min(i, list.length - 1)])
+  }
+
+  const isDefault = preset.id === DEFAULT_PRESET_ID
   const sets = [
     ['upper', 'A–Z'],
     ['lower', 'a–z'],
@@ -363,31 +406,102 @@ export function Generator({ onUse, onClose, title = 'Password Generator' }: { on
   ] as const
 
   return (
-    <Dialog title={title} onClose={done}>
-      <div className="generator-output">
-        <span className="monospace selectable">{pw || '—'}</span>
-        <button className="icon-button" title="Generate another" onClick={() => setPw(K.generatePassword(opts))}>
-          <Glyph name="dice" size={16} />
-        </button>
-      </div>
-      <StrengthMeter password={pw} />
-      <div className="form">
-        <label className="field">
-          <div className="field-label">Length: {opts.length}</div>
-          <input type="range" min={6} max={64} value={opts.length} onChange={(e) => update({ length: Number(e.target.value) })} />
-        </label>
-        <div className="checkbox-row">
-          {sets.map(([k, label]) => (
-            <label key={k} className="checkbox">
-              <input type="checkbox" checked={opts[k]} onChange={(e) => update({ [k]: e.target.checked })} />
-              {label}
-            </label>
-          ))}
+    <Dialog title={title} onClose={done} className="generator-dialog">
+      <div className="generator">
+        <div className="preset-sidebar">
+          <div className="preset-list" role="listbox" aria-label="Presets">
+            {presets.map((p) => (
+              <button
+                key={p.id}
+                role="option"
+                aria-selected={p.id === preset.id}
+                className={`preset-row${p.id === preset.id ? ' selected' : ''}`}
+                title={p.name || 'Untitled'}
+                onClick={() => select(p)}
+              >
+                <span className="preset-name">{p.name || <span className="preset-untitled">Untitled</span>}</span>
+                {p.id === startId && (
+                  <span className="preset-start" title="Selected when the generator opens" aria-label="Selected when the generator opens">
+                    <Glyph name="check" size={12} />
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <div className="list-controls">
+            <button className="list-control" title="Add a preset (a copy of the selected one)" aria-label="Add Preset" onClick={add}>
+              <Glyph name="plus" size={13} />
+            </button>
+            <button
+              className="list-control"
+              title={isDefault ? 'The Default preset can’t be removed' : 'Remove the selected preset'}
+              aria-label="Remove Preset"
+              disabled={isDefault}
+              onClick={remove}
+            >
+              <Glyph name="minus" size={13} />
+            </button>
+          </div>
         </div>
-        <label className="checkbox">
-          <input type="checkbox" checked={opts.excludeAmbiguous} onChange={(e) => update({ excludeAmbiguous: e.target.checked })} />
-          Avoid look-alike characters (I l 1 O 0 o |)
-        </label>
+        <div className="preset-details">
+          <div className="generator-output">
+            <span className="monospace selectable">{pw || '—'}</span>
+            <button className="icon-button" title="Generate another" onClick={() => setPw(K.generatePassword(preset))}>
+              <Glyph name="dice" size={16} />
+            </button>
+          </div>
+          <StrengthMeter password={pw} />
+          <div className="form">
+            <label className="field">
+              <div className="field-label">Name</div>
+              <input
+                ref={nameInput}
+                type="text"
+                value={preset.name}
+                maxLength={60}
+                disabled={isDefault}
+                placeholder="Untitled"
+                onChange={(e) => edit({ name: e.target.value })}
+              />
+            </label>
+            <label className="field">
+              <div className="field-label">Length: {preset.length}</div>
+              <input
+                type="range"
+                min={GENERATOR_MIN_LENGTH}
+                max={GENERATOR_MAX_LENGTH}
+                value={preset.length}
+                onChange={(e) => edit({ length: Number(e.target.value) })}
+              />
+            </label>
+            <div className="checkbox-row">
+              {sets.map(([k, label]) => (
+                <label key={k} className="checkbox">
+                  <input type="checkbox" checked={preset[k]} onChange={(e) => edit({ [k]: e.target.checked })} />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <label className="checkbox">
+              <input type="checkbox" checked={preset.excludeAmbiguous} onChange={(e) => edit({ excludeAmbiguous: e.target.checked })} />
+              Avoid look-alike characters (I l 1 O 0 o |)
+            </label>
+            <label className="field">
+              <div className="field-label">Additional characters to include</div>
+              <input type="text" className="monospace" value={preset.include} maxLength={100} placeholder="For example €£§" spellCheck={false} onChange={(e) => edit({ include: e.target.value })} />
+            </label>
+            <label className="checkbox preset-start-option">
+              <input
+                type="checkbox"
+                checked={preset.id === startId}
+                // Unchecking hands the role back to Default; Default itself can't be unchecked.
+                disabled={isDefault && startId === DEFAULT_PRESET_ID}
+                onChange={(e) => store(presets, e.target.checked ? preset.id : DEFAULT_PRESET_ID)}
+              />
+              Select when the generator opens
+            </label>
+          </div>
+        </div>
       </div>
       <div className="modal-buttons">
         <button className="button" onClick={() => void copyValue(pw, true, 'Password copied')}>

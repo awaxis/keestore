@@ -241,6 +241,7 @@ const paths: Record<string, ReactNode> = {
   ),
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M5 12h14" />,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   chevron: <path d="M9 6l6 6-6 6" />,
   close: <path d="M7 7l10 10M17 7 7 17" />,
   export: (

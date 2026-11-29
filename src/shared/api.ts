@@ -1,6 +1,69 @@
 export type ToolbarPosition = 'top' | 'bottom'
 export type ToolbarStyle = 'icons-text' | 'icons' | 'hidden'
 
+/** A saved set of password generator options. */
+export interface GeneratorPreset {
+  id: string
+  name: string
+  length: number
+  upper: boolean
+  lower: boolean
+  digits: boolean
+  symbols: boolean
+  /** Leave out characters that are easy to confuse: I l 1 O 0 o | */
+  excludeAmbiguous: boolean
+  /** More characters a password may use, on top of the checked sets. */
+  include: string
+}
+
+/** The preset that always exists and can't be removed. */
+export const DEFAULT_PRESET_ID = 'default'
+
+export const defaultGeneratorPreset: GeneratorPreset = {
+  id: DEFAULT_PRESET_ID,
+  name: 'Default',
+  length: 20,
+  upper: true,
+  lower: true,
+  digits: true,
+  symbols: true,
+  excludeAmbiguous: false,
+  include: ''
+}
+
+export const GENERATOR_MIN_LENGTH = 4
+export const GENERATOR_MAX_LENGTH = 64
+
+/** Cleans presets read from disk or sent by the window: Default always comes first. */
+export function sanitizePresets(list: unknown): GeneratorPreset[] {
+  const out: GeneratorPreset[] = []
+  const seen = new Set<string>()
+  const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback)
+  for (const raw of Array.isArray(list) ? list.slice(0, 50) : []) {
+    if (!raw || typeof raw !== 'object') continue
+    const p = raw as Record<string, unknown>
+    const id = typeof p.id === 'string' ? p.id.slice(0, 64) : ''
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    const d = defaultGeneratorPreset
+    const length = Number(p.length)
+    out.push({
+      id,
+      name: id === DEFAULT_PRESET_ID ? d.name : typeof p.name === 'string' ? p.name.slice(0, 60) : '',
+      length: Number.isFinite(length) ? Math.max(GENERATOR_MIN_LENGTH, Math.min(GENERATOR_MAX_LENGTH, Math.round(length))) : d.length,
+      upper: bool(p.upper, d.upper),
+      lower: bool(p.lower, d.lower),
+      digits: bool(p.digits, d.digits),
+      symbols: bool(p.symbols, d.symbols),
+      excludeAmbiguous: bool(p.excludeAmbiguous, d.excludeAmbiguous),
+      include: typeof p.include === 'string' ? p.include.slice(0, 100) : ''
+    })
+  }
+  const i = out.findIndex((p) => p.id === DEFAULT_PRESET_ID)
+  const def = i >= 0 ? out.splice(i, 1)[0] : { ...defaultGeneratorPreset }
+  return [def, ...out]
+}
+
 export interface Settings {
   toolbarPosition: ToolbarPosition
   toolbarStyle: ToolbarStyle
@@ -19,6 +82,10 @@ export interface Settings {
   keyFiles: Record<string, string>
   /** Database path → recent search queries, newest first. Kept on this computer only. */
   recentSearches: Record<string, string[]>
+  /** Password generator presets. The first one is Default. */
+  generatorPresets: GeneratorPreset[]
+  /** The preset selected when the generator opens. Falls back to Default if it's gone. */
+  generatorStartPreset: string
 }
 
 export const defaultSettings: Settings = {
@@ -32,7 +99,9 @@ export const defaultSettings: Settings = {
   recentFiles: [],
   rememberKeyFiles: false,
   keyFiles: {},
-  recentSearches: {}
+  recentSearches: {},
+  generatorPresets: [defaultGeneratorPreset],
+  generatorStartPreset: DEFAULT_PRESET_ID
 }
 
 export type MenuCommand =
