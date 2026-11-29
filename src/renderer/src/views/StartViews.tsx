@@ -1,21 +1,11 @@
+import icon from '../assets/icon.png'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { chooseAndOpen, closeDatabase, errorMessage, fileName, showOpenFile, unlock, useStore } from '../store'
 import { Glyph } from '../components/Icons'
 
-export function Logo({ size = 64 }: { size?: number }): ReactNode {
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden>
-      <defs>
-        <linearGradient id="ks-g" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#4a8df8" />
-          <stop offset="1" stopColor="#1f5fd1" />
-        </linearGradient>
-      </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#ks-g)" />
-      <circle cx="26" cy="27" r="9" fill="none" stroke="#fff" strokeWidth="4.5" />
-      <path d="M32.5 33.5 46 47M40 41l4-4M44.5 45.5l3-3" stroke="#fff" strokeWidth="4.5" strokeLinecap="round" fill="none" />
-    </svg>
-  )
+/** The app icon: build/icon.png, reduced to 256 px. */
+export function Logo({ size = 80 }: { size?: number }): ReactNode {
+  return <img src={icon} width={size} height={size} alt="" draggable={false} />
 }
 
 export function WelcomeView(): ReactNode {
