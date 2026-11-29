@@ -4,7 +4,7 @@ A cross-platform KeePass-compatible password manager, runs on **macOS, Windows a
 
 KeeStore opens and saves standard `.kdbx` files (KDBX 3.1 and 4), so it works alongside KeePass, KeePassXC, MacPass, KeeWeb and the mobile KeePass apps.
 
-> **Status: early development (0.1).** Back up your databases before you use KeeStore on them.
+> **Version 1.0.** As with any password manager, keep a backup of your databases.
 
 ## Why another KeePass client?
 
@@ -12,7 +12,7 @@ User interfaces for KeePass databases are often cluttered and confusing. KeeStor
 Preserve your existing databases and workflow, but with a better experience.
 
 
-## Features (0.2)
+## Features
 
 - Open, create, lock and save KDBX databases with a password, a key file, or both
 - Several databases open at once, each in its own tab. Each tab keeps its own selection and search, and you can copy entries and groups from one database to another
@@ -33,7 +33,7 @@ Preserve your existing databases and workflow, but with a better experience.
 - Settings in three tabs: General, Security, Browser
 - Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin and history limits
 - Browser integration with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) extension (see below)
-- Password generator with a strength meter
+- Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most
 - Copied passwords are cleared from the clipboard after a delay (30 s by default)
 - Auto-lock after idle time, on sleep and when the screen locks
 - Light and dark themes that follow the OS
