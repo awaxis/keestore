@@ -41,12 +41,14 @@ export function Toolbar(): ReactNode {
     >
       <div className="toolbar-group">
         <ToolButton icon="add-entry" label="Add Entry" title={`Add Entry (${mod}N)`} onClick={addEntry} />
-        <ToolButton icon="delete" label="Delete" title="Delete" onClick={requestDelete} disabled={!canDelete || !!draft} />
         <ToolButton icon="add-group" label="Add Group" title="Add Group" onClick={addGroup} />
+        <ToolButton icon="delete" label="Delete" title="Delete" onClick={requestDelete} disabled={!canDelete || !!draft} />
         <ToolButton icon="save" label="Save" title={`Save (${mod}S)`} onClick={() => void save()} disabled={!dirty && !draft} />
       </div>
       <SearchBox inToolbar />
       <div className="toolbar-group">
+        <ToolButton icon="dice" label="Password Generator" title={`Password Generator (${mod}G)`} onClick={() => useStore.setState({ modal: { type: 'generator' } })} />
+        <ToolButton icon="options" label="Settings" title={`Settings (${mod},)`} onClick={() => useStore.setState({ modal: { type: 'preferences' } })} />
         <ToolButton icon="lock" label="Lock" title={`Lock (${mod}L)`} onClick={lock} />
         <ToolButton
           icon="inspector"
