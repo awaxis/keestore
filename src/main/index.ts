@@ -411,7 +411,18 @@ function buildMenu(): void {
         { role: 'zoomIn' },
         { role: 'zoomOut' },
         { type: 'separator' },
-        { role: 'togglefullscreen' },
+        // macOS adds a second item (Fn F) next to the role's own and doesn't always hide one of
+        // them. It leaves an item with its own click handler alone.
+        isMac
+          ? {
+              label: 'Toggle Full Screen',
+              accelerator: 'Ctrl+Cmd+F',
+              click: () => {
+                const w = BrowserWindow.getFocusedWindow()
+                if (w?.isFullScreenable()) w.setFullScreen(!w.isFullScreen())
+              }
+            }
+          : { role: 'togglefullscreen' },
         ...(isDev ? ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]) : [])
       ]
     },
