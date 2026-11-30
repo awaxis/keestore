@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
 import * as T from '../kdbx/totp'
@@ -29,14 +30,14 @@ export function TotpField({ entry, totp }: { entry: K.Entry; totp: T.Totp }): Re
   const half = Math.ceil(code.length / 2)
   return (
     <div className="field">
-      <div className="field-label">One-time code</div>
+      <div className="field-label">{t('totp.code')}</div>
       <div className="field-value totp">
         <span className="field-text monospace totp-code">{totp.steam ? code : `${code.slice(0, half)} ${code.slice(half)}`}</span>
-        <span className={`totp-left${left <= 5 ? ' ending' : ''}`} title={`A new code in ${left} s`}>
+        <span className={`totp-left${left <= 5 ? ' ending' : ''}`} title={t('totp.left', { n: left })}>
           {left} s
         </span>
         <span className="field-actions">
-          <button className="icon-button" title="Copy One-time code" aria-label="Copy One-time code" onClick={() => void copyTotp(entry.uuid.id)}>
+          <button className="icon-button" title={t('totp.copy')} aria-label={t('totp.copy')} onClick={() => void copyTotp(entry.uuid.id)}>
             <Glyph name="copy" size={14} />
           </button>
         </span>
@@ -82,27 +83,27 @@ export function TotpEdit({ draft }: { draft: K.EntryDraft }): ReactNode {
 
   return (
     <div className="field">
-      <div className="field-label">One-time password secret</div>
+      <div className="field-label">{t('totp.secret')}</div>
       <div className="input-row">
         <input
           type={revealed ? 'text' : 'password'}
           className="monospace"
-          aria-label="One-time password secret"
+          aria-label={t('totp.secret')}
           value={text}
           onChange={(e) => onText(e.target.value)}
-          placeholder="Secret key or otpauth:// address"
+          placeholder={t('totp.placeholder')}
           spellCheck={false}
           autoComplete="off"
         />
-        <button className="icon-button" title={revealed ? 'Hide' : 'Show'} aria-label={revealed ? 'Hide' : 'Show'} onClick={() => setRevealed(!revealed)}>
+        <button className="icon-button" title={revealed ? t('hide') : t('show')} aria-label={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)}>
           <Glyph name={revealed ? 'eye-off' : 'eye'} size={14} />
         </button>
       </div>
-      {invalid && <div className="error">This is not a valid secret key or otpauth:// address.</div>}
+      {invalid && <div className="error">{t('totp.invalid')}</div>}
       {totp && !invalid && (
         <div className="totp-settings">
           <select
-            aria-label="Code type"
+            aria-label={t('totp.type')}
             value={totp.steam ? 'steam' : totp.algorithm}
             onChange={(e) => {
               const v = e.target.value
@@ -115,17 +116,17 @@ export function TotpEdit({ draft }: { draft: K.EntryDraft }): ReactNode {
             <option value="SHA-512">SHA-512</option>
             <option value="steam">Steam</option>
           </select>
-          <select aria-label="Digits" value={totp.digits} disabled={totp.steam} onChange={(e) => change({ digits: Number(e.target.value) })}>
+          <select aria-label={t('totp.digits')} value={totp.digits} disabled={totp.steam} onChange={(e) => change({ digits: Number(e.target.value) })}>
             {digits.map((n) => (
               <option key={n} value={n}>
-                {n} {totp.steam ? 'characters' : 'digits'}
+                {t(totp.steam ? 'totp.nCharacters' : 'totp.nDigits', { n })}
               </option>
             ))}
           </select>
-          <label className="totp-period" title="How long each code is valid">
+          <label className="totp-period" title={t('totp.validity')}>
             <input
               type="number"
-              aria-label="Period in seconds"
+              aria-label={t('totp.period')}
               min={1}
               max={86400}
               value={period ?? totp.period}

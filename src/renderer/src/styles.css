@@ -221,7 +221,9 @@ textarea:focus {
   background: var(--accent);
   color: var(--accent-text);
 }
+/* Not squeezed when the dialog is taller than the window. */
 .modal > .segmented {
+  flex: none;
   align-self: flex-start;
 }
 .tab-count {
@@ -864,7 +866,7 @@ body.resizing * {
   background: var(--panel);
 }
 .start-card {
-  width: 420px;
+  width: 440px;
   max-width: calc(100% - 32px);
   display: flex;
   flex-direction: column;
@@ -1344,8 +1346,8 @@ body.resizing * {
 /* In the toolbar: centred on the window, and narrower when the buttons need the room. */
 .list-search.in-toolbar {
   position: relative;
-  flex: none;
-  width: max(140px, min(420px, 100% - 540px));
+  flex: 0 1 max(140px, min(420px, 100% - 540px));
+  min-width: 140px;
   padding: 0;
   border: 0;
   background: none;
@@ -1678,4 +1680,19 @@ body.resizing * {
 .preset-start-option {
   padding-top: 10px;
   border-top: 1px solid var(--border);
+}
+
+/* ---------------------------------------------------------------- longer languages */
+
+.start-buttons,
+.modal-buttons {
+  flex-wrap: wrap;
+}
+.segmented button {
+  min-width: 0;
+}
+.inspector > .segmented button {
+  flex: 1 1 auto;
+  padding-left: 4px;
+  padding-right: 4px;
 }

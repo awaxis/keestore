@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 /**
  * Entry search: plain words, field prefixes (`title:bank`, `tag:work`, `"API key":abc`),
  * and options (fields, case, regex, passwords, history, selected group only).
@@ -163,11 +164,12 @@ function matcher(value: string, o: SearchOptions, exact = false): Matcher | null
 /** Whether a query is usable: false for an invalid regular expression. */
 export function queryError(query: string, o: SearchOptions): string | null {
   if (!o.regex) return null
-  for (const t of parseQuery(query, new Map(), true)) {
+  for (const term of parseQuery(query, new Map(), true)) {
     try {
-      new RegExp(t.value, 'u')
+      new RegExp(term.value, 'u')
     } catch (err) {
-      return err instanceof Error ? err.message : 'Invalid regular expression'
+      // The engine's message has details, but starts in English.
+      return err instanceof Error ? err.message.replace(/^Invalid regular expression/, t('error.regex')) : t('error.regex')
     }
   }
   return null

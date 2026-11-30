@@ -16,6 +16,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { BrowserHostStatus } from '../../shared/api'
+import { t } from '../../shared/i18n'
 
 const run = promisify(execFile)
 
@@ -191,7 +192,7 @@ async function uninstall(b: BrowserDef): Promise<void> {
 
 export async function setBrowserHost(id: string, enabled: boolean): Promise<BrowserHostStatus[]> {
   const b = BROWSERS.find((x) => x.id === id)
-  if (!b) throw new Error('Unknown browser.')
+  if (!b) throw new Error(t('main.unknownBrowser'))
   await (enabled ? install(b) : uninstall(b))
   return browserHosts()
 }

@@ -1,3 +1,5 @@
+import { t } from '@shared/i18n'
+import { T } from '../i18n'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import * as B from '../kdbx/browser'
 import { useStore, type BrowserPrompt } from '../store'
@@ -12,24 +14,23 @@ function Associate({ resolve }: { resolve: (name: string | null) => void }): Rea
     if (name.trim()) resolve(name.trim())
   }
   return (
-    <Dialog title="Connect a Browser?" onClose={() => resolve(null)}>
+    <Dialog title={t('ext.connectTitle')} onClose={() => resolve(null)}>
       <p>
-        The KeePassXC-Browser extension wants to connect to <b>{db?.meta.name || 'this database'}</b>. Once connected, it can ask for logins; you
-        approve each site the first time.
+        <T k="ext.connectText" v={{ name: <b>{db?.meta.name || t('ext.thisDatabase')}</b> }} />
       </p>
       <form className="form" onSubmit={submit}>
         <label className="field">
-          <div className="field-label">Name this connection</div>
-          <input autoFocus value={name} placeholder="For example: Firefox on my laptop" onChange={(e) => setName(e.target.value)} />
+          <div className="field-label">{t('ext.connectName')}</div>
+          <input autoFocus value={name} placeholder={t('ext.connectExample')} onChange={(e) => setName(e.target.value)} />
         </label>
-        {taken && <p className="hint">A connection with this name exists. It will be replaced.</p>}
+        {taken && <p className="hint">{t('ext.connectTaken')}</p>}
         <div className="modal-buttons">
           <span className="spacer" />
           <button type="button" className="button" onClick={() => resolve(null)}>
-            Deny
+            {t('ext.deny')}
           </button>
           <button type="submit" className="button primary" disabled={!name.trim()}>
-            Connect
+            {t('ext.connect')}
           </button>
         </div>
       </form>
@@ -52,15 +53,15 @@ function Access({ prompt }: { prompt: Extract<BrowserPrompt, { type: 'access' }>
     prompt.resolve({ allow, deny, remember })
   }
   return (
-    <Dialog title="Allow Access to Logins?" onClose={() => prompt.resolve(null)}>
+    <Dialog title={t('ext.accessTitle')} onClose={() => prompt.resolve(null)}>
       <p>
-        <b>{prompt.site}</b> is asking for {prompt.entries.length === 1 ? 'this login' : 'these logins'}:
+        <T k="ext.accessText" n={prompt.entries.length} v={{ site: <b>{prompt.site}</b> }} />
       </p>
       <div className="access-list">
         {prompt.entries.map((e) => (
           <label key={e.id} className="checkbox">
             <input type="checkbox" checked={checked.has(e.id)} onChange={(ev) => toggle(e.id, ev.target.checked)} />
-            <span className="access-title">{e.title || '(no title)'}</span>
+            <span className="access-title">{e.title || t('ext.noTitle')}</span>
             {e.username && <span className="access-user">{e.username}</span>}
             {e.database && <span className="access-user">· {e.database}</span>}
           </label>
@@ -68,15 +69,15 @@ function Access({ prompt }: { prompt: Extract<BrowserPrompt, { type: 'access' }>
       </div>
       <label className="checkbox">
         <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-        Remember this decision on this computer
+        {t('ext.remember')}
       </label>
       <div className="modal-buttons">
         <span className="spacer" />
         <button className="button" onClick={() => answer(false)}>
-          Deny
+          {t('ext.deny')}
         </button>
         <button className="button primary" autoFocus disabled={!checked.size} onClick={() => answer(true)}>
-          Allow Selected
+          {t('ext.allow')}
         </button>
       </div>
     </Dialog>
@@ -90,7 +91,7 @@ function Confirm(props: { title: string; children: ReactNode; action: string; re
       <div className="modal-buttons">
         <span className="spacer" />
         <button className="button" onClick={() => props.resolve(false)}>
-          Cancel
+          {t('cancel')}
         </button>
         <button className="button primary" autoFocus onClick={() => props.resolve(true)}>
           {props.action}
@@ -121,27 +122,27 @@ export function BrowserPrompts(): ReactNode {
       break
     case 'update-login':
       body = (
-        <Confirm title="Update Login?" action="Update" resolve={prompt.resolve}>
-          The browser wants to save a new password for <b>{prompt.title || '(no title)'}</b>
-          {prompt.login !== prompt.oldLogin ? (
-            <>
-              {' '}
-              and change its username from <b>{prompt.oldLogin || '(none)'}</b> to <b>{prompt.login || '(none)'}</b>
-            </>
-          ) : null}
-          . The current version stays in the entry’s history.
+        <Confirm title={t('ext.updateTitle')} action={t('ext.update')} resolve={prompt.resolve}>
+          {prompt.login === prompt.oldLogin ? (
+            <T k="ext.updateText" v={{ title: <b>{prompt.title || t('ext.noTitle')}</b> }} />
+          ) : (
+            <T
+              k="ext.updateBoth"
+              v={{ title: <b>{prompt.title || t('ext.noTitle')}</b>, old: <b>{prompt.oldLogin || t('ext.noName')}</b>, new: <b>{prompt.login || t('ext.noName')}</b> }}
+            />
+          )}
         </Confirm>
       )
       break
     case 'create-group':
       body = (
-        <Confirm title="Create Group?" action="Create" resolve={prompt.resolve}>
-          The browser wants to create the group <b>{prompt.path}</b> for new logins.
+        <Confirm title={t('ext.groupTitle')} action={t('create')} resolve={prompt.resolve}>
+          <T k="ext.groupText" v={{ path: <b>{prompt.path}</b> }} />
         </Confirm>
       )
       break
     case 'generate':
-      body = <Generator title="Generate a Password for the Browser" onUse={(pw) => prompt.resolve(pw)} onClose={() => prompt.resolve(null)} />
+      body = <Generator title={t('gen.browserTitle')} onUse={(pw) => prompt.resolve(pw)} onClose={() => prompt.resolve(null)} />
       break
   }
   // Keyed by the prompt, so a new question never inherits the previous one's state.

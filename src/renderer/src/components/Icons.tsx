@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import type { ReactNode } from 'react'
 import type { IconDefinition } from '@fortawesome/free-solid-svg-icons'
 import * as fas from '@fortawesome/free-solid-svg-icons'
@@ -151,10 +152,10 @@ export async function toIconPng(data: ArrayBuffer, max = 64): Promise<ArrayBuffe
     ctx.imageSmoothingQuality = 'high'
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-    if (!blob) throw new Error('Could not convert the image.')
+    if (!blob) throw new Error(t('error.imageConvert'))
     return blob.arrayBuffer()
   } catch {
-    throw new Error('This file is not an image KeeStore can read.')
+    throw new Error(t('error.imageRead'))
   } finally {
     URL.revokeObjectURL(url)
   }

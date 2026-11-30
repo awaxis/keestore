@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import { useMemo, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
 import { groupContextMenu, moveItem, selectGroup, setFocus, toggleExpanded, useStore } from '../store'
@@ -77,7 +78,7 @@ export function GroupTree(): ReactNode {
     <div className={`sidebar${focus === 'group' ? ' has-focus' : ''}`}>
       <div className="sidebar-scroll">
         <SearchesAndTags />
-        <div className="sidebar-header">{db.meta.name || 'Database'}</div>
+        <div className="sidebar-header">{db.meta.name || t('database')}</div>
         <div className="tree" role="tree" tabIndex={0} ref={listRef} onKeyDown={onKeyDown} onFocus={() => setFocus('group')}>
           {rows.map(({ group, depth, hasChildren, open }) => {
             const id = group.uuid.id
@@ -116,7 +117,7 @@ export function GroupTree(): ReactNode {
                   {hasChildren && <Glyph name="chevron" size={11} />}
                 </span>
                 <ItemIcon db={db} n={group === bin ? 43 : (group.icon ?? 48)} custom={group.customIcon?.id} />
-                <span className="tree-label">{group.name || 'Untitled'}</span>
+                <span className="tree-label">{group.name || t('untitled')}</span>
                 {group.entries.length > 0 && <span className="badge">{group.entries.length}</span>}
               </div>
             )

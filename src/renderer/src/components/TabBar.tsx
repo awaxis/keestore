@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import type { ReactNode } from 'react'
 import { closeDatabase, fileName, lock, switchTab, useStore, type Tab } from '../store'
 import { Glyph } from './Icons'
@@ -11,9 +12,9 @@ function closeTab(id: string): void {
 async function tabMenu(tab: Tab): Promise<void> {
   switchTab(tab.id)
   const choice = await window.keestore.showContextMenu([
-    { id: 'lock', label: 'Lock Database', enabled: !tab.locked },
+    { id: 'lock', label: t('menu.lock'), enabled: !tab.locked },
     { type: 'separator' },
-    { id: 'close', label: 'Close Database' }
+    { id: 'close', label: t('menu.close') }
   ])
   if (choice === 'lock') lock()
   if (choice === 'close') closeTab(tab.id)
@@ -25,38 +26,38 @@ export function TabBar(): ReactNode {
   if (tabs.length < 2) return null
   return (
     <div className="tab-bar" role="tablist">
-      {tabs.map((t) => (
+      {tabs.map((tab) => (
         <div
-          key={t.id}
+          key={tab.id}
           role="tab"
-          aria-selected={t.id === docId}
-          className={`doc-tab${t.id === docId ? ' active' : ''}${t.locked ? ' locked' : ''}`}
-          title={t.filePath ?? ''}
-          onClick={() => switchTab(t.id)}
-          onAuxClick={(e) => e.button === 1 && closeTab(t.id)}
+          aria-selected={tab.id === docId}
+          className={`doc-tab${tab.id === docId ? ' active' : ''}${tab.locked ? ' locked' : ''}`}
+          title={tab.filePath ?? ''}
+          onClick={() => switchTab(tab.id)}
+          onAuxClick={(e) => e.button === 1 && closeTab(tab.id)}
           onContextMenu={(e) => {
             e.preventDefault()
-            void tabMenu(t)
+            void tabMenu(tab)
           }}
         >
           <button
             className="doc-tab-close"
-            title="Close Database"
-            aria-label="Close Database"
+            title={t('menu.close')}
+            aria-label={t('menu.close')}
             onClick={(e) => {
               e.stopPropagation()
-              closeTab(t.id)
+              closeTab(tab.id)
             }}
           >
             <Glyph name="close" size={10} />
           </button>
-          {t.locked && (
-            <span className="doc-tab-lock" title="Locked">
+          {tab.locked && (
+            <span className="doc-tab-lock" title={t('tab.locked')}>
               <Glyph name="lock" size={11} />
             </span>
           )}
-          <span className="doc-tab-name">{fileName(t.filePath)}</span>
-          {t.dirty && <span className="doc-tab-dirty" title="Unsaved changes" />}
+          <span className="doc-tab-name">{fileName(tab.filePath)}</span>
+          {tab.dirty && <span className="doc-tab-dirty" title={t('tab.unsaved')} />}
         </div>
       ))}
     </div>

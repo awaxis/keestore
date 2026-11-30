@@ -1,3 +1,4 @@
+import type { LanguageSetting } from './i18n'
 import type { WindowState } from './windowState'
 
 export type Theme = 'system' | 'light' | 'dark'
@@ -77,6 +78,7 @@ export function sanitizeDecisions(map: unknown): Record<string, boolean> {
 export interface Settings {
   /** 'system' follows the OS. */
   theme: Theme
+  language: LanguageSetting
   toolbarPosition: ToolbarPosition
   toolbarStyle: ToolbarStyle
   showInspector: boolean
@@ -106,6 +108,7 @@ export interface Settings {
 
 export const defaultSettings: Settings = {
   theme: 'system',
+  language: 'system',
   toolbarPosition: 'top',
   toolbarStyle: 'icons-text',
   showInspector: true,
@@ -187,6 +190,8 @@ export type LockReason = 'idle' | 'sleep' | 'screen-lock'
 
 export interface KeeStoreApi {
   platform: 'darwin' | 'win32' | 'linux' | (string & {})
+  /** The system's preferred language, for example fr-FR. */
+  systemLocale: string
   openDatabaseDialog(): Promise<string | null>
   saveDatabaseDialog(defaultName: string): Promise<string | null>
   /** Opens a key file chosen by the user and returns its bytes. */

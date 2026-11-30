@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import type { ReactNode } from 'react'
 import { addEntry, addGroup, lock, requestDelete, save, toolbarContextMenu, updateSettings, useStore } from '../store'
 import { Glyph, type GlyphName } from './Icons'
@@ -40,20 +41,20 @@ export function Toolbar(): ReactNode {
       }}
     >
       <div className="toolbar-group">
-        <ToolButton icon="add-entry" label="Add Entry" title={`Add Entry (${mod}N)`} onClick={addEntry} />
-        <ToolButton icon="add-group" label="Add Group" title="Add Group" onClick={addGroup} />
-        <ToolButton icon="delete" label="Delete" title="Delete" onClick={requestDelete} disabled={!canDelete || !!draft} />
-        <ToolButton icon="save" label="Save" title={`Save (${mod}S)`} onClick={() => void save()} disabled={!dirty && !draft} />
+        <ToolButton icon="add-entry" label={t('toolbar.addEntry')} title={`${t('menu.addEntry')} (${mod}N)`} onClick={addEntry} />
+        <ToolButton icon="add-group" label={t('toolbar.addGroup')} title={t('menu.addGroup')} onClick={addGroup} />
+        <ToolButton icon="delete" label={t('delete')} title={t('delete')} onClick={requestDelete} disabled={!canDelete || !!draft} />
+        <ToolButton icon="save" label={t('save')} title={`${t('save')} (${mod}S)`} onClick={() => void save()} disabled={!dirty && !draft} />
       </div>
       <SearchBox inToolbar />
       <div className="toolbar-group">
-        <ToolButton icon="dice" label="Password Generator" title={`Password Generator (${mod}G)`} onClick={() => useStore.setState({ modal: { type: 'generator' } })} />
-        <ToolButton icon="options" label="Settings" title={`Settings (${mod},)`} onClick={() => useStore.setState({ modal: { type: 'preferences' } })} />
-        <ToolButton icon="lock" label="Lock" title={`Lock (${mod}L)`} onClick={lock} />
+        <ToolButton icon="dice" label={t('toolbar.generator')} title={`${t('toolbar.generatorTip')} (${mod}G)`} onClick={() => useStore.setState({ modal: { type: 'generator' } })} />
+        <ToolButton icon="options" label={t('settings')} title={`${t('settings')} (${mod},)`} onClick={() => useStore.setState({ modal: { type: 'preferences' } })} />
+        <ToolButton icon="lock" label={t('toolbar.lock')} title={`${t('toolbar.lock')} (${mod}L)`} onClick={lock} />
         <ToolButton
           icon="inspector"
-          label="Inspector"
-          title={`Toggle Inspector (${mod}I)`}
+          label={t('toolbar.inspector')}
+          title={`${t('menu.toggleInspector')} (${mod}I)`}
           active={settings.showInspector}
           onClick={() => void updateSettings({ showInspector: !settings.showInspector })}
         />

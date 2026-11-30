@@ -1,3 +1,5 @@
+import { t } from '@shared/i18n'
+import { T } from '../i18n'
 import { useEffect, useRef, type ReactNode } from 'react'
 import * as Q from '../kdbx/search'
 import { recordSearch, setSearch, setSearchOptions, togglePinnedSearch, useStore } from '../store'
@@ -8,21 +10,21 @@ export const focusSearchEvent = 'keestore:focus-search'
 
 const mod = window.keestore.platform === 'darwin' ? '⌘' : 'Ctrl+'
 
-const FIELDS: [keyof Q.SearchFields, string][] = [
-  ['title', 'Title'],
-  ['username', 'Username'],
-  ['url', 'Website'],
-  ['notes', 'Notes'],
-  ['custom', 'Custom fields'],
-  ['tags', 'Tags']
+const FIELDS: [keyof Q.SearchFields, 'title' | 'username' | 'search.website' | 'notes' | 'search.custom' | 'tags'][] = [
+  ['title', 'title'],
+  ['username', 'username'],
+  ['url', 'search.website'],
+  ['notes', 'notes'],
+  ['custom', 'search.custom'],
+  ['tags', 'tags']
 ]
 
-const OPTIONS: [Exclude<keyof Q.SearchOptions, 'fields'>, string][] = [
-  ['caseSensitive', 'Case-sensitive'],
-  ['regex', 'Regular expression'],
-  ['protectedFields', 'Passwords and protected fields'],
-  ['history', 'History'],
-  ['groupOnly', 'Selected group only']
+const OPTIONS: [Exclude<keyof Q.SearchOptions, 'fields'>, 'search.case' | 'search.regex' | 'search.protected' | 'history' | 'search.group'][] = [
+  ['caseSensitive', 'search.case'],
+  ['regex', 'search.regex'],
+  ['protectedFields', 'search.protected'],
+  ['history', 'history'],
+  ['groupOnly', 'search.group']
 ]
 
 function Check(props: { label: string; checked: boolean; onChange: (on: boolean) => void }): ReactNode {
@@ -77,7 +79,7 @@ export function SearchBox({ inToolbar = false }: { inToolbar?: boolean }): React
       <div className={`search-field${error ? ' invalid' : ''}`} title={error ?? undefined}>
         <button
           className={`search-options-button${searchPanelOpen ? ' open' : ''}${customized ? ' customized' : ''}`}
-          title="Search options"
+          title={t('search.options')}
           aria-expanded={searchPanelOpen}
           onClick={togglePanel}
         >
@@ -87,7 +89,7 @@ export function SearchBox({ inToolbar = false }: { inToolbar?: boolean }): React
         <input
           ref={inputRef}
           type="search"
-          placeholder={`Search (${mod}F)`}
+          placeholder={t('search.placeholder', { key: `${mod}F` })}
           value={search}
           spellCheck={false}
           onChange={(e) => setSearch(e.target.value)}
@@ -102,7 +104,7 @@ export function SearchBox({ inToolbar = false }: { inToolbar?: boolean }): React
         <button
           className={`search-pin${pinned ? ' pinned' : ''}`}
           disabled={!query}
-          title={pinned ? 'Unpin this search' : 'Pin this search (saved in the database)'}
+          title={pinned ? t('search.unpin') : t('search.pin')}
           aria-pressed={pinned}
           onClick={() => togglePinnedSearch(query)}
         >
@@ -112,30 +114,40 @@ export function SearchBox({ inToolbar = false }: { inToolbar?: boolean }): React
       {searchPanelOpen && (
         <div className="search-panel">
           <div className="search-panel-group">
-            <div className="search-panel-title">Fields</div>
+            <div className="search-panel-title">{t('search.fields')}</div>
             {FIELDS.map(([k, label]) => (
-              <Check key={k} label={label} checked={o.fields[k]} onChange={(on) => setSearchOptions({ ...o, fields: { ...o.fields, [k]: on } })} />
+              <Check key={k} label={t(label)} checked={o.fields[k]} onChange={(on) => setSearchOptions({ ...o, fields: { ...o.fields, [k]: on } })} />
             ))}
           </div>
           <div className="search-panel-group">
-            <div className="search-panel-title">Options</div>
+            <div className="search-panel-title">{t('search.optionsTitle')}</div>
             {OPTIONS.map(([k, label]) => (
-              <Check key={k} label={label} checked={o[k]} onChange={(on) => setSearchOptions({ ...o, [k]: on })} />
+              <Check key={k} label={t(label)} checked={o[k]} onChange={(on) => setSearchOptions({ ...o, [k]: on })} />
             ))}
           </div>
           <div className="search-panel-footer">
             <span className="hint">
-              Search one field with a prefix: <code>title:</code> <code>user:</code> <code>url:</code> <code>notes:</code> <code>tag:</code>
-              {o.protectedFields && (
-                <>
-                  {' '}
-                  <code>pass:</code>
-                </>
-              )}{' '}
-              or a custom field name, like <code>"API key":abc</code>.
+              <T
+                k="search.help"
+                v={{
+                  // The query language is the same in every interface language.
+                  fields: (
+                    <>
+                      <code>title:</code> <code>user:</code> <code>url:</code> <code>notes:</code> <code>tag:</code>
+                      {o.protectedFields && (
+                        <>
+                          {' '}
+                          <code>pass:</code>
+                        </>
+                      )}
+                    </>
+                  ),
+                  example: <code>"API key":abc</code>
+                }}
+              />
             </span>
             <button className="link-button" disabled={!customized} onClick={() => setSearchOptions(Q.defaultSearchOptions)}>
-              Reset
+              {t('search.reset')}
             </button>
           </div>
         </div>

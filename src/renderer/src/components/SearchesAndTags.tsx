@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import { useState, type ReactNode } from 'react'
 import type { ContextMenuItem } from '@shared/api'
 import * as Q from '../kdbx/search'
@@ -106,17 +107,17 @@ export function SearchesAndTags(): ReactNode {
     <div className="sidebar-section">
       <button className="sidebar-section-header" onClick={() => toggle('section')} aria-expanded={!collapsed.section}>
         <Disclosure open={!collapsed.section} />
-        Searches &amp; Tags
+        {t('sidebar.title')}
       </button>
       {!collapsed.section && (
         <>
           <button className="sidebar-subheader" onClick={() => toggle('searches')} aria-expanded={!collapsed.searches}>
             <Disclosure open={!collapsed.searches} />
-            Searches
+            {t('sidebar.searches')}
           </button>
           {!collapsed.searches && (
             <div className="search-rows">
-              {pinned.length === 0 && recent.length === 0 && <div className="sidebar-empty">Searches you run appear here</div>}
+              {pinned.length === 0 && recent.length === 0 && <div className="sidebar-empty">{t('sidebar.empty')}</div>}
               {pinned.map((p) => (
                 <Row
                   key={`pin:${p.query}`}
@@ -125,8 +126,8 @@ export function SearchesAndTags(): ReactNode {
                   label={p.query}
                   active={current === p.query}
                   onClick={() => runSearch(p.query, p.options)}
-                  onContextMenu={() => void menu([{ id: 'unpin', label: 'Unpin Search' }], { unpin: () => togglePinnedSearch(p.query) })}
-                  action={{ icon: 'pin', title: 'Unpin', className: 'pinned', run: () => togglePinnedSearch(p.query) }}
+                  onContextMenu={() => void menu([{ id: 'unpin', label: t('sidebar.unpinSearch') }], { unpin: () => togglePinnedSearch(p.query) })}
+                  action={{ icon: 'pin', title: t('sidebar.unpin'), className: 'pinned', run: () => togglePinnedSearch(p.query) }}
                 />
               ))}
               {recent.map((q) => (
@@ -139,26 +140,26 @@ export function SearchesAndTags(): ReactNode {
                   onContextMenu={() =>
                     void menu(
                       [
-                        { id: 'pin', label: 'Pin Search' },
-                        { id: 'remove', label: 'Remove from Recent Searches' },
+                        { id: 'pin', label: t('sidebar.pinSearch') },
+                        { id: 'remove', label: t('sidebar.removeRecent') },
                         { type: 'separator' },
-                        { id: 'clear', label: 'Clear Recent Searches' }
+                        { id: 'clear', label: t('sidebar.clearRecent') }
                       ],
                       { pin: () => togglePinnedSearch(q), remove: () => removeRecentSearch(q), clear: clearRecentSearches }
                     )
                   }
-                  action={{ icon: 'pin', title: 'Pin with the current search options', run: () => togglePinnedSearch(q) }}
+                  action={{ icon: 'pin', title: t('sidebar.pinTip'), run: () => togglePinnedSearch(q) }}
                 />
               ))}
             </div>
           )}
           <button className="sidebar-subheader" onClick={() => toggle('tags')} aria-expanded={!collapsed.tags}>
             <Disclosure open={!collapsed.tags} />
-            Tags
+            {t('tags')}
           </button>
           {!collapsed.tags && (
             <div className="search-rows">
-              {tags.length === 0 && <div className="sidebar-empty">No tags</div>}
+              {tags.length === 0 && <div className="sidebar-empty">{t('sidebar.noTags')}</div>}
               {tags.map(({ tag, count }) => {
                 const query = Q.tagQuery(tag)
                 return (
@@ -170,7 +171,7 @@ export function SearchesAndTags(): ReactNode {
                     active={current === query}
                     onClick={() => runSearch(query)}
                     onContextMenu={() =>
-                      void menu([{ id: 'pin', label: pinnedQueries.has(query) ? 'Unpin Search' : 'Pin Search' }], { pin: () => togglePinnedSearch(query) })
+                      void menu([{ id: 'pin', label: pinnedQueries.has(query) ? t('sidebar.unpinSearch') : t('sidebar.pinSearch') }], { pin: () => togglePinnedSearch(query) })
                     }
                   />
                 )

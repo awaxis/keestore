@@ -208,6 +208,7 @@ const isTextInput = (el: Element | null): boolean =>
 export default function App(): ReactNode {
   const view = useStore((s) => s.view)
   const toast = useStore((s) => s.toast)
+  useStore((s) => s.settings.language) // draws everything again when it changes
   const toolbarAtBottom = useStore((s) => s.settings.toolbarPosition === 'bottom')
   const [ready, setReady] = useState(false)
 

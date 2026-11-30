@@ -1,3 +1,4 @@
+import { currentLanguage, setLanguage, t } from '@shared/i18n'
 import { create } from 'zustand'
 import { defaultSettings, type ContextMenuItem, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
@@ -99,7 +100,7 @@ const set = useStore.setState
 
 // ---------------------------------------------------------------- helpers
 
-export const fileName = (path: string | null): string => (path ? path.split(/[\\/]/).pop()! : 'Untitled')
+export const fileName = (path: string | null): string => (path ? path.split(/[\\/]/).pop()! : t('untitled'))
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 export function showToast(message: string): void {
@@ -109,7 +110,8 @@ export function showToast(message: string): void {
 }
 
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
+  // Electron adds its own (English) words to an error from the main process.
+  return (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
 }
 
 // ---------------------------------------------------------------- documents (tabs)
@@ -289,7 +291,7 @@ export function syncDocumentState(): void {
   // An edit in progress is lost on closing too, so it counts.
   const anyDirty = tabs.some((t) => t.dirty) || editInProgress()
   api.setDocumentState({
-    title: dirty ? `${name} — Edited` : name,
+    title: dirty ? t('edited', { name }) : name,
     edited: anyDirty,
     open: tabs.some((t) => !t.locked),
     browserDoc: openDocs()[0]?.id ?? null
@@ -347,7 +349,7 @@ export function restoreVersion(entry: K.Entry, index: number): void {
   if (!db || draft || !entry.history[index]) return
   K.restoreHistory(db, entry, index)
   touch()
-  showToast('Version restored')
+  showToast(t('toast.restored'))
 }
 
 export function deleteVersion(entry: K.Entry, index: number): void {
@@ -365,8 +367,21 @@ export function browserChanged(id: string): void {
 
 // ---------------------------------------------------------------- settings
 
+/** Before the views hear of the change, so that they are drawn in the new language. */
+useStore.subscribe((s, before) => {
+  if (s.settings.language === before.settings.language) return
+  applyLanguage()
+})
+
+function applyLanguage(): void {
+  setLanguage(get().settings.language, api.systemLocale)
+  document.documentElement.lang = currentLanguage()
+  syncDocumentState()
+}
+
 export async function loadSettings(): Promise<void> {
   set({ settings: await api.getSettings() })
+  applyLanguage()
 }
 
 export async function updateSettings(patch: Partial<Settings>): Promise<void> {
@@ -437,7 +452,7 @@ export async function resolveCloseDialog(choice: 'save' | 'discard' | 'cancel'):
 export async function unlock(password: string, keyFile: ArrayBuffer | null): Promise<void> {
   const { filePath, docId } = get()
   if (!filePath || !docId) return
-  set({ busy: 'Unlocking…' })
+  set({ busy: t('unlock.unlocking') })
   try {
     const data = await api.readDatabase(filePath)
     const db = await K.openDatabase(data, password, keyFile)
@@ -474,7 +489,7 @@ function loadIntoView(db: K.Kdbx, filePath: string | null, dirty = false): void 
 async function createAndOpen(db: K.Kdbx, suggestedName: string, open: boolean): Promise<boolean> {
   const path = await api.saveDatabaseDialog(suggestedName)
   if (!path) return false
-  set({ busy: 'Creating database…' })
+  set({ busy: t('toast.creating') })
   try {
     const data = await K.saveDatabase(db)
     await api.writeDatabase(path, data)
@@ -502,8 +517,8 @@ export async function exportGroupToFile(groupId: string, password: string, keyFi
   const group = db && K.findGroup(db, groupId)
   if (!db || !group) return false
   const out = K.exportGroup(db, group, password, keyFile)
-  const ok = await createAndOpen(out, group.name || 'Export', open)
-  if (ok && !open) showToast(`“${group.name}” exported`)
+  const ok = await createAndOpen(out, group.name || t('new.export'), open)
+  if (ok && !open) showToast(t('toast.exported', { name: group.name ?? '' }))
   return ok
 }
 
@@ -552,17 +567,17 @@ async function saveDoc(id: string, chooseFile: boolean): Promise<boolean> {
   const newFile = chooseFile || !path
   if (newFile) {
     if (!active) return false
-    path = await api.saveDatabaseDialog(db.meta.name ?? 'Database')
+    path = await api.saveDatabaseDialog(db.meta.name ?? t('database'))
     if (!path) return false
     patchDoc(id, { filePath: path })
   }
-  if (active) set({ busy: 'Saving…' })
+  if (active) set({ busy: t('saving') })
   const meta = metaOf(id)
   try {
     // Never overwrite changes made elsewhere (another computer, through a cloud drive): merge them first.
     if (!newFile && (await mergeIfChanged(id, db, path!)) === 'merged') {
       set({ rev: get().rev + 1 })
-      showToast(`Merged changes made elsewhere into ${fileName(path)}`)
+      showToast(t('toast.merged', { file: fileName(path) }))
     }
     // Edits made while the file is being encrypted are not in it, so they keep the database "edited".
     const changesAtStart = meta.changes
@@ -572,10 +587,11 @@ async function saveDoc(id: string, chooseFile: boolean): Promise<boolean> {
     K.markSaved(db)
     if (docOf(id)?.db === db && meta.changes === changesAtStart) patchDoc(id, { dirty: false })
     syncDocumentState()
-    if (active) showToast('Saved')
+    if (active) showToast(t('toast.saved'))
     return true
   } catch (err) {
-    showToast(`${fileName(path)} was not saved: ${errorMessage(err)}${/master key/.test(errorMessage(err)) ? ' Use Save As to keep your changes.' : ''}`)
+    const failed = t('toast.notSaved', { file: fileName(path), error: errorMessage(err) })
+    showToast(err instanceof K.OtherMasterKeyError ? `${failed} ${t('toast.useSaveAs')}` : failed)
     return false
   } finally {
     if (active) set({ busy: null })
@@ -604,7 +620,7 @@ export function fileChanged(path: string): void {
         ahead = await K.mergeFromDisk(db, data)
       } catch (err) {
         meta.failedHash = hash
-        showToast(`${fileName(path)} changed elsewhere and can’t be merged: ${errorMessage(err)}`)
+        showToast(t('toast.cantMerge', { file: fileName(path), error: errorMessage(err) }))
         return
       }
       meta.diskHash = hash
@@ -619,8 +635,8 @@ export function fileChanged(path: string): void {
       }
       showToast(
         ahead && !wasDirty
-          ? `${fileName(path)} on disk lacks changes you have here. Save to keep them.`
-          : `${fileName(path)} was updated with changes made elsewhere`
+          ? t('toast.diskLacks', { file: fileName(path) })
+          : t('toast.updated', { file: fileName(path) })
       )
     })
   }
@@ -666,7 +682,7 @@ export async function autoLock(): Promise<void> {
   for (const { id, filePath } of openDocs()) {
     await commitDraftOf(id)
     if (docOf(id)?.dirty && !(await enqueueSave(id, false))) {
-      showToast(`Auto-lock skipped for ${fileName(filePath)}: it could not be saved.`)
+      showToast(t('toast.autoLock', { file: fileName(filePath) }))
       continue
     }
     lockDoc(id)
@@ -842,7 +858,7 @@ export async function commitDraft(): Promise<void> {
   const { db, draft, draftChanged } = get()
   set({ draft: null, draftChanged: false })
   if (!db || !draft || !draftChanged) return
-  if (draft.kind === 'entry' && K.invalidTotp(draft.data)) showToast('The one-time password secret is not valid: it was not changed')
+  if (draft.kind === 'entry' && K.invalidTotp(draft.data)) showToast(t('toast.totpInvalid'))
   if (draft.kind === 'entry') {
     const e = K.findEntry(db, draft.id)
     if (e) {
@@ -922,7 +938,7 @@ export function requestEmptyBin(): void {
   const { db } = get()
   const bin = db && K.recycleBin(db)
   if (!bin) return
-  if (!bin.entries.length && !bin.groups.length) return showToast('The recycle bin is empty')
+  if (!bin.entries.length && !bin.groups.length) return showToast(t('toast.binEmpty'))
   set({ modal: { type: 'empty-bin' } })
 }
 
@@ -933,7 +949,7 @@ export function confirmEmptyBin(): void {
   const n = K.emptyRecycleBin(db)
   if (selectedEntryId && !K.findEntry(db, selectedEntryId)) set({ selectedEntryId: null })
   touch()
-  showToast(`${n} item${n === 1 ? '' : 's'} deleted for good`)
+  showToast(t('toast.deleted', { n }))
 }
 
 export function moveItem(kind: 'entry' | 'group', id: string, targetGroupId: string): void {
@@ -956,14 +972,14 @@ export async function copyField(field: 'UserName' | 'Password' | 'URL', entryId?
   const e = db && K.findEntry(db, entryId ?? selectedEntryId)
   if (!e) return
   const value = K.fieldText(e, field)
-  if (!value) return showToast('Nothing to copy')
+  if (!value) return showToast(t('toast.nothing'))
   if (field === 'Password') {
     await api.copySecret(value)
     const secs = get().settings.clipboardClearSeconds
-    showToast(secs ? `Password copied — clears in ${secs}s` : 'Password copied')
+    showToast(secs ? t('toast.passwordClears', { n: secs }) : t('toast.password'))
   } else {
     await api.copyText(value)
-    showToast(field === 'UserName' ? 'Username copied' : 'URL copied')
+    showToast(field === 'UserName' ? t('toast.username') : t('toast.url'))
   }
 }
 
@@ -972,13 +988,13 @@ export async function copyTotp(entryId?: string): Promise<void> {
   const e = db && K.findEntry(db, entryId ?? selectedEntryId)
   if (!e) return
   const totp = K.entryTotp(e)
-  if (!totp) return showToast('Nothing to copy')
+  if (!totp) return showToast(t('toast.nothing'))
   await api.copySecret(await totpCode(totp))
   const secs = get().settings.clipboardClearSeconds
-  showToast(secs ? `One-time code copied — clears in ${secs}s` : 'One-time code copied')
+  showToast(secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
 }
 
-export async function copyValue(value: string, secret: boolean, label = 'Copied'): Promise<void> {
+export async function copyValue(value: string, secret: boolean, label = t('copied')): Promise<void> {
   if (!value) return
   if (secret) await api.copySecret(value)
   else await api.copyText(value)
@@ -1020,10 +1036,10 @@ export function copyItem(): void {
     const { db } = get()
     const cur = currentItem()
     if (!db || !cur) return
-    if (cur.kind === 'group' && isSpecialGroup(db, cur.item)) return showToast('This group can’t be copied')
+    if (cur.kind === 'group' && isSpecialGroup(db, cur.item)) return showToast(t('toast.noCopyGroup'))
     itemClipboard =
       cur.kind === 'entry' ? { kind: 'entry', item: K.cloneEntry(cur.item), source: db } : { kind: 'group', item: K.cloneGroup(cur.item), source: db }
-    showToast(cur.kind === 'entry' ? 'Entry copied' : 'Group copied')
+    showToast(cur.kind === 'entry' ? t('toast.entryCopied') : t('toast.groupCopied'))
   })
 }
 
@@ -1052,7 +1068,7 @@ export function pasteItem(): void {
       set({ selectedGroupId: g.uuid.id, selectedEntryId: null, focus: 'group', search: '' })
     }
     touch()
-    showToast(clip.kind === 'entry' ? 'Entry pasted' : 'Group pasted')
+    showToast(clip.kind === 'entry' ? t('toast.entryPasted') : t('toast.groupPasted'))
   })
 }
 
@@ -1061,7 +1077,7 @@ export function duplicateItem(): void {
     const { db } = get()
     const cur = currentItem()
     if (!db || !cur) return
-    if (cur.kind === 'group' && isSpecialGroup(db, cur.item)) return showToast('This group can’t be duplicated')
+    if (cur.kind === 'group' && isSpecialGroup(db, cur.item)) return showToast(t('toast.noDuplicateGroup'))
     const copy = K.duplicateItem(cur.item)
     if (!copy) return
     if (cur.kind === 'entry') set({ selectedEntryId: copy.uuid.id, focus: 'entry' })
@@ -1101,7 +1117,7 @@ const accel = {
   paste: 'CmdOrCtrl+V',
   addEntry: 'CmdOrCtrl+N',
   addGroup: 'CmdOrCtrl+Alt+N',
-  delete: api.platform === 'darwin' ? 'Cmd+Backspace' : 'Delete'
+  delete: api.platform === 'darwin' ? 'Cmd+Backspace' : t('delete')
 }
 
 async function popup(items: ContextMenuItem[], actions: Record<string, () => void>): Promise<void> {
@@ -1110,7 +1126,7 @@ async function popup(items: ContextMenuItem[], actions: Record<string, () => voi
 }
 
 const sep: ContextMenuItem = { type: 'separator' }
-const pasteMenuItem = (): ContextMenuItem => ({ id: 'paste', label: 'Paste', accelerator: accel.paste, enabled: hasCopiedItem() })
+const pasteMenuItem = (): ContextMenuItem => ({ id: 'paste', label: t('menu.paste'), accelerator: accel.paste, enabled: hasCopiedItem() })
 
 /** Right-click in the entry list: on an entry (`id`) or on the empty area below the rows. */
 export function entryContextMenu(id: string | null): void {
@@ -1119,26 +1135,26 @@ export function entryContextMenu(id: string | null): void {
     if (!db) return
     const entry = K.findEntry(db, id)
     if (!entry) {
-      void popup([{ id: 'add', label: 'Add Entry', accelerator: accel.addEntry }, pasteMenuItem()], { add: addEntry, paste: pasteItem })
+      void popup([{ id: 'add', label: t('menu.addEntry'), accelerator: accel.addEntry }, pasteMenuItem()], { add: addEntry, paste: pasteItem })
       return
     }
     set({ selectedEntryId: entry.uuid.id, focus: 'entry' })
     const url = K.fieldText(entry, 'URL')
     void popup(
       [
-        { id: 'user', label: 'Copy Username', accelerator: accel.copyUser, enabled: !!K.fieldText(entry, 'UserName') },
-        { id: 'password', label: 'Copy Password', accelerator: accel.copyPassword, enabled: !!K.fieldText(entry, 'Password') },
-        { id: 'totp', label: 'Copy One-Time Code', accelerator: accel.copyTotp, enabled: !!K.entryTotp(entry) },
-        { id: 'url', label: 'Copy URL', accelerator: accel.copyUrl, enabled: !!url },
-        { id: 'open', label: 'Open URL', enabled: /^https?:\/\//i.test(url) },
+        { id: 'user', label: t('menu.copyUsername'), accelerator: accel.copyUser, enabled: !!K.fieldText(entry, 'UserName') },
+        { id: 'password', label: t('menu.copyPassword'), accelerator: accel.copyPassword, enabled: !!K.fieldText(entry, 'Password') },
+        { id: 'totp', label: t('menu.copyTotp'), accelerator: accel.copyTotp, enabled: !!K.entryTotp(entry) },
+        { id: 'url', label: t('menu.copyUrl'), accelerator: accel.copyUrl, enabled: !!url },
+        { id: 'open', label: t('menu.openUrl'), enabled: /^https?:\/\//i.test(url) },
         sep,
-        { id: 'edit', label: 'Edit', accelerator: accel.edit },
-        { id: 'duplicate', label: 'Duplicate', accelerator: accel.duplicate },
+        { id: 'edit', label: t('edit'), accelerator: accel.edit },
+        { id: 'duplicate', label: t('menu.duplicate'), accelerator: accel.duplicate },
         sep,
-        { id: 'copy', label: 'Copy Entry', accelerator: accel.copyItem },
+        { id: 'copy', label: t('menu.copyEntry'), accelerator: accel.copyItem },
         pasteMenuItem(),
         sep,
-        { id: 'delete', label: K.deletesPermanently(db, entry) ? 'Delete…' : 'Move to Recycle Bin…', accelerator: accel.delete }
+        { id: 'delete', label: K.deletesPermanently(db, entry) ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete }
       ],
       {
         user: () => void copyField('UserName'),
@@ -1169,21 +1185,21 @@ export function groupContextMenu(id: string): void {
     const hasChildren = group.groups.length > 0
     void popup(
       [
-        { id: 'add-entry', label: 'Add Entry', accelerator: accel.addEntry, enabled: !inBin },
-        { id: 'add-group', label: 'Add Group', accelerator: accel.addGroup, enabled: !inBin },
+        { id: 'add-entry', label: t('menu.addEntry'), accelerator: accel.addEntry, enabled: !inBin },
+        { id: 'add-group', label: t('menu.addGroup'), accelerator: accel.addGroup, enabled: !inBin },
         sep,
-        { id: 'edit', label: 'Edit', accelerator: accel.edit },
-        { id: 'duplicate', label: 'Duplicate', accelerator: accel.duplicate, enabled: !special },
-        ...(hasChildren ? [{ id: 'toggle', label: expanded.has(id) ? 'Collapse' : 'Expand' }] : []),
+        { id: 'edit', label: t('edit'), accelerator: accel.edit },
+        { id: 'duplicate', label: t('menu.duplicate'), accelerator: accel.duplicate, enabled: !special },
+        ...(hasChildren ? [{ id: 'toggle', label: expanded.has(id) ? t('menu.collapse') : t('menu.expand') }] : []),
         sep,
-        { id: 'copy', label: 'Copy Group', accelerator: accel.copyItem, enabled: !special },
+        { id: 'copy', label: t('menu.copyGroup'), accelerator: accel.copyItem, enabled: !special },
         pasteMenuItem(),
         sep,
-        { id: 'export', label: 'Export to New Database…', enabled: !isBin && !inBin },
+        { id: 'export', label: t('menu.export'), enabled: !isBin && !inBin },
         sep,
         isBin
-          ? { id: 'empty-bin', label: 'Empty Recycle Bin…', enabled: group.entries.length + group.groups.length > 0 }
-          : { id: 'delete', label: K.deletesPermanently(db, group) ? 'Delete…' : 'Move to Recycle Bin…', accelerator: accel.delete, enabled: !isRoot }
+          ? { id: 'empty-bin', label: t('menu.emptyBin'), enabled: group.entries.length + group.groups.length > 0 }
+          : { id: 'delete', label: K.deletesPermanently(db, group) ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete, enabled: !isRoot }
       ],
       {
         'add-entry': addEntry,
@@ -1205,12 +1221,12 @@ export function toolbarContextMenu(): void {
   const { toolbarStyle, toolbarPosition } = get().settings
   void popup(
     [
-      { id: 'icons-text', label: 'Icon and Text', checked: toolbarStyle === 'icons-text' },
-      { id: 'icons', label: 'Icon Only', checked: toolbarStyle === 'icons' },
-      { id: 'hidden', label: 'Hide Toolbar', checked: toolbarStyle === 'hidden' },
+      { id: 'icons-text', label: t('menu.iconText'), checked: toolbarStyle === 'icons-text' },
+      { id: 'icons', label: t('menu.iconOnly'), checked: toolbarStyle === 'icons' },
+      { id: 'hidden', label: t('menu.hideToolbar'), checked: toolbarStyle === 'hidden' },
       sep,
-      { id: 'top', label: 'Toolbar at Top', checked: toolbarPosition === 'top' },
-      { id: 'bottom', label: 'Toolbar at Bottom', checked: toolbarPosition === 'bottom' }
+      { id: 'top', label: t('menu.toolbarTop'), checked: toolbarPosition === 'top' },
+      { id: 'bottom', label: t('menu.toolbarBottom'), checked: toolbarPosition === 'bottom' }
     ],
     {
       'icons-text': () => void updateSettings({ toolbarStyle: 'icons-text' }),

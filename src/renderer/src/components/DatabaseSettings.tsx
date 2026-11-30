@@ -1,3 +1,4 @@
+import { formatDecimal, t } from '@shared/i18n'
 import { useState, type ReactNode } from 'react'
 import * as B from '../kdbx/browser'
 import * as K from '../kdbx/database'
@@ -62,7 +63,7 @@ function LimitField(props: { label: string; value: number; max: number; suffix: 
         <span className="hint">{props.suffix}</span>
         <label className="checkbox small">
           <input type="checkbox" checked={unlimited} onChange={(e) => props.onChange(e.target.checked ? -1 : props.fallback)} />
-          Unlimited
+          {t('db.unlimited')}
         </label>
       </div>
     </div>
@@ -92,12 +93,12 @@ export function DatabaseSettings(): ReactNode {
   const connections = B.browserConnections(db)
 
   const runBenchmark = async (): Promise<void> => {
-    setBenchmark('Measuring…')
+    setBenchmark('measuring')
     try {
       const ms = await K.benchmarkArgon2(s)
-      setBenchmark(`Unlocking takes about ${ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`} on this computer.`)
+      setBenchmark(t('db.measured', { time: ms < 1000 ? `${Math.round(ms)} ms` : `${formatDecimal(ms / 1000)} s` }))
     } catch (err) {
-      setBenchmark(`Could not measure: ${errorMessage(err)}`)
+      setBenchmark(t('db.measureFailed', { error: errorMessage(err) }))
     }
   }
 
@@ -110,13 +111,13 @@ export function DatabaseSettings(): ReactNode {
   const apply = async (): Promise<void> => {
     setError(null)
     if (changeKey) {
-      if (password !== repeat) return setError('The passwords do not match.')
+      if (password !== repeat) return setError(t('key.mismatch'))
       const willHaveKeyFile = keyFile.kind === 'new' || (keyFile.kind === 'keep' && hadKeyFile)
-      if (!password && !willHaveKeyFile) return setError('Set a password, a key file, or both.')
+      if (!password && !willHaveKeyFile) return setError(t('key.needed'))
     }
     if (s.kdf !== 'aes' && !(s.argonMemoryMiB >= 1 && s.argonIterations >= 1 && s.argonParallelism >= 1)) {
       setTab('security')
-      return setError('Check the key derivation settings.')
+      return setError(t('db.kdfInvalid'))
     }
     setSaving(true)
     try {
@@ -134,14 +135,14 @@ export function DatabaseSettings(): ReactNode {
   }
 
   const tabs: [Tab, string][] = [
-    ['general', 'General'],
-    ['security', 'Security'],
-    ['history', 'Recycle Bin & History'],
-    ['browser', 'Browser']
+    ['general', t('general')],
+    ['security', t('security')],
+    ['history', t('db.historyTab')],
+    ['browser', t('browser')]
   ]
 
   return (
-    <Dialog title="Database Settings" wide>
+    <Dialog title={t('db.title')} wide>
       <div className="segmented">
         {tabs.map(([id, label]) => (
           <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
@@ -153,15 +154,15 @@ export function DatabaseSettings(): ReactNode {
       {tab === 'general' && (
         <div className="form">
           <label className="field">
-            <div className="field-label">Database name</div>
+            <div className="field-label">{t('db.name')}</div>
             <input value={s.name} onChange={(e) => update({ name: e.target.value })} autoFocus />
           </label>
           <label className="field">
-            <div className="field-label">Description</div>
+            <div className="field-label">{t('db.description')}</div>
             <textarea rows={3} value={s.description} onChange={(e) => update({ description: e.target.value })} />
           </label>
           <label className="field">
-            <div className="field-label">Default username for new entries</div>
+            <div className="field-label">{t('db.defaultUser')}</div>
             <input value={s.defaultUser} onChange={(e) => update({ defaultUser: e.target.value })} />
           </label>
         </div>
@@ -170,59 +171,59 @@ export function DatabaseSettings(): ReactNode {
       {tab === 'security' && (
         <div className="form">
           <div className="field">
-            <div className="field-label">Master key</div>
+            <div className="field-label">{t('db.masterKey')}</div>
             {!changeKey ? (
               <div className="input-row">
-                <span className="hint">{hadKeyFile ? 'Password and key file' : 'Password'}</span>
+                <span className="hint">{hadKeyFile ? t('db.passwordAndFile') : t('password')}</span>
                 <span className="spacer" />
                 <button className="button" onClick={() => setChangeKey(true)}>
-                  Change Master Key…
+                  {t('db.changeKey')}
                 </button>
               </div>
             ) : (
               <div className="form nested">
                 <label className="field">
-                  <div className="field-label">New password</div>
+                  <div className="field-label">{t('key.new')}</div>
                   <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" autoFocus />
                   <StrengthMeter password={password} />
                 </label>
                 <label className="field">
-                  <div className="field-label">Repeat password</div>
+                  <div className="field-label">{t('key.repeat')}</div>
                   <input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
                 </label>
                 <div className="field">
-                  <div className="field-label">Key file</div>
+                  <div className="field-label">{t('key.file')}</div>
                   <div className="input-row">
                     <span className="keyfile-name">
-                      {keyFile.kind === 'new' ? keyFile.name : keyFile.kind === 'none' || !hadKeyFile ? 'None' : 'Keep the current key file'}
+                      {keyFile.kind === 'new' ? keyFile.name : keyFile.kind === 'none' || !hadKeyFile ? t('none') : t('db.keepFile')}
                     </span>
                     {keyFile.kind !== 'keep' && (hadKeyFile || keyFile.kind === 'new') && (
                       <button className="button" onClick={() => setKeyFile(hadKeyFile ? { kind: 'keep' } : { kind: 'none' })}>
-                        {hadKeyFile ? 'Keep Current' : 'Remove'}
+                        {hadKeyFile ? t('db.keepCurrent') : t('remove')}
                       </button>
                     )}
                     {hadKeyFile && keyFile.kind === 'keep' && (
                       <button className="button" onClick={() => setKeyFile({ kind: 'none' })}>
-                        Remove
+                        {t('remove')}
                       </button>
                     )}
                     <button className="button" onClick={() => void window.keestore.openKeyFileDialog().then((f) => f && setKeyFile({ kind: 'new', ...f }))}>
-                      Choose…
+                      {t('choose')}
                     </button>
                     <button className="button" onClick={() => void newKeyFile()}>
-                      Create…
+                      {t('createMore')}
                     </button>
                   </div>
                 </div>
-                <p className="hint">Leave the password empty to unlock with the key file alone.</p>
+                <p className="hint">{t('db.emptyPassword')}</p>
               </div>
             )}
           </div>
 
           <div className="field">
-            <div className="field-label">File format</div>
+            <div className="field-label">{t('db.format')}</div>
             <div className="input-row">
-              <span className="hint">{upgrade ? 'KDBX 4 (after saving)' : K.formatVersion(db)}</span>
+              <span className="hint">{upgrade ? t('db.kdbx4AfterSave') : K.formatVersion(db)}</span>
               <span className="spacer" />
               {db.header.versionMajor < 4 && !upgrade && (
                 <button
@@ -232,28 +233,28 @@ export function DatabaseSettings(): ReactNode {
                     update({ kdf: 'argon2id', argonMemoryMiB: 64, argonIterations: 2, argonParallelism: 2 })
                   }}
                 >
-                  Upgrade to KDBX 4
+                  {t('db.upgrade')}
                 </button>
               )}
             </div>
             {db.header.versionMajor < 4 && !upgrade && (
-              <p className="hint">KDBX 4 adds Argon2 and ChaCha20. Apps older than KeePass 2.35 cannot open it.</p>
+              <p className="hint">{t('db.upgradeText')}</p>
             )}
           </div>
 
           {isKdbx4 && (
             <>
               <label className="field">
-                <div className="field-label">Encryption</div>
+                <div className="field-label">{t('db.encryption')}</div>
                 <select value={s.cipher} onChange={(e) => update({ cipher: e.target.value as K.CipherName })}>
                   <option value="aes">AES-256</option>
                   <option value="chacha20">ChaCha20</option>
                 </select>
               </label>
               <label className="field">
-                <div className="field-label">Key derivation</div>
+                <div className="field-label">{t('db.kdf')}</div>
                 <select value={s.kdf} onChange={(e) => update({ kdf: e.target.value as K.KdfName })}>
-                  <option value="argon2id">Argon2id (recommended)</option>
+                  <option value="argon2id">{t('db.recommended', { name: 'Argon2id' })}</option>
                   <option value="argon2d">Argon2d</option>
                   <option value="aes">AES-KDF</option>
                 </select>
@@ -263,21 +264,21 @@ export function DatabaseSettings(): ReactNode {
           {isKdbx4 && s.kdf !== 'aes' ? (
             <>
               <div className="field-grid">
-                <NumberField label="Memory" suffix="MiB" value={s.argonMemoryMiB} min={1} max={4096} onChange={(n) => update({ argonMemoryMiB: n })} />
-                <NumberField label="Iterations" value={s.argonIterations} min={1} max={1000} onChange={(n) => update({ argonIterations: n })} />
-                <NumberField label="Parallelism" value={s.argonParallelism} min={1} max={64} onChange={(n) => update({ argonParallelism: n })} />
+                <NumberField label={t('db.memory')} suffix={t('db.mib')} value={s.argonMemoryMiB} min={1} max={4096} onChange={(n) => update({ argonMemoryMiB: n })} />
+                <NumberField label={t('db.iterations')} value={s.argonIterations} min={1} max={1000} onChange={(n) => update({ argonIterations: n })} />
+                <NumberField label={t('db.parallelism')} value={s.argonParallelism} min={1} max={64} onChange={(n) => update({ argonParallelism: n })} />
               </div>
               <div className="input-row">
-                <button className="button" onClick={() => void runBenchmark()} disabled={benchmark === 'Measuring…'}>
-                  Test Unlock Time
+                <button className="button" onClick={() => void runBenchmark()} disabled={benchmark === 'measuring'}>
+                  {t('db.measure')}
                 </button>
-                {benchmark && <span className="hint">{benchmark}</span>}
+                {benchmark && <span className="hint">{benchmark === 'measuring' ? t('db.measuring') : benchmark}</span>}
               </div>
             </>
           ) : (
-            <NumberField label="Transform rounds" value={s.aesRounds} min={1000} max={1e9} onChange={(n) => update({ aesRounds: n })} />
+            <NumberField label={t('db.rounds')} value={s.aesRounds} min={1000} max={1e9} onChange={(n) => update({ aesRounds: n })} />
           )}
-          <p className="hint">Changes to encryption and the master key are written when you save the database.</p>
+          <p className="hint">{t('db.securityText')}</p>
         </div>
       )}
 
@@ -285,16 +286,16 @@ export function DatabaseSettings(): ReactNode {
         <div className="form">
           <label className="checkbox">
             <input type="checkbox" checked={s.recycleBinEnabled} onChange={(e) => update({ recycleBinEnabled: e.target.checked })} />
-            Move deleted items to a recycle bin
+            {t('db.useBin')}
           </label>
           <label className="field">
-            <div className="field-label">Recycle bin group</div>
+            <div className="field-label">{t('db.binGroup')}</div>
             <select
               disabled={!s.recycleBinEnabled}
               value={s.recycleBinGroup ?? ''}
               onChange={(e) => update({ recycleBinGroup: e.target.value || null })}
             >
-              <option value="">Create one when needed</option>
+              <option value="">{t('db.binAuto')}</option>
               {groupPaths(db).map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.path}
@@ -303,37 +304,37 @@ export function DatabaseSettings(): ReactNode {
             </select>
           </label>
           <LimitField
-            label="Keep at most"
-            suffix="versions per entry"
+            label={t('db.keepAtMost')}
+            suffix={t('db.versions')}
             value={s.historyMaxItems}
             max={10000}
             fallback={10}
             onChange={(n) => update({ historyMaxItems: n })}
           />
           <LimitField
-            label="Keep at most"
-            suffix="MiB of history per entry"
+            label={t('db.keepAtMost')}
+            suffix={t('db.historySize')}
             value={s.historyMaxSizeMiB}
             max={1024}
             fallback={6}
             onChange={(n) => update({ historyMaxSizeMiB: n })}
           />
-          <p className="hint">Older versions beyond these limits are removed.</p>
+          <p className="hint">{t('db.historyText')}</p>
         </div>
       )}
 
       {tab === 'browser' && (
         <div className="form">
-          <div className="field-label">Connected browsers</div>
+          <div className="field-label">{t('db.connected')}</div>
           {connections.length === 0 ? (
-            <p className="hint">No browser is connected to this database.</p>
+            <p className="hint">{t('db.noConnection')}</p>
           ) : (
             <div className="connection-list">
               {connections.map((c) => (
                 <div key={c.id} className={`connection${removed.has(c.id) ? ' removed' : ''}`}>
                   <div>
                     <div className="connection-name">{c.id}</div>
-                    {c.created && <div className="hint">Connected {c.created}</div>}
+                    {c.created && <div className="hint">{t('db.connectedOn', { date: c.created })}</div>}
                   </div>
                   <span className="spacer" />
                   <button
@@ -345,14 +346,14 @@ export function DatabaseSettings(): ReactNode {
                       setRemoved(next)
                     }}
                   >
-                    {removed.has(c.id) ? 'Keep' : 'Remove'}
+                    {removed.has(c.id) ? t('db.keep') : t('remove')}
                   </button>
                 </div>
               ))}
             </div>
           )}
           <p className="hint">
-            A removed browser has to connect again before it can ask for logins. Turn browser integration on or off in KeeStore’s Settings.
+            {t('db.browserText')}
           </p>
         </div>
       )}
@@ -361,10 +362,10 @@ export function DatabaseSettings(): ReactNode {
       <div className="modal-buttons">
         <span className="spacer" />
         <button className="button" onClick={close}>
-          Cancel
+          {t('cancel')}
         </button>
         <button className="button primary" onClick={() => void apply()} disabled={saving}>
-          OK
+          {t('ok')}
         </button>
       </div>
     </Dialog>

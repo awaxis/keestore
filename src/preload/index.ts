@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { BrowserRequest, KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
 
+const LOCALE_ARG = '--keestore-locale='
+
 function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, value: T): void => cb(value)
   ipcRenderer.on(channel, listener)
@@ -9,6 +11,7 @@ function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
 
 const api: KeeStoreApi = {
   platform: process.platform,
+  systemLocale: process.argv.find((a) => a.startsWith(LOCALE_ARG))?.slice(LOCALE_ARG.length) ?? 'en',
   openDatabaseDialog: () => ipcRenderer.invoke('dialog:open-database'),
   saveDatabaseDialog: (name) => ipcRenderer.invoke('dialog:save-database', name),
   openKeyFileDialog: () => ipcRenderer.invoke('dialog:open-keyfile'),

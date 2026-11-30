@@ -4,6 +4,7 @@ import { readFile, rename, stat, writeFile, mkdir, unlink } from 'node:fs/promis
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme } from '../shared/api'
+import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
 import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState } from '../shared/windowState'
 import { isNativeMessagingHost, runNativeMessagingHost } from './browser/host'
 import { BrowserServer, ERR } from './browser/server'
@@ -47,6 +48,9 @@ const settingsPath = (): string => join(app.getPath('userData'), 'settings.json'
 
 const isTheme = (v: unknown): v is Theme => v === 'system' || v === 'light' || v === 'dark'
 
+/** The language the user put first in the system's settings. */
+const systemLocale = (): string => app.getPreferredSystemLanguages()[0] ?? app.getLocale()
+
 async function loadSettings(): Promise<void> {
   try {
     const raw = JSON.parse(await readFile(settingsPath(), 'utf8'))
@@ -57,10 +61,12 @@ async function loadSettings(): Promise<void> {
     settings.browserDecisions = sanitizeDecisions(settings.browserDecisions)
     settings.windowState = sanitizeWindowState(settings.windowState)
     if (!isTheme(settings.theme)) settings.theme = defaultSettings.theme
+    if (!isLanguageSetting(settings.language)) settings.language = defaultSettings.language
   } catch {
     settings = { ...defaultSettings }
   }
   nativeTheme.themeSource = settings.theme
+  setLanguage(settings.language, systemLocale())
   settings.recentFiles.forEach((p) => allowedPaths.add(p))
 }
 
@@ -86,6 +92,7 @@ function saveSettings(): Promise<void> {
 function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   const out: Partial<Settings> = {}
   if (isTheme(patch.theme)) out.theme = patch.theme
+  if (isLanguageSetting(patch.language)) out.language = patch.language
   if (patch.toolbarPosition === 'top' || patch.toolbarPosition === 'bottom') out.toolbarPosition = patch.toolbarPosition
   if (patch.toolbarStyle === 'icons-text' || patch.toolbarStyle === 'icons' || patch.toolbarStyle === 'hidden') out.toolbarStyle = patch.toolbarStyle
   if (typeof patch.showInspector === 'boolean') out.showInspector = patch.showInspector
@@ -114,6 +121,7 @@ async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   settings = { ...settings, ...sanitizeSettings(patch ?? {}) }
   // Also switches menus, dialogs and the title bar, and the window's prefers-color-scheme.
   nativeTheme.themeSource = settings.theme
+  setLanguage(settings.language, systemLocale())
   await saveSettings()
   buildMenu()
   applyBrowserIntegration()
@@ -181,7 +189,8 @@ function createWindow(): void {
       nodeIntegration: false,
       webSecurity: true,
       spellcheck: false,
-      devTools: isDev
+      devTools: isDev,
+      additionalArguments: [`--keestore-locale=${systemLocale()}`]
     }
   })
 
@@ -210,11 +219,11 @@ function createWindow(): void {
     if (!documentState.edited || !mainWindow) return
     const choice = dialog.showMessageBoxSync(mainWindow, {
       type: 'warning',
-      buttons: ['Cancel', 'Discard Changes'],
+      buttons: [t('cancel'), t('discardChanges')],
       defaultId: 0,
       cancelId: 0,
-      message: 'Some databases have unsaved changes.',
-      detail: 'Save them with Ctrl+S / ⌘S before closing (tabs with changes show a dot), or discard the changes.'
+      message: t('main.unsaved'),
+      detail: t('main.unsavedDetail')
     })
     if (choice === 0) e.preventDefault()
   })
@@ -265,12 +274,12 @@ function recentMenu(): MenuItemConstructorOptions {
     return (twin ? `${name} — ${dirname(path)}` : name).replaceAll('&', '&&')
   }
   return {
-    label: 'Open Recent',
+    label: t('menu.openRecent'),
     enabled: files.length > 0,
     submenu: [
       ...files.map((path): MenuItemConstructorOptions => ({ label: label(path), toolTip: path, click: () => openRecent(path) })),
       { type: 'separator' },
-      { label: 'Clear Menu', click: clearRecent }
+      { label: t('menu.clear'), click: clearRecent }
     ]
   }
 }
@@ -303,84 +312,84 @@ function buildMenu(): void {
           {
             label: app.name,
             submenu: [
-              { role: 'about' },
+              { role: 'about', label: t('menu.about', { app: app.name }) },
               { type: 'separator' },
-              cmd('preferences', 'Settings…', 'Cmd+,'),
+              cmd('preferences', t('settingsMore'), 'Cmd+,'),
               { type: 'separator' },
-              { role: 'hide' },
-              { role: 'hideOthers' },
-              { role: 'unhide' },
+              { role: 'hide', label: t('menu.hide', { app: app.name }) },
+              { role: 'hideOthers', label: t('menu.hideOthers') },
+              { role: 'unhide', label: t('menu.unhide') },
               { type: 'separator' },
-              { role: 'quit' }
+              { role: 'quit', label: t('menu.quit', { app: app.name }) }
             ]
           } as MenuItemConstructorOptions
         ]
       : []),
     {
-      label: 'File',
+      label: t('menu.file'),
       submenu: [
-        cmd('new-database', 'New Database…', 'CmdOrCtrl+Shift+N'),
-        cmd('open-database', 'Open Database…', 'CmdOrCtrl+O'),
+        cmd('new-database', t('menu.newDatabase'), 'CmdOrCtrl+Shift+N'),
+        cmd('open-database', t('menu.openDatabase'), 'CmdOrCtrl+O'),
         recentMenu(),
         { type: 'separator' },
-        cmd('save', 'Save', 'CmdOrCtrl+S'),
-        cmd('save-as', 'Save As…', 'CmdOrCtrl+Shift+S'),
+        cmd('save', t('save'), 'CmdOrCtrl+S'),
+        cmd('save-as', t('menu.saveAs'), 'CmdOrCtrl+Shift+S'),
         { type: 'separator' },
-        cmd('database-settings', 'Database Settings…', 'CmdOrCtrl+Shift+,'),
+        cmd('database-settings', t('menu.databaseSettings'), 'CmdOrCtrl+Shift+,'),
         { type: 'separator' },
-        cmd('lock', 'Lock Database', 'CmdOrCtrl+L'),
-        cmd('close-database', 'Close Database', 'CmdOrCtrl+W'),
-        ...(isMac ? [] : ([{ type: 'separator' }, cmd('preferences', 'Settings…', 'Ctrl+,'), { type: 'separator' }, { role: 'quit' }] as MenuItemConstructorOptions[]))
+        cmd('lock', t('menu.lock'), 'CmdOrCtrl+L'),
+        cmd('close-database', t('menu.close'), 'CmdOrCtrl+W'),
+        ...(isMac ? [] : ([{ type: 'separator' }, cmd('preferences', t('settingsMore'), 'Ctrl+,'), { type: 'separator' }, { role: 'quit', label: process.platform === 'win32' ? t('menu.exit') : t('menu.quit', { app: app.name }) }] as MenuItemConstructorOptions[]))
       ]
     },
     {
-      label: 'Edit',
+      label: t('menu.edit'),
       submenu: [
-        { role: 'undo' },
-        { role: 'redo' },
+        { role: 'undo', label: t('menu.undo') },
+        { role: 'redo', label: t('menu.redo') },
         { type: 'separator' },
-        { role: 'cut' },
-        { role: 'copy' },
-        { role: 'paste' },
-        { role: 'selectAll' },
+        { role: 'cut', label: t('menu.cut') },
+        { role: 'copy', label: t('copy') },
+        { role: 'paste', label: t('menu.paste') },
+        { role: 'selectAll', label: t('menu.selectAll') },
         { type: 'separator' },
-        cmd('find', 'Find', 'CmdOrCtrl+F')
+        cmd('find', t('menu.find'), 'CmdOrCtrl+F')
       ]
     },
     {
-      label: 'Entry',
+      label: t('menu.entry'),
       submenu: [
-        cmd('add-entry', 'Add Entry', 'CmdOrCtrl+N'),
-        cmd('add-group', 'Add Group', 'CmdOrCtrl+Alt+N'),
-        cmd('edit', 'Edit', 'CmdOrCtrl+E'),
-        cmd('duplicate', 'Duplicate', 'CmdOrCtrl+D'),
-        cmd('delete', 'Delete', isMac ? 'Cmd+Backspace' : 'Delete'),
+        cmd('add-entry', t('menu.addEntry'), 'CmdOrCtrl+N'),
+        cmd('add-group', t('menu.addGroup'), 'CmdOrCtrl+Alt+N'),
+        cmd('edit', t('edit'), 'CmdOrCtrl+E'),
+        cmd('duplicate', t('menu.duplicate'), 'CmdOrCtrl+D'),
+        cmd('delete', t('delete'), isMac ? 'Cmd+Backspace' : t('delete')),
         { type: 'separator' },
         // ⌘C / Ctrl+C in the entry list copies the password (as in KeePass, KeePassXC and KeeWeb),
         // so copying the item itself gets its own shortcut. ⌘V / Ctrl+V pastes when the list or tree has focus.
-        cmd('copy-item', 'Copy Entry or Group', 'CmdOrCtrl+Alt+C'),
-        cmd('paste-item', 'Paste Entry or Group'),
+        cmd('copy-item', t('menu.copyItem'), 'CmdOrCtrl+Alt+C'),
+        cmd('paste-item', t('menu.pasteItem')),
         { type: 'separator' },
-        cmd('copy-username', 'Copy Username', 'CmdOrCtrl+B'),
-        cmd('copy-password', 'Copy Password', 'CmdOrCtrl+Shift+C'),
-        cmd('copy-totp', 'Copy One-Time Code', 'CmdOrCtrl+T'),
-        cmd('copy-url', 'Copy URL', 'CmdOrCtrl+U'),
+        cmd('copy-username', t('menu.copyUsername'), 'CmdOrCtrl+B'),
+        cmd('copy-password', t('menu.copyPassword'), 'CmdOrCtrl+Shift+C'),
+        cmd('copy-totp', t('menu.copyTotp'), 'CmdOrCtrl+T'),
+        cmd('copy-url', t('menu.copyUrl'), 'CmdOrCtrl+U'),
         { type: 'separator' },
-        cmd('password-generator', 'Password Generator…', 'CmdOrCtrl+G')
+        cmd('password-generator', t('menu.generator'), 'CmdOrCtrl+G')
       ]
     },
     {
-      label: 'View',
+      label: t('menu.view'),
       submenu: [
-        cmd('toggle-inspector', 'Toggle Inspector', 'CmdOrCtrl+I'),
+        cmd('toggle-inspector', t('menu.toggleInspector'), 'CmdOrCtrl+I'),
         {
-          label: 'Toolbar',
+          label: t('menu.toolbar'),
           submenu: [
             ...(
               [
-                ['icons-text', 'Icon and Text'],
-                ['icons', 'Icon Only'],
-                ['hidden', 'Hide Toolbar']
+                ['icons-text', t('menu.iconText')],
+                ['icons', t('menu.iconOnly')],
+                ['hidden', t('menu.hideToolbar')]
               ] as const
             ).map(
               ([style, label]): MenuItemConstructorOptions => ({
@@ -393,8 +402,8 @@ function buildMenu(): void {
             { type: 'separator' },
             ...(
               [
-                ['top', 'Toolbar at Top'],
-                ['bottom', 'Toolbar at Bottom']
+                ['top', t('menu.toolbarTop')],
+                ['bottom', t('menu.toolbarBottom')]
               ] as const
             ).map(
               ([position, label]): MenuItemConstructorOptions => ({
@@ -407,35 +416,35 @@ function buildMenu(): void {
           ]
         },
         { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        { role: 'resetZoom', label: t('menu.resetZoom') },
+        { role: 'zoomIn', label: t('menu.zoomIn') },
+        { role: 'zoomOut', label: t('menu.zoomOut') },
         { type: 'separator' },
         // macOS adds a second item (Fn F) next to the role's own and doesn't always hide one of
         // them. It leaves an item with its own click handler alone.
         isMac
           ? {
-              label: 'Toggle Full Screen',
+              label: t('menu.fullScreen'),
               accelerator: 'Ctrl+Cmd+F',
               click: () => {
                 const w = BrowserWindow.getFocusedWindow()
                 if (w?.isFullScreenable()) w.setFullScreen(!w.isFullScreen())
               }
             }
-          : { role: 'togglefullscreen' },
+          : { role: 'togglefullscreen', label: t('menu.fullScreen') },
         ...(isDev ? ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]) : [])
       ]
     },
     {
-      label: 'Window',
+      label: t('menu.window'),
       submenu: [
-        { role: 'minimize' },
-        { role: 'zoom' },
+        { role: 'minimize', label: t('menu.minimize') },
+        { role: 'zoom', label: t('menu.zoom') },
         { type: 'separator' },
         // Tabs: one per open database.
-        cmd('next-tab', 'Show Next Database', 'Ctrl+Tab'),
-        cmd('previous-tab', 'Show Previous Database', 'Ctrl+Shift+Tab'),
-        ...(isMac ? ([{ type: 'separator' }, { role: 'front' }] as MenuItemConstructorOptions[]) : [])
+        cmd('next-tab', t('menu.nextTab'), 'Ctrl+Tab'),
+        cmd('previous-tab', t('menu.previousTab'), 'Ctrl+Shift+Tab'),
+        ...(isMac ? ([{ type: 'separator' }, { role: 'front', label: t('menu.front') }] as MenuItemConstructorOptions[]) : [])
       ]
     }
   ]
@@ -445,7 +454,7 @@ function buildMenu(): void {
 // ---------------------------------------------------------------- IPC
 
 function requireAllowed(path: unknown): string {
-  if (typeof path !== 'string' || !allowedPaths.has(path)) throw new Error('Access to this file was not granted.')
+  if (typeof path !== 'string' || !allowedPaths.has(path)) throw new Error(t('main.noAccess'))
   return path
 }
 
@@ -453,9 +462,9 @@ function toArrayBuffer(buf: Buffer): ArrayBuffer {
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer
 }
 
-const kdbxFilters = [
-  { name: 'KeePass Database', extensions: ['kdbx'] },
-  { name: 'All Files', extensions: ['*'] }
+const kdbxFilters = (): Electron.FileFilter[] => [
+  { name: t('main.keepassDatabase'), extensions: ['kdbx'] },
+  { name: t('allFiles'), extensions: ['*'] }
 ]
 
 let clipboardTimer: NodeJS.Timeout | null = null
@@ -472,7 +481,7 @@ async function clearSecretFromClipboard(): Promise<void> {
 
 function registerIpc(): void {
   ipcMain.handle('dialog:open-database', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { properties: ['openFile'], filters: kdbxFilters })
+    const r = await dialog.showOpenDialog(mainWindow!, { properties: ['openFile'], filters: kdbxFilters() })
     if (r.canceled || !r.filePaths[0]) return null
     allowedPaths.add(r.filePaths[0])
     return r.filePaths[0]
@@ -480,8 +489,8 @@ function registerIpc(): void {
 
   ipcMain.handle('dialog:save-database', async (_e, name: string) => {
     const r = await dialog.showSaveDialog(mainWindow!, {
-      defaultPath: `${String(name || 'Database').replace(/[\\/:*?"<>|]/g, '_')}.kdbx`,
-      filters: kdbxFilters
+      defaultPath: `${String(name || t('database')).replace(/[\\/:*?"<>|]/g, '_')}.kdbx`,
+      filters: kdbxFilters()
     })
     if (r.canceled || !r.filePath) return null
     allowedPaths.add(r.filePath)
@@ -489,7 +498,7 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('dialog:open-keyfile', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Choose Key File', properties: ['openFile'] })
+    const r = await dialog.showOpenDialog(mainWindow!, { title: t('main.chooseKeyFile'), properties: ['openFile'] })
     if (r.canceled || !r.filePaths[0]) return null
     chosenKeyFiles.add(r.filePaths[0])
     return { name: basename(r.filePaths[0]), path: r.filePaths[0], data: toArrayBuffer(await readFile(r.filePaths[0])) }
@@ -504,7 +513,7 @@ function registerIpc(): void {
   })
   ipcMain.handle('keyfile:read', async (_e, dbPath: unknown) => {
     const keyPath = settings.keyFiles[requireAllowed(dbPath)]
-    if (!keyPath) throw new Error('No key file is remembered for this database.')
+    if (!keyPath) throw new Error(t('main.noKeyFile'))
     return { name: basename(keyPath), data: toArrayBuffer(await readFile(keyPath)) }
   })
   ipcMain.handle('keyfile:remember', async (_e, dbPath: unknown, keyPath: unknown) => {
@@ -514,7 +523,7 @@ function registerIpc(): void {
       delete settings.keyFiles[db]
     } else {
       if (typeof keyPath !== 'string' || (!chosenKeyFiles.has(keyPath) && settings.keyFiles[db] !== keyPath)) {
-        throw new Error('Only a key file chosen in KeeStore can be remembered.')
+        throw new Error(t('main.keyFileNotChosen'))
       }
       settings.keyFiles[db] = keyPath
     }
@@ -528,7 +537,7 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('dialog:save-keyfile', async (_e, data: ArrayBuffer) => {
-    const r = await dialog.showSaveDialog(mainWindow!, { title: 'Save Key File', defaultPath: 'KeeStore.keyx' })
+    const r = await dialog.showSaveDialog(mainWindow!, { title: t('main.saveKeyFile'), defaultPath: 'KeeStore.keyx' })
     if (r.canceled || !r.filePath) return null
     await writeFile(r.filePath, Buffer.from(data))
     return r.filePath
@@ -542,7 +551,7 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('dialog:open-attachment', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Attach File', properties: ['openFile'] })
+    const r = await dialog.showOpenDialog(mainWindow!, { title: t('main.attachFile'), properties: ['openFile'] })
     if (r.canceled || !r.filePaths[0]) return null
     return { name: basename(r.filePaths[0]), data: toArrayBuffer(await readFile(r.filePaths[0])) }
   })
@@ -592,13 +601,13 @@ function registerIpc(): void {
 
   ipcMain.handle('dialog:open-image', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, {
-      title: 'Choose Icon Image',
+      title: t('main.chooseImage'),
       properties: ['openFile'],
-      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'svg', 'bmp'] }]
+      filters: [{ name: t('main.images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'svg', 'bmp'] }]
     })
     const path = r.filePaths[0]
     if (r.canceled || !path) return null
-    if ((await stat(path)).size > 2 * 1024 * 1024) throw new Error('The image is larger than 2 MB.')
+    if ((await stat(path)).size > 2 * 1024 * 1024) throw new Error(t('main.imageTooLarge'))
     return { name: basename(path), data: toArrayBuffer(await readFile(path)) }
   })
 

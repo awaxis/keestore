@@ -1,3 +1,4 @@
+import { formatDate, t } from '@shared/i18n'
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
 import { copyField, entryContextMenu, selectEntry, setFocus, showInGroup, useStore } from '../store'
@@ -11,7 +12,7 @@ type ColumnId = 'title' | 'username' | 'password' | 'url' | 'group' | 'modified'
 
 interface Column {
   id: ColumnId
-  label: string
+  label: 'title' | 'username' | 'password' | 'url' | 'group' | 'modified'
   /** Default width in pixels. */
   width: number
   value: (e: K.Entry) => string
@@ -19,15 +20,13 @@ interface Column {
   copy?: 'UserName' | 'Password' | 'URL'
 }
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-
 const columns: Column[] = [
-  { id: 'title', label: 'Title', width: 200, value: (e) => K.fieldText(e, 'Title') },
-  { id: 'username', label: 'Username', width: 150, value: (e) => K.fieldText(e, 'UserName'), copy: 'UserName' },
-  { id: 'password', label: 'Password', width: 100, value: (e) => (K.fieldText(e, 'Password') ? '••••••••' : ''), copy: 'Password' },
-  { id: 'url', label: 'URL', width: 180, value: (e) => K.fieldText(e, 'URL'), copy: 'URL' },
-  { id: 'group', label: 'Group', width: 120, value: (e) => e.parentGroup?.name ?? '' },
-  { id: 'modified', label: 'Modified', width: 150, value: (e) => (e.times.lastModTime ? dateFormat.format(e.times.lastModTime) : '') }
+  { id: 'title', label: 'title', width: 200, value: (e) => K.fieldText(e, 'Title') },
+  { id: 'username', label: 'username', width: 150, value: (e) => K.fieldText(e, 'UserName'), copy: 'UserName' },
+  { id: 'password', label: 'password', width: 100, value: (e) => (K.fieldText(e, 'Password') ? '••••••••' : ''), copy: 'Password' },
+  { id: 'url', label: 'url', width: 180, value: (e) => K.fieldText(e, 'URL'), copy: 'URL' },
+  { id: 'group', label: 'group', width: 120, value: (e) => e.parentGroup?.name ?? '' },
+  { id: 'modified', label: 'modified', width: 150, value: (e) => (e.times.lastModTime ? formatDate(e.times.lastModTime) : '') }
 ]
 
 const MIN_COLUMN_WIDTH = 40
@@ -144,13 +143,13 @@ export function EntryTable(): ReactNode {
     const items: ContextMenuItem[] = [
       ...columns.map((c) => ({
         id: `col:${c.id}`,
-        label: c.id === 'group' ? 'Group (in search results)' : c.label,
+        label: c.id === 'group' ? t('list.groupColumn') : t(c.label),
         checked: !hidden.includes(c.id),
         enabled: c.id !== 'title'
       })),
       { type: 'separator' },
-      { id: 'fit', label: 'Fit Columns to Width', checked: fit },
-      { id: 'reset', label: 'Reset Column Widths', enabled: Object.keys(widths).length > 0 }
+      { id: 'fit', label: t('list.fit'), checked: fit },
+      { id: 'reset', label: t('list.reset'), enabled: Object.keys(widths).length > 0 }
     ]
     const choice = await window.keestore.showContextMenu(items)
     if (choice === 'fit') setLayout({ ...layout, fit: !fit })
@@ -201,10 +200,10 @@ export function EntryTable(): ReactNode {
           {visible.map((c) => (
             <div key={c.id} data-col={c.id} className={`th${sort.col === c.id ? ' sorted' : ''}`}>
               <button className="th-label" onClick={() => setSort((s) => ({ col: c.id, asc: s.col === c.id ? !s.asc : true }))}>
-                <span className="cell-text">{c.label}</span>
+                <span className="cell-text">{t(c.label)}</span>
                 {sort.col === c.id && <span className="sort-arrow">{sort.asc ? '▲' : '▼'}</span>}
               </button>
-              <span className="col-resize" title="Drag to resize, double-click for the default width" onPointerDown={(e) => startResize(e, c)} onDoubleClick={() => resetWidth(c)} />
+              <span className="col-resize" title={t('list.resize')} onPointerDown={(e) => startResize(e, c)} onDoubleClick={() => resetWidth(c)} />
             </div>
           ))}
           <div className="th th-filler" />
@@ -228,7 +227,7 @@ export function EntryTable(): ReactNode {
                 <div
                   key={c.id}
                   className={`td td-${c.id}`}
-                  title={c.copy ? 'Double-click to copy' : c.id === 'group' ? 'Double-click to show in its group' : undefined}
+                  title={c.copy ? t('list.copyTip') : c.id === 'group' ? t('list.groupTip') : undefined}
                   onDoubleClick={() => {
                     if (c.copy) void copyField(c.copy, id)
                     else if (c.id === 'group') showInGroup(id)
@@ -241,11 +240,10 @@ export function EntryTable(): ReactNode {
             </div>
           )
         })}
-        {entries.length === 0 && <div className="table-empty">{searching ? 'No matching entries' : 'No entries in this group'}</div>}
+        {entries.length === 0 && <div className="table-empty">{searching ? t('list.noMatch') : t('list.empty')}</div>}
       </div>
       <div className="table-footer">
-        {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
-        {searching && ` matching “${search}”`}
+        {searching ? t('list.matching', { n: entries.length, query: search }) : t('count.entries', { n: entries.length })}
       </div>
     </div>
   )

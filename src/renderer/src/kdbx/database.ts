@@ -1,6 +1,7 @@
 import * as kdbxweb from 'kdbxweb'
 import { argon2d, argon2id } from 'hash-wasm'
 import type { GeneratorPreset } from '../../../shared/api'
+import { t } from '../../../shared/i18n'
 import { collectAccess, combineAccess } from './browserAccess'
 import { customDataRead, customDataWriting, customDataWritten, mergeWithCustomData } from './customData'
 import { hasMoreThanDisk, keepDiskVersions } from './diskDiff'
@@ -10,13 +11,16 @@ export type Kdbx = kdbxweb.Kdbx
 export type Group = kdbxweb.KdbxGroup
 export type Entry = kdbxweb.KdbxEntry
 
+/** The file changed elsewhere, and so did its master key: it can't be read to merge it. */
+export class OtherMasterKeyError extends Error {}
+
 let cryptoReady = false
 
 /** kdbxweb ships without Argon2; plug in the WebAssembly implementation from hash-wasm. */
 export function initCrypto(): void {
   if (cryptoReady) return
   kdbxweb.CryptoEngine.setArgon2Impl(async (password, salt, memory, iterations, length, parallelism, type, version) => {
-    if (version !== 0x13) throw new Error('Argon2 version 1.0 databases are not supported.')
+    if (version !== 0x13) throw new Error(t('error.argonVersion'))
     const fn = type === kdbxweb.CryptoEngine.Argon2TypeArgon2id ? argon2id : argon2d
     const hash = await fn({
       password: new Uint8Array(password),
@@ -44,10 +48,10 @@ export async function openDatabase(data: ArrayBuffer, password: string, keyFile?
     return db
   } catch (err) {
     if (err instanceof kdbxweb.KdbxError && err.code === kdbxweb.Consts.ErrorCodes.InvalidKey) {
-      throw new Error('Wrong password or key file.')
+      throw new Error(t('error.wrongKey'))
     }
     if (err instanceof kdbxweb.KdbxError && err.code === kdbxweb.Consts.ErrorCodes.BadSignature) {
-      throw new Error('This file is not a KeePass database.')
+      throw new Error(t('error.notKeePass'))
     }
     throw err
   }
@@ -61,6 +65,12 @@ export interface KdfStrength {
 
 export const defaultKdf: KdfStrength = { memoryMiB: 64, iterations: 4, parallelism: 2 }
 
+/** kdbxweb names a new bin in English. */
+function nameRecycleBin(db: Kdbx): void {
+  const bin = recycleBin(db)
+  if (bin) bin.name = t('new.bin')
+}
+
 export function createDatabase(name: string, password: string, keyFile?: ArrayBuffer | null, kdf: KdfStrength = defaultKdf): Kdbx {
   initCrypto()
   const db = kdbxweb.Kdbx.create(makeCredentials(password, keyFile), name)
@@ -70,6 +80,7 @@ export function createDatabase(name: string, password: string, keyFile?: ArrayBu
   p.set('I', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(kdf.iterations))
   p.set('P', kdbxweb.VarDictionary.ValueType.UInt32, kdf.parallelism)
   db.getDefaultGroup().icon = 48
+  nameRecycleBin(db)
   return db
 }
 
@@ -84,7 +95,7 @@ export async function saveDatabase(db: Kdbx): Promise<ArrayBuffer> {
  */
 export async function changeMasterKey(db: Kdbx, password: string, keyFile: ArrayBuffer | null | 'keep'): Promise<void> {
   if (!password && (keyFile === null || (keyFile === 'keep' && !db.credentials.keyFileHash))) {
-    throw new Error('Set a password, a key file, or both.')
+    throw new Error(t('key.needed'))
   }
   await db.credentials.setPassword(password ? kdbxweb.ProtectedValue.fromString(password) : null)
   if (keyFile !== 'keep') await db.credentials.setKeyFile(keyFile)
@@ -543,19 +554,19 @@ export function duplicateItem(item: Entry | Group): Entry | Group | undefined {
     return copy
   }
   const copy = cloneEntry(item, parent, parent.entries.indexOf(item) + 1)
-  copy.fields.set(StdField.Title, `${fieldText(item, StdField.Title)} - Copy`)
+  copy.fields.set(StdField.Title, t('new.copy', { title: fieldText(item, StdField.Title) }))
   return copy
 }
 
 export function addEntry(db: Kdbx, group: Group): Entry {
   const entry = db.createEntry(group)
-  entry.fields.set(StdField.Title, 'New Entry')
+  entry.fields.set(StdField.Title, t('new.entry'))
   entry.icon = 0
   return entry
 }
 
 export function addGroup(db: Kdbx, parent: Group): Group {
-  const group = db.createGroup(parent, 'New Group')
+  const group = db.createGroup(parent, t('new.group'))
   group.icon = 48
   return group
 }
@@ -564,7 +575,10 @@ export function addGroup(db: Kdbx, parent: Group): Group {
 export function removeItem(db: Kdbx, item: Entry | Group): void {
   if (!deletesPermanently(db, item)) {
     // Enabled but not there yet: "Create one when needed".
-    if (!recycleBin(db)) db.createRecycleBin()
+    if (!recycleBin(db)) {
+      db.createRecycleBin()
+      nameRecycleBin(db)
+    }
     db.move(item, recycleBin(db))
   } else {
     // kdbxweb's remove() would move it into the bin again; detach it and record the deletion.
@@ -652,7 +666,7 @@ export async function mergeFromDisk(db: Kdbx, data: ArrayBuffer): Promise<boolea
     remote = await kdbxweb.Kdbx.load(data, db.credentials)
   } catch (err) {
     if (err instanceof kdbxweb.KdbxError && err.code === kdbxweb.Consts.ErrorCodes.InvalidKey) {
-      throw new Error('The file on disk now uses a different master key.')
+      throw new OtherMasterKeyError(t('error.otherKey'))
     }
     throw err
   }

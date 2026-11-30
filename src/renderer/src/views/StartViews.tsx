@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import icon from '../assets/icon.png'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { chooseAndOpen, closeDatabase, errorMessage, fileName, showOpenFile, unlock, useStore } from '../store'
@@ -15,18 +16,18 @@ export function WelcomeView(): ReactNode {
       <div className="start-card">
         <Logo />
         <h1>KeeStore</h1>
-        <p className="start-sub">A KeePass password manager for macOS, Windows and Linux</p>
+        <p className="start-sub">{t('start.subtitle')}</p>
         <div className="start-buttons">
           <button className="button primary large" onClick={() => void chooseAndOpen()}>
-            Open Database…
+            {t('menu.openDatabase')}
           </button>
           <button className="button large" onClick={() => useStore.setState({ modal: { type: 'new-database' } })}>
-            New Database…
+            {t('menu.newDatabase')}
           </button>
         </div>
         {recent.length > 0 && (
           <div className="recent">
-            <div className="recent-title">Recent</div>
+            <div className="recent-title">{t('start.recent')}</div>
             {recent.map((p) => (
               <button key={p} className="recent-row" onClick={() => showOpenFile(p)} title={p}>
                 <span className="recent-name">{fileName(p)}</span>
@@ -119,52 +120,52 @@ export function UnlockView(): ReactNode {
           <input
             ref={inputRef}
             type={reveal ? 'text' : 'password'}
-            placeholder="Master password"
+            placeholder={t('key.master')}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             disabled={!!busy}
             autoComplete="current-password"
           />
-          <button type="button" className="icon-button" title={reveal ? 'Hide' : 'Show'} onClick={() => setReveal(!reveal)}>
+          <button type="button" className="icon-button" title={reveal ? t('hide') : t('show')} onClick={() => setReveal(!reveal)}>
             <Glyph name={reveal ? 'eye-off' : 'eye'} size={14} />
           </button>
         </div>
         <div className="keyfile-row">
           {keyFile ? (
             <>
-              <span title={keyFile.path}>Key file: {keyFile.name}</span>
+              <span title={keyFile.path}>{t('unlock.keyFile', { name: keyFile.name })}</span>
               <button type="button" className="link-button" onClick={() => setKeyFile(null)}>
-                Remove
+                {t('remove')}
               </button>
             </>
           ) : missing ? (
             <>
               <span className="keyfile-missing" title={missing}>
-                <Glyph name="warning" size={13} /> Key file not found: {baseName(missing)}
+                <Glyph name="warning" size={13} /> {t('unlock.keyFileMissing', { name: baseName(missing) })}
               </span>
               <button type="button" className="link-button" onClick={chooseKeyFile}>
-                Choose…
+                {t('choose')}
               </button>
             </>
           ) : (
             <button type="button" className="link-button" onClick={chooseKeyFile}>
-              Use a key file…
+              {t('unlock.useKeyFile')}
             </button>
           )}
         </div>
         {keyFile && (
           <label className="checkbox small keyfile-remember">
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-            Remember this key file for this database
+            {t('unlock.remember')}
           </label>
         )}
         {error && <div className="error">{error}</div>}
         <div className="start-buttons">
           <button type="button" className="button large" onClick={closeDatabase} disabled={!!busy}>
-            Close
+            {t('close')}
           </button>
           <button type="submit" className="button primary large" disabled={!!busy || (!password && !keyFile)}>
-            {busy ?? 'Unlock'}
+            {busy ?? t('unlock.unlock')}
           </button>
         </div>
       </form>

@@ -1,3 +1,4 @@
+import { formatDate, formatDecimal, t } from '@shared/i18n'
 import { useState, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
 import { beginEdit, cancelEdit, commitDraft, copyValue, deleteVersion, restoreVersion, showToast, updateDraft, useStore, type Draft } from '../store'
@@ -6,8 +7,7 @@ import { Glyph, ItemIcon } from './Icons'
 import { TotpEdit, TotpField } from './TotpFields'
 
 const api = window.keestore
-const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-const fmt = (d: Date | undefined | null): string => (d ? dateTime.format(d) : '—')
+const fmt = (d: Date | undefined | null): string => (d ? formatDate(d) : '—')
 
 /** Date ↔ value of an <input type="datetime-local">. */
 function toLocalInput(d: Date | null): string {
@@ -17,9 +17,9 @@ function toLocalInput(d: Date | null): string {
 }
 
 function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  if (bytes < 1024) return t('size.bytes', { n: bytes })
+  if (bytes < 1024 * 1024) return t('size.kilo', { n: formatDecimal(bytes / 1024) })
+  return t('size.mega', { n: formatDecimal(bytes / 1024 / 1024) })
 }
 
 // ---------------------------------------------------------------- shared pieces
@@ -41,12 +41,12 @@ function ReadField(props: { label: string; value: string; secret?: boolean; copy
     <div className="field">
       <div className="field-label">{label}</div>
       <div className={`field-value${multiline ? ' multiline' : ''}${secret && revealed ? ' monospace' : ''}`}>
-        <span className={`field-text${value ? '' : ' placeholder'}`}>{shown || 'None'}</span>
+        <span className={`field-text${value ? '' : ' placeholder'}`}>{shown || t('none')}</span>
         {value && (
           <span className="field-actions">
-            {secret && <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? 'Hide' : 'Show'} onClick={() => setRevealed(!revealed)} />}
-            {link && /^https?:\/\//i.test(value) && <IconButton glyph="link" title="Open in browser" onClick={() => window.open(value)} />}
-            {copy && <IconButton glyph="copy" title={`Copy ${label}`} onClick={() => void copyValue(value, !!secret, `${label} copied`)} />}
+            {secret && <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)} />}
+            {link && /^https?:\/\//i.test(value) && <IconButton glyph="link" title={t('field.open')} onClick={() => window.open(value)} />}
+            {copy && <IconButton glyph="copy" title={t('field.copy', { label })} onClick={() => void copyValue(value, !!secret, t('field.copied', { label }))} />}
           </span>
         )}
       </div>
@@ -71,11 +71,11 @@ function PasswordEdit(props: { value: string; onChange: (v: string) => void }): 
   const [revealed, setRevealed] = useState(false)
   return (
     <div className="field">
-      <div className="field-label">Password</div>
+      <div className="field-label">{t('password')}</div>
       <div className="input-row">
         <input type={revealed ? 'text' : 'password'} className="monospace" value={props.value} onChange={(e) => props.onChange(e.target.value)} spellCheck={false} autoComplete="off" />
-        <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? 'Hide' : 'Show'} onClick={() => setRevealed(!revealed)} />
-        <IconButton glyph="dice" title="Generate password" onClick={() => useStore.setState({ modal: { type: 'generator', onUse: props.onChange } })} />
+        <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)} />
+        <IconButton glyph="dice" title={t('field.generate')} onClick={() => useStore.setState({ modal: { type: 'generator', onUse: props.onChange } })} />
       </div>
       <StrengthMeter password={props.value} />
     </div>
@@ -86,7 +86,7 @@ export function StrengthMeter({ password }: { password: string }): ReactNode {
   const bits = K.passwordEntropy(password)
   const level = bits >= 100 ? 4 : bits >= 75 ? 3 : bits >= 50 ? 2 : bits > 0 ? 1 : 0
   return (
-    <div className="strength" title={`About ${bits} bits of entropy`}>
+    <div className="strength" title={t('key.strength', { n: bits })}>
       <div className={`strength-bar level-${level}`} style={{ width: `${Math.min(100, bits)}%` }} />
     </div>
   )
@@ -97,7 +97,7 @@ function ExpiryEdit(props: { expires: boolean; expiryTime: Date | null; onChange
     <div className="field">
       <label className="checkbox">
         <input type="checkbox" checked={props.expires} onChange={(e) => props.onChange({ expires: e.target.checked, expiryTime: props.expiryTime ?? new Date(toLocalInput(null)) })} />
-        Expires
+        {t('expires')}
       </label>
       {props.expires && (
         <input type="datetime-local" value={toLocalInput(props.expiryTime)} onChange={(e) => props.onChange({ expires: true, expiryTime: e.target.value ? new Date(e.target.value) : null })} />
@@ -124,26 +124,26 @@ function Header(props: {
   }
   return (
     <div className="inspector-header">
-      <button className={`header-icon${props.editing ? ' editable' : ''}`} onClick={pickIcon} disabled={!props.editing} title={props.editing ? 'Change icon' : undefined}>
+      <button className={`header-icon${props.editing ? ' editable' : ''}`} onClick={pickIcon} disabled={!props.editing} title={props.editing ? t('inspector.changeIcon') : undefined}>
         <ItemIcon db={db} n={props.icon} custom={props.customIcon} size={32} />
       </button>
       <div className="header-text">
-        <div className="header-title">{props.title || 'Untitled'}</div>
+        <div className="header-title">{props.title || t('untitled')}</div>
         <div className="header-subtitle">{props.subtitle}</div>
       </div>
       <div className="header-actions">
         {props.editing ? (
           <>
             <button className="button" onClick={cancelEdit}>
-              Cancel
+              {t('cancel')}
             </button>
             <button className="button primary" disabled={!!props.blocked} title={props.blocked} onClick={() => void commitDraft()}>
-              Done
+              {t('done')}
             </button>
           </>
         ) : (
-          <button className="button" onClick={beginEdit} title={`Edit (${api.platform === 'darwin' ? '⌘' : 'Ctrl+'}E)`}>
-            Edit
+          <button className="button" onClick={beginEdit} title={`${t('edit')} (${api.platform === 'darwin' ? '⌘' : 'Ctrl+'}E)`}>
+            {t('edit')}
           </button>
         )}
       </div>
@@ -189,46 +189,46 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
         subtitle={group?.name ?? ''}
         editing={editing}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
-        blocked={K.invalidTotp(d) ? 'The one-time password secret is not valid' : undefined}
+        blocked={K.invalidTotp(d) ? t('inspector.totpInvalid') : undefined}
       />
       <Tabs<EntryTab>
         value={tab}
         onChange={setTab}
         tabs={[
-          { id: 'general', label: 'General' },
-          { id: 'files', label: 'Files', count: d.attachments.length },
-          { id: 'custom', label: 'Custom', count: d.custom.filter(shownHere).length },
-          { id: 'history', label: 'History', count: entry.history.length }
+          { id: 'general', label: t('general') },
+          { id: 'files', label: t('files'), count: d.attachments.length },
+          { id: 'custom', label: t('inspector.custom'), count: d.custom.filter(shownHere).length },
+          { id: 'history', label: t('history'), count: entry.history.length }
         ]}
       />
       <div className="inspector-body">
         {tab === 'general' &&
           (editing ? (
             <>
-              <EditField label="Title" value={d.title} onChange={(title) => set({ title })} autoFocus />
-              <EditField label="Username" value={d.username} onChange={(username) => set({ username })} />
+              <EditField label={t('title')} value={d.title} onChange={(title) => set({ title })} autoFocus />
+              <EditField label={t('username')} value={d.username} onChange={(username) => set({ username })} />
               <PasswordEdit value={d.password} onChange={(password) => set({ password })} />
               <TotpEdit draft={d} />
-              <EditField label="URL" value={d.url} onChange={(url) => set({ url })} placeholder="https://" />
+              <EditField label={t('history.url')} value={d.url} onChange={(url) => set({ url })} placeholder="https://" />
               <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
-              <EditField label="Tags" value={d.tags.join(', ')} onChange={(v) => set({ tags: v.split(',') })} placeholder="Comma separated" />
-              <EditField label="Notes" value={d.notes} onChange={(notes) => set({ notes })} multiline />
+              <EditField label={t('tags')} value={d.tags.join(', ')} onChange={(v) => set({ tags: v.split(',') })} placeholder={t('field.commaSeparated')} />
+              <EditField label={t('notes')} value={d.notes} onChange={(notes) => set({ notes })} multiline />
             </>
           ) : (
             <>
-              <ReadField label="Username" value={d.username} />
-              <ReadField label="Password" value={d.password} secret />
+              <ReadField label={t('username')} value={d.username} />
+              <ReadField label={t('password')} value={d.password} secret />
               {totp && <TotpField entry={entry} totp={totp} />}
-              <ReadField label="URL" value={d.url} link />
+              <ReadField label={t('history.url')} value={d.url} link />
               {d.expires && (
                 <div className="field">
-                  <div className="field-label">Expires</div>
+                  <div className="field-label">{t('expires')}</div>
                   <div className={`field-value${K.isExpired(entry) ? ' expired-text' : ''}`}>{fmt(d.expiryTime)}</div>
                 </div>
               )}
               {d.tags.length > 0 && (
                 <div className="field">
-                  <div className="field-label">Tags</div>
+                  <div className="field-label">{t('tags')}</div>
                   <div className="tags">
                     {d.tags.map((t) => (
                       <span key={t} className="tag">
@@ -238,13 +238,13 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                   </div>
                 </div>
               )}
-              <ReadField label="Notes" value={d.notes} multiline />
+              <ReadField label={t('notes')} value={d.notes} multiline />
               <div className="meta-grid">
-                <span>Created</span>
+                <span>{t('created')}</span>
                 <span>{fmt(entry.times.creationTime)}</span>
-                <span>Modified</span>
+                <span>{t('modified')}</span>
                 <span>{fmt(entry.times.lastModTime)}</span>
-                <span>UUID</span>
+                <span>{t('uuid')}</span>
                 <span className="monospace selectable uuid" title={K.formatUuid(entry.uuid)}>{K.formatUuid(entry.uuid)}</span>
               </div>
             </>
@@ -252,15 +252,15 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
 
         {tab === 'files' && (
           <div className="list">
-            {d.attachments.length === 0 && <div className="empty-note">No attachments</div>}
+            {d.attachments.length === 0 && <div className="empty-note">{t('inspector.noFiles')}</div>}
             {d.attachments.map((a) => (
               <div key={a.name} className="list-row">
                 <span className="list-main">{a.name}</span>
                 <span className="list-dim">{formatSize(a.data.byteLength)}</span>
                 {editing ? (
-                  <IconButton glyph="minus" title="Remove" onClick={() => set({ attachments: d.attachments.filter((x) => x !== a) })} />
+                  <IconButton glyph="minus" title={t('remove')} onClick={() => set({ attachments: d.attachments.filter((x) => x !== a) })} />
                 ) : (
-                  <IconButton glyph="download" title="Save to disk" onClick={() => void api.saveAttachment(a.name, a.data).then((ok) => ok && showToast('Attachment saved'))} />
+                  <IconButton glyph="download" title={t('inspector.saveFile')} onClick={() => void api.saveAttachment(a.name, a.data).then((ok) => ok && showToast(t('toast.attachment')))} />
                 )}
               </div>
             ))}
@@ -275,7 +275,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                   set({ attachments: [...d.attachments, { name, data: f.data }] })
                 }}
               >
-                <Glyph name="plus" size={12} /> Add File…
+                <Glyph name="plus" size={12} /> {t('inspector.addFile')}
               </button>
             )}
           </div>
@@ -283,37 +283,37 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
 
         {tab === 'custom' && (
           <div className="list">
-            {!d.custom.some(shownHere) && !editing && <div className="empty-note">No custom fields</div>}
+            {!d.custom.some(shownHere) && !editing && <div className="empty-note">{t('inspector.noCustom')}</div>}
             {editing
               ? d.custom.map((f, i) => shownHere(f) && (
                   <div key={i} className="custom-edit">
                     <input
                       type="text"
-                      placeholder="Name"
+                      placeholder={t('name')}
                       value={f.key}
                       onChange={(e) => set({ custom: d.custom.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)) })}
                     />
                     <input
                       type={f.protected ? 'password' : 'text'}
-                      placeholder="Value"
+                      placeholder={t('inspector.value')}
                       value={f.value}
                       onChange={(e) => set({ custom: d.custom.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })}
                     />
-                    <label className="checkbox small" title="Protect in memory and hide by default">
+                    <label className="checkbox small" title={t('inspector.protect')}>
                       <input
                         type="checkbox"
                         checked={f.protected}
                         onChange={(e) => set({ custom: d.custom.map((x, j) => (j === i ? { ...x, protected: e.target.checked } : x)) })}
                       />
-                      Hidden
+                      {t('inspector.hidden')}
                     </label>
-                    <IconButton glyph="minus" title="Remove field" onClick={() => set({ custom: d.custom.filter((_, j) => j !== i) })} />
+                    <IconButton glyph="minus" title={t('inspector.removeField')} onClick={() => set({ custom: d.custom.filter((_, j) => j !== i) })} />
                   </div>
                 ))
               : d.custom.filter(shownHere).map((f) => <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected} />)}
             {editing && (
               <button className="button add-row" onClick={() => set({ custom: [...d.custom, { key: '', value: '', protected: false }] })}>
-                <Glyph name="plus" size={12} /> Add Field
+                <Glyph name="plus" size={12} /> {t('inspector.addField')}
               </button>
             )}
           </div>
@@ -330,17 +330,17 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
 /** What differs between a version and the one after it, for the history list. */
 function changedFields(version: K.Entry, next: K.Entry): string {
   const labels: [string, string][] = [
-    ['Title', 'title'],
-    ['UserName', 'username'],
-    ['Password', 'password'],
-    ['URL', 'URL'],
-    ['Notes', 'notes']
+    ['Title', t('history.title')],
+    ['UserName', t('history.username')],
+    ['Password', t('history.password')],
+    ['URL', t('history.url')],
+    ['Notes', t('history.notes')]
   ]
   const changed = labels.filter(([k]) => K.fieldText(version, k) !== K.fieldText(next, k)).map(([, label]) => label)
   const totpOf = (e: K.Entry): string => JSON.stringify(K.customFields(e).filter((f) => isTotpField(f.key)))
-  if (totpOf(version) !== totpOf(next)) changed.push('one-time password')
-  if (version.binaries.size !== next.binaries.size) changed.push('files')
-  return changed.length ? `Changed: ${changed.join(', ')}` : 'Other changes'
+  if (totpOf(version) !== totpOf(next)) changed.push(t('history.totp'))
+  if (version.binaries.size !== next.binaries.size) changed.push(t('history.files'))
+  return changed.length ? t('history.changed', { list: changed.join(', ') }) : t('history.other')
 }
 
 function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): ReactNode {
@@ -351,7 +351,7 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
   const version = selected !== null ? entry.history[selected] : undefined
 
   if (!version) {
-    if (entry.history.length === 0) return <div className="empty-note">No previous versions</div>
+    if (entry.history.length === 0) return <div className="empty-note">{t('history.none')}</div>
     // Newest first. Each row says what the following edit changed.
     return (
       <div className="list">
@@ -377,29 +377,29 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
     <div className="history-version">
       <div className="history-bar">
         <button className="button" onClick={() => (setSelected(null), setConfirming(false))}>
-          ‹ All Versions
+          ‹ {t('history.all')}
         </button>
         <span className="list-dim">{fmt(version.times.lastModTime)}</span>
       </div>
-      <ReadField label="Title" value={v.title} />
-      <ReadField label="Username" value={v.username} />
-      <ReadField label="Password" value={v.password} secret />
-      <ReadField label="URL" value={v.url} />
-      <ReadField label="Notes" value={v.notes} multiline />
+      <ReadField label={t('title')} value={v.title} />
+      <ReadField label={t('username')} value={v.username} />
+      <ReadField label={t('password')} value={v.password} secret />
+      <ReadField label={t('history.url')} value={v.url} />
+      <ReadField label={t('notes')} value={v.notes} multiline />
       {v.custom.map((f) => (
         <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected || isTotpField(f.key)} />
       ))}
       {v.attachments.length > 0 && (
         <div className="field">
-          <div className="field-label">Files</div>
+          <div className="field-label">{t('files')}</div>
           <div className="field-value">{v.attachments.map((a) => a.name).join(', ')}</div>
         </div>
       )}
       {confirming ? (
         <div className="confirm-bar">
-          <span>Delete this version for good?</span>
+          <span>{t('history.confirm')}</span>
           <button className="button" onClick={() => setConfirming(false)}>
-            Cancel
+            {t('cancel')}
           </button>
           <button
             className="button danger"
@@ -409,7 +409,7 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
               setConfirming(false)
             }}
           >
-            Delete
+            {t('delete')}
           </button>
         </div>
       ) : (
@@ -417,16 +417,16 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
           <button
             className="button primary"
             disabled={editing}
-            title={editing ? 'Finish editing first' : 'The current version is kept in the history'}
+            title={editing ? t('history.finishFirst') : t('history.kept')}
             onClick={() => {
               restoreVersion(entry, selected!)
               setSelected(null)
             }}
           >
-            Restore This Version
+            {t('history.restore')}
           </button>
           <button className="button" disabled={editing} onClick={() => setConfirming(true)}>
-            Delete
+            {t('delete')}
           </button>
         </div>
       )}
@@ -437,16 +437,16 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
 // ---------------------------------------------------------------- group
 
 type Tri = boolean | null
-const triLabel = (v: Tri): string => (v === null ? 'Inherit from parent' : v ? 'Enabled' : 'Disabled')
+const triLabel = (v: Tri): string => (v === null ? t('group.inherit') : v ? t('group.enabled') : t('group.disabled'))
 
 function TriSelect(props: { label: string; value: Tri; onChange: (v: Tri) => void }): ReactNode {
   return (
     <label className="field">
       <div className="field-label">{props.label}</div>
       <select value={String(props.value)} onChange={(e) => props.onChange(e.target.value === 'null' ? null : e.target.value === 'true')}>
-        <option value="null">Inherit from parent</option>
-        <option value="true">Enabled</option>
-        <option value="false">Disabled</option>
+        <option value="null">{t('group.inherit')}</option>
+        <option value="true">{t('group.enabled')}</option>
+        <option value="false">{t('group.disabled')}</option>
       </select>
     </label>
   )
@@ -465,58 +465,58 @@ function GroupInspector({ db, group, draft }: { db: K.Kdbx; group: K.Group; draf
         icon={isBin ? 43 : d.icon}
         customIcon={d.customIcon}
         title={d.name}
-        subtitle={group.parentGroup ? `in ${group.parentGroup.name}` : 'Root group'}
+        subtitle={group.parentGroup ? t('group.in', { name: group.parentGroup.name ?? '' }) : t('group.root')}
         editing={editing}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
       />
       <div className="inspector-body">
         {editing ? (
           <>
-            <EditField label="Name" value={d.name} onChange={(name) => set({ name })} autoFocus />
+            <EditField label={t('name')} value={d.name} onChange={(name) => set({ name })} autoFocus />
             <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
-            <TriSelect label="Autotype" value={d.enableAutoType} onChange={(enableAutoType) => set({ enableAutoType })} />
-            <EditField label="Default autotype sequence" value={d.defaultAutoTypeSeq} onChange={(defaultAutoTypeSeq) => set({ defaultAutoTypeSeq })} placeholder="{USERNAME}{TAB}{PASSWORD}{ENTER}" />
-            <TriSelect label="Include in search" value={d.enableSearching} onChange={(enableSearching) => set({ enableSearching })} />
-            <EditField label="Notes" value={d.notes} onChange={(notes) => set({ notes })} multiline />
+            <TriSelect label={t('group.autotype')} value={d.enableAutoType} onChange={(enableAutoType) => set({ enableAutoType })} />
+            <EditField label={t('group.sequence')} value={d.defaultAutoTypeSeq} onChange={(defaultAutoTypeSeq) => set({ defaultAutoTypeSeq })} placeholder="{USERNAME}{TAB}{PASSWORD}{ENTER}" />
+            <TriSelect label={t('group.search')} value={d.enableSearching} onChange={(enableSearching) => set({ enableSearching })} />
+            <EditField label={t('notes')} value={d.notes} onChange={(notes) => set({ notes })} multiline />
           </>
         ) : (
           <>
             <div className="stats">
               <div>
                 <strong>{group.entries.length}</strong>
-                <span>entries here</span>
+                <span>{t('group.entriesHere')}</span>
               </div>
               <div>
                 <strong>{group.groups.length}</strong>
-                <span>subgroups</span>
+                <span>{t('group.subgroups')}</span>
               </div>
               <div>
                 <strong>{allEntries}</strong>
-                <span>entries in total</span>
+                <span>{t('group.entriesTotal')}</span>
               </div>
             </div>
             {d.expires && (
               <div className="field">
-                <div className="field-label">Expires</div>
+                <div className="field-label">{t('expires')}</div>
                 <div className={`field-value${K.isExpired(group) ? ' expired-text' : ''}`}>{fmt(d.expiryTime)}</div>
               </div>
             )}
             <div className="field">
-              <div className="field-label">Autotype</div>
+              <div className="field-label">{t('group.autotype')}</div>
               <div className="field-value">{triLabel(d.enableAutoType)}</div>
             </div>
-            {d.defaultAutoTypeSeq && <ReadField label="Default autotype sequence" value={d.defaultAutoTypeSeq} copy={false} />}
+            {d.defaultAutoTypeSeq && <ReadField label={t('group.sequence')} value={d.defaultAutoTypeSeq} copy={false} />}
             <div className="field">
-              <div className="field-label">Include in search</div>
+              <div className="field-label">{t('group.search')}</div>
               <div className="field-value">{triLabel(d.enableSearching)}</div>
             </div>
-            <ReadField label="Notes" value={d.notes} multiline copy={false} />
+            <ReadField label={t('notes')} value={d.notes} multiline copy={false} />
             <div className="meta-grid">
-              <span>Created</span>
+              <span>{t('created')}</span>
               <span>{fmt(group.times.creationTime)}</span>
-              <span>Modified</span>
+              <span>{t('modified')}</span>
               <span>{fmt(group.times.lastModTime)}</span>
-              <span>UUID</span>
+              <span>{t('uuid')}</span>
               <span className="monospace selectable uuid" title={K.formatUuid(group.uuid)}>{K.formatUuid(group.uuid)}</span>
             </div>
           </>
@@ -544,7 +544,7 @@ export function Inspector(): ReactNode {
       ) : group ? (
         <GroupInspector key={group.uuid.id} db={db} group={group} draft={groupDraft} />
       ) : (
-        <div className="inspector-empty">No selection</div>
+        <div className="inspector-empty">{t('inspector.none')}</div>
       )}
     </aside>
   )
