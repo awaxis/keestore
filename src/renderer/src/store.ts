@@ -599,8 +599,9 @@ export function fileChanged(path: string): void {
       const meta = metaOf(id)
       const hash = await K.fileHash(data)
       if (hash === meta.diskHash || hash === meta.failedHash) return
+      let ahead: boolean
       try {
-        await K.mergeFromDisk(db, data)
+        ahead = await K.mergeFromDisk(db, data)
       } catch (err) {
         meta.failedHash = hash
         showToast(`${fileName(path)} changed elsewhere and can’t be merged: ${errorMessage(err)}`)
@@ -608,11 +609,19 @@ export function fileChanged(path: string): void {
       }
       meta.diskHash = hash
       meta.failedHash = null
-      // With no unsaved edits, the database now matches the file exactly.
-      if (!docOf(id)?.dirty) K.markSaved(db)
-      set({ rev: get().rev + 1 })
-      syncDocumentState()
-      showToast(`${fileName(path)} was updated with changes made elsewhere`)
+      if (docOf(id)?.db !== db) return // locked meanwhile
+      const wasDirty = !!docOf(id)?.dirty
+      if (ahead) touchDoc(id)
+      else {
+        if (!wasDirty) K.markSaved(db)
+        set({ rev: get().rev + 1 })
+        syncDocumentState()
+      }
+      showToast(
+        ahead && !wasDirty
+          ? `${fileName(path)} on disk lacks changes you have here. Save to keep them.`
+          : `${fileName(path)} was updated with changes made elsewhere`
+      )
     })
   }
 }

@@ -3,6 +3,7 @@ import { argon2d, argon2id } from 'hash-wasm'
 import type { GeneratorPreset } from '../../../shared/api'
 import { collectAccess, combineAccess } from './browserAccess'
 import { customDataRead, customDataWriting, customDataWritten, mergeWithCustomData } from './customData'
+import { hasMoreThanDisk, keepDiskVersions } from './diskDiff'
 import { parseTotp, readTotp, type Totp } from './totp'
 
 export type Kdbx = kdbxweb.Kdbx
@@ -642,8 +643,9 @@ export async function fileHash(data: ArrayBuffer): Promise<string> {
 /**
  * Merges the version of the database found on disk into the open one: newer changes
  * win item by item, deletions on either side are kept, and history is combined.
+ * Returns whether the result has changes the file lacks, and so needs saving.
  */
-export async function mergeFromDisk(db: Kdbx, data: ArrayBuffer): Promise<void> {
+export async function mergeFromDisk(db: Kdbx, data: ArrayBuffer): Promise<boolean> {
   initCrypto()
   let remote: Kdbx
   try {
@@ -658,6 +660,8 @@ export async function mergeFromDisk(db: Kdbx, data: ArrayBuffer): Promise<void> 
   const onDisk = collectAccess(remote)
   mergeWithCustomData(db, remote)
   combineAccess(db, local, onDisk)
+  keepDiskVersions(db, remote)
+  return hasMoreThanDisk(db, remote, collectAccess(db), onDisk)
 }
 
 /** Call after a successful save: local edits are now part of the file. */
