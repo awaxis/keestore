@@ -398,7 +398,7 @@ Shows the entries directly in the selected group, or the search results.
 | Username | 150 | copies the username |
 | Password (eight bullets, or empty) | 100 | copies the password |
 | URL | 180 | copies the URL |
-| Group (search results only) | 120 | |
+| Group (search results only) | 120 | leaves the search and shows the entry in its group: the group is selected, it and its parents are expanded in the tree, and the entry stays selected |
 | Modified | 150 | |
 
 - Clicking a header sorts by it; clicking again reverses. Initially Title, ascending. Text is compared in lowercase. The sort is not stored.

@@ -696,6 +696,23 @@ export function selectEntry(id: string): void {
 }
 
 /**
+/** Leaves the search and shows an entry in its group, opening the group in the tree. The entry stays selected. */
+export function showInGroup(entryId: string): void {
+  guard(() => {
+    const { db } = get()
+    const group = db && K.findEntry(db, entryId)?.parentGroup
+    if (!group) return
+    const expanded = new Set(get().expanded)
+    for (let g: K.Group | undefined = group; g; g = g.parentGroup) expanded.add(g.uuid.id)
+    // Opening a result makes the search a recent one.
+    recordSearch()
+    set({ selectedGroupId: group.uuid.id, selectedEntryId: entryId, focus: 'entry', search: '', expanded })
+    requestAnimationFrame(() => {
+      for (const row of document.querySelectorAll('.tree-row.selected, .table-body .tr.selected')) row.scrollIntoView({ block: 'nearest' })
+    })
+  })
+}
+
  * Tracks which pane has keyboard focus (it decides what the inspector shows).
  * While editing, focus changes are ignored: the inspector keeps showing the item
  * being edited, and only an actual selection change asks about unsaved edits.

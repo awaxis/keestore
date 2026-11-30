@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
-import { copyField, entryContextMenu, selectEntry, setFocus, useStore } from '../store'
+import { copyField, entryContextMenu, selectEntry, setFocus, showInGroup, useStore } from '../store'
 import type { ContextMenuItem } from '@shared/api'
 import { DRAG_TYPE } from './GroupTree'
 import { ItemIcon } from './Icons'
@@ -228,8 +228,11 @@ export function EntryTable(): ReactNode {
                 <div
                   key={c.id}
                   className={`td td-${c.id}`}
-                  title={c.copy ? 'Double-click to copy' : undefined}
-                  onDoubleClick={() => c.copy && void copyField(c.copy, id)}
+                  title={c.copy ? 'Double-click to copy' : c.id === 'group' ? 'Double-click to show in its group' : undefined}
+                  onDoubleClick={() => {
+                    if (c.copy) void copyField(c.copy, id)
+                    else if (c.id === 'group') showInGroup(id)
+                  }}
                 >
                   {c.id === 'title' && <ItemIcon db={db} n={e.icon ?? 0} custom={e.customIcon?.id} />}
                   <span className="cell-text">{c.value(e)}</span>
