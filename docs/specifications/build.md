@@ -34,6 +34,7 @@ The database layer is tested without the interface, using a small key derivation
 - **One-time passwords:** RFC 6238 vectors for the three algorithms, Steam, countdown, every convention, refusals, round trips, keeping the convention and the address, removal, unreadable fields.
 - **Search:** parsing, all terms, fields, prefixes, tags, protected fields, case, regular expressions, history, group, bin excluded, tag counts, pinned, recent.
 - **Merge and export:** changes on both sides, changed master key, export with attachments and icons, emptying the bin, copying between databases.
+- **File put back to an older version:** every kind of change kept and reported, history, ordinary changes not reported, times to the second.
 - **Corrections:** every bug report. Closing the window during an edit, and the browser's connection checks, need the running app.
 - **Browser:** URL scores, remembered and stored decisions, adding and updating logins, connections, hash, merging permissions, cleaning decisions.
 

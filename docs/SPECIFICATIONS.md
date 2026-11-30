@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.1.0** (tag `v1.1.0`).
+Reference version: **1.1.1** (tag `v1.1.1`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface language is English.
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.1.0 |
+| Role | Component | Version in 1.1.1 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -113,6 +113,8 @@ Electron fuses: `runAsNode` off, Node options variable off, Node inspect argumen
 To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux), used as menu shortcuts for Delete, interfere with editing text.
 
 - A connection or pinned search removed elsewhere is recognized only by comparison with the file last read or written. If another app rewrites the file from an old copy, it comes back.
+- A database file put back to an older version is noticed at the next check, within 2 seconds: closing or locking before that does not ask. A browser connection missing from the older file counts as removed there.
+- Auto-lock and the browser's lock request cannot ask about changes the file lacks: they save them.
 - A permission in the database, removed on one side, comes back after a merge if the other side has it.
 - Saving replaces the file by renaming: a symbolic link is replaced by a file, and permissions are those of a new file. Database writes are not explicitly flushed to disk.
 - Custom icons used by no entry or group are removed by a merge.

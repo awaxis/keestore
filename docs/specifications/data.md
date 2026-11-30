@@ -141,7 +141,7 @@ Saves and merges run in one queue and never overlap. To save a database:
 2. For Save As, or with no file, ask for a path. The suggested name is the database name with `\ / : * ? " < > |` replaced by `_`.
 3. Except for a new file, read the file on disk. If its SHA-256 differs from that of the last read or write, merge it. A missing file is simply written again.
 4. Encrypt, write to `<path>.keestore-tmp`, and rename over the file. On failure, delete the temporary file.
-5. Remember the new hash and mark local edits as saved. The database stays "edited" if it changed while being encrypted.
+5. Remember the new hash and mark local edits as saved. In memory, modification and location times of groups, entries and history versions drop their milliseconds, as files store times to the second: otherwise an entry would look newer than itself in the file, and each merge would add it to its own history. The same happens after a merge that leaves nothing to save. The database stays "edited" if it changed while being encrypted.
 
 A failure leaves the database edited and shows the reason. If the file now has another master key, saving refuses to overwrite it and suggests Save As.
 
@@ -149,13 +149,15 @@ A failure leaves the database edited and shows the reason. If the file now has a
 
 Files of unlocked databases are polled every 2 s for a change in modification time or size. Polling is required: native file events miss changes by cloud drives and network folders.
 
-When a file changes, it is read and, if its hash is new, merged. An unreadable file is ignored until the next notice. A version that cannot be merged is reported once. With no unsaved edits, the merged database counts as saved. With unsaved edits, they stay unsaved. Nothing is written until the user saves.
+When a file changes, it is read and, if its hash is new, merged. An unreadable file is ignored until the next notice. A version that cannot be merged is reported once. Nothing is written until the user saves.
+
+The merge reports whether the result holds anything the file lacks (8.4). If it does, the database becomes "edited", so closing asks first. This happens with unsaved edits, but also when the file went back to an older version, such as another app dropping its autosaved changes. Otherwise the database counts as saved.
 
 ### 8.3 Merge rules
 
 The file is decrypted with the open database's credentials and merged by UUID:
 
-- the most recently modified version of each entry wins; the other joins its history, and histories are combined;
+- the most recently modified version of each entry wins; the other joins its history, and histories are combined. The version in the file is kept in the history of a newer entry, unless the history is off (limit of 0 versions);
 - the most recently modified properties of each group win;
 - the most recent move wins;
 - deletions on either side apply;
@@ -168,3 +170,18 @@ The file is decrypted with the open database's credentials and merged by UUID:
 Browser permissions stored in entries need extra care, since kdbxweb keeps only one side. Both sides are collected before the merge and their Allow and Deny lists combined afterwards. If they disagree about a host, the most recent wins: by the custom data item's date when both sides have one, otherwise by the entry's date. If they are equal, deny wins. A permission on one side only is kept.
 
 Databases whose root UUIDs differ cannot be merged.
+
+### 8.4 What the file lacks
+
+After a merge, the result holds something the file lacks if any of these is true. Times are compared to the second.
+
+- The groups and entries are not the same ones, or one is in another group.
+- A group or an entry was modified later than in the file.
+- A history version is neither in the file's history of that entry nor its current version there.
+- A date of change of the database (name, description, default username, bin, templates group, master key, settings) is later than in the file.
+- History limits, master key change reminders, maintenance days or the color differ.
+- The database custom data differs.
+- A custom icon is not in the file. Icons only in the file are unused ones, which the merge removes.
+- The browser permissions stored in entries differ, whatever their order.
+
+Other custom data of groups and entries is not compared.

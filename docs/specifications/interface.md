@@ -363,7 +363,7 @@ An unknown index shows icon 0.
 |---|---|
 | Saved | Saved |
 | Merged while saving | Merged changes made elsewhere into *file* |
-| Merged from disk | *file* was updated with changes made elsewhere |
+| Merged from disk | *file* was updated with changes made elsewhere · *file* on disk lacks changes you have here. Save to keep them. (nothing was unsaved, 8.4) |
 | Cannot merge | *file* changed elsewhere and can’t be merged: *reason* |
 | Master key differs | The file on disk now uses a different master key. |
 | Save failed | *file* was not saved: *reason* (+ " Use Save As to keep your changes." for a master key) |
