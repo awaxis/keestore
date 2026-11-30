@@ -638,7 +638,7 @@ Every other message is `{ action, message, nonce, clientID }`, where `message` i
 
 Requests time out after 5 minutes, including the user's answer. They fail if the window closes or reloads. With no open database the reply is error 1, and `triggerUnlock` brings KeeStore to the front.
 
-`get-logins`, `set-login`, `get-database-groups`, `create-new-group` and `get-totp` require a successful `associate` or `test-associate` in the session, and the group and `set-login` requests also verify the database concerned (**D7**). The session keeps up to 100 connections the extension presented (the `id` and `key` of `test-associate`, the `keys` of `get-logins`, an accepted `associate`), and the request is refused with error 8 unless the database stores one of them with the same key. A key exchange and locking the last database clear them.
+`get-logins`, `set-login`, `get-database-groups`, `create-new-group` and `get-totp` require a successful `associate` or `test-associate` in the session, and the group, `set-login` and `get-totp` requests also verify the database concerned (**D7**). The session keeps up to 100 connections the extension presented (the `id` and `key` of `test-associate`, the `keys` of `get-logins`, an accepted `associate`), and the request is refused with error 8 unless the database stores one of them with the same key. A key exchange and locking the last database clear them.
 
 The server sends `database-unlocked` or `database-locked` to every session whenever the database that answers changes (tab switch, lock, unlock), so the extension tests its connection again. Locking resets associations.
 
@@ -679,13 +679,13 @@ The active tab answers for "the" database. If it is locked, the first unlocked t
 | `get-databasehash` | hash |
 | `associate` | `key` must be the session's key. Asks for a name ("Connect a Browser?"), warns if it exists, stores `idKey` (or `key`) |
 | `test-associate` | checks the stored key for this name |
-| `get-logins` | searches every unlocked database the extension's `keys` prove connected. Asks for undecided entries. Errors: 14 no URL, 8 not connected, 15 none found, 19 all denied |
+| `get-logins` | searches every unlocked database the extension's `keys` prove connected. Asks for undecided entries. Errors: 14 no URL, 8 not connected, 15 none found, 19 all denied. An entry with a one-time password has its current code in `totp` |
 | `set-login` | without `uuid`: adds a login (title = host, with port) to the active database if connected, else the first connected one, in `groupUuid` or the browser group. With `uuid`: asks, then updates username and password, keeping history. Values containing `{REF:` are refused (34) |
 | `generate-password` | opens the generator; one at a time per session |
 | `get-database-groups` | the active database must be connected; tree without the recycle bin |
 | `create-new-group` | the active database must be connected; path such as `Internet/Shops`; returns it if it exists, else asks and creates the missing groups |
 | `lock-database` | replies, then saves and locks the active database |
-| `get-totp` | empty code (not supported) |
+| `get-totp` | the current code of the entry `uuid`, if a `get-logins` reply gave that entry to one of the session's connections since its database was unlocked, and it is not in the bin, hidden or expired. Otherwise an empty code, whatever the reason. Error 8 if no unlocked database is connected |
 | anything else | error 12 |
 
 Error codes: 1 database not opened, 2 hash not available, 3 client key missing, 4 cannot decrypt, 5 timeout, 6 cancelled or denied, 7 cannot encrypt, 8 association failed, 9 key change failed, 10 key not recognized, 11 no saved databases, 12 incorrect action, 13 empty message, 14 no URL, 15 no logins, 16 no groups, 17 cannot create group, 18 invalid UUID, 19 access to all entries denied, 34 references not allowed.
@@ -817,10 +817,9 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 
 ## 22. Out of scope
 
-Not included. The first four are on the roadmap:
+Not included. The first three are on the roadmap:
 
 - autotype (limited under Wayland);
-- TOTP codes in the browser;
 - passkeys in the browser;
 - signed and notarized releases, automatic updates;
 - KDB (KeePass 1) files, plugins, synchronization services, hardware keys, biometric unlock, sharing, importing other formats, Apple Silicon and universal macOS builds, translations.

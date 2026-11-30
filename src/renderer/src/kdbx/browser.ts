@@ -7,8 +7,9 @@
  * logins in the "KeePassXC-Browser Passwords" group. Access decisions: see browserAccess.ts.
  */
 import * as kdbxweb from 'kdbxweb'
-import { addEntry, fieldText, findEntry, isExpired, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
+import { addEntry, entryTotp, fieldText, findEntry, isExpired, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
 import { decisionFor, type Decisions } from './browserAccess'
+import { totpCode } from './totp'
 
 const KEY_PREFIX = 'KPXC_BROWSER_'
 const CREATED_PREFIX = '_CREATED_'
@@ -164,7 +165,7 @@ export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, dec
 }
 
 /** An entry as the extension expects it in a get-logins reply. */
-export function loginJson(e: Entry): Record<string, unknown> {
+export async function loginJson(e: Entry): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {
     login: fieldText(e, StdField.UserName),
     password: fieldText(e, StdField.Password),
@@ -175,7 +176,42 @@ export function loginJson(e: Entry): Record<string, unknown> {
   }
   const skip = e.customData?.get(SKIP_AUTO_SUBMIT)?.value
   if (skip) out.skipAutoSubmit = skip
+  // Without it the extension doesn't offer a code. It asks for a fresh one (get-totp) when filling.
+  const totp = entryTotp(e)
+  if (totp) out.totp = await totpCode(totp)
   return out
+}
+
+// ---------------------------------------------------------------- one-time codes
+
+/**
+ * The entries each connection received in a get-logins reply. get-totp names an entry but no
+ * site, so the access already given to its login is what allows its code. It ends with the
+ * unlocked database: unlocking makes a new Kdbx.
+ */
+const released = new WeakMap<Kdbx, Map<string, Set<string>>>()
+
+type Key = { id: string; key: string }
+const keyName = (k: Key): string => JSON.stringify([k.id, k.key])
+
+export function releaseEntry(db: Kdbx, keys: Key[], e: Entry): void {
+  const byKey = released.get(db) ?? new Map<string, Set<string>>()
+  released.set(db, byKey)
+  for (const k of keys) {
+    if (!isConnected(db, [k])) continue
+    const ids = byKey.get(keyName(k)) ?? new Set<string>()
+    byKey.set(keyName(k), ids.add(e.uuid.id))
+  }
+}
+
+/** The current code of an entry this connection received. Null when it may not have it or there is none. */
+export async function codeFor(db: Kdbx, keys: Key[], hex: string): Promise<string | null> {
+  const e = findEntryByHex(db, hex)
+  if (!e || !keys.some((k) => isConnected(db, [k]) && released.get(db)?.get(keyName(k))?.has(e.uuid.id))) return null
+  // What findLogins leaves out may have changed since.
+  if (isInside(e, recycleBin(db)) || e.customData?.get(HIDE_ENTRY)?.value === 'true' || isExpired(e)) return null
+  const totp = entryTotp(e)
+  return totp && totpCode(totp)
 }
 
 // ---------------------------------------------------------------- saving logins

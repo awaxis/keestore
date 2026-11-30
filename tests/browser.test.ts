@@ -3,6 +3,7 @@ import * as kdbxweb from 'kdbxweb'
 import {
   addConnection,
   addLogin,
+  codeFor,
   BROWSER_GROUP_NAME,
   browserConnections,
   createGroupPath,
@@ -12,6 +13,7 @@ import {
   groupTree,
   isConnected,
   loginJson,
+  releaseEntry,
   removeConnection,
   updateLogin,
   urlMatchScore,
@@ -75,7 +77,7 @@ describe('browser logins', () => {
     expect(m.allowed).toEqual([gh])
     expect(m.toConfirm).toEqual([])
 
-    const json = loginJson(gh)
+    const json = await loginJson(gh)
     expect(json).toMatchObject({ login: 'u', password: 'pw', name: 'GitHub', group: 'T' })
     expect(json.uuid).toMatch(/^[0-9a-f]{32}$/)
     expect(findEntryByHex(db, json.uuid as string)).toBe(gh)
@@ -181,4 +183,59 @@ it('keeps only valid decisions from the settings file', () => {
   const id = 'a'.repeat(64)
   expect(sanitizeDecisions({ [id]: true, short: true, ['b'.repeat(64)]: 'yes' })).toEqual({ [id]: true })
   expect(sanitizeDecisions(null)).toEqual({})
+})
+
+describe('one-time codes', () => {
+  const key = { id: 'b', key: 'k' }
+  const setup = (): { db: kdbxweb.Kdbx; e: kdbxweb.KdbxEntry; hex: string } => {
+    const db = createDatabase('T', 'pw', null, fastKdf)
+    const e = login(db, 'A', 'https://a.com')
+    e.fields.set('otp', kdbxweb.ProtectedValue.fromString('GEZDGNBVGY3TQOJQ'))
+    addConnection(db, 'b', 'k')
+    return { db, e, hex: uuidHex(e.uuid) }
+  }
+
+  it('are in the login only when set up', async () => {
+    const { db, e } = setup()
+    expect((await loginJson(e)).totp).toMatch(/^\d{6}$/)
+    expect('totp' in (await loginJson(login(db, 'B', 'https://b.com')))).toBe(false)
+  })
+
+  it('go only to a connection that received the entry', async () => {
+    const { db, e, hex } = setup()
+    addConnection(db, 'c', 'k2')
+    expect(await codeFor(db, [key], hex)).toBeNull()
+    releaseEntry(db, [key, { id: 'x', key: 'forged' }], e)
+    expect(await codeFor(db, [key], hex)).toMatch(/^\d{6}$/)
+    expect(await codeFor(db, [{ id: 'c', key: 'k2' }], hex)).toBeNull()
+    expect(await codeFor(db, [{ id: 'x', key: 'forged' }], hex)).toBeNull()
+    expect(await codeFor(db, [key], 'nope')).toBeNull()
+    expect(await codeFor(db, [key], uuidHex(login(db, 'B', 'https://a.com').uuid))).toBeNull()
+  })
+
+  it('stop when the entry or the connection is withdrawn', async () => {
+    const withdraw: ((s: ReturnType<typeof setup>) => void)[] = [
+      (s) => removeItem(s.db, s.e),
+      (s) => (s.e.customData = new Map([['BrowserHideEntry', { value: 'true' }]])),
+      (s) => {
+        s.e.times.expires = true
+        s.e.times.expiryTime = new Date(0)
+      },
+      (s) => removeConnection(s.db, 'b'),
+      (s) => s.e.fields.delete('otp')
+    ]
+    for (const act of withdraw) {
+      const s = setup()
+      releaseEntry(s.db, [key], s.e)
+      act(s)
+      expect(await codeFor(s.db, [key], s.hex)).toBeNull()
+    }
+  })
+
+  it('end when the database is locked', async () => {
+    const { db, e, hex } = setup()
+    releaseEntry(db, [key], e)
+    const again = await openDatabase(await saveDatabase(db), 'pw', null)
+    expect(await codeFor(again, [key], hex)).toBeNull()
+  })
 })

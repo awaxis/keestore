@@ -80,7 +80,7 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
       const decisions = useStore.getState().settings.browserDecisions ?? {}
       const found = await Promise.all(connected.map(async (d) => ({ doc: d, ...(await B.findLogins(d.db, url, str(m.submitUrl), decisions)) })))
       if (!found.every((f) => stillOpen(f.doc))) return fail(DATABASE_NOT_OPENED)
-      const entries: K.Entry[] = found.flatMap((f) => f.allowed)
+      const entries = found.flatMap((f) => f.allowed.map((e) => ({ e, doc: f.doc as Doc })))
       const toConfirm = found.flatMap((f) => f.toConfirm.map((e) => ({ e, doc: f.doc })))
       const { siteHost, formHost } = found[0]
       if (toConfirm.length) {
@@ -103,7 +103,7 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
             if (!stillOpen(doc)) continue
             const key = `${doc.id}:${e.uuid.id}`
             const allow = answer.allow.includes(key)
-            if (allow) entries.push(e)
+            if (allow) entries.push({ e, doc })
             if (answer.remember && (allow || answer.deny.includes(key))) {
               for (const host of hosts) decided[await decisionId(doc.db, e, host)] = allow
             }
@@ -113,9 +113,11 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
         if (!entries.length) return fail(ACCESS_TO_ALL_ENTRIES_DENIED)
       }
       if (!entries.length) return fail(NO_LOGINS_FOUND)
+      const logins = await Promise.all(entries.map(({ e }) => B.loginJson(e)))
       // Locked while we waited for the answer: its logins must not leave.
       if (!found.every((f) => stillOpen(f.doc))) return fail(DATABASE_NOT_OPENED)
-      return { params: { hash, count: entries.length, entries: entries.map(B.loginJson), id: str(m.id) } }
+      for (const { e, doc } of entries) B.releaseEntry(doc.db, keys, e)
+      return { params: { hash, count: logins.length, entries: logins, id: str(m.id) } }
     }
 
     case 'set-login': {
@@ -183,9 +185,16 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
       setTimeout(() => void lockDocNow(active.id), 0)
       return ok()
 
-    case 'get-totp':
-      // TOTP isn't supported yet: an empty code makes the extension fall back gracefully.
+    case 'get-totp': {
+      const allowed = docs.filter(proven)
+      if (!allowed.length) return fail(ASSOCIATION_FAILED)
+      for (const doc of allowed) {
+        const totp = await B.codeFor(doc.db, request.connections, str(m.uuid))
+        if (totp) return ok({ totp }, doc)
+      }
+      // An empty code: the extension says there is none. It doesn't tell a missing entry from a refused one.
       return ok({ totp: '' })
+    }
 
     default:
       return fail(INCORRECT_ACTION)
