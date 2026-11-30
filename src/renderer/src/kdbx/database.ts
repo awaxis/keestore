@@ -556,13 +556,13 @@ export function cloneGroup(src: Group, parent?: Group, index?: number): Group {
   return g
 }
 
-/** Duplicates an item next to the original, adding " - Copy" to its name as KeePass does. */
+/** Duplicates an item next to the original, adding " - Copy" (in the current language) to its name as KeePass does. */
 export function duplicateItem(item: Entry | Group): Entry | Group | undefined {
   const parent = item.parentGroup
   if (!parent) return undefined
   if (item instanceof kdbxweb.KdbxGroup) {
     const copy = cloneGroup(item, parent, parent.groups.indexOf(item) + 1)
-    copy.name = `${item.name ?? ''} - Copy`
+    copy.name = t('new.copy', { title: item.name ?? '' })
     return copy
   }
   const copy = cloneEntry(item, parent, parent.entries.indexOf(item) + 1)

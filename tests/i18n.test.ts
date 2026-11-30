@@ -157,3 +157,17 @@ describe('texts left out', () => {
     expect(Object.keys(en).filter((k) => !all.includes(`'${k}'`) && !all.includes(`"${k}"`))).toEqual([])
   })
 })
+
+describe('duplicating', () => {
+  it('names copies of entries and groups in the current language', () => {
+    const db = K.createDatabase('Test', 'pw', null, { memoryMiB: 1, iterations: 2, parallelism: 1 })
+    const group = K.addGroup(db, db.getDefaultGroup())
+    group.name = 'G'
+    const entry = K.addEntry(db, group)
+    entry.fields.set('Title', 'E')
+    const names = (): string[] => [(K.duplicateItem(group) as typeof group).name!, K.fieldText(K.duplicateItem(entry) as typeof entry, 'Title')]
+    expect(names()).toEqual(['G - Copy', 'E - Copy'])
+    setLanguage('fr', 'en')
+    expect(names()).toEqual(['G - Copie', 'E - Copie'])
+  })
+})
