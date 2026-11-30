@@ -363,6 +363,7 @@ function buildMenu(): void {
         { type: 'separator' },
         cmd('copy-username', 'Copy Username', 'CmdOrCtrl+B'),
         cmd('copy-password', 'Copy Password', 'CmdOrCtrl+Shift+C'),
+        cmd('copy-totp', 'Copy One-Time Code', 'CmdOrCtrl+T'),
         cmd('copy-url', 'Copy URL', 'CmdOrCtrl+U'),
         { type: 'separator' },
         cmd('password-generator', 'Password Generator…', 'CmdOrCtrl+G')

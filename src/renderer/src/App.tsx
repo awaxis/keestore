@@ -18,6 +18,7 @@ import {
   chooseAndOpen,
   closeDatabase,
   copyField,
+  copyTotp,
   copyItem,
   duplicateItem,
   fileChanged,
@@ -190,6 +191,8 @@ function runMenuCommand(cmd: MenuCommand): void {
       return void copyField('UserName')
     case 'copy-password':
       return void copyField('Password')
+    case 'copy-totp':
+      return void copyTotp()
     case 'copy-url':
       return void copyField('URL')
     case 'database-settings':

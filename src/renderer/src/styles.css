@@ -702,6 +702,45 @@ body.resizing * {
 .field-value:hover .field-actions {
   opacity: 1;
 }
+.totp-code {
+  font-size: 15px;
+  letter-spacing: 0.5px;
+}
+.totp-left {
+  color: var(--text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding-top: 3px;
+}
+.totp-left.ending {
+  color: var(--danger);
+}
+.totp-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 3px;
+}
+.totp-settings select {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 80px;
+}
+.totp-period {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.totp-period input {
+  width: 64px;
+  min-height: 24px;
+  padding: 3px 7px;
+  border: 1px solid var(--input-border);
+  border-radius: 5px;
+  background: var(--input-bg);
+  outline: none;
+}
 .expired-text {
   color: var(--danger);
 }

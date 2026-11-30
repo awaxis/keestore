@@ -25,7 +25,8 @@ Preserve your existing databases and workflow, but with a better experience.
 - Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin and history limits
 - Browser integration with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) extension (see below)
 - Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most
-- Copied passwords are cleared from the clipboard after a delay (30 s by default)
+- One-time codes (TOTP, including Steam): set up from a secret key or an `otpauth://` address, shown with a countdown and copied with one click. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
+- Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default)
 - Auto-lock after idle time, on sleep and when the screen locks
 
 ## Installing
@@ -69,6 +70,7 @@ Your databases are never stored inside the app. KeeStore's settings (recent file
 |---|---|---|
 | Copy password | ⌘C (in the entry list) or ⇧⌘C | Ctrl+C (in the entry list) or Ctrl+Shift+C |
 | Copy username | ⌘B | Ctrl+B |
+| Copy one-time code | ⌘T | Ctrl+T |
 | Copy URL | ⌘U | Ctrl+U |
 | Edit selected item | ⌘E or Return | Ctrl+E or Enter |
 | Duplicate entry or group | ⌘D | Ctrl+D |
@@ -115,7 +117,7 @@ KeeStore works with the official KeePassXC-Browser extension for Chrome, Chromiu
 
 With several databases open, the extension finds logins in every unlocked database it is connected to, and saves new logins in the database of the active tab. Connecting, groups and locking apply to the active tab.
 
-What the extension can do once connected: fill logins, save new logins (into the "KeePassXC-Browser Passwords" group, or a group you pick), update a password (KeeStore asks first and keeps the old one in the entry history), generate passwords, and lock the database. TOTP codes and passkeys are not supported yet.
+What the extension can do once connected: fill logins, save new logins (into the "KeePassXC-Browser Passwords" group, or a group you pick), update a password (KeeStore asks first and keeps the old one in the entry history), generate passwords, and lock the database. TOTP codes and passkeys are not supported in the browser yet.
 
 KeeStore stores connections in the database, so a database works with both apps. Your answers to access requests are remembered on each computer instead, so allowing a site never changes the database; clear them in **Settings → Browser**. Permissions KeePassXC stored in the database still apply, unless you decided otherwise on this computer. Only one app can be the extension's host at a time: when KeePassXC is registered for a browser, KeeStore backs up its registration and puts it back when you uncheck that browser.
 
@@ -157,8 +159,8 @@ tests/          Vitest tests
 ## Roadmap
 
 - Autotype (global hotkey, window matching). Under Wayland, Linux restricts typing into other apps, so support there will be limited.
-- TOTP codes
-- TOTP codes and passkeys in the browser integration
+- TOTP codes in the browser integration
+- Passkeys in the browser integration
 - Signed and notarized releases, and auto-update
 
 ## Credits and licence

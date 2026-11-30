@@ -79,7 +79,7 @@ src/main/browser/server.ts     encrypted protocol server
 src/main/browser/install.ts    registration with the browsers
 src/preload/               the API exposed to the window
 src/shared/api.ts          types, default settings and sanitizers used by both sides
-src/renderer/src/kdbx/     database layer, no interface code: database, search, browser, browserAccess, customData
+src/renderer/src/kdbx/     database layer, no interface code: database, totp, search, browser, browserAccess, customData
 src/renderer/src/store.ts  application state and every user action
 src/renderer/src/browserBridge.ts  answers the browser extension
 src/renderer/src/components, views
@@ -201,6 +201,16 @@ Database custom data: pinned searches (`KeeStore.PinnedSearches`) and browser co
 ### 6.2 Entries
 
 Standard fields: Title, UserName, Password, URL, Notes. The password is always saved as protected. Other fields are custom fields, each plain or protected. A custom field with an empty name or a standard field's name is ignored when applied.
+
+**One-time passwords** (TOTP, RFC 6238) are kept in custom fields. Three conventions are read, in this order:
+
+- `otp`: an `otpauth://totp/` address (`secret`, `period`, `digits`, `algorithm`, `encoder=steam`), `key=…&step=…&size=…`, or a bare Base32 secret;
+- `TimeOtp-Secret-Base32`, `-Hex`, `-Base64` or `TimeOtp-Secret` (UTF-8), with `TimeOtp-Period`, `TimeOtp-Length` and `TimeOtp-Algorithm` (`HMAC-SHA-1`, `HMAC-SHA-256`, `HMAC-SHA-512`);
+- `TOTP Seed` (Base32) with `TOTP Settings` (`30;6`, or `30;S` for Steam).
+
+Defaults: 30 seconds, 6 digits, SHA-1. Periods go from 1 to 86400 seconds and digits from 1 to 10; Steam codes have 5 characters and use SHA-1. A setting that makes no sense makes that convention unreadable. Base32 ignores case, spaces, dashes and padding.
+
+A new secret goes to a protected `otp` field, as an `otpauth://` address. Changing one rewrites the conventions the entry already uses, with a Base32 secret, unless they cannot hold the settings (`TimeOtp`: no Steam, 8 digits at most; `TOTP Seed`: SHA-1 only), and keeps the address's label, issuer and unknown parameters. Removing it removes the fields that could be read. Fields that cannot be read, such as a counter-based `otp`, are ordinary custom fields; only a new secret with nowhere else to go replaces an unreadable `otp`.
 
 Entries also have an icon (0–68), an optional custom icon, tags, an optional expiry date, attachments and history. Unknown data (autotype settings, colors, custom data) must be preserved.
 
@@ -420,11 +430,12 @@ Shows the selected entry (entry focus), else the selected group when not searchi
 
 **Entry tabs:** General, Files, Custom and History; the last three show a count.
 
-- **General, reading:** Username, Password (hidden), URL, Expires (if set, in red when past), Tags (if any), Notes, then Created, Modified and UUID. Values have buttons on hover: show/hide (secrets), open in browser (http and https URLs), copy. An empty value shows "None".
-- **General, editing:** Title (focused), Username, Password (show/hide, generate, strength meter), URL, Expires with date and time (proposed: in 90 days), Tags (comma separated), Notes.
+- **General, reading:** Username, Password (hidden), One-time code (if set up: the code, the seconds left, in red for the last 5, and a copy button), URL, Expires (if set, in red when past), Tags (if any), Notes, then Created, Modified and UUID. Values have buttons on hover: show/hide (secrets), open in browser (http and https URLs), copy. An empty value shows "None".
+- **General, editing:** Title (focused), Username, Password (show/hide, generate, strength meter), One-time password secret (hidden, show/hide; a Base32 secret or an `otpauth://` address, which is replaced by its secret) with type (SHA-1, SHA-256, SHA-512, Steam), digits and period once it is valid, URL, Expires with date and time (proposed: in 90 days), Tags (comma separated), Notes.
+  A secret that is not valid shows "This is not a valid secret key or otpauth:// address." and disables **Done**. If the edit is applied another way, the last valid secret is kept and a message says so. Clearing the secret removes the one-time password; typing another in the same edit keeps its settings.
 - **Files:** name and size; **Save to disk** when reading; remove and **Add File…** when editing. An added file whose name is taken becomes "*name* (2)" and so on. Empty: "No attachments".
-- **Custom:** name and value, hidden if protected. Editing: name, value, **Hidden**, remove, **Add Field**. Empty: "No custom fields".
-- **History:** newest first, with icon, date and what the following edit changed: "Changed: title, username, password, URL, notes, files" (those that differ) or "Other changes". A version opens read-only with **‹ All Versions**, **Restore This Version** and **Delete** (confirmed in place: "Delete this version for good?"). Both are disabled while editing. Empty: "No previous versions".
+- **Custom:** name and value, hidden if protected. Editing: name, value, **Hidden**, remove, **Add Field**. The fields of a one-time password that can be read are left to General. Empty: "No custom fields".
+- **History:** newest first, with icon, date and what the following edit changed: "Changed: title, username, password, URL, notes, one-time password, files" (those that differ) or "Other changes". A version opens read-only with **‹ All Versions**, **Restore This Version** and **Delete** (confirmed in place: "Delete this version for good?"). Both are disabled while editing. Empty: "No previous versions".
 
 **Group, reading:** three figures (entries here, subgroups, entries in total), Expires, Autotype, Default autotype sequence (if set), Include in search, Notes, Created, Modified, UUID. **Editing:** Name, Expires, Autotype, Default autotype sequence (placeholder `{USERNAME}{TAB}{PASSWORD}{ENTER}`), Include in search, Notes.
 
@@ -450,12 +461,12 @@ Native context menus, with shortcuts shown as hints only. A right-click selects 
 
 | On | Items |
 |---|---|
-| Entry | Copy Username · Copy Password · Copy URL · Open URL — Edit · Duplicate — Copy Entry · Paste — Move to Recycle Bin… *or* Delete… |
+| Entry | Copy Username · Copy Password · Copy One-Time Code · Copy URL · Open URL — Edit · Duplicate — Copy Entry · Paste — Move to Recycle Bin… *or* Delete… |
 | Empty part of the list | Add Entry · Paste |
 | Group | Add Entry · Add Group — Edit · Duplicate · Expand *or* Collapse (if it has subgroups) — Copy Group · Paste — Export to New Database… — Move to Recycle Bin… *or* Delete… |
 | Recycle bin | same, with Empty Recycle Bin… instead of deletion |
 
-Items that do not apply are disabled: copying an empty field, opening a URL that is not http(s), adding in or exporting from the bin, duplicating or copying the root or the bin, deleting the root, pasting with nothing copied, emptying an empty bin.
+Items that do not apply are disabled: copying an empty field or the code of an entry without one, opening a URL that is not http(s), adding in or exporting from the bin, duplicating or copying the root or the bin, deleting the root, pasting with nothing copied, emptying an empty bin.
 
 The main process builds context menus from window data under limits: 40 items per menu, three levels (the menu and two levels of submenus), labels of 80 characters.
 
@@ -563,7 +574,7 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 | KeeStore (macOS) | About — Settings… ⌘, — Hide, Hide Others, Show All — Quit |
 | File | New Database… ⌘/Ctrl+Shift+N · Open Database… ⌘/Ctrl+O · Open Recent ▸ — Save ⌘/Ctrl+S · Save As… ⌘/Ctrl+Shift+S — Database Settings… ⌘/Ctrl+Shift+, — Lock Database ⌘/Ctrl+L · Close Database ⌘/Ctrl+W — (Windows, Linux: Settings… Ctrl+, · Quit) |
 | Edit | Undo, Redo — Cut, Copy, Paste, Select All — Find ⌘/Ctrl+F |
-| Entry | Add Entry ⌘/Ctrl+N · Add Group ⌘/Ctrl+Alt+N · Edit ⌘/Ctrl+E · Duplicate ⌘/Ctrl+D · Delete (⌘Backspace, or Delete) — Copy Entry or Group ⌘/Ctrl+Alt+C · Paste Entry or Group — Copy Username ⌘/Ctrl+B · Copy Password ⌘/Ctrl+Shift+C · Copy URL ⌘/Ctrl+U — Password Generator… ⌘/Ctrl+G |
+| Entry | Add Entry ⌘/Ctrl+N · Add Group ⌘/Ctrl+Alt+N · Edit ⌘/Ctrl+E · Duplicate ⌘/Ctrl+D · Delete (⌘Backspace, or Delete) — Copy Entry or Group ⌘/Ctrl+Alt+C · Paste Entry or Group — Copy Username ⌘/Ctrl+B · Copy Password ⌘/Ctrl+Shift+C · Copy One-Time Code ⌘/Ctrl+T · Copy URL ⌘/Ctrl+U — Password Generator… ⌘/Ctrl+G |
 | View | Toggle Inspector ⌘/Ctrl+I · Toolbar ▸ (styles, positions, as radio items) — Actual Size, Zoom In, Zoom Out — Full Screen (development: Reload, Developer Tools) |
 | Window | Minimize, Zoom — Show Next Database Ctrl+Tab · Show Previous Database Ctrl+Shift+Tab — (macOS: Bring All to Front) |
 
@@ -755,6 +766,7 @@ The database layer is tested without the interface, using a small key derivation
 - **Settings and history:** round trip, switching key derivation, master key change, restore, version limit.
 - **Window state:** exact restoration, screen gone, title bar out of reach, too large, cleaning.
 - **Generator:** length, sets, additional characters, only additional characters, preset cleaning.
+- **One-time passwords:** RFC 6238 vectors for the three algorithms, Steam, countdown, every convention, refusals, round trips, keeping the convention and the address, removal, unreadable fields.
 - **Search:** parsing, all terms, fields, prefixes, tags, protected fields, case, regular expressions, history, group, bin excluded, tag counts, pinned, recent.
 - **Merge and export:** changes on both sides, changed master key, export with attachments and icons, emptying the bin, copying between databases.
 - **Corrections:** every defect of section 21. D6 and D7 need the running app.
@@ -805,11 +817,11 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 
 ## 22. Out of scope
 
-Not in 1.0.3. The first four are on the roadmap:
+Not included. The first four are on the roadmap:
 
 - autotype (limited under Wayland);
-- TOTP codes;
-- TOTP and passkeys in the browser;
+- TOTP codes in the browser;
+- passkeys in the browser;
 - signed and notarized releases, automatic updates;
 - KDB (KeePass 1) files, plugins, synchronization services, hardware keys, biometric unlock, sharing, importing other formats, Apple Silicon and universal macOS builds, translations.
 
@@ -876,7 +888,7 @@ An unknown index shows icon 0.
 | `onBrowserRequest` | `browser:request` | event | `{ id, action, message, connections }` |
 | `onFileChanged` | `fs:changed` | event | path |
 
-Menu commands: `new-database`, `open-database`, `save`, `save-as`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-url`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `previous-tab`.
+Menu commands: `new-database`, `open-database`, `save`, `save-as`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-totp`, `copy-url`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `previous-tab`.
 
 ## Appendix C: messages
 
@@ -889,9 +901,10 @@ Menu commands: `new-database`, `open-database`, `save`, `save-as`, `close-databa
 | Master key differs | The file on disk now uses a different master key. |
 | Save failed | *file* was not saved: *reason* (+ " Use Save As to keep your changes." for a master key) |
 | Auto-lock failed | Auto-lock skipped for *file*: it could not be saved. |
-| Copied | Password copied — clears in *n*s · Password copied · Username copied · URL copied · *label* copied |
+| Copied | Password copied — clears in *n*s · Password copied · One-time code copied — clears in *n*s · One-time code copied · Username copied · URL copied · *label* copied |
 | Empty field | Nothing to copy |
 | Items | Entry copied · Group copied · Entry pasted · Group pasted |
+| One-time password | The one-time password secret is not valid: it was not changed |
 | Root or bin | This group can’t be copied · This group can’t be duplicated |
 | Bin | The recycle bin is empty · *n* items deleted for good |
 | History | Version restored |

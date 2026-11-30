@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { defaultSettings, type ContextMenuItem, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
 import * as Q from './kdbx/search'
+import { totpCode } from './kdbx/totp'
 
 export type Focus = 'group' | 'entry'
 
@@ -695,7 +696,6 @@ export function selectEntry(id: string): void {
   })
 }
 
-/**
 /** Leaves the search and shows an entry in its group, opening the group in the tree. The entry stays selected. */
 export function showInGroup(entryId: string): void {
   guard(() => {
@@ -713,6 +713,7 @@ export function showInGroup(entryId: string): void {
   })
 }
 
+/**
  * Tracks which pane has keyboard focus (it decides what the inspector shows).
  * While editing, focus changes are ignored: the inspector keeps showing the item
  * being edited, and only an actual selection change asks about unsaved edits.
@@ -832,6 +833,7 @@ export async function commitDraft(): Promise<void> {
   const { db, draft, draftChanged } = get()
   set({ draft: null, draftChanged: false })
   if (!db || !draft || !draftChanged) return
+  if (draft.kind === 'entry' && K.invalidTotp(draft.data)) showToast('The one-time password secret is not valid: it was not changed')
   if (draft.kind === 'entry') {
     const e = K.findEntry(db, draft.id)
     if (e) {
@@ -956,6 +958,17 @@ export async function copyField(field: 'UserName' | 'Password' | 'URL', entryId?
   }
 }
 
+export async function copyTotp(entryId?: string): Promise<void> {
+  const { db, selectedEntryId } = get()
+  const e = db && K.findEntry(db, entryId ?? selectedEntryId)
+  if (!e) return
+  const totp = K.entryTotp(e)
+  if (!totp) return showToast('Nothing to copy')
+  await api.copySecret(await totpCode(totp))
+  const secs = get().settings.clipboardClearSeconds
+  showToast(secs ? `One-time code copied — clears in ${secs}s` : 'One-time code copied')
+}
+
 export async function copyValue(value: string, secret: boolean, label = 'Copied'): Promise<void> {
   if (!value) return
   if (secret) await api.copySecret(value)
@@ -1071,6 +1084,7 @@ export function deleteCustomIcon(id: string): void {
 const accel = {
   copyUser: 'CmdOrCtrl+B',
   copyPassword: 'CmdOrCtrl+Shift+C',
+  copyTotp: 'CmdOrCtrl+T',
   copyUrl: 'CmdOrCtrl+U',
   edit: 'CmdOrCtrl+E',
   duplicate: 'CmdOrCtrl+D',
@@ -1105,6 +1119,7 @@ export function entryContextMenu(id: string | null): void {
       [
         { id: 'user', label: 'Copy Username', accelerator: accel.copyUser, enabled: !!K.fieldText(entry, 'UserName') },
         { id: 'password', label: 'Copy Password', accelerator: accel.copyPassword, enabled: !!K.fieldText(entry, 'Password') },
+        { id: 'totp', label: 'Copy One-Time Code', accelerator: accel.copyTotp, enabled: !!K.entryTotp(entry) },
         { id: 'url', label: 'Copy URL', accelerator: accel.copyUrl, enabled: !!url },
         { id: 'open', label: 'Open URL', enabled: /^https?:\/\//i.test(url) },
         sep,
@@ -1119,6 +1134,7 @@ export function entryContextMenu(id: string | null): void {
       {
         user: () => void copyField('UserName'),
         password: () => void copyField('Password'),
+        totp: () => void copyTotp(),
         url: () => void copyField('URL'),
         open: () => window.open(url),
         edit: beginEdit,

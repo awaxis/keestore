@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
 import { beginEdit, cancelEdit, commitDraft, copyValue, deleteVersion, restoreVersion, showToast, updateDraft, useStore, type Draft } from '../store'
+import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
 import { Glyph, ItemIcon } from './Icons'
+import { TotpEdit, TotpField } from './TotpFields'
 
 const api = window.keestore
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -111,6 +113,8 @@ function Header(props: {
   subtitle: string
   editing: boolean
   onIcon?: (n: number, customIcon: string | null) => void
+  /** Why the edit cannot be applied yet. */
+  blocked?: string
 }): ReactNode {
   const db = useStore((s) => s.db)
   const pickIcon = (): void => {
@@ -133,7 +137,7 @@ function Header(props: {
             <button className="button" onClick={cancelEdit}>
               Cancel
             </button>
-            <button className="button primary" onClick={() => void commitDraft()}>
+            <button className="button primary" disabled={!!props.blocked} title={props.blocked} onClick={() => void commitDraft()}>
               Done
             </button>
           </>
@@ -170,6 +174,11 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
   const d = draft ?? K.entryDraft(entry)
   const set = (p: Partial<K.EntryDraft>): void => updateDraft<K.EntryDraft>(p)
   const group = entry.parentGroup
+  const totp = readTotp(d.custom)
+  // The fields of a one-time password appear in General. One that cannot be read stays here as it is.
+  // While editing, a field typed in Custom stays there: only those General already handles are left out.
+  const handled = usedTotpFields(editing && d.totpText === undefined ? K.customFields(entry) : d.custom)
+  const shownHere = (f: K.CustomField): boolean => !handled.has(f.key)
 
   return (
     <>
@@ -180,6 +189,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
         subtitle={group?.name ?? ''}
         editing={editing}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
+        blocked={K.invalidTotp(d) ? 'The one-time password secret is not valid' : undefined}
       />
       <Tabs<EntryTab>
         value={tab}
@@ -187,7 +197,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
         tabs={[
           { id: 'general', label: 'General' },
           { id: 'files', label: 'Files', count: d.attachments.length },
-          { id: 'custom', label: 'Custom', count: d.custom.length },
+          { id: 'custom', label: 'Custom', count: d.custom.filter(shownHere).length },
           { id: 'history', label: 'History', count: entry.history.length }
         ]}
       />
@@ -198,6 +208,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               <EditField label="Title" value={d.title} onChange={(title) => set({ title })} autoFocus />
               <EditField label="Username" value={d.username} onChange={(username) => set({ username })} />
               <PasswordEdit value={d.password} onChange={(password) => set({ password })} />
+              <TotpEdit draft={d} />
               <EditField label="URL" value={d.url} onChange={(url) => set({ url })} placeholder="https://" />
               <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
               <EditField label="Tags" value={d.tags.join(', ')} onChange={(v) => set({ tags: v.split(',') })} placeholder="Comma separated" />
@@ -207,6 +218,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
             <>
               <ReadField label="Username" value={d.username} />
               <ReadField label="Password" value={d.password} secret />
+              {totp && <TotpField entry={entry} totp={totp} />}
               <ReadField label="URL" value={d.url} link />
               {d.expires && (
                 <div className="field">
@@ -271,9 +283,9 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
 
         {tab === 'custom' && (
           <div className="list">
-            {d.custom.length === 0 && !editing && <div className="empty-note">No custom fields</div>}
+            {!d.custom.some(shownHere) && !editing && <div className="empty-note">No custom fields</div>}
             {editing
-              ? d.custom.map((f, i) => (
+              ? d.custom.map((f, i) => shownHere(f) && (
                   <div key={i} className="custom-edit">
                     <input
                       type="text"
@@ -298,7 +310,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                     <IconButton glyph="minus" title="Remove field" onClick={() => set({ custom: d.custom.filter((_, j) => j !== i) })} />
                   </div>
                 ))
-              : d.custom.map((f) => <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected} />)}
+              : d.custom.filter(shownHere).map((f) => <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected} />)}
             {editing && (
               <button className="button add-row" onClick={() => set({ custom: [...d.custom, { key: '', value: '', protected: false }] })}>
                 <Glyph name="plus" size={12} /> Add Field
@@ -325,6 +337,8 @@ function changedFields(version: K.Entry, next: K.Entry): string {
     ['Notes', 'notes']
   ]
   const changed = labels.filter(([k]) => K.fieldText(version, k) !== K.fieldText(next, k)).map(([, label]) => label)
+  const totpOf = (e: K.Entry): string => JSON.stringify(K.customFields(e).filter((f) => isTotpField(f.key)))
+  if (totpOf(version) !== totpOf(next)) changed.push('one-time password')
   if (version.binaries.size !== next.binaries.size) changed.push('files')
   return changed.length ? `Changed: ${changed.join(', ')}` : 'Other changes'
 }
@@ -373,7 +387,7 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
       <ReadField label="URL" value={v.url} />
       <ReadField label="Notes" value={v.notes} multiline />
       {v.custom.map((f) => (
-        <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected} />
+        <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected || isTotpField(f.key)} />
       ))}
       {v.attachments.length > 0 && (
         <div className="field">

@@ -140,6 +140,7 @@ export type MenuCommand =
   | 'find'
   | 'copy-username'
   | 'copy-password'
+  | 'copy-totp'
   | 'copy-url'
   | 'toggle-inspector'
   | 'password-generator'

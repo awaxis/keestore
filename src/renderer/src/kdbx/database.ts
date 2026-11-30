@@ -3,6 +3,7 @@ import { argon2d, argon2id } from 'hash-wasm'
 import type { GeneratorPreset } from '../../../shared/api'
 import { collectAccess, combineAccess } from './browserAccess'
 import { customDataRead, customDataWriting, customDataWritten, mergeWithCustomData } from './customData'
+import { parseTotp, readTotp, type Totp } from './totp'
 
 export type Kdbx = kdbxweb.Kdbx
 export type Group = kdbxweb.KdbxGroup
@@ -330,7 +331,15 @@ export interface EntryDraft {
   expiryTime: Date | null
   custom: CustomField[]
   attachments: { name: string; data: ArrayBuffer }[]
+  /** The one-time password secret as typed. What can be read of it is already in `custom`. */
+  totpText?: string
 }
+
+/** Whether the one-time password secret being typed cannot be read. */
+export const invalidTotp = (d: EntryDraft): boolean => !!d.totpText?.trim() && !parseTotp(d.totpText)
+
+/** The one-time password set up in an entry. */
+export const entryTotp = (entry: Entry): Totp | null => readTotp(customFields(entry))
 
 export function entryDraft(entry: Entry): EntryDraft {
   return {
