@@ -6,6 +6,7 @@ import { collectAccess, combineAccess } from './browserAccess'
 import { customDataRead, customDataWriting, customDataWritten, mergeWithCustomData } from './customData'
 import { hasMoreThanDisk, keepDiskVersions } from './diskDiff'
 import { carryHistory, itemsBefore, pushHistory, settleItems } from './itemData'
+import { notesMonospace, setNotesMonospace } from './notes'
 import { parseTotp, readTotp, type Totp } from './totp'
 import { isUrlField, storedFields } from './urls'
 
@@ -270,6 +271,7 @@ export function restoreHistory(db: Kdbx, entry: Entry, index: number): void {
   entry.copyFrom(version)
   entry.uuid = uuid
   entry.customData = customData
+  setNotesMonospace(entry, notesMonospace(version))
   times.expires = version.times.expires
   times.expiryTime = version.times.expiryTime
   entry.times = times
@@ -342,6 +344,7 @@ export interface EntryDraft {
   password: string
   url: string
   notes: string
+  notesMonospace: boolean
   tags: string[]
   expires: boolean
   expiryTime: Date | null
@@ -366,6 +369,7 @@ export function entryDraft(entry: Entry): EntryDraft {
     password: fieldText(entry, StdField.Password),
     url: fieldText(entry, StdField.URL),
     notes: fieldText(entry, StdField.Notes),
+    notesMonospace: notesMonospace(entry),
     tags: [...entry.tags],
     expires: !!entry.times.expires,
     expiryTime: entry.times.expiryTime ?? null,
@@ -391,6 +395,7 @@ export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Pr
   entry.fields.set(StdField.Password, kdbxweb.ProtectedValue.fromString(d.password))
   entry.fields.set(StdField.URL, d.url)
   entry.fields.set(StdField.Notes, d.notes)
+  setNotesMonospace(entry, d.notesMonospace)
   for (const key of [...entry.fields.keys()]) if (!stdFieldNames.has(key)) entry.fields.delete(key)
   for (const f of storedFields(d.custom)) {
     const key = f.key.trim()
@@ -416,6 +421,7 @@ export interface GroupDraft {
   customIcon: string | null
   name: string
   notes: string
+  notesMonospace: boolean
   expires: boolean
   expiryTime: Date | null
   /** null = inherit from parent group */
@@ -430,6 +436,7 @@ export function groupDraft(group: Group): GroupDraft {
     customIcon: group.customIcon?.id ?? null,
     name: group.name ?? '',
     notes: group.notes ?? '',
+    notesMonospace: notesMonospace(group),
     expires: !!group.times.expires,
     expiryTime: group.times.expiryTime ?? null,
     enableAutoType: group.enableAutoType ?? null,
@@ -443,6 +450,7 @@ export function applyGroupDraft(group: Group, d: GroupDraft): void {
   group.customIcon = toUuid(d.customIcon)
   group.name = d.name
   group.notes = d.notes
+  setNotesMonospace(group, d.notesMonospace)
   group.times.expires = d.expires
   if (d.expires && d.expiryTime) group.times.expiryTime = d.expiryTime
   group.enableAutoType = d.enableAutoType

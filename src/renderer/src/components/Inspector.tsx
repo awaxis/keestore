@@ -5,6 +5,7 @@ import { beginEdit, cancelEdit, commitDraft, copyValue, deleteVersion, restoreVe
 import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon } from './Icons'
+import { NotesEdit, NotesText } from './Notes'
 import { TotpEdit, TotpField } from './TotpFields'
 import { UrlsEdit } from './UrlFields'
 
@@ -35,15 +36,15 @@ function IconButton(props: { glyph: Parameters<typeof Glyph>[0]['name']; title: 
 }
 
 /** A read-only value with an optional copy button. */
-function ReadField(props: { label: string; value: string; secret?: boolean; copy?: boolean; link?: boolean; multiline?: boolean; hideLabel?: boolean }): ReactNode {
+function ReadField(props: { label: string; value: string; secret?: boolean; copy?: boolean; link?: boolean; multiline?: boolean; monospace?: boolean; hideLabel?: boolean }): ReactNode {
   const [revealed, setRevealed] = useState(false)
   const { label, value, secret, copy = true, link, multiline } = props
   const shown = secret && !revealed ? (value ? '••••••••••••' : '') : value
   return (
     <div className={`field${props.hideLabel ? ' follows' : ''}`}>
       {!props.hideLabel && <div className="field-label">{label}</div>}
-      <div className={`field-value${multiline ? ' multiline' : ''}${secret && revealed ? ' monospace' : ''}`}>
-        <span className={`field-text${value ? '' : ' placeholder'}`}>{shown || t('none')}</span>
+      <div className={`field-value${multiline ? ' multiline' : ''}${props.monospace ? ' code' : ''}${secret && revealed ? ' monospace' : ''}`}>
+        <span className={`field-text${value ? '' : ' placeholder'}`}>{multiline && shown ? <NotesText text={shown} /> : shown || t('none')}</span>
         {value && (
           <span className="field-actions">
             {secret && <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)} />}
@@ -63,15 +64,11 @@ function ReadUrls({ fields, link }: { fields: K.CustomField[]; link?: boolean })
     .map((f, i) => <ReadField key={f.key} label={t('urls.label')} hideLabel={i > 0} value={f.value} link={link} />)
 }
 
-function EditField(props: { label: string; value: string; onChange: (v: string) => void; multiline?: boolean; autoFocus?: boolean; placeholder?: string }): ReactNode {
+function EditField(props: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; placeholder?: string }): ReactNode {
   return (
     <label className="field">
       <div className="field-label">{props.label}</div>
-      {props.multiline ? (
-        <textarea value={props.value} onChange={(e) => props.onChange(e.target.value)} rows={5} placeholder={props.placeholder} />
-      ) : (
-        <input type="text" value={props.value} onChange={(e) => props.onChange(e.target.value)} autoFocus={props.autoFocus} placeholder={props.placeholder} spellCheck={false} />
-      )}
+      <input type="text" value={props.value} onChange={(e) => props.onChange(e.target.value)} autoFocus={props.autoFocus} placeholder={props.placeholder} spellCheck={false} />
     </label>
   )
 }
@@ -222,7 +219,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               <UrlsEdit draft={d} />
               <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
               <EditField label={t('tags')} value={d.tags.join(', ')} onChange={(v) => set({ tags: v.split(',') })} placeholder={t('field.commaSeparated')} />
-              <EditField label={t('notes')} value={d.notes} onChange={(notes) => set({ notes })} multiline />
+              <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
             </>
           ) : (
             <>
@@ -249,7 +246,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                   </div>
                 </div>
               )}
-              <ReadField label={t('notes')} value={d.notes} multiline />
+              <ReadField label={t('notes')} value={d.notes} monospace={d.notesMonospace} multiline />
               <div className="meta-grid">
                 <span>{t('created')}</span>
                 <span>{fmt(entry.times.creationTime)}</span>
@@ -399,7 +396,7 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
       <ReadField label={t('password')} value={v.password} secret />
       <ReadField label={t('history.url')} value={v.url} />
       <ReadUrls fields={v.custom} />
-      <ReadField label={t('notes')} value={v.notes} multiline />
+      <ReadField label={t('notes')} value={v.notes} monospace={v.notesMonospace} multiline />
       {v.custom.filter((f) => !f.url).map((f) => (
         <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected || isTotpField(f.key)} />
       ))}
@@ -491,7 +488,7 @@ function GroupInspector({ db, group, draft }: { db: K.Kdbx; group: K.Group; draf
             <TriSelect label={t('group.autotype')} value={d.enableAutoType} onChange={(enableAutoType) => set({ enableAutoType })} />
             <EditField label={t('group.sequence')} value={d.defaultAutoTypeSeq} onChange={(defaultAutoTypeSeq) => set({ defaultAutoTypeSeq })} placeholder="{USERNAME}{TAB}{PASSWORD}{ENTER}" />
             <TriSelect label={t('group.search')} value={d.enableSearching} onChange={(enableSearching) => set({ enableSearching })} />
-            <EditField label={t('notes')} value={d.notes} onChange={(notes) => set({ notes })} multiline />
+            <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
           </>
         ) : (
           <>
@@ -524,7 +521,7 @@ function GroupInspector({ db, group, draft }: { db: K.Kdbx; group: K.Group; draf
               <div className="field-label">{t('group.search')}</div>
               <div className="field-value">{triLabel(d.enableSearching)}</div>
             </div>
-            <ReadField label={t('notes')} value={d.notes} multiline copy={false} />
+            <ReadField label={t('notes')} value={d.notes} monospace={d.notesMonospace} multiline copy={false} />
             <div className="meta-grid">
               <span>{t('created')}</span>
               <span>{fmt(group.times.creationTime)}</span>

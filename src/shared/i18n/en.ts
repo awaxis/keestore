@@ -253,6 +253,11 @@ export const en = {
   'group.subgroups': 'subgroups',
   'group.entriesTotal': 'entries in total',
 
+  // Notes
+  'notes.monospace': 'Monospace',
+  'notes.monospaceTip': 'Fixed-width font, without line wrapping',
+  'notes.kdbx4': 'Needs the KDBX 4 format. See Database Settings.',
+
   // Additional URLs
   'urls.label': 'Additional URLs',
   'urls.add': 'Add URL',

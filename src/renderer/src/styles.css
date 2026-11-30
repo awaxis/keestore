@@ -704,6 +704,21 @@ body.resizing * {
   max-height: 300px;
   overflow-y: auto;
 }
+.field-value.code .field-text {
+  font-family: var(--mono);
+  white-space: pre;
+  overflow-x: auto;
+}
+.note-link {
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
 .field-text.placeholder {
   color: var(--text-faint);
 }

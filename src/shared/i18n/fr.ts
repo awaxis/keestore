@@ -254,6 +254,11 @@ export const fr: Dictionary = {
   'group.subgroups': 'sous-groupes',
   'group.entriesTotal': 'entrées au total',
 
+  // Notes
+  'notes.monospace': 'Chasse fixe',
+  'notes.monospaceTip': 'Police à chasse fixe, sans retour à la ligne automatique',
+  'notes.kdbx4': 'Nécessite le format KDBX 4. Voir les réglages de la base.',
+
   // Additional URLs
   'urls.label': 'URL supplémentaires',
   'urls.add': 'Ajouter une URL',
