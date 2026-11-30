@@ -253,6 +253,23 @@ export const en = {
   'group.subgroups': 'subgroups',
   'group.entriesTotal': 'entries in total',
 
+  // Several items selected
+  'many.entries': { one: '{n} entry selected', other: '{n} entries selected' },
+  'many.groups': { one: '{n} group selected', other: '{n} groups selected' },
+  'many.copy': 'Copy Entries',
+  'menu.copyItems': 'Copy {items}',
+  'toast.itemsCopied': '{items} copied',
+  'toast.itemsPasted': '{items} pasted',
+  'toast.singleEntry': 'Select a single entry',
+  'toast.singleGroup': 'Select a single group',
+  'list.manyGroups': 'Several groups are selected',
+  'ask.moveMany': 'Move {items} to the Recycle Bin?',
+  'ask.deleteMany': 'Delete {items} permanently?',
+  'ask.deleteMixed': 'Delete {items}?',
+  'ask.mixed': '{moved} will move to the Recycle Bin, and {deleted} already in it will be deleted permanently.',
+  'ask.restorableMany': 'You can restore them from the Recycle Bin later.',
+  'ask.groupsContents': 'All entries and subgroups inside them are included.',
+
   // Notes
   'notes.monospace': 'Monospace',
   'notes.monospaceTip': 'Fixed-width font, without line wrapping',

@@ -661,6 +661,28 @@ body.resizing * {
   color: var(--text-faint);
 }
 
+.inspector-many {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+  text-align: center;
+}
+.inspector-many strong {
+  margin-bottom: 6px;
+}
+/* The label dragged with several items. It must be drawn, so it can't be hidden. */
+.drag-count {
+  position: fixed;
+  top: -100px;
+  left: 0;
+  padding: 3px 9px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
 .field {
   display: flex;
   flex-direction: column;

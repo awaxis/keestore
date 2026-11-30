@@ -1,9 +1,10 @@
 import { formatDate, t } from '@shared/i18n'
-import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
-import { copyField, entryContextMenu, selectEntry, setFocus, showInGroup, useStore } from '../store'
+import { copyField, entryContextMenu, pruneSelection, select, selectEntry, selectionOf, setFocus, showInGroup, useStore } from '../store'
 import type { ContextMenuItem } from '@shared/api'
-import { DRAG_TYPE } from './GroupTree'
+import { extendBy, extendTo, selectAll, toggle, type Rows } from '../selection'
+import { modKey, startDrag } from './GroupTree'
 import { ItemIcon } from './Icons'
 import { SearchBox } from './SearchBox'
 import * as Q from '../kdbx/search'
@@ -72,7 +73,8 @@ function sortValue(e: K.Entry, col: ColumnId): string | number {
 
 export function EntryTable(): ReactNode {
   const toolbarHidden = useStore((s) => s.settings.toolbarStyle === 'hidden')
-  const { db, rev, selectedGroupId, selectedEntryId, search, searchOptions, focus } = useStore()
+  const { db, rev, selectedGroupId, selectedEntryId, multi, search, searchOptions, focus } = useStore()
+  const manyGroups = multi?.kind === 'group'
   const searching = !!search.trim()
   const [sort, setSort] = useState<{ col: ColumnId; asc: boolean }>({ col: 'title', asc: true })
   const [layout, setLayoutState] = useState(loadLayout)
@@ -84,7 +86,7 @@ export function EntryTable(): ReactNode {
   const bodyRef = useRef<HTMLDivElement>(null)
 
   const entries = useMemo(() => {
-    if (!db) return []
+    if (!db || manyGroups) return []
     const list = searching ? Q.searchEntries(db, search, searchOptions, K.findGroup(db, selectedGroupId)) : (K.findGroup(db, selectedGroupId)?.entries ?? [])
     const dir = sort.asc ? 1 : -1
     return [...list].sort((a, b) => {
@@ -93,7 +95,11 @@ export function EntryTable(): ReactNode {
       return x < y ? -dir : x > y ? dir : 0
     })
     // `rev` changes whenever the database is mutated in place.
-  }, [db, rev, selectedGroupId, search, searchOptions, sort])
+  }, [db, rev, selectedGroupId, manyGroups, search, searchOptions, sort])
+
+  const shown = useMemo<Rows>(() => ({ all: entries.map((e) => e.uuid.id), allowed: () => true }), [entries])
+  useEffect(() => pruneSelection('entry', shown), [shown, multi])
+  const selectedIds = multi?.kind === 'entry' ? new Set(multi.ids) : new Set([selectedEntryId])
 
   // The Group column only makes sense in search results, which span several groups.
   const visible = columns.filter((c) => !hidden.includes(c.id) && (c.id !== 'group' || searching))
@@ -163,8 +169,18 @@ export function EntryTable(): ReactNode {
   }
 
   const onKeyDown = (e: KeyboardEvent): void => {
+    if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
+      e.preventDefault()
+      return select('entry', selectAll(shown))
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
+    if (e.shiftKey) {
+      const s = extendBy(selectionOf('entry'), e.key === 'ArrowDown' ? 1 : -1, shown)
+      select('entry', s)
+      bodyRef.current?.querySelector(`[data-id="${s.lead}"]`)?.scrollIntoView({ block: 'nearest' })
+      return
+    }
     const next = entries[Math.max(0, Math.min(entries.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1)))]
     if (next) {
       selectEntry(next.uuid.id)
@@ -214,12 +230,14 @@ export function EntryTable(): ReactNode {
             <div
               key={id}
               data-id={id}
-              className={`tr${id === selectedEntryId && focus === 'entry' ? ' selected' : id === selectedEntryId ? ' selected-inactive' : ''}${K.isExpired(e) ? ' expired' : ''}`}
+              className={`tr${selectedIds.has(id) ? (focus === 'entry' ? ' selected' : ' selected-inactive') : ''}${K.isExpired(e) ? ' expired' : ''}`}
               style={{ gridTemplateColumns: template, width: rowWidth }}
               draggable
-              onDragStart={(ev) => ev.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: 'entry', id }))}
-              onClick={() => {
-                selectEntry(id)
+              onDragStart={(ev) => startDrag(ev, 'entry', id)}
+              onClick={(ev) => {
+                if (ev.shiftKey) select('entry', extendTo(selectionOf('entry'), id, shown))
+                else if (modKey(ev)) select('entry', toggle(selectionOf('entry'), id, shown))
+                else selectEntry(id)
                 bodyRef.current?.focus()
               }}
             >
@@ -240,10 +258,11 @@ export function EntryTable(): ReactNode {
             </div>
           )
         })}
-        {entries.length === 0 && <div className="table-empty">{searching ? t('list.noMatch') : t('list.empty')}</div>}
+        {entries.length === 0 && <div className="table-empty">{manyGroups ? t('list.manyGroups') : searching ? t('list.noMatch') : t('list.empty')}</div>}
       </div>
       <div className="table-footer">
-        {searching ? t('list.matching', { n: entries.length, query: search }) : t('count.entries', { n: entries.length })}
+        {searching ? t('list.matching', { n: entries.length, query: search }) : manyGroups ? '' : t('count.entries', { n: entries.length })}
+        {multi?.kind === 'entry' && ` · ${t('many.entries', { n: multi.ids.length })}`}
       </div>
     </div>
   )

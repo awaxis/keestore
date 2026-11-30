@@ -25,11 +25,11 @@ function ToolButton(props: { icon: GlyphName; label: string; title: string; onCl
 const mod = window.keestore.platform === 'darwin' ? '⌘' : 'Ctrl+'
 
 export function Toolbar(): ReactNode {
-  const { focus, selectedEntryId, selectedGroupId, db, dirty, settings, draft } = useStore()
+  const { focus, multi, selectedEntryId, selectedGroupId, db, dirty, settings, draft } = useStore()
   if (settings.toolbarStyle === 'hidden') return null
 
   const isRoot = db && selectedGroupId === db.getDefaultGroup().uuid.id
-  const canDelete = focus === 'entry' ? !!selectedEntryId : !!selectedGroupId && !isRoot
+  const canDelete = multi?.kind === focus || (focus === 'entry' ? !!selectedEntryId : !!selectedGroupId && !isRoot)
 
   return (
     <div

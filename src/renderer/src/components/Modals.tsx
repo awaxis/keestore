@@ -106,28 +106,46 @@ function UnsavedDatabase(): ReactNode {
   )
 }
 
-function ConfirmDelete({ kind, id }: { kind: 'entry' | 'group'; id: string }): ReactNode {
+function ConfirmDelete({ kind, ids }: { kind: 'entry' | 'group'; ids: string[] }): ReactNode {
   const db = useStore((s) => s.db)
   if (!db) return null
-  const item = kind === 'entry' ? K.findEntry(db, id) : K.findGroup(db, id)
-  if (!item) return null
+  const items = K.itemsOf(db, kind, ids)
+  if (!items.length) return null
+  const permanent = items.filter((item) => K.deletesPermanently(db, item)).length
+  const count = (n: number): string => t(kind === 'entry' ? 'count.entries' : 'count.groups', { n })
+  const buttons = (
+    <div className="modal-buttons">
+      <span className="spacer" />
+      <button className="button" onClick={close} autoFocus>
+        {t('cancel')}
+      </button>
+      <button className="button danger" onClick={() => confirmDelete(kind, ids)}>
+        {permanent ? t('delete') : t('ask.moveButton')}
+      </button>
+    </div>
+  )
+  if (items.length > 1) {
+    const some = permanent > 0 && permanent < items.length
+    return (
+      <Dialog title={t(some ? 'ask.deleteMixed' : permanent ? 'ask.deleteMany' : 'ask.moveMany', { items: count(items.length) })}>
+        <p>
+          {some && `${t('ask.mixed', { moved: count(items.length - permanent), deleted: count(permanent) })} `}
+          {permanent ? t('ask.noUndo') : t('ask.restorableMany')}
+          {kind === 'group' && ` ${t('ask.groupsContents')}`}
+        </p>
+        {buttons}
+      </Dialog>
+    )
+  }
+  const [item] = items
   const name = kind === 'entry' ? K.fieldText(item as K.Entry, 'Title') : (item as K.Group).name
-  const permanent = K.deletesPermanently(db, item)
   return (
     <Dialog title={t(permanent ? 'ask.delete' : 'ask.move', { name: name || t('untitled') })}>
       <p>
         {permanent ? t('ask.noUndo') : t('ask.restorable')}
         {kind === 'group' && ` ${t('ask.groupContents')}`}
       </p>
-      <div className="modal-buttons">
-        <span className="spacer" />
-        <button className="button" onClick={close} autoFocus>
-          {t('cancel')}
-        </button>
-        <button className="button danger" onClick={() => confirmDelete(kind, id)}>
-          {permanent ? t('delete') : t('ask.moveButton')}
-        </button>
-      </div>
+      {buttons}
     </Dialog>
   )
 }

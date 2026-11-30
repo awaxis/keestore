@@ -254,6 +254,23 @@ export const fr: Dictionary = {
   'group.subgroups': 'sous-groupes',
   'group.entriesTotal': 'entrées au total',
 
+  // Several items selected
+  'many.entries': { one: '{n} entrée sélectionnée', other: '{n} entrées sélectionnées' },
+  'many.groups': { one: '{n} groupe sélectionné', other: '{n} groupes sélectionnés' },
+  'many.copy': 'Copier les entrées',
+  'menu.copyItems': 'Copier {items}',
+  'toast.itemsCopied': 'Copie\u00a0: {items}',
+  'toast.itemsPasted': 'Collage\u00a0: {items}',
+  'toast.singleEntry': 'Sélectionnez une seule entrée',
+  'toast.singleGroup': 'Sélectionnez un seul groupe',
+  'list.manyGroups': 'Plusieurs groupes sont sélectionnés',
+  'ask.moveMany': 'Mettre {items} à la corbeille\u00a0?',
+  'ask.deleteMany': 'Supprimer {items} définitivement\u00a0?',
+  'ask.deleteMixed': 'Supprimer {items}\u00a0?',
+  'ask.mixed': 'Mise à la corbeille\u00a0: {moved}. Suppression définitive, car déjà dans la corbeille\u00a0: {deleted}.',
+  'ask.restorableMany': 'Vous pourrez restaurer ces éléments depuis la corbeille.',
+  'ask.groupsContents': 'Toutes les entrées et tous les sous-groupes qu’ils contiennent sont inclus.',
+
   // Notes
   'notes.monospace': 'Chasse fixe',
   'notes.monospaceTip': 'Police à chasse fixe, sans retour à la ligne automatique',

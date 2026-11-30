@@ -4,12 +4,13 @@ import { defaultSettings, type ContextMenuItem, type Settings } from '@shared/ap
 import * as K from './kdbx/database'
 import * as Q from './kdbx/search'
 import { totpCode } from './kdbx/totp'
+import { prune, type Rows, type Selection } from './selection'
 
 export type Focus = 'group' | 'entry'
 
 export type Modal =
   | { type: 'unsaved'; then: () => void }
-  | { type: 'confirm-delete'; ids: { kind: 'entry' | 'group'; id: string } }
+  | { type: 'confirm-delete'; ids: { kind: 'entry' | 'group'; ids: string[] } }
   | { type: 'unsaved-database'; then: () => void }
   | { type: 'new-database' }
   | { type: 'generator'; onUse?: (pw: string) => void }
@@ -42,6 +43,13 @@ export interface Tab {
   locked: boolean
 }
 
+/** The items of a multiple selection, in the order shown. */
+export interface Multi {
+  kind: Focus
+  ids: string[]
+  anchor: string | null
+}
+
 interface State {
   settings: Settings
   /** Open databases, in tab order. The active one's state is the fields below. */
@@ -55,6 +63,8 @@ interface State {
   dirty: boolean
   selectedGroupId: string | null
   selectedEntryId: string | null
+  /** Several items selected: at least two. The selected entry or group above is one of them. */
+  multi: Multi | null
   focus: Focus
   expanded: Set<string>
   search: string
@@ -82,6 +92,7 @@ export const useStore = create<State>(() => ({
   dirty: false,
   selectedGroupId: null,
   selectedEntryId: null,
+  multi: null,
   focus: 'group',
   expanded: new Set(),
   search: '',
@@ -119,7 +130,7 @@ function errorMessage(err: unknown): string {
 /** The per-database part of the state. The active tab's lives in the store; the others are parked here. */
 type DocFields = Pick<
   State,
-  'view' | 'filePath' | 'db' | 'dirty' | 'selectedGroupId' | 'selectedEntryId' | 'focus' | 'expanded' | 'search' | 'draft' | 'draftChanged'
+  'view' | 'filePath' | 'db' | 'dirty' | 'selectedGroupId' | 'selectedEntryId' | 'multi' | 'focus' | 'expanded' | 'search' | 'draft' | 'draftChanged'
 >
 
 /** Bookkeeping that never needs a re-render. */
@@ -146,6 +157,7 @@ function snapshot(): DocFields {
     dirty: s.dirty,
     selectedGroupId: s.selectedGroupId,
     selectedEntryId: s.selectedEntryId,
+    multi: s.multi,
     focus: s.focus,
     expanded: s.expanded,
     search: s.search,
@@ -162,6 +174,7 @@ function blankDoc(filePath: string | null, view: DocFields['view'] = 'unlock'): 
     dirty: false,
     selectedGroupId: null,
     selectedEntryId: null,
+    multi: null,
     focus: 'group',
     expanded: new Set(),
     search: '',
@@ -477,6 +490,7 @@ function loadIntoView(db: K.Kdbx, filePath: string | null, dirty = false): void 
     rev: get().rev + 1,
     selectedGroupId: root.uuid.id,
     selectedEntryId: null,
+    multi: null,
     focus: 'group',
     expanded,
     search: '',
@@ -665,7 +679,7 @@ function lockDoc(id: string): void {
   const d = docOf(id)
   if (!d) return
   if (itemClipboard && itemClipboard.source === d.db) itemClipboard = null
-  patchDoc(id, { db: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, search: '' })
+  patchDoc(id, { db: null, multi: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, search: '' })
   if (id === get().docId) set({ modal: null, rev: get().rev + 1 })
   if (!openDocs().length) cancelBrowserPrompts()
   syncDocumentState()
@@ -708,17 +722,67 @@ export function selectGroup(id: string): void {
   const { search, searchOptions } = get()
   // "Selected group only": picking another group searches that group instead.
   const keepSearch = !!search && searchOptions.groupOnly
-  if (get().selectedGroupId === id && get().focus === 'group' && (!search || keepSearch)) return
-  guard(() => set({ selectedGroupId: id, selectedEntryId: null, focus: keepSearch ? 'entry' : 'group', search: keepSearch ? search : '' }))
+  if (get().selectedGroupId === id && get().focus === 'group' && !get().multi && (!search || keepSearch)) return
+  guard(() => set({ selectedGroupId: id, selectedEntryId: null, multi: null, focus: keepSearch ? 'entry' : 'group', search: keepSearch ? search : '' }))
 }
 
 export function selectEntry(id: string): void {
-  if (get().selectedEntryId === id && get().focus === 'entry') return
+  if (get().selectedEntryId === id && get().focus === 'entry' && !get().multi) return
   guard(() => {
-    set({ selectedEntryId: id, focus: 'entry' })
+    set({ selectedEntryId: id, multi: null, focus: 'entry' })
     // Opening a result makes the search a recent one.
     recordSearch()
   })
+}
+
+// Selecting another item or group, or searching, happens in many places: each ends a multiple selection.
+useStore.subscribe((s, prev) => {
+  if (!s.multi || s.multi !== prev.multi) return
+  if ((['db', 'selectedGroupId', 'selectedEntryId', 'search'] as const).some((k) => s[k] !== prev[k])) set({ multi: null })
+})
+
+/** The items actions apply to when several are selected in the pane that has the focus. */
+const activeMulti = (): Multi | null => {
+  const { multi, focus } = get()
+  return multi?.kind === focus ? multi : null
+}
+
+/** Tells that a command needs one item, when several are selected. */
+function needsSingle(kind: Focus): boolean {
+  if (get().multi?.kind !== kind) return false
+  showToast(t(kind === 'entry' ? 'toast.singleEntry' : 'toast.singleGroup'))
+  return true
+}
+
+/** The selection of the list or the tree, also when it is a single item. */
+export function selectionOf(kind: Focus): Selection {
+  const { multi, selectedEntryId, selectedGroupId } = get()
+  const lead = kind === 'entry' ? selectedEntryId : selectedGroupId
+  return multi?.kind === kind ? { ids: multi.ids, lead, anchor: multi.anchor } : { ids: lead ? [lead] : [], lead, anchor: lead }
+}
+
+function setSelection(kind: Focus, { ids, lead, anchor }: Selection): void {
+  const multi = ids.length > 1 ? { kind, ids, anchor } : null
+  if (kind === 'entry') set({ selectedEntryId: lead, multi, focus: 'entry' })
+  else set({ selectedGroupId: lead, selectedEntryId: null, multi, focus: 'group', search: '' })
+}
+
+/** Changes the selection of the list or the tree. In the tree, at least one group stays selected. */
+export function select(kind: Focus, selection: Selection): void {
+  if (kind === 'group' && !selection.ids.length) return
+  guard(() => setSelection(kind, selection))
+}
+
+/** Items that are no longer shown leave a multiple selection: an action never applies to them. */
+export function pruneSelection(kind: Focus, rows: Rows): void {
+  const { multi } = get()
+  if (multi?.kind !== kind) return
+  const before = selectionOf(kind)
+  const after = prune(before, rows)
+  if (after === before) return
+  const next = after.ids.length > 1 ? { kind, ids: after.ids, anchor: after.anchor } : null
+  if (kind === 'entry') set({ selectedEntryId: after.lead, multi: next })
+  else set({ selectedGroupId: after.lead ?? before.lead, multi: next })
 }
 
 /** Leaves the search and shows an entry in its group, opening the group in the tree. The entry stays selected. */
@@ -833,7 +897,7 @@ export function togglePinnedSearch(query: string, options = get().searchOptions)
 
 export function beginEdit(): void {
   const { db, focus, selectedEntryId, selectedGroupId, draft } = get()
-  if (!db || draft) return
+  if (!db || draft || needsSingle(focus)) return
   if (focus === 'entry') {
     const e = K.findEntry(db, selectedEntryId)
     if (e) set({ draft: { kind: 'entry', id: e.uuid.id, data: K.entryDraft(e) }, draftChanged: false })
@@ -877,6 +941,7 @@ export async function commitDraft(): Promise<void> {
 // ---------------------------------------------------------------- mutations
 
 export function addEntry(): void {
+  if (needsSingle('group')) return
   guard(() => {
     const { db, selectedGroupId } = get()
     if (!db) return
@@ -892,6 +957,7 @@ export function addEntry(): void {
 }
 
 export function addGroup(): void {
+  if (needsSingle('group')) return
   guard(() => {
     const { db, selectedGroupId } = get()
     if (!db) return
@@ -910,27 +976,30 @@ export function requestDelete(): void {
   guard(() => {
     const { db, focus, selectedEntryId, selectedGroupId } = get()
     if (!db) return
-    if (focus === 'entry' && selectedEntryId) {
-      set({ modal: { type: 'confirm-delete', ids: { kind: 'entry', id: selectedEntryId } } })
+    const multi = activeMulti()
+    if (multi) {
+      set({ modal: { type: 'confirm-delete', ids: { kind: multi.kind, ids: multi.ids } } })
+    } else if (focus === 'entry' && selectedEntryId) {
+      set({ modal: { type: 'confirm-delete', ids: { kind: 'entry', ids: [selectedEntryId] } } })
     } else if (focus === 'group' && selectedGroupId && selectedGroupId === K.recycleBin(db)?.uuid.id) {
       // Deleting the recycle bin itself means emptying it.
       requestEmptyBin()
     } else if (focus === 'group' && selectedGroupId && selectedGroupId !== db.getDefaultGroup().uuid.id) {
-      set({ modal: { type: 'confirm-delete', ids: { kind: 'group', id: selectedGroupId } } })
+      set({ modal: { type: 'confirm-delete', ids: { kind: 'group', ids: [selectedGroupId] } } })
     }
   })
 }
 
-export function confirmDelete(kind: 'entry' | 'group', id: string): void {
+export function confirmDelete(kind: 'entry' | 'group', ids: string[]): void {
   const { db } = get()
   set({ modal: null })
   if (!db) return
-  const item = kind === 'entry' ? K.findEntry(db, id) : K.findGroup(db, id)
-  if (!item) return
-  const parent = item.parentGroup
-  K.removeItem(db, item)
-  if (kind === 'entry') set({ selectedEntryId: null, focus: 'entry' })
-  else set({ selectedGroupId: parent?.uuid.id ?? db.getDefaultGroup().uuid.id, focus: 'group' })
+  const items = K.itemsOf(db, kind, ids)
+  if (!items.length) return
+  const parent = items[0].parentGroup
+  for (const item of items) K.removeItem(db, item)
+  if (kind === 'entry') set({ selectedEntryId: null, multi: null, focus: 'entry' })
+  else set({ selectedGroupId: parent?.uuid.id ?? db.getDefaultGroup().uuid.id, multi: null, focus: 'group' })
   touch()
 }
 
@@ -952,15 +1021,17 @@ export function confirmEmptyBin(): void {
   showToast(t('toast.deleted', { n }))
 }
 
-export function moveItem(kind: 'entry' | 'group', id: string, targetGroupId: string): void {
+export function moveItems(kind: 'entry' | 'group', ids: string[], targetGroupId: string): void {
   const { db } = get()
-  if (!db) return
-  const target = K.findGroup(db, targetGroupId)
-  const item = kind === 'entry' ? K.findEntry(db, id) : K.findGroup(db, id)
-  if (!target || !item || item.parentGroup === target) return
-  if (kind === 'group' && K.isInside(target, item as K.Group)) return // can't move into itself
+  const target = db && K.findGroup(db, targetGroupId)
+  if (!db || !target) return
+  const all = K.itemsOf(db, kind, ids)
+  // A group can't move into itself: then nothing moves.
+  if (kind === 'group' && all.some((g) => target === g || K.isInside(target, g as K.Group))) return
+  const items = all.filter((item) => item.parentGroup !== target)
+  if (!items.length) return
   guard(() => {
-    db.move(item, target)
+    for (const item of items) db.move(item, target)
     touch()
   })
 }
@@ -968,6 +1039,7 @@ export function moveItem(kind: 'entry' | 'group', id: string, targetGroupId: str
 // ---------------------------------------------------------------- clipboard
 
 export async function copyField(field: 'UserName' | 'Password' | 'URL', entryId?: string): Promise<void> {
+  if (!entryId && needsSingle('entry')) return
   const { db, selectedEntryId } = get()
   const e = db && K.findEntry(db, entryId ?? selectedEntryId)
   if (!e) return
@@ -984,6 +1056,7 @@ export async function copyField(field: 'UserName' | 'Password' | 'URL', entryId?
 }
 
 export async function copyTotp(entryId?: string): Promise<void> {
+  if (!entryId && needsSingle('entry')) return
   const { db, selectedEntryId } = get()
   const e = db && K.findEntry(db, entryId ?? selectedEntryId)
   if (!e) return
@@ -1009,7 +1082,7 @@ export { errorMessage }
  * Entries and groups copied inside KeeStore. It holds a detached snapshot taken at copy
  * time, never touches the system clipboard, and is cleared when the database locks or closes.
  */
-let itemClipboard: ({ kind: 'entry'; item: K.Entry } | { kind: 'group'; item: K.Group }) & { source: K.Kdbx } | null = null
+let itemClipboard: ({ kind: 'entry'; items: K.Entry[] } | { kind: 'group'; items: K.Group[] }) & { source: K.Kdbx } | null = null
 
 export const hasCopiedItem = (): boolean => itemClipboard !== null
 
@@ -1034,47 +1107,53 @@ function isSpecialGroup(db: K.Kdbx, g: K.Group): boolean {
 export function copyItem(): void {
   guard(() => {
     const { db } = get()
+    const multi = activeMulti()
+    if (db && multi?.kind === 'entry') {
+      const items = K.itemsOf(db, 'entry', multi.ids).map((e) => K.cloneEntry(e as K.Entry))
+      itemClipboard = { kind: 'entry', items, source: db }
+      return showToast(t('toast.itemsCopied', { items: t('count.entries', { n: items.length }) }))
+    }
+    if (needsSingle('group')) return
     const cur = currentItem()
     if (!db || !cur) return
     if (cur.kind === 'group' && isSpecialGroup(db, cur.item)) return showToast(t('toast.noCopyGroup'))
     itemClipboard =
-      cur.kind === 'entry' ? { kind: 'entry', item: K.cloneEntry(cur.item), source: db } : { kind: 'group', item: K.cloneGroup(cur.item), source: db }
+      cur.kind === 'entry' ? { kind: 'entry', items: [K.cloneEntry(cur.item)], source: db } : { kind: 'group', items: [K.cloneGroup(cur.item)], source: db }
     showToast(cur.kind === 'entry' ? t('toast.entryCopied') : t('toast.groupCopied'))
   })
 }
 
 /** Pastes into the selected group (or the root group, when the selection is in the recycle bin). */
 export function pasteItem(): void {
+  if (needsSingle('group')) return
   guard(() => {
     const { db, selectedGroupId } = get()
     const clip = itemClipboard
     if (!db || !clip) return
     const selected = K.findGroup(db, selectedGroupId) ?? db.getDefaultGroup()
     const target = K.isInside(selected, K.recycleBin(db)) ? db.getDefaultGroup() : selected
-    // Between databases, attachments and custom icons have to come along.
-    if (clip.source !== db) {
-      const copy = K.importItem(db, clip.source, clip.item, target)
-      if (clip.kind === 'entry') set({ selectedGroupId: target.uuid.id, selectedEntryId: copy.uuid.id, focus: 'entry', search: '' })
-      else {
-        toggleExpanded(target.uuid.id, true)
-        set({ selectedGroupId: copy.uuid.id, selectedEntryId: null, focus: 'group', search: '' })
-      }
-    } else if (clip.kind === 'entry') {
-      const e = K.cloneEntry(clip.item, target)
-      set({ selectedGroupId: target.uuid.id, selectedEntryId: e.uuid.id, focus: 'entry', search: '' })
+    if (clip.kind === 'entry') {
+      // Between databases, attachments and custom icons have to come along.
+      const copies = clip.items.map((e) => (clip.source !== db ? K.importItem(db, clip.source, e, target) : K.cloneEntry(e, target)))
+      const ids = copies.map((e) => e.uuid.id)
+      const lead = ids[ids.length - 1]
+      set({ selectedGroupId: target.uuid.id, selectedEntryId: lead, multi: ids.length > 1 ? { kind: 'entry', ids, anchor: lead } : null, focus: 'entry', search: '' })
     } else {
-      const g = K.cloneGroup(clip.item, target)
+      const [group] = clip.items
+      const g = clip.source !== db ? K.importItem(db, clip.source, group, target) : K.cloneGroup(group, target)
       toggleExpanded(target.uuid.id, true)
       set({ selectedGroupId: g.uuid.id, selectedEntryId: null, focus: 'group', search: '' })
     }
     touch()
-    showToast(clip.kind === 'entry' ? t('toast.entryPasted') : t('toast.groupPasted'))
+    const n = clip.items.length
+    showToast(n > 1 ? t('toast.itemsPasted', { items: t('count.entries', { n }) }) : clip.kind === 'entry' ? t('toast.entryPasted') : t('toast.groupPasted'))
   })
 }
 
 export function duplicateItem(): void {
   guard(() => {
-    const { db } = get()
+    const { db, focus } = get()
+    if (needsSingle(focus)) return
     const cur = currentItem()
     if (!db || !cur) return
     if (cur.kind === 'group' && isSpecialGroup(db, cur.item)) return showToast(t('toast.noDuplicateGroup'))
@@ -1138,7 +1217,22 @@ export function entryContextMenu(id: string | null): void {
       void popup([{ id: 'add', label: t('menu.addEntry'), accelerator: accel.addEntry }, pasteMenuItem()], { add: addEntry, paste: pasteItem })
       return
     }
-    set({ selectedEntryId: entry.uuid.id, focus: 'entry' })
+    const multi = get().multi
+    if (multi?.kind === 'entry' && multi.ids.includes(entry.uuid.id)) {
+      set({ focus: 'entry' })
+      const permanent = K.itemsOf(db, 'entry', multi.ids).every((e) => K.deletesPermanently(db, e))
+      void popup(
+        [
+          { id: 'copy', label: t('menu.copyItems', { items: t('count.entries', { n: multi.ids.length }) }), accelerator: accel.copyItem },
+          pasteMenuItem(),
+          sep,
+          { id: 'delete', label: permanent ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete }
+        ],
+        { copy: copyItem, paste: pasteItem, delete: requestDelete }
+      )
+      return
+    }
+    set({ selectedEntryId: entry.uuid.id, multi: null, focus: 'entry' })
     const url = K.fieldText(entry, 'URL')
     void popup(
       [
@@ -1177,7 +1271,14 @@ export function groupContextMenu(id: string): void {
     const { db, expanded } = get()
     const group = db && K.findGroup(db, id)
     if (!db || !group) return
-    set({ selectedGroupId: id, selectedEntryId: null, focus: 'group', search: '' })
+    const multi = get().multi
+    if (multi?.kind === 'group' && multi.ids.includes(id)) {
+      set({ focus: 'group' })
+      const permanent = K.itemsOf(db, 'group', multi.ids).every((g) => K.deletesPermanently(db, g))
+      void popup([{ id: 'delete', label: permanent ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete }], { delete: requestDelete })
+      return
+    }
+    set({ selectedGroupId: id, selectedEntryId: null, multi: null, focus: 'group', search: '' })
     const special = isSpecialGroup(db, group)
     const isRoot = group === db.getDefaultGroup()
     const inBin = K.isInside(group, K.recycleBin(db))

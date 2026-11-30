@@ -583,6 +583,16 @@ export function addGroup(db: Kdbx, parent: Group): Group {
   return group
 }
 
+/**
+ * The entries or groups an action on several applies to: those that still exist, without the
+ * root, the bin and the groups inside another one of them.
+ */
+export function itemsOf(db: Kdbx, kind: 'entry' | 'group', ids: string[]): (Entry | Group)[] {
+  if (kind === 'entry') return ids.flatMap((id) => findEntry(db, id) ?? [])
+  const groups = ids.flatMap((id) => findGroup(db, id) ?? []).filter((g) => g !== db.getDefaultGroup() && g !== recycleBin(db))
+  return groups.filter((g) => !groups.some((other) => other !== g && isInside(g, other)))
+}
+
 /** Moves to the recycle bin, or deletes permanently when already inside it. */
 export function removeItem(db: Kdbx, item: Entry | Group): void {
   if (!deletesPermanently(db, item)) {

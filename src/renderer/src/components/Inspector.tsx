@@ -1,7 +1,7 @@
 import { formatDate, formatDecimal, t } from '@shared/i18n'
 import { useState, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
-import { beginEdit, cancelEdit, commitDraft, copyValue, deleteVersion, restoreVersion, showToast, updateDraft, useStore, type Draft } from '../store'
+import { beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, setFocus, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon } from './Icons'
@@ -537,12 +537,38 @@ function GroupInspector({ db, group, draft }: { db: K.Kdbx; group: K.Group; draf
   )
 }
 
+// ---------------------------------------------------------------- several items
+
+function MultiInspector({ db, multi }: { db: K.Kdbx; multi: Multi }): ReactNode {
+  const permanent = K.itemsOf(db, multi.kind, multi.ids).every((item) => K.deletesPermanently(db, item))
+  const run = (action: () => void) => () => {
+    setFocus(multi.kind)
+    action()
+  }
+  return (
+    <aside className="inspector">
+      <div className="inspector-many">
+        <strong>{t(multi.kind === 'entry' ? 'many.entries' : 'many.groups', { n: multi.ids.length })}</strong>
+        {multi.kind === 'entry' && (
+          <button className="button" onClick={run(copyItem)}>
+            {t('many.copy')}
+          </button>
+        )}
+        <button className="button" onClick={run(requestDelete)}>
+          {permanent ? t('deleteMore') : t('menu.moveToBin')}
+        </button>
+      </div>
+    </aside>
+  )
+}
+
 // ---------------------------------------------------------------- container
 
 export function Inspector(): ReactNode {
-  const { db, rev, focus, selectedEntryId, selectedGroupId, draft, search } = useStore()
+  const { db, rev, focus, multi, selectedEntryId, selectedGroupId, draft, search } = useStore()
   void rev
   if (!db) return null
+  if (multi && (multi.kind === focus || multi.kind === 'group')) return <MultiInspector db={db} multi={multi} />
   const entry = focus === 'entry' ? K.findEntry(db, selectedEntryId) : undefined
   const group = !entry && !search ? K.findGroup(db, selectedGroupId) : undefined
   const entryDraft = (draft?.kind === 'entry' && entry && draft.id === entry.uuid.id ? draft.data : null) as K.EntryDraft | null
