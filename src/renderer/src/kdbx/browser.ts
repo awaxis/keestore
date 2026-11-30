@@ -9,6 +9,7 @@
 import * as kdbxweb from 'kdbxweb'
 import { addEntry, entryTotp, fieldText, findEntry, isExpired, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
 import { decisionFor, type Decisions } from './browserAccess'
+import { pushHistory } from './itemData'
 import { totpCode } from './totp'
 import { isUrlField, parseUrl } from './urls'
 
@@ -242,7 +243,7 @@ export function addLogin(db: Kdbx, p: { url: string; login: string; password: st
 /** Updates username and password, keeping the old version in the history. Returns false when nothing changed. */
 export function updateLogin(e: Entry, login: string, password: string): boolean {
   if (fieldText(e, StdField.UserName) === login && fieldText(e, StdField.Password) === password) return false
-  e.pushHistory()
+  pushHistory(e)
   e.fields.set(StdField.UserName, login)
   e.fields.set(StdField.Password, kdbxweb.ProtectedValue.fromString(password))
   e.times.update()

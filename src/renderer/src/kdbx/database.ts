@@ -5,6 +5,7 @@ import { t } from '../../../shared/i18n'
 import { collectAccess, combineAccess } from './browserAccess'
 import { customDataRead, customDataWriting, customDataWritten, mergeWithCustomData } from './customData'
 import { hasMoreThanDisk, keepDiskVersions } from './diskDiff'
+import { carryHistory, itemsBefore, pushHistory, settleItems } from './itemData'
 import { parseTotp, readTotp, type Totp } from './totp'
 import { isUrlField, storedFields } from './urls'
 
@@ -263,7 +264,7 @@ export function trimHistory(db: Kdbx, entry: Entry): void {
 export function restoreHistory(db: Kdbx, entry: Entry, index: number): void {
   const version = entry.history[index]
   if (!version) return
-  entry.pushHistory()
+  pushHistory(entry)
   const { uuid, times } = entry
   const customData = entry.customData
   entry.copyFrom(version)
@@ -382,7 +383,7 @@ function sameBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
 
 /** Applies a draft, keeping the previous version in the entry history. */
 export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Promise<void> {
-  entry.pushHistory()
+  pushHistory(entry)
   entry.icon = d.icon
   entry.customIcon = toUuid(d.customIcon)
   entry.fields.set(StdField.Title, d.title)
@@ -630,6 +631,8 @@ export function importItem<T extends Entry | Group>(db: Kdbx, src: Kdbx, item: T
   if (item instanceof kdbxweb.KdbxEntry) {
     const e = db.importEntry(item, parent, src)
     e.customData = item.customData ? new Map(item.customData) : undefined
+    e.qualityCheck = item.qualityCheck
+    carryHistory(item, e)
     return e as T
   }
   const g = db.createGroup(parent, item.name ?? '')
@@ -675,9 +678,11 @@ export async function mergeFromDisk(db: Kdbx, data: ArrayBuffer): Promise<boolea
   }
   const local = collectAccess(db)
   const onDisk = collectAccess(remote)
+  const [itemsHere, itemsOnDisk] = [itemsBefore(db), itemsBefore(remote)]
   mergeWithCustomData(db, remote)
-  combineAccess(db, local, onDisk)
   keepDiskVersions(db, remote)
+  settleItems(db, itemsHere, itemsOnDisk)
+  combineAccess(db, local, onDisk)
   return hasMoreThanDisk(db, remote, collectAccess(db), onDisk)
 }
 

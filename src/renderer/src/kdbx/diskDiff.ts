@@ -28,7 +28,7 @@ function metaDiffers(a: kdbxweb.KdbxMeta, b: kdbxweb.KdbxMeta): boolean {
   return newer || other || data || [...a.customIcons.keys()].some((k) => !b.customIcons.has(k))
 }
 
-/** `db` is the result of merging `disk`. Group and entry custom data other than browser decisions is not compared: merging leaves it alone. */
+/** `db` is the result of merging `disk`. Group and entry custom data other than browser decisions is not compared: it follows the item's newer version. */
 export function hasMoreThanDisk(db: Kdbx, disk: Kdbx, access: Access, diskAccess: Access): boolean {
   const there = new Map<string, kdbxweb.KdbxGroup | kdbxweb.KdbxEntry>()
   const items = (d: Kdbx): (kdbxweb.KdbxGroup | kdbxweb.KdbxEntry)[] => [...d.getDefaultGroup().allGroupsAndEntries()]
