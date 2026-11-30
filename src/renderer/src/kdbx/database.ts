@@ -664,9 +664,25 @@ export async function mergeFromDisk(db: Kdbx, data: ArrayBuffer): Promise<boolea
   return hasMoreThanDisk(db, remote, collectAccess(db), onDisk)
 }
 
+/**
+ * Files store times to the second. Dropping the milliseconds here too keeps an entry edited
+ * here from looking newer than itself in the file, which merging would add to its history.
+ */
+function truncateTimes(db: Kdbx): void {
+  const truncate = (t: Date | undefined): Date | undefined => t && new Date(Math.floor(t.getTime() / 1000) * 1000)
+  const truncateItem = ({ times }: Entry | Group): void => {
+    times.lastModTime = truncate(times.lastModTime)
+    times.locationChanged = truncate(times.locationChanged)
+  }
+  const root = db.getDefaultGroup()
+  for (const g of root.allGroups()) truncateItem(g)
+  for (const e of root.allEntries()) [e, ...e.history].forEach(truncateItem)
+}
+
 /** Call after a successful save: local edits are now part of the file. */
 export function markSaved(db: Kdbx): void {
   db.removeLocalEditState()
+  truncateTimes(db)
   customDataWritten(db)
 }
 
