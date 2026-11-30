@@ -666,6 +666,15 @@ body.resizing * {
   flex-direction: column;
   gap: 3px;
 }
+.url-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+/* Another value under the same label: no gap. */
+.field.follows {
+  margin-top: -8px;
+}
 .field-label {
   font-size: 11px;
   color: var(--text-dim);

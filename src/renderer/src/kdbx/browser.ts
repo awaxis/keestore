@@ -10,6 +10,7 @@ import * as kdbxweb from 'kdbxweb'
 import { addEntry, entryTotp, fieldText, findEntry, isExpired, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
 import { decisionFor, type Decisions } from './browserAccess'
 import { totpCode } from './totp'
+import { isUrlField, parseUrl } from './urls'
 
 const KEY_PREFIX = 'KPXC_BROWSER_'
 const CREATED_PREFIX = '_CREATED_'
@@ -79,22 +80,10 @@ export function isConnected(db: Kdbx, keys: { id: string; key: string }[]): bool
 
 // ---------------------------------------------------------------- URL matching
 
-function parseUrl(raw: string): { url: URL; explicitScheme: boolean } | null {
-  const text = raw.trim()
-  if (!text) return null
-  const explicitScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text)
-  try {
-    const url = new URL(explicitScheme ? text : `https://${text}`)
-    return url.hostname ? { url, explicitScheme } : null
-  } catch {
-    return null
-  }
-}
-
 /** The URL field plus KeePassXC's additional URLs (KP2A_URL, KP2A_URL_1, …). */
 export function entryUrls(e: Entry): string[] {
   const urls = [fieldText(e, StdField.URL)]
-  for (const key of e.fields.keys()) if (/^KP2A_URL(_\d+)?$/.test(key)) urls.push(fieldText(e, key))
+  for (const key of e.fields.keys()) if (isUrlField(key)) urls.push(fieldText(e, key))
   return urls.filter((u) => u.trim())
 }
 

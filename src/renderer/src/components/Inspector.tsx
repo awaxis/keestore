@@ -3,8 +3,10 @@ import { useState, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
 import { beginEdit, cancelEdit, commitDraft, copyValue, deleteVersion, restoreVersion, showToast, updateDraft, useStore, type Draft } from '../store'
 import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
+import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon } from './Icons'
 import { TotpEdit, TotpField } from './TotpFields'
+import { UrlsEdit } from './UrlFields'
 
 const api = window.keestore
 const fmt = (d: Date | undefined | null): string => (d ? formatDate(d) : '—')
@@ -33,13 +35,13 @@ function IconButton(props: { glyph: Parameters<typeof Glyph>[0]['name']; title: 
 }
 
 /** A read-only value with an optional copy button. */
-function ReadField(props: { label: string; value: string; secret?: boolean; copy?: boolean; link?: boolean; multiline?: boolean }): ReactNode {
+function ReadField(props: { label: string; value: string; secret?: boolean; copy?: boolean; link?: boolean; multiline?: boolean; hideLabel?: boolean }): ReactNode {
   const [revealed, setRevealed] = useState(false)
   const { label, value, secret, copy = true, link, multiline } = props
   const shown = secret && !revealed ? (value ? '••••••••••••' : '') : value
   return (
-    <div className="field">
-      <div className="field-label">{label}</div>
+    <div className={`field${props.hideLabel ? ' follows' : ''}`}>
+      {!props.hideLabel && <div className="field-label">{label}</div>}
       <div className={`field-value${multiline ? ' multiline' : ''}${secret && revealed ? ' monospace' : ''}`}>
         <span className={`field-text${value ? '' : ' placeholder'}`}>{shown || t('none')}</span>
         {value && (
@@ -52,6 +54,13 @@ function ReadField(props: { label: string; value: string; secret?: boolean; copy
       </div>
     </div>
   )
+}
+
+/** The additional URLs, under one label. Nothing when there are none. */
+function ReadUrls({ fields, link }: { fields: K.CustomField[]; link?: boolean }): ReactNode {
+  return fields
+    .filter((f) => f.url && f.value.trim())
+    .map((f, i) => <ReadField key={f.key} label={t('urls.label')} hideLabel={i > 0} value={f.value} link={link} />)
 }
 
 function EditField(props: { label: string; value: string; onChange: (v: string) => void; multiline?: boolean; autoFocus?: boolean; placeholder?: string }): ReactNode {
@@ -175,10 +184,10 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
   const set = (p: Partial<K.EntryDraft>): void => updateDraft<K.EntryDraft>(p)
   const group = entry.parentGroup
   const totp = readTotp(d.custom)
-  // The fields of a one-time password appear in General. One that cannot be read stays here as it is.
+  // The additional URLs and the fields of a one-time password appear in General. One that cannot be read stays here as it is.
   // While editing, a field typed in Custom stays there: only those General already handles are left out.
   const handled = usedTotpFields(editing && d.totpText === undefined ? K.customFields(entry) : d.custom)
-  const shownHere = (f: K.CustomField): boolean => !handled.has(f.key)
+  const shownHere = (f: K.CustomField): boolean => !f.url && !handled.has(f.key)
 
   return (
     <>
@@ -210,6 +219,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               <PasswordEdit value={d.password} onChange={(password) => set({ password })} />
               <TotpEdit draft={d} />
               <EditField label={t('history.url')} value={d.url} onChange={(url) => set({ url })} placeholder="https://" />
+              <UrlsEdit draft={d} />
               <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
               <EditField label={t('tags')} value={d.tags.join(', ')} onChange={(v) => set({ tags: v.split(',') })} placeholder={t('field.commaSeparated')} />
               <EditField label={t('notes')} value={d.notes} onChange={(notes) => set({ notes })} multiline />
@@ -220,6 +230,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               <ReadField label={t('password')} value={d.password} secret />
               {totp && <TotpField entry={entry} totp={totp} />}
               <ReadField label={t('history.url')} value={d.url} link />
+              <ReadUrls fields={d.custom} link />
               {d.expires && (
                 <div className="field">
                   <div className="field-label">{t('expires')}</div>
@@ -337,6 +348,8 @@ function changedFields(version: K.Entry, next: K.Entry): string {
     ['Notes', t('history.notes')]
   ]
   const changed = labels.filter(([k]) => K.fieldText(version, k) !== K.fieldText(next, k)).map(([, label]) => label)
+  const urlsOf = (e: K.Entry): string => JSON.stringify(K.customFields(e).filter((f) => isUrlField(f.key)))
+  if (urlsOf(version) !== urlsOf(next)) changed.push(t('history.urls'))
   const totpOf = (e: K.Entry): string => JSON.stringify(K.customFields(e).filter((f) => isTotpField(f.key)))
   if (totpOf(version) !== totpOf(next)) changed.push(t('history.totp'))
   if (version.binaries.size !== next.binaries.size) changed.push(t('history.files'))
@@ -385,8 +398,9 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
       <ReadField label={t('username')} value={v.username} />
       <ReadField label={t('password')} value={v.password} secret />
       <ReadField label={t('history.url')} value={v.url} />
+      <ReadUrls fields={v.custom} />
       <ReadField label={t('notes')} value={v.notes} multiline />
-      {v.custom.map((f) => (
+      {v.custom.filter((f) => !f.url).map((f) => (
         <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected || isTotpField(f.key)} />
       ))}
       {v.attachments.length > 0 && (

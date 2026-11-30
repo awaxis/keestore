@@ -6,6 +6,7 @@ import { collectAccess, combineAccess } from './browserAccess'
 import { customDataRead, customDataWriting, customDataWritten, mergeWithCustomData } from './customData'
 import { hasMoreThanDisk, keepDiskVersions } from './diskDiff'
 import { parseTotp, readTotp, type Totp } from './totp'
+import { isUrlField, storedFields } from './urls'
 
 export type Kdbx = kdbxweb.Kdbx
 export type Group = kdbxweb.KdbxGroup
@@ -298,6 +299,8 @@ export interface CustomField {
   key: string
   value: string
   protected: boolean
+  /** In a draft: an additional URL, edited in General. A field typed in Custom isn't one until the edit is applied. */
+  url?: true
 }
 
 export function customFields(entry: Entry): CustomField[] {
@@ -365,7 +368,7 @@ export function entryDraft(entry: Entry): EntryDraft {
     tags: [...entry.tags],
     expires: !!entry.times.expires,
     expiryTime: entry.times.expiryTime ?? null,
-    custom: customFields(entry),
+    custom: customFields(entry).map((f) => (isUrlField(f.key) ? { ...f, url: true } : f)),
     attachments: [...entry.binaries.keys()].map((name) => ({ name, data: attachmentData(entry, name)! }))
   }
 }
@@ -388,7 +391,7 @@ export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Pr
   entry.fields.set(StdField.URL, d.url)
   entry.fields.set(StdField.Notes, d.notes)
   for (const key of [...entry.fields.keys()]) if (!stdFieldNames.has(key)) entry.fields.delete(key)
-  for (const f of d.custom) {
+  for (const f of storedFields(d.custom)) {
     const key = f.key.trim()
     if (!key || stdFieldNames.has(key)) continue
     entry.fields.set(key, f.protected ? kdbxweb.ProtectedValue.fromString(f.value) : f.value)

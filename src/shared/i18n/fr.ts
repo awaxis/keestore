@@ -232,6 +232,7 @@ export const fr: Dictionary = {
   'history.username': 'identifiant',
   'history.password': 'mot de passe',
   'history.url': 'URL',
+  'history.urls': 'URL supplémentaires',
   'history.notes': 'notes',
   'history.totp': 'mot de passe à usage unique',
   'history.files': 'fichiers',
@@ -252,6 +253,13 @@ export const fr: Dictionary = {
   'group.entriesHere': 'entrées ici',
   'group.subgroups': 'sous-groupes',
   'group.entriesTotal': 'entrées au total',
+
+  // Additional URLs
+  'urls.label': 'URL supplémentaires',
+  'urls.add': 'Ajouter une URL',
+  'urls.remove': 'Retirer l’URL',
+  'urls.invalid': 'Cette URL est illisible\u00a0: elle ne correspondra à aucun site.',
+  'urls.wildcard': 'Les caractères génériques ne sont pas pris en charge. example.com couvre aussi ses sous-domaines.',
 
   // One-time passwords
   'totp.code': 'Code à usage unique',

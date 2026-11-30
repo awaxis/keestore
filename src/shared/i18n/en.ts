@@ -231,6 +231,7 @@ export const en = {
   'history.username': 'username',
   'history.password': 'password',
   'history.url': 'URL',
+  'history.urls': 'additional URLs',
   'history.notes': 'notes',
   'history.totp': 'one-time password',
   'history.files': 'files',
@@ -251,6 +252,13 @@ export const en = {
   'group.entriesHere': 'entries here',
   'group.subgroups': 'subgroups',
   'group.entriesTotal': 'entries in total',
+
+  // Additional URLs
+  'urls.label': 'Additional URLs',
+  'urls.add': 'Add URL',
+  'urls.remove': 'Remove URL',
+  'urls.invalid': 'This URL can’t be read, so it won’t match any site.',
+  'urls.wildcard': 'Wildcards are not supported. example.com also covers its subdomains.',
 
   // One-time passwords
   'totp.code': 'One-time code',

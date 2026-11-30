@@ -6,7 +6,8 @@ import { t } from '../../../shared/i18n'
  */
 import * as kdbxweb from 'kdbxweb'
 import { PINNED_KEY } from './customData'
-import { isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
+import { fieldText, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
+import { isUrlField } from './urls'
 
 export interface SearchFields {
   title: boolean
@@ -184,6 +185,9 @@ function fieldValue(e: Entry, key: string, allowProtected: boolean): string | nu
   return v
 }
 
+/** The additional URLs. They are never hidden, even if another app protected them. */
+const additionalUrls = (e: Entry): string[] => [...e.fields.keys()].filter(isUrlField).map((key) => fieldText(e, key))
+
 /** The texts a plain term is compared against, following the checked fields. */
 function plainTexts(e: Entry, o: SearchOptions): string[] {
   const out: string[] = []
@@ -193,10 +197,13 @@ function plainTexts(e: Entry, o: SearchOptions): string[] {
   }
   if (o.fields.title) add(StdField.Title)
   if (o.fields.username) add(StdField.UserName)
-  if (o.fields.url) add(StdField.URL)
+  if (o.fields.url) {
+    add(StdField.URL)
+    out.push(...additionalUrls(e).filter(Boolean))
+  }
   if (o.fields.notes) add(StdField.Notes)
   if (o.protectedFields) add(StdField.Password)
-  if (o.fields.custom) for (const key of e.fields.keys()) if (!std.has(key)) add(key)
+  if (o.fields.custom) for (const key of e.fields.keys()) if (!std.has(key) && !isUrlField(key)) add(key)
   if (o.fields.tags) out.push(...e.tags)
   return out
 }
@@ -206,6 +213,7 @@ function versionMatches(e: Entry, terms: { term: SearchTerm; test: Matcher }[], 
   return terms.every(({ term, test }) => {
     if (term.field === null) return (plain ??= plainTexts(e, o)).some(test)
     if (term.field === 'tag') return e.tags.some(test)
+    if (term.field === StdField.URL && additionalUrls(e).some(test)) return true
     const v = fieldValue(e, term.field, o.protectedFields)
     return v !== null && test(v)
   })
