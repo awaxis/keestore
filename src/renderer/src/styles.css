@@ -701,6 +701,8 @@ body.resizing * {
 }
 .field-value.multiline .field-text {
   white-space: pre-wrap;
+  max-height: 300px;
+  overflow-y: auto;
 }
 .field-text.placeholder {
   color: var(--text-faint);
