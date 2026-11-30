@@ -63,7 +63,7 @@ As KeePassXC stores it:
 - connection: database custom data `KPXC_BROWSER_<name>` = the extension's identity key; `_CREATED_<name>` = date;
 - database hash: SHA-256, in hex, of the root UUID written as 32 lowercase hex digits;
 - new logins: group "KeePassXC-Browser Passwords" (icon 1), created in the root when needed;
-- additional URLs: fields `KP2A_URL`, `KP2A_URL_1`…; extra fields sent to the browser: names starting with `KPH: `;
+- additional URLs: fields `KP2A_URL`, `KP2A_URL_1`… (6.2), shown and edited in General; extra fields sent to the browser: names starting with `KPH: `;
 - entry custom data: `BrowserHideEntry` = `true` hides it, `BrowserSkipAutoSubmit` is passed on, `KeePassXC-Browser Settings` holds JSON with `Allow` and `Deny` host lists (read and merged, never written by access requests).
 
 ### 18.6 Access decisions

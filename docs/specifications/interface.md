@@ -66,7 +66,7 @@ From top to bottom: tab bar (if any), toolbar (if at the top), panes, toolbar (i
 Left: **Add Entry**, **Add Group**, **Delete**, **Save**. Center: search field. Right: **Password Generator**, **Settings**, **Lock**, **Inspector** (a toggle, filled when on).
 
 - Icons over labels, icons only, or hidden; at the top or bottom. Right-clicking the toolbar (outside the search field) offers **Icon and Text**, **Icon Only**, **Hide Toolbar**, **Toolbar at Top**, **Toolbar at Bottom**.
-- Delete is disabled with no entry selected (entry focus), on the root group (group focus), or while editing. Save is disabled with neither unsaved changes nor an edit in progress.
+- Delete is disabled with no entry selected (entry focus), on the root group (group focus), or while editing. It acts on a multiple selection (10.3). Save is disabled with neither unsaved changes nor an edit in progress.
 - Buttons do not take the keyboard focus.
 - The search field is centered on the window, with width `max(140px, min(420px, 100% − 540px))`, reduced down to 140 px when the buttons need the room.
 - With the toolbar hidden, the search field moves above the entry list.
@@ -113,11 +113,23 @@ Clicking a row runs the search; the row of the current search is highlighted. A 
 Headed by the database name ("Database" if empty).
 
 - Each row: disclosure triangle, icon, name ("Untitled" if empty), and the number of entries directly in the group, if any. Indentation 16 px per level. The bin always comes last among its siblings and shows icon 43. Expired groups are struck through.
-- One click selects the group, shows its entries and shows its details in the inspector. It also clears the search, except with "Selected group only".
+- One click selects the group alone, shows its entries and shows its details in the inspector. It also clears the search, except with "Selected group only".
 - During a search of the whole database no group is highlighted.
 - Keyboard: Up and Down move; Right opens, then goes to the first child; Left closes, then goes to the parent.
-- Groups and entries can be dragged onto a group to move them. The root and the bin cannot be dragged, and a group cannot be moved into itself or a descendant.
+- Groups and entries can be dragged onto a group to move them. The root and the bin cannot be dragged, and a group cannot be moved into itself or a descendant. Dragging a selected row moves the whole selection, with the number of items as a label under the pointer; if one of the groups cannot be moved there, none is.
 - Expanding a group is a view state; it does not change the database.
+
+### 10.3 Multiple selection
+
+Several entries can be selected in the list, or several groups in the tree, never both.
+
+- A click selects one row. ⌘/Ctrl+click adds or removes one. Shift+click, and Shift+Up and Shift+Down, select from the anchor to the row. ⌘/Ctrl+A selects all the rows shown; in the tree, without the groups in the bin.
+- The anchor is the last row clicked or added. Removing a row moves the anchor, and the starting point of Up and Down, to the nearest selected row. In the tree, at least one group stays selected.
+- The root and the bin are never part of a multiple selection: ranges skip them. In the tree, the modifiers have no effect while no group is highlighted (a search of the whole database); a click then works as usual.
+- A row that is no longer shown (another search, a collapsed parent, a merge) leaves the selection, so an action never applies to a hidden row. Selecting another item, another group or searching ends it. Each tab keeps its own.
+- Only copying (entries), deleting and moving act on several items. A subgroup selected with one of its parents is handled once, with the parent.
+- Edit, Duplicate, and the commands copying a field, do nothing but show "Select a single entry" or "Select a single group". So do adding and pasting with several groups selected, and copying several groups.
+- Changing the selection goes through the guard (12.2).
 
 ## 11. Entry list
 
@@ -136,29 +148,34 @@ Shows the entries directly in the selected group, or the search results.
 - Dragging a header's right edge resizes the column (minimum 40); double-clicking it restores the default width.
 - Right-clicking the header lists the columns with checkmarks (Title cannot be hidden), **Fit Columns to Width** and **Reset Column Widths**. Hiding the sorted column sorts by Title.
 - Normally columns keep their width and the list scrolls sideways. With Fit, they share the width in proportion to their widths, each at least 60 px.
-- Rows are 24 px with a striped background that continues below the last row. The header stays visible while scrolling. Expired entries' titles are struck through. The selected row is accented, or gray when the list does not have focus.
-- Up and Down move the selection and scroll to it. Rows can be dragged to a group.
-- Empty: "No entries in this group" or "No matching entries".
-- Footer: "*n* entries" ("1 entry"), and while searching: matching “*query*”.
+- Rows are 24 px with a striped background that continues below the last row. The header stays visible while scrolling. Expired entries' titles are struck through. The selected row is accented, or gray when the list does not have focus. Several rows can be selected (10.3).
+- Up and Down move the selection and scroll to it. Rows can be dragged to a group, with the rest of the selection if the row is part of it (10.2).
+- Empty: "No entries in this group" or "No matching entries". With several groups selected, no entry is listed: "Several groups are selected".
+- Footer: "*n* entries" ("1 entry"), and while searching: matching “*query*”. With several entries selected it adds " · *n* entries selected"; with several groups selected it is empty.
 
 ## 12. Inspector and editing
 
 ### 12.1 Content
 
-Shows the selected entry (entry focus), else the selected group when not searching, else "No selection".
+Shows the selected entry (entry focus), else the selected group when not searching, else "No selection". With several items selected: "*n* entries selected" with **Copy Entries** and **Move to Recycle Bin…** or **Delete…** (when all are deleted permanently), or "*n* groups selected" with the deletion only.
 
 **Header:** icon (32 px), name, subtitle (an entry's group; "in *parent*" or "Root group" for a group), and **Edit**, or **Cancel** and **Done** while editing. While editing, the icon opens the icon picker.
 
 **Entry tabs:** General, Files, Custom and History; the last three show a count.
 
-- **General, reading:** Username, Password (hidden), One-time code (if set up: the code, the seconds left, in red for the last 5, and a copy button), URL, Expires (if set, in red when past), Tags (if any), Notes, then Created, Modified and UUID. Values have buttons on hover: show/hide (secrets), open in browser (http and https URLs), copy. An empty value shows "None".
-- **General, editing:** Title (focused), Username, Password (show/hide, generate, strength meter), One-time password secret (hidden, show/hide; a Base32 secret or an `otpauth://` address, which is replaced by its secret) with type (SHA-1, SHA-256, SHA-512, Steam), digits and period once it is valid, URL, Expires with date and time (proposed: in 90 days), Tags (comma separated), Notes.
+- **General, reading:** Username, Password (hidden), One-time code (if set up: the code, the seconds left, in red for the last 5, and a copy button), URL, Additional URLs (if any: one per line, each with open and copy buttons, never hidden even if protected), Expires (if set, in red when past), Tags (if any), Notes, then Created, Modified and UUID. Values have buttons on hover: show/hide (secrets), open in browser (http and https URLs), copy. An empty value shows "None".
+- **General, editing:** Title (focused), Username, Password (show/hide, generate, strength meter), One-time password secret (hidden, show/hide; a Base32 secret or an `otpauth://` address, which is replaced by its secret) with type (SHA-1, SHA-256, SHA-512, Steam), digits and period once it is valid, URL, Additional URLs, Expires with date and time (proposed: in 90 days), Tags (comma separated), Notes.
+  Additional URLs has one box per URL, each with a **Remove URL** button, and an **Add URL** button. Enter in a filled box adds the next one. Empty boxes are not stored. Below a box that cannot match any site: "This URL can’t be read, so it won’t match any site." or "Wildcards are not supported. example.com also covers its subdomains."; **Done** stays enabled.
   A secret that is not valid shows "This is not a valid secret key or otpauth:// address." and disables **Done**. If the edit is applied another way, the last valid secret is kept and a message says so. Clearing the secret removes the one-time password; typing another in the same edit keeps its settings.
 - **Files:** name and size; **Save to disk** when reading; remove and **Add File…** when editing. An added file whose name is taken becomes "*name* (2)" and so on. Empty: "No attachments".
-- **Custom:** name and value, hidden if protected. Editing: name, value, **Hidden**, remove, **Add Field**. The fields of a one-time password that can be read are left to General. Empty: "No custom fields".
-- **History:** newest first, with icon, date and what the following edit changed: "Changed: title, username, password, URL, notes, one-time password, files" (those that differ) or "Other changes". A version opens read-only with **‹ All Versions**, **Restore This Version** and **Delete** (confirmed in place: "Delete this version for good?"). Both are disabled while editing. Empty: "No previous versions".
+- **Custom:** name and value, hidden if protected. Editing: name, value, **Hidden**, remove, **Add Field**. The fields of a one-time password that can be read, and the additional URLs, are left to General and not counted. A field typed here with the name of an additional URL stays here until **Done**. Empty: "No custom fields".
+- **History:** newest first, with icon, date and what the following edit changed: "Changed: title, username, password, URL, additional URLs, notes, one-time password, files" (those that differ) or "Other changes". A version opens read-only with **‹ All Versions**, **Restore This Version** and **Delete** (confirmed in place: "Delete this version for good?"). A version shows its additional URLs and its notes as General does. Both are disabled while editing. Empty: "No previous versions".
 
 **Group, reading:** three figures (entries here, subgroups, entries in total), Expires, Autotype, Default autotype sequence (if set), Include in search, Notes, Created, Modified, UUID. **Editing:** Name, Expires, Autotype, Default autotype sequence (placeholder `{USERNAME}{TAB}{PASSWORD}{ENTER}`), Include in search, Notes.
+
+**Notes** (entries, groups, history versions): when reading, at most 300 px high, scrolling inside the field. `http://` and `https://` addresses are links, opened in the default browser by a click or Enter. The text is shown as stored and stays selectable: a click opens the link only if the mouse moved less than 4 px. Punctuation at the end is not part of the link, nor a closing bracket that was not opened in it, and invisible or direction characters end it. Other schemes are plain text. No markup is interpreted.
+
+When editing, a **Monospace** checkbox stands beside the label, with the tooltip "Fixed-width font, without line wrapping". Checked, the notes are in a fixed-width font and long lines scroll sideways, reading and editing. It is part of the draft. It needs KDBX 4; otherwise it is disabled, with the tooltip "Needs the KDBX 4 format. See Database Settings."
 
 Changing the selected item resets the inspector's tab and hides revealed values.
 
@@ -174,11 +191,11 @@ New entries and groups open directly in edit mode, in the selected group, or in 
 
 ## 13. Item operations and context menus
 
-- **Delete** asks for confirmation: "Move “*name*” to the Recycle Bin?" ("You can restore it from the Recycle Bin later.") or "Delete “*name*” permanently?" ("This cannot be undone once the database is saved."). For a group: "All entries and subgroups inside it are included." Cancel is the default. Deleting the bin itself empties it; the root cannot be deleted.
+- **Delete** asks for confirmation: "Move “*name*” to the Recycle Bin?" ("You can restore it from the Recycle Bin later.") or "Delete “*name*” permanently?" ("This cannot be undone once the database is saved."). For a group: "All entries and subgroups inside it are included." Cancel is the default. For several items, one confirmation: "Move *items* to the Recycle Bin?" ("You can restore them from the Recycle Bin later."), "Delete *items* permanently?", or, when only some are in the bin, "Delete *items*?" ("*x* will move to the Recycle Bin, and *y* already in it will be deleted permanently."). For groups: "All entries and subgroups inside them are included." *Items* is "2 entries" or "2 groups". Deleting the bin itself empties it; the root cannot be deleted.
 - **Empty Recycle Bin** states the number of entries and groups and asks for confirmation.
-- **Copy Entry or Group** takes a snapshot in an internal clipboard. **Paste** inserts it in the selected group, or in the root if the selection is in the bin, and selects it. It can be pasted several times and into other open databases. The root and the bin cannot be copied or duplicated.
+- **Copy Entry or Group** takes a snapshot in an internal clipboard. **Paste** inserts it in the selected group, or in the root if the selection is in the bin, and selects it. It can be pasted several times and into other open databases. The root and the bin cannot be copied or duplicated. Several entries can be copied at once; the copies are selected when pasted. Several groups cannot.
 
-Native context menus, with shortcuts shown as hints only. A right-click selects the item first (after the guard).
+Native context menus, with shortcuts shown as hints only. A right-click selects the item first (after the guard), unless it is part of a multiple selection, which is kept.
 
 | On | Items |
 |---|---|
@@ -186,6 +203,8 @@ Native context menus, with shortcuts shown as hints only. A right-click selects 
 | Empty part of the list | Add Entry · Paste |
 | Group | Add Entry · Add Group — Edit · Duplicate · Expand *or* Collapse (if it has subgroups) — Copy Group · Paste — Export to New Database… — Move to Recycle Bin… *or* Delete… |
 | Recycle bin | same, with Empty Recycle Bin… instead of deletion |
+| Several entries | Copy *n* entries · Paste — Move to Recycle Bin… *or* Delete… |
+| Several groups | Move to Recycle Bin… *or* Delete… |
 
 Items that do not apply are disabled: copying an empty field or the code of an entry without one, opening a URL that is not http(s), adding in or exporting from the bin, duplicating or copying the root or the bin, deleting the root, pasting with nothing copied, emptying an empty bin.
 
@@ -211,6 +230,7 @@ A query is a list of terms separated by spaces; an entry must match **all** of t
 - `prefix:value` searches one field, even if unchecked. Prefixes, in any case: `title`; `user`, `username`; `url`, `website`; `notes`; `pass`, `password`; `tag`, `tags`; or any custom field name in the searched entries (quoted if it has spaces: `"API key":abc`). The value may be quoted. An empty value is ignored.
 - `pass:` is a prefix only with "Passwords and protected fields"; otherwise it is plain text.
 - Any other text before a colon, such as `https://…`, makes the whole token plain text.
+- **Website** and `url:` cover the URL and the additional URLs, even those another app protected. Additional URLs are not part of "Custom fields".
 - `tag:` matches the whole tag; tags as plain words match partially.
 - Regular expressions apply per term, with the `u` flag, plus `i` unless case-sensitive. An invalid expression gives no result.
 - Protected fields match only with their option on.
@@ -305,7 +325,8 @@ On macOS, Toggle Full Screen is an ordinary item, not Electron's role: macOS add
 
 **In the list or tree**, outside text fields and dialogs:
 
-- ⌘/Ctrl+C with no text selected: the password in the entry list; the group in the tree.
+- ⌘/Ctrl+C with no text selected: the password in the entry list; the group in the tree. With several selected: see 10.3.
+- ⌘/Ctrl+A, Shift+Up and Shift+Down: multiple selection (10.3).
 - ⌘/Ctrl+V: pastes the copied entry or group.
 - Enter: edit. Esc: cancels the edit, from anywhere.
 
@@ -313,7 +334,7 @@ The menu item Paste Entry or Group has no accelerator, so ⌘/Ctrl+V keeps pasti
 
 ## 19. Visual design
 
-System fonts, 13 px. Monospace for passwords and UUIDs. Text is not selectable except values. Light and dark follow `prefers-color-scheme`, which the theme setting drives through `nativeTheme`; menus, dialogs and title bar follow too.
+System fonts, 13 px. Monospace for passwords and UUIDs. Text is not selectable except values. Font smoothing is left to the system. Light and dark follow `prefers-color-scheme`, which the theme setting drives through `nativeTheme`; menus, dialogs and title bar follow too.
 
 | Token | Light | Dark |
 |---|---|---|
@@ -386,7 +407,8 @@ An unknown index shows icon 0.
 | Auto-lock failed | Auto-lock skipped for *file*: it could not be saved. |
 | Copied | Password copied — clears in *n*s · Password copied · One-time code copied — clears in *n*s · One-time code copied · Username copied · URL copied · *label* copied |
 | Empty field | Nothing to copy |
-| Items | Entry copied · Group copied · Entry pasted · Group pasted |
+| Items | Entry copied · Group copied · Entry pasted · Group pasted · *n* entries copied · *n* entries pasted |
+| Several selected | Select a single entry · Select a single group |
 | One-time password | The one-time password secret is not valid: it was not changed |
 | Root or bin | This group can’t be copied · This group can’t be duplicated |
 | Bin | The recycle bin is empty · *n* items deleted for good |

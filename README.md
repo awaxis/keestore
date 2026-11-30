@@ -21,6 +21,9 @@ Preserve your existing databases and workflow, but with a better experience.
 - Export a group, with its subgroups, to a new database protected by its own master key
 - Custom icons: shows the icons other apps store in the database (KeePassXC's website icons, for example), and lets you add your own from an image file
 - Entry history: view any earlier version of an entry, restore it (the current version is kept in the history), or delete it
+- Several URLs per entry: the browser extension and searches look at all of them
+- Links in notes open in your browser, and notes can be shown in a fixed-width font
+- Select several entries or groups to move or delete them, or several entries to copy them
 - In English and French, following the system's language or your choice. The language changes at once, without a restart
 - Settings in three tabs: General, Security, Browser
 - Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin and history limits
@@ -36,10 +39,10 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.2.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.2.0-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.2.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.2.0_amd64.deb` | `sudo apt install ./keestore_1.2.0_amd64.deb` |
-| Linux (any) | `KeeStore-1.2.0.AppImage` | `chmod +x KeeStore-1.2.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.3.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.3.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.3.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.3.0_amd64.deb` | `sudo apt install ./keestore_1.3.0_amd64.deb` |
+| Linux (any) | `KeeStore-1.3.0.AppImage` | `chmod +x KeeStore-1.3.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 

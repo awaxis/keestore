@@ -48,7 +48,7 @@ In `sessionStorage`: `keestore.prefTab`, the last Settings tab.
 
 ### 5.3 Stored in the database
 
-Database custom data: pinned searches (`KeeStore.PinnedSearches`) and browser connections (18.5). Nothing else is specific to KeeStore.
+Database custom data: pinned searches (`KeeStore.PinnedSearches`) and browser connections (18.5). Entry and group custom data: `KeeStore_NotesMonospace` = `true` when the notes are in monospace (12.1), removed when not; KDBX 4 only. Nothing else is specific to KeeStore.
 
 ## 6. Database format and operations
 
@@ -78,6 +78,8 @@ Entries also have an icon (0–68), an optional custom icon, tags, an optional e
 
 A new entry has the title "New Entry" (in the interface language, as the names below), icon 0, the database's default username and an empty password.
 
+**Additional URLs** are the fields `KP2A_URL`, `KP2A_URL_1`, `KP2A_URL_2`…, as in KeePassXC. A new one takes the first free name and is not protected. Existing ones keep their name and their protection; empty ones are removed when an edit is applied. If a custom field typed in the same edit takes the name of one, that URL is renamed. They are not part of the list's URL column nor of Copy URL.
+
 Applying an edit, in order: push the current version to the history, write all fields, remove custom fields and attachments that are gone, add new attachments, trim tags and drop empty ones, set the expiry, update the modification time, trim the history. Replacing an attachment by another of the same name must store the new content.
 
 ### 6.3 Groups
@@ -96,13 +98,13 @@ Permanent deletion detaches the item and records a deleted object for it and, fo
 
 Limits come from the database: number of versions and total size per entry, −1 = unlimited. The oldest versions are removed first. The size of a version is its field names and values plus its attachments.
 
-Restoring a version first pushes the current one, then copies the old version while keeping the UUID, custom data and times; expiry comes from the old version and the modification time is updated. Deleting a version removes only it.
+Restoring a version first pushes the current one, then copies the old version while keeping the UUID, custom data and times; the monospace choice of the notes and the expiry come from the old version and the modification time is updated. A version in the history keeps its own custom data. Deleting a version removes only it.
 
 ### 6.6 Copying
 
 - **Within a database** (duplicate, paste): new UUIDs for everything, creation, modification, access and location times set to now, usage count 0, no history. Custom data is copied.
-- **Duplicate** inserts the copy just after the original and adds " - Copy" to its name.
-- **Between databases** (paste, export): new UUIDs; history, attachments and the custom icons in use come along. Group properties must be copied too, except that the root of an export always has "Include in search" set to inherit: otherwise nothing in it could be found.
+- **Duplicate** inserts the copy just after the original and adds " - Copy" (in the interface language) to its name, for entries and groups.
+- **Between databases** (paste, export): new UUIDs; history, attachments, custom data (also of history versions) and the custom icons in use come along. Group properties must be copied too, except that the root of an export always has "Include in search" set to inherit: otherwise nothing in it could be found.
 - **Export**: a new database with a copy of a group as its root, named after the group ("Export" if unnamed), with its own master key and the default key derivation.
 
 ### 6.7 Custom icons
@@ -166,6 +168,7 @@ The file is decrypted with the open database's credentials and merged by UUID:
 - history limits follow the file unless changed locally since the last save;
 - database custom data is merged three ways, against the file as last read or successfully written: a change or removal on one side wins over no change; a new value wins over a removal; if both sides have new values, the most recent dated one wins, else the local one. Pinned searches are merged one by one, where a removal always wins and, if both sides changed the options, the local ones are kept. Changes made while a file is being written are not part of it, and a failed write does not count;
 - custom icons are combined, the most recent winning;
+- custom data of entries and groups, the tags of groups and the quality check setting of entries come from the side whose version won, and each history version keeps its own. kdbxweb leaves them out of a merge, so they must be put back after it;
 - unused custom icons and attachments are removed, and history limits applied.
 
 Browser permissions stored in entries need extra care, since kdbxweb keeps only one side. Both sides are collected before the merge and their Allow and Deny lists combined afterwards. If they disagree about a host, the most recent wins: by the custom data item's date when both sides have one, otherwise by the entry's date. If they are equal, deny wins. A permission on one side only is kept.
@@ -185,4 +188,4 @@ After a merge, the result holds something the file lacks if any of these is true
 - A custom icon is not in the file. Icons only in the file are unused ones, which the merge removes.
 - The browser permissions stored in entries differ, whatever their order.
 
-Other custom data of groups and entries is not compared.
+Other custom data of groups and entries is not compared: it follows the version that won.

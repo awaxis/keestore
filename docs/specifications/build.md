@@ -29,11 +29,14 @@ The database layer is tested without the interface, using a small key derivation
 
 - **Database:** create, edit, save, reopen; wrong password; key file; recycle bin then permanent deletion, surviving a save; duplicate, copy and paste; custom icons; UUID form.
 - **Settings and history:** round trip, switching key derivation, master key change, restore, version limit.
+- **Additional URLs:** names, storing, clashes with typed fields, notices, search, history.
+- **Notes:** links and their ends, monospace stored, removed and restored.
+- **Multiple selection:** adding, ranges, all, rows that cannot be selected or are no longer shown, items handled once.
 - **Window state:** exact restoration, screen gone, title bar out of reach, too large, cleaning.
 - **Generator:** length, sets, additional characters, only additional characters, preset cleaning.
 - **One-time passwords:** RFC 6238 vectors for the three algorithms, Steam, countdown, every convention, refusals, round trips, keeping the convention and the address, removal, unreadable fields.
 - **Search:** parsing, all terms, fields, prefixes, tags, protected fields, case, regular expressions, history, group, bin excluded, tag counts, pinned, recent.
-- **Merge and export:** changes on both sides, changed master key, export with attachments and icons, emptying the bin, copying between databases.
+- **Merge and export:** changes on both sides, custom data of entries, groups and history versions, changed master key, export with attachments and icons, emptying the bin, copying between databases.
 - **File put back to an older version:** every kind of change kept and reported, history, ordinary changes not reported, times to the second.
 - **Corrections:** every bug report. Closing the window during an edit, and the browser's connection checks, need the running app.
 - **Browser:** URL scores, remembered and stored decisions, adding and updating logins, connections, hash, merging permissions, cleaning decisions.

@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.2.0** (tag `v1.2.0`).
+Reference version: **1.3.0** (tag `v1.3.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.2.0 |
+| Role | Component | Version in 1.3.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -60,8 +60,9 @@ src/main/browser/install.ts    registration with the browsers
 src/preload/               the API exposed to the window
 src/shared/api.ts          types, default settings and sanitizers used by both sides
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
-src/renderer/src/kdbx/     database layer, no interface code: database, totp, search, browser, browserAccess, customData
+src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, browser, browserAccess, customData, itemData, diskDiff
 src/renderer/src/store.ts  application state and every user action
+src/renderer/src/selection.ts  rules of the multiple selection
 src/renderer/src/browserBridge.ts  answers the browser extension
 src/renderer/src/components, views
 tests/
@@ -123,6 +124,7 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - `{REF:…}` field references are not resolved.
 - Detailed errors from the system or kdbxweb stay in English. Buttons of system dialogs, date pickers and items macOS adds to menus may follow the system language. A message already shown keeps its language.
 - The macOS View menu offers no Fn F for full screen.
+- Custom data of entries and groups lost in a merge by a version before 1.3.0 cannot be recovered.
 
 ## 22. Out of scope
 
