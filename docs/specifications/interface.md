@@ -1,0 +1,382 @@
+# KeeStore specifications: interface
+
+Part of the [specifications](../SPECIFICATIONS.md).
+
+## 4. Application lifecycle
+
+- Application name "KeeStore". User data folder: `<appData>/KeeStore` (macOS `~/Library/Application Support/KeeStore`, Windows `%APPDATA%\KeeStore`, Linux `~/.config/KeeStore`).
+- An unpackaged build uses the folder in the `KEESTORE_USER_DATA` environment variable when set. Packaged builds ignore it.
+- **Single instance.** A second start hands its `.kdbx` argument to the first, whose window is restored and focused, and exits. The relay mode is exempt.
+- A `.kdbx` file can be opened by double-click (file association), command-line argument or the macOS `open-file` event. A file received before the window has loaded is opened once it has.
+- One window: 1100 × 720 the first time, minimum 760 × 480, shown when ready. Its title is "KeeStore" with no database, otherwise the file name, followed by " — Edited" when the active database has unsaved changes. On macOS the window's edited mark is set if *any* tab has unsaved changes.
+- **Size and position** are saved half a second after the window stops moving or resizing, when it closes and on quit, and restored when a window is created. Maximized is restored too (on macOS a zoomed window is an ordinary size); full screen and minimized are not, and leave the saved state as it was. The window goes exactly where it was, even across screens or partly off one. It is centered on the primary screen, and reduced to it if larger, when less than 100 px of its width is on a screen, its top is above a screen or within 100 px of its bottom, or it is larger than all screens together (10 px of tolerance for invisible borders). Under Wayland, apps cannot know or set their position: only the size is restored.
+- Startup order: deny permissions, load settings, register IPC, build the menu, create the window, start the lock monitor, start the browser server if enabled, refresh browser registrations (packaged builds only).
+- **Closing the window** with unsaved changes asks: "Some databases have unsaved changes." with **Cancel** (default) and **Discard Changes**. An edit in progress counts as an unsaved change.
+- Closing the last window quits, except on macOS, where the app stays and clicking the Dock icon, or choosing a recent file, opens a window again.
+- **Quit** is held while a copied secret must be cleared or settings are being written, then resumes. If the user cancels that quit, the next one is held again in the same way.
+
+## 7. Databases, tabs and locking
+
+### 7.1 Tabs
+
+Each open database is a tab with its own file, database, dirty flag, view, selected group and entry, focus, expanded groups, search text and edit in progress. Search *options* are shared by all tabs.
+
+- The tab bar appears only with two or more tabs, above everything else in the window.
+- A tab shows the file name, a lock if locked, and a dot if it has unsaved changes. Its tooltip is the path. A close button appears on hover, on the left.
+- Click selects; middle click closes; right-click selects it and offers **Lock Database** and **Close Database**.
+- Opening a file that is already open shows its tab. A dialog that is open blocks tab changes.
+- Closing a tab shows the one that takes its place, or the last one; with none left, the welcome view. Next and previous wrap around.
+- Opening a database selects its root group, with the root and the groups marked expanded in the file open.
+
+### 7.2 Welcome view
+
+The app icon (80 px), "KeeStore", "A KeePass password manager for macOS, Windows and Linux", **Open Database…** and **New Database…**, then **Recent**: name and path of each recent file. Clicking one opens it.
+
+### 7.3 Unlock view
+
+Shows a lock badge, the file name and its path, then:
+
+- a "Master password" field, focused, with a show/hide button;
+- **Use a key file…**, or "Key file: *name*" with **Remove**, or a warning "Key file not found: *name*" with **Choose…** when the remembered one is gone;
+- with a key file, **Remember this key file for this database**, initially the global default, or checked if one is remembered;
+- **Close** and **Unlock**. Unlock is disabled with neither password nor key file, and reads "Unlocking…" while busy.
+
+A remembered key file is proposed automatically and read only on unlock. After a successful unlock the choice is stored, or forgotten if unchecked or if no key file was used. After an error the message is shown and the password selected.
+
+### 7.4 Locking
+
+**Manual lock** and **close** concern the active tab. They first deal with an edit in progress (12.2), then with unsaved changes ("Save the database?"). Locking discards the decrypted database, search and edit, and shows the unlock view in the same tab.
+
+**Auto-lock** concerns every open database and cannot ask. It applies edits in progress, saves changed databases, then locks. A database that cannot be saved stays unlocked, with a message. It is triggered by:
+
+- system idle time reaching the limit, checked every 10 s, once per idle period;
+- sleep or screen lock, if enabled.
+
+When no database remains unlocked, pending browser questions are refused. Locking or closing a database clears the items copied from it.
+
+## 9. Main window layout
+
+From top to bottom: tab bar (if any), toolbar (if at the top), panes, toolbar (if at the bottom). Panes from left to right: sidebar, entry list, inspector.
+
+- Dividers are 1 px with a 9 px grab area and follow the pointer exactly. Minimum widths: sidebar 150, list 260, inspector 260. The sidebar and inspector may take any width that leaves the list its minimum, and are limited again when the window shrinks, without losing the preferred widths.
+- The **inspector** can be hidden.
+
+### 9.1 Toolbar
+
+Left: **Add Entry**, **Delete**, **Add Group**, **Save**. Center: search field. Right: **Lock**, **Inspector** (a toggle, filled when on).
+
+- Icons over labels, icons only, or hidden; at the top or bottom. Right-clicking the toolbar (outside the search field) offers **Icon and Text**, **Icon Only**, **Hide Toolbar**, **Toolbar at Top**, **Toolbar at Bottom**.
+- Delete is disabled with no entry selected (entry focus), on the root group (group focus), or while editing. Save is disabled with neither unsaved changes nor an edit in progress.
+- Buttons do not take the keyboard focus.
+- The search field is centered on the window, with width `max(140px, min(420px, 100% − 540px))`.
+- With the toolbar hidden, the search field moves above the entry list.
+
+### 9.2 Focus
+
+The store tracks whether the *group tree* or the *entry list* has focus. It decides what the inspector shows and what Edit, Delete, Copy and Duplicate act on. While editing, focus changes are ignored: the inspector keeps showing the item being edited.
+
+### 9.3 Toasts
+
+Short messages at the bottom center for 2.5 s (appendix C). A new one replaces the previous.
+
+## 10. Sidebar
+
+### 10.1 Searches & Tags
+
+A collapsible section above the groups, with two collapsible parts:
+
+- **Searches**: pinned searches first (pin icon), then the last 10 recent searches that are not pinned (clock icon). Empty: "Searches you run appear here".
+- **Tags**: every tag outside the recycle bin, with its number of entries, sorted by name, compared without case. Empty: "No tags".
+
+Clicking a row runs the search; the row of the current search is highlighted. A pinned search restores the options it was pinned with. A pin button appears on hover on searches. Right-click:
+
+- pinned: **Unpin Search**;
+- recent: **Pin Search**, **Remove from Recent Searches**, **Clear Recent Searches**;
+- tag: **Pin Search** or **Unpin Search**.
+
+### 10.2 Group tree
+
+Headed by the database name ("Database" if empty).
+
+- Each row: disclosure triangle, icon, name ("Untitled" if empty), and the number of entries directly in the group, if any. Indentation 16 px per level. The bin always comes last among its siblings and shows icon 43. Expired groups are struck through.
+- One click selects the group, shows its entries and shows its details in the inspector. It also clears the search, except with "Selected group only".
+- During a search of the whole database no group is highlighted.
+- Keyboard: Up and Down move; Right opens, then goes to the first child; Left closes, then goes to the parent.
+- Groups and entries can be dragged onto a group to move them. The root and the bin cannot be dragged, and a group cannot be moved into itself or a descendant.
+- Expanding a group is a view state; it does not change the database.
+
+## 11. Entry list
+
+Shows the entries directly in the selected group, or the search results.
+
+| Column | Default width | Double-click |
+|---|---|---|
+| Title (with icon) | 200 | |
+| Username | 150 | copies the username |
+| Password (eight bullets, or empty) | 100 | copies the password |
+| URL | 180 | copies the URL |
+| Group (search results only) | 120 | leaves the search and shows the entry in its group: the group is selected, it and its parents are expanded in the tree, and the entry stays selected |
+| Modified | 150 | |
+
+- Clicking a header sorts by it; clicking again reverses. Initially Title, ascending. Text is compared in lowercase. The sort is not stored.
+- Dragging a header's right edge resizes the column (minimum 40); double-clicking it restores the default width.
+- Right-clicking the header lists the columns with checkmarks (Title cannot be hidden), **Fit Columns to Width** and **Reset Column Widths**. Hiding the sorted column sorts by Title.
+- Normally columns keep their width and the list scrolls sideways. With Fit, they share the width in proportion to their widths, each at least 60 px.
+- Rows are 24 px with a striped background that continues below the last row. The header stays visible while scrolling. Expired entries' titles are struck through. The selected row is accented, or gray when the list does not have focus.
+- Up and Down move the selection and scroll to it. Rows can be dragged to a group.
+- Empty: "No entries in this group" or "No matching entries".
+- Footer: "*n* entries" ("1 entry"), and while searching: matching “*query*”.
+
+## 12. Inspector and editing
+
+### 12.1 Content
+
+Shows the selected entry (entry focus), else the selected group when not searching, else "No selection".
+
+**Header:** icon (32 px), name, subtitle (an entry's group; "in *parent*" or "Root group" for a group), and **Edit**, or **Cancel** and **Done** while editing. While editing, the icon opens the icon picker.
+
+**Entry tabs:** General, Files, Custom and History; the last three show a count.
+
+- **General, reading:** Username, Password (hidden), One-time code (if set up: the code, the seconds left, in red for the last 5, and a copy button), URL, Expires (if set, in red when past), Tags (if any), Notes, then Created, Modified and UUID. Values have buttons on hover: show/hide (secrets), open in browser (http and https URLs), copy. An empty value shows "None".
+- **General, editing:** Title (focused), Username, Password (show/hide, generate, strength meter), One-time password secret (hidden, show/hide; a Base32 secret or an `otpauth://` address, which is replaced by its secret) with type (SHA-1, SHA-256, SHA-512, Steam), digits and period once it is valid, URL, Expires with date and time (proposed: in 90 days), Tags (comma separated), Notes.
+  A secret that is not valid shows "This is not a valid secret key or otpauth:// address." and disables **Done**. If the edit is applied another way, the last valid secret is kept and a message says so. Clearing the secret removes the one-time password; typing another in the same edit keeps its settings.
+- **Files:** name and size; **Save to disk** when reading; remove and **Add File…** when editing. An added file whose name is taken becomes "*name* (2)" and so on. Empty: "No attachments".
+- **Custom:** name and value, hidden if protected. Editing: name, value, **Hidden**, remove, **Add Field**. The fields of a one-time password that can be read are left to General. Empty: "No custom fields".
+- **History:** newest first, with icon, date and what the following edit changed: "Changed: title, username, password, URL, notes, one-time password, files" (those that differ) or "Other changes". A version opens read-only with **‹ All Versions**, **Restore This Version** and **Delete** (confirmed in place: "Delete this version for good?"). Both are disabled while editing. Empty: "No previous versions".
+
+**Group, reading:** three figures (entries here, subgroups, entries in total), Expires, Autotype, Default autotype sequence (if set), Include in search, Notes, Created, Modified, UUID. **Editing:** Name, Expires, Autotype, Default autotype sequence (placeholder `{USERNAME}{TAB}{PASSWORD}{ENTER}`), Include in search, Notes.
+
+Changing the selected item resets the inspector's tab and hides revealed values.
+
+**Strength meter:** entropy = length × log₂(pool), where the pool adds 26 for lowercase, 26 for uppercase, 10 for digits and 33 for anything else. The bar's width is the bits as a percentage, at most 100. Colors: red above 0, orange from 50, light green from 75, green from 100. Tooltip: "About *n* bits of entropy".
+
+### 12.2 Edit mode
+
+Details are read-only until Edit. Editing works on a *draft*; the database changes only with **Done**, which applies it in memory. Saving to disk is separate, but Save applies the draft first. Esc or Cancel drops the draft. The inspector's background is tinted while editing.
+
+**Guard.** Any action that would leave a changed draft (selection, search, add, delete, paste, lock, close…) first asks "Save your changes?": **Keep Editing**, **Discard**, **Apply**. An unchanged draft is dropped silently. Switching tabs does not ask: each tab keeps its draft.
+
+New entries and groups open directly in edit mode, in the selected group, or in the root if the selection is in the recycle bin.
+
+## 13. Item operations and context menus
+
+- **Delete** asks for confirmation: "Move “*name*” to the Recycle Bin?" ("You can restore it from the Recycle Bin later.") or "Delete “*name*” permanently?" ("This cannot be undone once the database is saved."). For a group: "All entries and subgroups inside it are included." Cancel is the default. Deleting the bin itself empties it; the root cannot be deleted.
+- **Empty Recycle Bin** states the number of entries and groups and asks for confirmation.
+- **Copy Entry or Group** takes a snapshot in an internal clipboard. **Paste** inserts it in the selected group, or in the root if the selection is in the bin, and selects it. It can be pasted several times and into other open databases. The root and the bin cannot be copied or duplicated.
+
+Native context menus, with shortcuts shown as hints only. A right-click selects the item first (after the guard).
+
+| On | Items |
+|---|---|
+| Entry | Copy Username · Copy Password · Copy One-Time Code · Copy URL · Open URL — Edit · Duplicate — Copy Entry · Paste — Move to Recycle Bin… *or* Delete… |
+| Empty part of the list | Add Entry · Paste |
+| Group | Add Entry · Add Group — Edit · Duplicate · Expand *or* Collapse (if it has subgroups) — Copy Group · Paste — Export to New Database… — Move to Recycle Bin… *or* Delete… |
+| Recycle bin | same, with Empty Recycle Bin… instead of deletion |
+
+Items that do not apply are disabled: copying an empty field or the code of an entry without one, opening a URL that is not http(s), adding in or exporting from the bin, duplicating or copying the root or the bin, deleting the root, pasting with nothing copied, emptying an empty bin.
+
+The main process builds context menus from window data under limits: 40 items per menu, three levels (the menu and two levels of submenus), labels of 80 characters.
+
+## 14. Search
+
+### 14.1 Field
+
+Placeholder "Search (⌘F)" or "Search (Ctrl+F)". The magnifier at its left opens the options and is tinted when they differ from the defaults. The pin at its right pins or unpins the query; it is disabled when empty. An invalid regular expression gives a red field with the error as tooltip.
+
+Results update as the user types, over the whole database unless limited. Typing clears the selected entry. Esc in the field clears the search and leaves it. In the toolbar, the options are a popover closed by Esc or a click elsewhere; Esc then does not also cancel an edit. With the toolbar hidden they open as a panel below the field.
+
+### 14.2 Options
+
+**Fields:** Title, Username, Website, Notes, Custom fields, Tags (all on). **Options** (all off): Case-sensitive, Regular expression, Passwords and protected fields, History, Selected group only. **Reset** restores the defaults. A hint explains the prefixes.
+
+### 14.3 Query language
+
+A query is a list of terms separated by spaces; an entry must match **all** of them.
+
+- A word or a "quoted phrase" matches if any checked field contains it. An unclosed quote runs to the end.
+- `prefix:value` searches one field, even if unchecked. Prefixes, in any case: `title`; `user`, `username`; `url`, `website`; `notes`; `pass`, `password`; `tag`, `tags`; or any custom field name in the searched entries (quoted if it has spaces: `"API key":abc`). The value may be quoted. An empty value is ignored.
+- `pass:` is a prefix only with "Passwords and protected fields"; otherwise it is plain text.
+- Any other text before a colon, such as `https://…`, makes the whole token plain text.
+- `tag:` matches the whole tag; tags as plain words match partially.
+- Regular expressions apply per term, with the `u` flag, plus `i` unless case-sensitive. An invalid expression gives no result.
+- Protected fields match only with their option on.
+- With History, an entry matches if one of its versions matches all terms.
+- Entries in the recycle bin are excluded, unless searching "Selected group only" within the bin.
+- With "Selected group only", the scope is the selected group and its descendants, and selecting another group keeps the search.
+
+### 14.4 Recent and pinned searches
+
+A search becomes recent when the user presses Enter or opens a result. Recent searches are per database file, unique, newest first, 20 stored and 10 shown, on this computer only.
+
+Pinned searches are stored in the database under `KeeStore.PinnedSearches`, as a JSON array of `{ "query", "options" }`, with a modification date. Options have the shape `{ fields: { title, username, url, notes, custom, tags }, caseSensitive, regex, protectedFields, history, groupOnly }`. Malformed items are ignored and missing options take the defaults. The key is removed when the list is empty. Pinning marks the database as edited.
+
+A clicked tag runs `tag:name`, quoted if it contains spaces or quotes (quotes inside are removed).
+
+## 15. Password generator
+
+### 15.1 Generation
+
+Randomness comes from Web Crypto, with rejection sampling so it is unbiased.
+
+| Set | Characters |
+|---|---|
+| A–Z, a–z, 0–9 | the usual |
+| Symbols | `!#$%&()*+,-./:;<=>?@[]^_{\|}~` |
+| Look-alikes | `I l 1 O 0 o \|` |
+
+1. Take the checked sets, without look-alikes if asked.
+2. Add the additional characters, split by code point, without duplicates or control characters. Look-alikes among them are kept.
+3. Take one character from each checked set, fill to the length from the whole pool, shuffle (Fisher–Yates).
+
+The length is at least the number of checked sets and at most 256. With no character available the result is empty, shown as "—".
+
+### 15.2 Presets
+
+`{ id, name, length, upper, lower, digits, symbols, excludeAmbiguous, include }`
+
+- Length 4–64, name up to 60 characters, additional characters up to 100, 50 presets at most.
+- **Default** (id `default`): length 20, all four sets, no look-alike filter, no additional characters. It is always first, can be edited but not renamed or removed, and is recreated if missing.
+- Invalid values take Default's; duplicate ids and presets without an id are dropped.
+
+### 15.3 Dialog
+
+A 620 px dialog. Left: the list of presets with **+** and **−** below. Right: the password with a "Generate another" button, the strength meter, Name, Length (slider), the four sets, "Avoid look-alike characters (I l 1 O 0 o |)", "Additional characters to include", and "Select when the generator opens".
+
+- **+** copies the selected preset as "New Preset" ("New Preset 2"…) and focuses its name. **−** removes it and selects its neighbor; it is disabled for Default.
+- Changes are saved immediately. Any change but the name generates a new password.
+- A check in the list marks the preset selected on opening. Unchecking it, or removing that preset, gives the role back to Default, which cannot be unchecked.
+- **Copy** (as a secret) and **Close**. Opened from a password field or by the browser: **Cancel** and **Use Password**.
+
+## 16. Dialogs
+
+Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the top. Esc closes or cancels. Menu commands are ignored while a dialog is open, except Settings.
+
+**New Database:** Name ("Passwords"), Master password with strength meter, Repeat password, Key file (**Choose…**, **Create…**, **Remove**), and "The database uses KDBX 4 with Argon2id. If you forget the master password, nobody can recover your data." **Create…** asks where to save, writes the file and opens it in a tab. Errors: "Set a password, a key file, or both.", "The passwords do not match."
+
+**Export:** same master key fields, a description with the number of entries, and "Open the new database in a tab" (checked). The source does not change. Writing over a file open in a tab shows the new database there.
+
+**Settings**, three tabs with icons, applied immediately, **Done**:
+
+- *General:* Theme (System, Light, Dark); Toolbar position (Top, Bottom); Toolbar buttons (Icon and Text, Icon Only, Hide Toolbar).
+- *Security:* Clear copied passwords after (10, 20, 30, 60, 120 seconds, Never); Lock after the computer is idle for (1, 5, 10, 15, 30, 60 minutes, Never); Lock when the computer sleeps or the screen locks; Remember the key file of each database; **Forget All Key File Locations** with the number stored.
+- *Browser:* Fill logins in the browser with the KeePassXC-Browser extension; when on, a checkbox per installed browser, with a note if KeePassXC is registered for it; **Forget All Decisions** with the number remembered, and "Your answers are remembered on this computer only. They are never written to the database."; a note on several open databases.
+
+**Database Settings**, wide, four tabs, **Cancel** and **OK** (nothing changes before OK, which marks the database as edited):
+
+- *General:* Database name, Description, Default username for new entries.
+- *Security:* **Change Master Key…**, File format with **Upgrade to KDBX 4**, Encryption, Key derivation and its parameters, **Test Unlock Time**.
+- *Recycle Bin & History:* Move deleted items to a recycle bin; Recycle bin group ("Create one when needed", or any group as a "Parent / Child" path); the two history limits with **Unlimited**. Unchecking Unlimited proposes 10 versions and 6 MiB.
+- *Browser:* connected browsers with their date, **Remove** or **Keep**.
+
+**Choose Icon**, wide: *Standard* (69 icons) and *Custom* (with count), **Add Image…**. Right-clicking a custom icon offers **Delete Icon…**, confirmed in place with the number of items using it. Choosing a standard icon clears the custom one.
+
+**Save the database?** on closing or locking: **Cancel**, **Discard Changes**, **Save**. If saving fails the action is abandoned.
+
+## 17. Menus and keyboard
+
+`⌘/Ctrl` means ⌘ on macOS and Ctrl elsewhere.
+
+| Menu | Items |
+|---|---|
+| KeeStore (macOS) | About — Settings… ⌘, — Hide, Hide Others, Show All — Quit |
+| File | New Database… ⌘/Ctrl+Shift+N · Open Database… ⌘/Ctrl+O · Open Recent ▸ — Save ⌘/Ctrl+S · Save As… ⌘/Ctrl+Shift+S — Database Settings… ⌘/Ctrl+Shift+, — Lock Database ⌘/Ctrl+L · Close Database ⌘/Ctrl+W — (Windows, Linux: Settings… Ctrl+, · Quit) |
+| Edit | Undo, Redo — Cut, Copy, Paste, Select All — Find ⌘/Ctrl+F |
+| Entry | Add Entry ⌘/Ctrl+N · Add Group ⌘/Ctrl+Alt+N · Edit ⌘/Ctrl+E · Duplicate ⌘/Ctrl+D · Delete (⌘Backspace, or Delete) — Copy Entry or Group ⌘/Ctrl+Alt+C · Paste Entry or Group — Copy Username ⌘/Ctrl+B · Copy Password ⌘/Ctrl+Shift+C · Copy One-Time Code ⌘/Ctrl+T · Copy URL ⌘/Ctrl+U — Password Generator… ⌘/Ctrl+G |
+| View | Toggle Inspector ⌘/Ctrl+I · Toolbar ▸ (styles, positions, as radio items) — Actual Size, Zoom In, Zoom Out — Full Screen (development: Reload, Developer Tools) |
+| Window | Minimize, Zoom — Show Next Database Ctrl+Tab · Show Previous Database Ctrl+Shift+Tab — (macOS: Bring All to Front) |
+
+**Open Recent** lists the recent files by name, adding " — *folder*" when two share a name, with the path as tooltip, then **Clear Menu**. It is disabled when empty. `&` in names is doubled. On macOS, with no window, it opens one.
+
+**In the list or tree**, outside text fields and dialogs:
+
+- ⌘/Ctrl+C with no text selected: the password in the entry list; the group in the tree.
+- ⌘/Ctrl+V: pastes the copied entry or group.
+- Enter: edit. Esc: cancels the edit, from anywhere.
+
+The menu item Paste Entry or Group has no accelerator, so ⌘/Ctrl+V keeps pasting text in fields.
+
+## 19. Visual design
+
+System fonts, 13 px. Monospace for passwords and UUIDs. Text is not selectable except values. Light and dark follow `prefers-color-scheme`, which the theme setting drives through `nativeTheme`; menus, dialogs and title bar follow too.
+
+| Token | Light | Dark |
+|---|---|---|
+| bg | `#ffffff` | `#1e1e1e` |
+| bg-alt (stripes) | `#f4f5f5` | `#242425` |
+| sidebar | `#e9e9eb` | `#2a2a2c` |
+| toolbar | `#ececec` | `#323234` |
+| toolbar-border | `#d0d0d0` | `#141414` |
+| panel | `#f6f6f6` | `#262628` |
+| border | `#d8d8d8` | `#3a3a3c` |
+| text | `#1d1d1f` | `#ececec` |
+| text-dim | `#6e6e73` | `#9a9aa0` |
+| text-faint | `#a1a1a6` | `#6a6a70` |
+| accent / on accent | `#0a64d6` / `#ffffff` | `#2f7cf6` / `#ffffff` |
+| selection-inactive | `#dcdcdc` | `#3a3a3d` |
+| sidebar-selection | `#d2d2d6` | `#434347` |
+| input-bg / input-border | `#ffffff` / `#c8c8cc` | `#1c1c1e` / `#4a4a4e` |
+| button-bg / button-border | `#ffffff` / `#c5c5c8` | `#3a3a3c` / `#4a4a4e` |
+| danger | `#d0322c` | `#ff5a52` |
+| warning | `#c26a00` | `#f0a030` |
+| badge | `#8e8e93` | `#6e6e73` |
+| hover / pressed | black 7% / 12% | white 9% / 16% |
+| shadow | `0 10px 40px` black 25% | `0 10px 40px` black 60% |
+
+Strength colors: danger, warning, `#7cb342`, `#2e9d4b`.
+
+Sizes: buttons 24 px high (large 30) with radius 6; fields at least 24 px with radius 5 and a 3 px accent focus ring at 30%; dialogs radius 12; tree rows 24 px with radius 5; tabs 26 px, 260 wide at most; toolbar buttons at least 56 wide with a 36 × 24 icon area. The backdrop is black at 25%. Segmented controls fill the chosen segment with the accent. Editing tints the inspector with 5% accent.
+
+Entry and group icons are drawn in the text color at 75% opacity, so they work in both themes. Interface glyphs are line icons on a 24 × 24 grid, stroke 1.6, round caps and joins: add entry (key and plus), delete (bin), add group (folder and plus), save (disk), lock, inspector (circled i), search, eye, eye off, copy, dice, link, plus, minus, check, chevron, close, globe, sliders, warning, pin, tag, recent (clock), download.
+
+**App icon:** source artwork in `scripts/icon/keestore-3.png`; `build/icon.png`, `icon.icns` and `icon.ico` for packaging, and a 256 px copy for the welcome view. These are project assets to keep: they cannot be rebuilt from this document.
+
+## Appendix A: standard icons
+
+The file stores only the index. Names are Font Awesome Free solid icons; (b) marks brands.
+
+| | | | |
+|---|---|---|---|
+| 0 key | 1 globe | 2 triangle-exclamation | 3 server |
+| 4 thumbtack | 5 comments | 6 puzzle-piece | 7 file-lines |
+| 8 plug | 9 id-card | 10 file-circle-check | 11 camera |
+| 12 wifi | 13 vault | 14 bolt | 15 barcode |
+| 16 bookmark | 17 compact-disc | 18 desktop | 19 envelope |
+| 20 gear | 21 clipboard-check | 22 file-circle-plus | 23 tv |
+| 24 plug-circle-exclamation | 25 inbox | 26 floppy-disk | 27 hard-drive |
+| 28 file-circle-question | 29 shield-halved | 30 terminal | 31 print |
+| 32 table-cells-large | 33 rocket | 34 sliders | 35 network-wired |
+| 36 box-archive | 37 building-columns | 38 windows (b) | 39 clock |
+| 40 magnifying-glass | 41 flag | 42 memory | 43 trash-can |
+| 44 note-sticky | 45 circle-xmark | 46 circle-info | 47 box |
+| 48 folder | 49 folder-open | 50 file-zipper | 51 lock-open |
+| 52 file-shield | 53 circle-check | 54 pen | 55 image |
+| 56 book | 57 list | 58 user-lock | 59 wrench |
+| 60 house | 61 star | 62 linux (b) | 63 feather |
+| 64 apple (b) | 65 wikipedia-w (b) | 66 money-bill | 67 certificate |
+| 68 blackberry (b) | | | |
+
+An unknown index shows icon 0.
+
+## Appendix C: messages
+
+| Situation | Text |
+|---|---|
+| Saved | Saved |
+| Merged while saving | Merged changes made elsewhere into *file* |
+| Merged from disk | *file* was updated with changes made elsewhere |
+| Cannot merge | *file* changed elsewhere and can’t be merged: *reason* |
+| Master key differs | The file on disk now uses a different master key. |
+| Save failed | *file* was not saved: *reason* (+ " Use Save As to keep your changes." for a master key) |
+| Auto-lock failed | Auto-lock skipped for *file*: it could not be saved. |
+| Copied | Password copied — clears in *n*s · Password copied · One-time code copied — clears in *n*s · One-time code copied · Username copied · URL copied · *label* copied |
+| Empty field | Nothing to copy |
+| Items | Entry copied · Group copied · Entry pasted · Group pasted |
+| One-time password | The one-time password secret is not valid: it was not changed |
+| Root or bin | This group can’t be copied · This group can’t be duplicated |
+| Bin | The recycle bin is empty · *n* items deleted for good |
+| History | Version restored |
+| Export | “*name*” exported |
+| Attachment | Attachment saved |
+| Image | The image is larger than 2 MB. · This file is not an image KeeStore can read. |
+| Key file | Only a key file chosen in KeeStore can be remembered. · No key file is remembered for this database. |
+| Argon2 | Argon2 version 1.0 databases are not supported. |

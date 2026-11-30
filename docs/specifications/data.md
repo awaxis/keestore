@@ -1,0 +1,170 @@
+# KeeStore specifications: data and files
+
+Part of the [specifications](../SPECIFICATIONS.md).
+
+## 5. Settings and stored state
+
+### 5.1 `settings.json`
+
+JSON with two-space indentation in the user data folder. Read at startup over the defaults; an unreadable file gives the defaults.
+
+| Key | Type | Default | Rules |
+|---|---|---|---|
+| `theme` | `system` \| `light` \| `dark` | `system` | applied to `nativeTheme.themeSource` |
+| `toolbarPosition` | `top` \| `bottom` | `top` | |
+| `toolbarStyle` | `icons-text` \| `icons` \| `hidden` | `icons-text` | |
+| `showInspector` | boolean | `true` | |
+| `clipboardClearSeconds` | integer | 30 | 0–600; 0 = never |
+| `lockAfterIdleMinutes` | integer | 10 | 0–1440; 0 = never |
+| `lockOnSleep` | boolean | `true` | sleep and screen lock |
+| `browserIntegration` | boolean | `false` | |
+| `recentFiles` | paths | `[]` | newest first, 10 at most; managed by main |
+| `rememberKeyFiles` | boolean | `false` | default of the unlock screen's checkbox |
+| `keyFiles` | database path → key file path | `{}` | managed by main |
+| `recentSearches` | database path → queries | `{}` | 100 databases, 20 queries each, 1000 characters per query, 4096 per path |
+| `generatorPresets` | presets | Default only | see 15 |
+| `generatorStartPreset` | preset id | `default` | 64 characters at most |
+| `browserDecisions` | SHA-256 hex → boolean | `{}` | newest 5000 kept, see 18.6 |
+| `windowState` | `{ x, y, width, height, maximized }` or null | `null` | managed by main, see 4; an invalid value counts as null |
+
+Writes are serialized, one at a time. Each goes to `settings.json.tmp`, is flushed to disk, then renamed over the file, so the file is always complete. A change rebuilds the menu, applies the theme and starts or stops the browser server. Changes made by the main process (menu, recent files) are sent to the window.
+
+Reading or writing a database puts its path first in the recent files and, on macOS and Windows, in the system's recent documents.
+
+### 5.2 Window storage
+
+Layout preferences only; failures are ignored. In `localStorage`:
+
+| Key | Content |
+|---|---|
+| `keestore.sidebar` | sidebar width, default 220 |
+| `keestore.inspector` | inspector width, default 320 |
+| `keestore.columns` | `{ widths, hidden, fit }` |
+| `keestore.searchOptions` | search options |
+| `keestore.sidebarSections` | collapsed state: `{ section, searches, tags }` |
+
+In `sessionStorage`: `keestore.prefTab`, the last Settings tab.
+
+### 5.3 Stored in the database
+
+Database custom data: pinned searches (`KeeStore.PinnedSearches`) and browser connections (18.5). Nothing else is specific to KeeStore.
+
+## 6. Database format and operations
+
+### 6.1 Opening and creating
+
+- Formats: KDBX 3.1 and 4.x. KDB (KeePass 1) is not supported.
+- Credentials: password, key file, or both. An empty password with a key file means the key file alone.
+- A wrong key gives "Wrong password or key file."; a foreign file gives "This file is not a KeePass database."
+- **New databases:** KDBX 4, AES-256, Argon2id with 64 MiB, 4 iterations and parallelism 2; root group named after the database with icon 48; a "Recycle Bin" group (icon 43, autotype and search disabled); history limits of 10 versions and 6 MiB per entry; passwords protected in memory.
+- **New key files:** KeePass 2.x XML version 2 with random data. Suggested name `KeeStore.keyx`.
+
+### 6.2 Entries
+
+Standard fields: Title, UserName, Password, URL, Notes. The password is always saved as protected. Other fields are custom fields, each plain or protected. A custom field with an empty name or a standard field's name is ignored when applied.
+
+**One-time passwords** (TOTP, RFC 6238) are kept in custom fields. Three conventions are read, in this order:
+
+- `otp`: an `otpauth://totp/` address (`secret`, `period`, `digits`, `algorithm`, `encoder=steam`), `key=…&step=…&size=…`, or a bare Base32 secret;
+- `TimeOtp-Secret-Base32`, `-Hex`, `-Base64` or `TimeOtp-Secret` (UTF-8), with `TimeOtp-Period`, `TimeOtp-Length` and `TimeOtp-Algorithm` (`HMAC-SHA-1`, `HMAC-SHA-256`, `HMAC-SHA-512`);
+- `TOTP Seed` (Base32) with `TOTP Settings` (`30;6`, or `30;S` for Steam).
+
+Defaults: 30 seconds, 6 digits, SHA-1. Periods go from 1 to 86400 seconds and digits from 1 to 10; Steam codes have 5 characters and use SHA-1. A setting that makes no sense makes that convention unreadable. Base32 ignores case, spaces, dashes and padding.
+
+A new secret goes to a protected `otp` field, as an `otpauth://` address. Changing one rewrites the conventions the entry already uses, with a Base32 secret, unless they cannot hold the settings (`TimeOtp`: no Steam, 8 digits at most; `TOTP Seed`: SHA-1 only), and keeps the address's label, issuer and unknown parameters. Removing it removes the fields that could be read. Fields that cannot be read, such as a counter-based `otp`, are ordinary custom fields; only a new secret with nowhere else to go replaces an unreadable `otp`.
+
+Entries also have an icon (0–68), an optional custom icon, tags, an optional expiry date, attachments and history. Unknown data (autotype settings, colors, custom data) must be preserved.
+
+A new entry has the title "New Entry", icon 0, the database's default username and an empty password.
+
+Applying an edit, in order: push the current version to the history, write all fields, remove custom fields and attachments that are gone, add new attachments, trim tags and drop empty ones, set the expiry, update the modification time, trim the history. Replacing an attachment by another of the same name must store the new content.
+
+### 6.3 Groups
+
+Fields: name, notes, icon, custom icon, expiry, autotype (inherit / enabled / disabled), default autotype sequence, include in search (inherit / enabled / disabled). New groups are named "New Group" with icon 48.
+
+Autotype values are stored for other apps; KeeStore does not perform autotype. "Include in search" must be honored by search and the tag list, with inheritance. "Selected group only" includes the selected group whatever its setting.
+
+### 6.4 Recycle bin
+
+The bin is enabled unless the database says otherwise. It exists when it is enabled and its group is found. Deleting an item outside the bin moves it there. Deleting an item inside the bin, or when the bin is disabled, deletes it permanently. Enabled with no group chosen ("Create one when needed") must create the bin at the first deletion.
+
+Permanent deletion detaches the item and records a deleted object for it and, for a group, everything inside it. Emptying the bin does this for each of its children.
+
+### 6.5 History
+
+Limits come from the database: number of versions and total size per entry, −1 = unlimited. The oldest versions are removed first. The size of a version is its field names and values plus its attachments.
+
+Restoring a version first pushes the current one, then copies the old version while keeping the UUID, custom data and times; expiry comes from the old version and the modification time is updated. Deleting a version removes only it.
+
+### 6.6 Copying
+
+- **Within a database** (duplicate, paste): new UUIDs for everything, creation, modification, access and location times set to now, usage count 0, no history. Custom data is copied.
+- **Duplicate** inserts the copy just after the original and adds " - Copy" to its name.
+- **Between databases** (paste, export): new UUIDs; history, attachments and the custom icons in use come along. Group properties must be copied too, except that the root of an export always has "Include in search" set to inherit: otherwise nothing in it could be found.
+- **Export**: a new database with a copy of a group as its root, named after the group ("Export" if unnamed), with its own master key and the default key derivation.
+
+### 6.7 Custom icons
+
+Images stored in the database, shown instead of the standard icon. Images are recognized by their first bytes: PNG, JPEG, GIF, BMP, ICO, WebP, SVG. An added image (2 MB at most) is converted to PNG and reduced to fit 64 × 64. Deleting an icon makes the entries and groups using it fall back to their standard icon; history is not changed.
+
+### 6.8 Database settings
+
+| Setting | Values |
+|---|---|
+| Name, description, default username | text |
+| Cipher (KDBX 4) | AES-256, ChaCha20 |
+| Key derivation (KDBX 4) | Argon2id, Argon2d, AES-KDF |
+| Argon2 memory / iterations / parallelism | 1–4096 MiB / 1–1000 / 1–64 |
+| AES-KDF rounds | 1000–10⁹; proposed default 600000 |
+| Recycle bin | on/off, group |
+| History versions | 0–10000 or unlimited |
+| History size | 0–1024 MiB or unlimited |
+
+Numbers are rounded and clamped. Applying the settings trims the history of every entry. KDBX 3.1 allows only AES rounds; it can be upgraded to KDBX 4, proposing Argon2id with 64 MiB, 2 iterations and parallelism 2.
+
+**Master key change:** set a new password and keep, remove or replace the key file. At least one of them is required. It takes effect on the next save.
+
+**Test Unlock Time** runs the chosen Argon2 settings once and reports the time.
+
+### 6.9 UUID display
+
+32 lowercase hex digits of the raw bytes in the form 8-4-4-4-12.
+
+## 8. Saving, watching and merging
+
+### 8.1 Saving
+
+Saves and merges run in one queue and never overlap. To save a database:
+
+1. Apply the edit in progress (active tab).
+2. For Save As, or with no file, ask for a path. The suggested name is the database name with `\ / : * ? " < > |` replaced by `_`.
+3. Except for a new file, read the file on disk. If its SHA-256 differs from that of the last read or write, merge it. A missing file is simply written again.
+4. Encrypt, write to `<path>.keestore-tmp`, and rename over the file. On failure, delete the temporary file.
+5. Remember the new hash and mark local edits as saved. The database stays "edited" if it changed while being encrypted.
+
+A failure leaves the database edited and shows the reason. If the file now has another master key, saving refuses to overwrite it and suggests Save As.
+
+### 8.2 Watching
+
+Files of unlocked databases are polled every 2 s for a change in modification time or size. Polling is required: native file events miss changes by cloud drives and network folders.
+
+When a file changes, it is read and, if its hash is new, merged. An unreadable file is ignored until the next notice. A version that cannot be merged is reported once. With no unsaved edits, the merged database counts as saved. With unsaved edits, they stay unsaved. Nothing is written until the user saves.
+
+### 8.3 Merge rules
+
+The file is decrypted with the open database's credentials and merged by UUID:
+
+- the most recently modified version of each entry wins; the other joins its history, and histories are combined;
+- the most recently modified properties of each group win;
+- the most recent move wins;
+- deletions on either side apply;
+- database name, description, default username and bin follow the most recent change;
+- history limits follow the file unless changed locally since the last save;
+- database custom data is merged three ways, against the file as last read or successfully written: a change or removal on one side wins over no change; a new value wins over a removal; if both sides have new values, the most recent dated one wins, else the local one. Pinned searches are merged one by one, where a removal always wins and, if both sides changed the options, the local ones are kept. Changes made while a file is being written are not part of it, and a failed write does not count;
+- custom icons are combined, the most recent winning;
+- unused custom icons and attachments are removed, and history limits applied.
+
+Browser permissions stored in entries need extra care, since kdbxweb keeps only one side. Both sides are collected before the merge and their Allow and Deny lists combined afterwards. If they disagree about a host, the most recent wins: by the custom data item's date when both sides have one, otherwise by the entry's date. If they are equal, deny wins. A permission on one side only is kept.
+
+Databases whose root UUIDs differ cannot be merged.

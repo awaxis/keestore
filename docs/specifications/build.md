@@ -1,0 +1,89 @@
+# KeeStore specifications: build, tests and internal API
+
+Part of the [specifications](../SPECIFICATIONS.md).
+
+## 20. Build, packaging and tests
+
+| Command | Effect |
+|---|---|
+| `npm run dev` | run with hot reload |
+| `npm run typecheck` | main and renderer type checks |
+| `npm test` | unit tests |
+| `npm run dist` | installers for the current system (`dist:mac`, `dist:win`, `dist:linux`) |
+
+electron-builder: application id `io.github.keestore.app`, ASAR, output in `dist/`, association with `.kdbx` ("KeePass Database", editor).
+
+| System | Output | Notes |
+|---|---|---|
+| macOS | dmg, zip | category productivity, hardened runtime |
+| Windows | nsis | not one-click, folder can be chosen |
+| Linux | AppImage, deb | category Utility |
+
+CI (GitHub Actions, Node 22): on pushes to `main`, `v*` tags and pull requests, type check and test on Ubuntu, then package on macOS, Windows and Ubuntu. A `v*` tag creates a draft release with the installers. Builds are unsigned.
+
+CI (Forgejo Actions): pushes to `main` and pull requests run the type check and the tests only. A manual run also builds the Linux and Windows (with Wine) x64 installers on a Linux runner, and the macOS installers on a Mac runner when the variable `MACOS_RUNNER` is `true`. A `v*` tag must match the version in `package.json`; it does the same, then publishes a release with the installers. A newer push to a branch cancels the run in progress; a tag's run is never cancelled.
+
+### Required test coverage
+
+The database layer is tested without the interface, using a small key derivation (1 MiB, 2 iterations, parallelism 1). Tests must cover:
+
+- **Database:** create, edit, save, reopen; wrong password; key file; recycle bin then permanent deletion, surviving a save; duplicate, copy and paste; custom icons; UUID form.
+- **Settings and history:** round trip, switching key derivation, master key change, restore, version limit.
+- **Window state:** exact restoration, screen gone, title bar out of reach, too large, cleaning.
+- **Generator:** length, sets, additional characters, only additional characters, preset cleaning.
+- **One-time passwords:** RFC 6238 vectors for the three algorithms, Steam, countdown, every convention, refusals, round trips, keeping the convention and the address, removal, unreadable fields.
+- **Search:** parsing, all terms, fields, prefixes, tags, protected fields, case, regular expressions, history, group, bin excluded, tag counts, pinned, recent.
+- **Merge and export:** changes on both sides, changed master key, export with attachments and icons, emptying the bin, copying between databases.
+- **Corrections:** every bug report. Closing the window during an edit, and the browser's connection checks, need the running app.
+- **Browser:** URL scores, remembered and stored decisions, adding and updating logins, connections, hash, merging permissions, cleaning decisions.
+
+End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
+
+### Acceptance checklist
+
+A rebuild conforms when:
+
+1. a database created in KeeStore opens in KeePassXC and the reverse, with entries, attachments, history and custom icons intact;
+2. two computers editing the same synced file lose no edit;
+3. killing the app during a save leaves a readable database and settings file;
+4. the unmodified KeePassXC-Browser extension connects, fills, saves and updates logins;
+5. allowing a site leaves the database file unchanged;
+6. the window cannot read a file the user did not choose;
+7. no network connection is made;
+8. none of the bugs corrected so far is present.
+
+## Appendix B: window API and IPC channels
+
+`window.keestore` also has `platform`. *Invoke* calls return a promise; *send* calls return nothing; *event* subscriptions return an unsubscribe function.
+
+| Method | Channel | Kind | Notes |
+|---|---|---|---|
+| `openDatabaseDialog()` | `dialog:open-database` | invoke | path or null; allows the path |
+| `saveDatabaseDialog(name)` | `dialog:save-database` | invoke | path or null; allows the path |
+| `openKeyFileDialog()` | `dialog:open-keyfile` | invoke | `{ name, path, data }` or null |
+| `saveKeyFileDialog(data)` | `dialog:save-keyfile` | invoke | path or null |
+| `keyFileStatus(db)` | `keyfile:status` | invoke | `{ path, exists }` or null |
+| `readRememberedKeyFile(db)` | `keyfile:read` | invoke | `{ name, data }` |
+| `rememberKeyFile(db, path \| null)` | `keyfile:remember` | invoke | settings |
+| `forgetAllKeyFiles()` | `keyfile:forget-all` | invoke | settings |
+| `readDatabase(path)` | `fs:read-database` | invoke | bytes; adds to recent |
+| `writeDatabase(path, data)` | `fs:write-database` | invoke | atomic; adds to recent |
+| `saveAttachment(name, data)` | `dialog:save-attachment` | invoke | boolean |
+| `openAttachmentDialog()` | `dialog:open-attachment` | invoke | `{ name, data }` or null |
+| `openImageDialog()` | `dialog:open-image` | invoke | 2 MB at most |
+| `showContextMenu(items)` | `menu:context` | invoke | chosen id or null |
+| `getSettings()` / `setSettings(patch)` | `settings:get` / `settings:set` | invoke | settings |
+| `copySecret(text)` / `copyText(text)` | `clipboard:copy-secret` / `clipboard:copy-text` | invoke | |
+| `getBrowserHosts()` / `setBrowserHost(id, on)` | `browser:hosts` / `browser:set-host` | invoke | `[{ id, name, available, installed, otherHost }]` |
+| `setDocumentState(state)` | `document:state` | send | `{ title, edited, open, browserDoc }` |
+| `replyToBrowser(id, reply)` | `browser:reply` | send | `{ params }` or `{ error }` |
+| `focusWindow()` | `window:focus` | send | |
+| `watchFiles(paths)` | `fs:watch` | send | replaces the list |
+| `onMenuCommand` | `menu:command` | event | command id |
+| `onLockRequest` | `app:lock` | event | `idle`, `sleep`, `screen-lock` |
+| `onOpenFile` | `app:open-file` | event | path |
+| `onSettingsChanged` | `settings:changed` | event | settings |
+| `onBrowserRequest` | `browser:request` | event | `{ id, action, message, connections }` |
+| `onFileChanged` | `fs:changed` | event | path |
+
+Menu commands: `new-database`, `open-database`, `save`, `save-as`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-totp`, `copy-url`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `previous-tab`.
