@@ -63,12 +63,12 @@ From top to bottom: tab bar (if any), toolbar (if at the top), panes, toolbar (i
 
 ### 9.1 Toolbar
 
-Left: **Add Entry**, **Delete**, **Add Group**, **Save**. Center: search field. Right: **Lock**, **Inspector** (a toggle, filled when on).
+Left: **Add Entry**, **Add Group**, **Delete**, **Save**. Center: search field. Right: **Password Generator**, **Settings**, **Lock**, **Inspector** (a toggle, filled when on).
 
 - Icons over labels, icons only, or hidden; at the top or bottom. Right-clicking the toolbar (outside the search field) offers **Icon and Text**, **Icon Only**, **Hide Toolbar**, **Toolbar at Top**, **Toolbar at Bottom**.
 - Delete is disabled with no entry selected (entry focus), on the root group (group focus), or while editing. Save is disabled with neither unsaved changes nor an edit in progress.
 - Buttons do not take the keyboard focus.
-- The search field is centered on the window, with width `max(140px, min(420px, 100% − 540px))`.
+- The search field is centered on the window, with width `max(140px, min(420px, 100% − 540px))`, reduced down to 140 px when the buttons need the room.
 - With the toolbar hidden, the search field moves above the entry list.
 
 ### 9.2 Focus
@@ -78,6 +78,20 @@ The store tracks whether the *group tree* or the *entry list* has focus. It deci
 ### 9.3 Toasts
 
 Short messages at the bottom center for 2.5 s (appendix C). A new one replaces the previous.
+
+### 9.4 Language
+
+The interface is in English or French. The setting is **System** (default), **English** or **Français**; the two language names are never translated. System takes the first of the system's preferred languages, or English if KeeStore does not have it.
+
+- A change applies at once to the window, menus and dialogs, without restarting, locking or losing an edit in progress. The page's `lang` follows.
+- Texts are in one file per language with the same keys. English defines the keys, placeholders and plurals, and a missing translation fails the type check. Plurals follow `Intl.PluralRules`.
+- Dates and decimals use the system's locale if it is in the interface language, otherwise the language alone.
+- Electron menu roles have translated labels.
+- **Not translated:** stored data (KDBX field names, existing names, custom data), search prefixes (14.3), the browser protocol and its errors, names of algorithms and products.
+- New items are named in the interface language ("New Entry", "New Group", "Recycle Bin", " - Copy", "Passwords", "New Preset"). The name is then ordinary data. The generator's Default preset is stored as "Default" and shown in the interface language.
+- Electron's prefix ("Error invoking remote method…") is removed from error messages.
+- French puts a no-break space before `? ! : ;` and inside « ». Its toolbar labels are shortened: "Nouvelle entrée", "Nouveau groupe", "Générateur".
+- The layout must fit both languages at the minimum window size.
 
 ## 10. Sidebar
 
@@ -257,7 +271,7 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 
 **Settings**, three tabs with icons, applied immediately, **Done**:
 
-- *General:* Theme (System, Light, Dark); Toolbar position (Top, Bottom); Toolbar buttons (Icon and Text, Icon Only, Hide Toolbar).
+- *General:* Language (System, English, Français); Theme (System, Light, Dark); Toolbar position (Top, Bottom); Toolbar buttons (Icon and Text, Icon Only, Hide Toolbar).
 - *Security:* Clear copied passwords after (10, 20, 30, 60, 120 seconds, Never); Lock after the computer is idle for (1, 5, 10, 15, 30, 60 minutes, Never); Lock when the computer sleeps or the screen locks; Remember the key file of each database; **Forget All Key File Locations** with the number stored.
 - *Browser:* Fill logins in the browser with the KeePassXC-Browser extension; when on, a checkbox per installed browser, with a note if KeePassXC is registered for it; **Forget All Decisions** with the number remembered, and "Your answers are remembered on this computer only. They are never written to the database."; a note on several open databases.
 
@@ -282,8 +296,10 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 | File | New Database… ⌘/Ctrl+Shift+N · Open Database… ⌘/Ctrl+O · Open Recent ▸ — Save ⌘/Ctrl+S · Save As… ⌘/Ctrl+Shift+S — Database Settings… ⌘/Ctrl+Shift+, — Lock Database ⌘/Ctrl+L · Close Database ⌘/Ctrl+W — (Windows, Linux: Settings… Ctrl+, · Quit) |
 | Edit | Undo, Redo — Cut, Copy, Paste, Select All — Find ⌘/Ctrl+F |
 | Entry | Add Entry ⌘/Ctrl+N · Add Group ⌘/Ctrl+Alt+N · Edit ⌘/Ctrl+E · Duplicate ⌘/Ctrl+D · Delete (⌘Backspace, or Delete) — Copy Entry or Group ⌘/Ctrl+Alt+C · Paste Entry or Group — Copy Username ⌘/Ctrl+B · Copy Password ⌘/Ctrl+Shift+C · Copy One-Time Code ⌘/Ctrl+T · Copy URL ⌘/Ctrl+U — Password Generator… ⌘/Ctrl+G |
-| View | Toggle Inspector ⌘/Ctrl+I · Toolbar ▸ (styles, positions, as radio items) — Actual Size, Zoom In, Zoom Out — Full Screen (development: Reload, Developer Tools) |
+| View | Toggle Inspector ⌘/Ctrl+I · Toolbar ▸ (styles, positions, as radio items) — Actual Size, Zoom In, Zoom Out — Toggle Full Screen (macOS: ⌃⌘F) (development: Reload, Developer Tools) |
 | Window | Minimize, Zoom — Show Next Database Ctrl+Tab · Show Previous Database Ctrl+Shift+Tab — (macOS: Bring All to Front) |
+
+On macOS, Toggle Full Screen is an ordinary item, not Electron's role: macOS adds a second item to the role's and does not always hide one of them.
 
 **Open Recent** lists the recent files by name, adding " — *folder*" when two share a name, with the path as tooltip, then **Clear Menu**. It is disabled when empty. `&` in names is doubled. On macOS, with no window, it opens one.
 
@@ -324,7 +340,7 @@ System fonts, 13 px. Monospace for passwords and UUIDs. Text is not selectable e
 
 Strength colors: danger, warning, `#7cb342`, `#2e9d4b`.
 
-Sizes: buttons 24 px high (large 30) with radius 6; fields at least 24 px with radius 5 and a 3 px accent focus ring at 30%; dialogs radius 12; tree rows 24 px with radius 5; tabs 26 px, 260 wide at most; toolbar buttons at least 56 wide with a 36 × 24 icon area. The backdrop is black at 25%. Segmented controls fill the chosen segment with the accent. Editing tints the inspector with 5% accent.
+Sizes: buttons 24 px high (large 30) with radius 6; fields at least 24 px with radius 5 and a 3 px accent focus ring at 30%; dialogs radius 12, with button rows that wrap and tabs that keep their height when the dialog scrolls; tree rows 24 px with radius 5; tabs 26 px, 260 wide at most; toolbar buttons at least 56 wide with a 36 × 24 icon area. The backdrop is black at 25%. Segmented controls fill the chosen segment with the accent. Editing tints the inspector with 5% accent.
 
 Entry and group icons are drawn in the text color at 75% opacity, so they work in both themes. Interface glyphs are line icons on a 24 × 24 grid, stroke 1.6, round caps and joins: add entry (key and plus), delete (bin), add group (folder and plus), save (disk), lock, inspector (circled i), search, eye, eye off, copy, dice, link, plus, minus, check, chevron, close, globe, sliders, warning, pin, tag, recent (clock), download.
 

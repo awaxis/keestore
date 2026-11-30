@@ -11,6 +11,7 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | Key | Type | Default | Rules |
 |---|---|---|---|
 | `theme` | `system` \| `light` \| `dark` | `system` | applied to `nativeTheme.themeSource` |
+| `language` | `system` \| `en` \| `fr` | `system` | see 9.4; an invalid value counts as `system` |
 | `toolbarPosition` | `top` \| `bottom` | `top` | |
 | `toolbarStyle` | `icons-text` \| `icons` \| `hidden` | `icons-text` | |
 | `showInspector` | boolean | `true` | |
@@ -27,7 +28,7 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `browserDecisions` | SHA-256 hex → boolean | `{}` | newest 5000 kept, see 18.6 |
 | `windowState` | `{ x, y, width, height, maximized }` or null | `null` | managed by main, see 4; an invalid value counts as null |
 
-Writes are serialized, one at a time. Each goes to `settings.json.tmp`, is flushed to disk, then renamed over the file, so the file is always complete. A change rebuilds the menu, applies the theme and starts or stops the browser server. Changes made by the main process (menu, recent files) are sent to the window.
+Writes are serialized, one at a time. Each goes to `settings.json.tmp`, is flushed to disk, then renamed over the file, so the file is always complete. A change rebuilds the menu, applies the theme and language, and starts or stops the browser server. Changes made by the main process (menu, recent files) are sent to the window.
 
 Reading or writing a database puts its path first in the recent files and, on macOS and Windows, in the system's recent documents.
 
@@ -56,7 +57,7 @@ Database custom data: pinned searches (`KeeStore.PinnedSearches`) and browser co
 - Formats: KDBX 3.1 and 4.x. KDB (KeePass 1) is not supported.
 - Credentials: password, key file, or both. An empty password with a key file means the key file alone.
 - A wrong key gives "Wrong password or key file."; a foreign file gives "This file is not a KeePass database."
-- **New databases:** KDBX 4, AES-256, Argon2id with 64 MiB, 4 iterations and parallelism 2; root group named after the database with icon 48; a "Recycle Bin" group (icon 43, autotype and search disabled); history limits of 10 versions and 6 MiB per entry; passwords protected in memory.
+- **New databases:** KDBX 4, AES-256, Argon2id with 64 MiB, 4 iterations and parallelism 2; root group named after the database with icon 48; a "Recycle Bin" group (named in the interface language, 9.4; icon 43, autotype and search disabled); history limits of 10 versions and 6 MiB per entry; passwords protected in memory.
 - **New key files:** KeePass 2.x XML version 2 with random data. Suggested name `KeeStore.keyx`.
 
 ### 6.2 Entries
@@ -75,7 +76,7 @@ A new secret goes to a protected `otp` field, as an `otpauth://` address. Changi
 
 Entries also have an icon (0–68), an optional custom icon, tags, an optional expiry date, attachments and history. Unknown data (autotype settings, colors, custom data) must be preserved.
 
-A new entry has the title "New Entry", icon 0, the database's default username and an empty password.
+A new entry has the title "New Entry" (in the interface language, as the names below), icon 0, the database's default username and an empty password.
 
 Applying an edit, in order: push the current version to the history, write all fields, remove custom fields and attachments that are gone, add new attachments, trim tags and drop empty ones, set the expiry, update the modification time, trim the history. Replacing an attachment by another of the same name must store the new content.
 

@@ -40,6 +40,8 @@ The database layer is tested without the interface, using a small key derivation
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
 
+Unit tests also check the languages: same keys, placeholders and plurals, no text shown by the source outside the dictionaries, and no unused text.
+
 ### Acceptance checklist
 
 A rebuild conforms when:
@@ -55,7 +57,7 @@ A rebuild conforms when:
 
 ## Appendix B: window API and IPC channels
 
-`window.keestore` also has `platform`. *Invoke* calls return a promise; *send* calls return nothing; *event* subscriptions return an unsubscribe function.
+`window.keestore` also has `platform` and `systemLocale` (the system's first preferred language, passed by main as the window argument `--keestore-locale=`). *Invoke* calls return a promise; *send* calls return nothing; *event* subscriptions return an unsubscribe function.
 
 | Method | Channel | Kind | Notes |
 |---|---|---|---|

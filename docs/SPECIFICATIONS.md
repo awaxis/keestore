@@ -1,11 +1,11 @@
 # KeeStore product specifications
 
-Reference version: **1.1.1** (tag `v1.1.1`).
+Reference version: **1.2.0** (tag `v1.2.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
 - **Must** marks a requirement. Plain present tense describes behavior that is equally part of the specification.
-- Text in quotation marks or in **bold** in the interface sections is the exact interface text.
+- Text in quotation marks or in **bold** in the interface sections is the exact English interface text. Other languages: see 9.4.
 - Section numbers are the same in every part.
 
 ## Parts
@@ -32,11 +32,11 @@ Principles, in order of priority:
 
 Licensing constraints: KeeStore is MIT. The MacPass layout is an inspiration and the KeePassXC-Browser protocol is implemented for compatibility, but the project must contain no MacPass or KeePassXC code or assets. Standard icons come from Font Awesome Free (icons CC BY 4.0, code MIT) and are credited in the README.
 
-The interface language is English.
+The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.1.1 |
+| Role | Component | Version in 1.2.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -59,6 +59,7 @@ src/main/browser/server.ts     encrypted protocol server
 src/main/browser/install.ts    registration with the browsers
 src/preload/               the API exposed to the window
 src/shared/api.ts          types, default settings and sanitizers used by both sides
+src/shared/i18n/           the interface's texts, one file per language, used by both sides
 src/renderer/src/kdbx/     database layer, no interface code: database, totp, search, browser, browserAccess, customData
 src/renderer/src/store.ts  application state and every user action
 src/renderer/src/browserBridge.ts  answers the browser extension
@@ -120,6 +121,8 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - Custom icons used by no entry or group are removed by a merge.
 - Browsers installed as Snap or Flatpak cannot start the relay.
 - `{REF:…}` field references are not resolved.
+- Detailed errors from the system or kdbxweb stay in English. Buttons of system dialogs, date pickers and items macOS adds to menus may follow the system language. A message already shown keeps its language.
+- The macOS View menu offers no Fn F for full screen.
 
 ## 22. Out of scope
 
@@ -128,4 +131,4 @@ Not included. The first three are on the roadmap:
 - autotype (limited under Wayland);
 - passkeys in the browser;
 - signed and notarized releases, automatic updates;
-- KDB (KeePass 1) files, plugins, synchronization services, hardware keys, biometric unlock, sharing, importing other formats, Apple Silicon and universal macOS builds, translations.
+- KDB (KeePass 1) files, plugins, synchronization services, hardware keys, biometric unlock, sharing, importing other formats, Apple Silicon and universal macOS builds, languages other than English and French.
