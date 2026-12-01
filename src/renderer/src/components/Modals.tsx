@@ -1020,6 +1020,30 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
   )
 }
 
+function AutoTypePermission(): ReactNode {
+  return (
+    <Dialog title={t('autotype.permission')}>
+      <p>{t('autotype.permissionText')}</p>
+      <p>{t('autotype.permissionThen')}</p>
+      <div className="modal-buttons">
+        <button className="button" onClick={close}>
+          {t('cancel')}
+        </button>
+        <span className="spacer" />
+        <button
+          className="button primary"
+          onClick={() => {
+            close()
+            void window.keestore.autoTypePermission()
+          }}
+        >
+          {t('autotype.openSettings')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
 export function Modals(): ReactNode {
   const modal: Modal | null = useStore((s) => s.modal)
   if (!modal) return null
@@ -1038,6 +1062,8 @@ export function Modals(): ReactNode {
       return <Preferences />
     case 'database-settings':
       return <DatabaseSettings />
+    case 'autotype-permission':
+      return <AutoTypePermission />
     case 'empty-bin':
       return <EmptyBin />
     case 'export-group':

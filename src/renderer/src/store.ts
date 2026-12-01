@@ -1,9 +1,11 @@
 import { currentLanguage, setLanguage, t } from '@shared/i18n'
 import { create } from 'zustand'
+import type { TypeResult } from '@shared/autotype'
 import { defaultSettings, type ContextMenuItem, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
 import * as Q from './kdbx/search'
 import * as S from './kdbx/ssh'
+import { autoTypeEnabled, autoTypeSteps } from './kdbx/autotype'
 import { totpCode } from './kdbx/totp'
 import { prune, type Rows, type Selection } from './selection'
 
@@ -17,6 +19,7 @@ export type Modal =
   | { type: 'generator'; onUse?: (pw: string) => void }
   | { type: 'preferences' }
   | { type: 'database-settings' }
+  | { type: 'autotype-permission' }
   | { type: 'export-group'; groupId: string }
   | { type: 'empty-bin' }
   | { type: 'icon-picker'; current: number; currentCustom: string | null; url?: string; onPick: (icon: number, customIcon: string | null) => void }
@@ -1153,6 +1156,33 @@ export async function copyTotp(entryId?: string): Promise<void> {
   showToast(secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
 }
 
+/** Types the selected entry into the application behind KeeStore. macOS only. */
+export function autoType(): void {
+  if (get().modal || needsSingle('entry')) return
+  guard(() => void runAutoType())
+}
+
+function typeFailure(result: Exclude<TypeResult, 'done' | 'untrusted'>): string {
+  if (result === 'busy') return t('autotype.busy')
+  if (result === 'no-app') return t('autotype.no-app')
+  if (result === 'modifiers') return t('autotype.modifiers')
+  return result === 'stopped' ? t('autotype.stopped') : t('autotype.failed')
+}
+
+async function runAutoType(): Promise<void> {
+  const { db, selectedEntryId } = get()
+  const e = db && K.findEntry(db, selectedEntryId)
+  if (!e) return
+  if (!autoTypeEnabled(e)) return showToast(t('autotype.off'))
+  try {
+    const result = await api.autoType(await autoTypeSteps(e))
+    if (result === 'untrusted') set({ modal: { type: 'autotype-permission' } })
+    else if (result !== 'done') showToast(typeFailure(result), 8000)
+  } catch (err) {
+    showToast(errorMessage(err), 8000)
+  }
+}
+
 export async function copyValue(value: string, secret: boolean, label = t('copied')): Promise<void> {
   if (!value) return
   if (secret) {
@@ -1342,6 +1372,7 @@ const accel = {
   copyPassword: 'CmdOrCtrl+Shift+C',
   copyTotp: 'CmdOrCtrl+T',
   copyUrl: 'CmdOrCtrl+U',
+  autoType: 'Cmd+Shift+V',
   edit: 'CmdOrCtrl+E',
   duplicate: 'CmdOrCtrl+D',
   copyItem: 'CmdOrCtrl+Alt+C',
@@ -1393,6 +1424,7 @@ export function entryContextMenu(id: string | null): void {
         { id: 'totp', label: t('menu.copyTotp'), accelerator: accel.copyTotp, enabled: !!K.entryTotp(entry) },
         { id: 'url', label: t('menu.copyUrl'), accelerator: accel.copyUrl, enabled: !!url },
         { id: 'open', label: t('menu.openUrl'), enabled: /^https?:\/\//i.test(url) },
+        ...(api.platform === 'darwin' ? [{ id: 'autotype', label: t('menu.autoType'), accelerator: accel.autoType, enabled: autoTypeEnabled(entry) }] : []),
         sep,
         { id: 'edit', label: t('edit'), accelerator: accel.edit },
         { id: 'duplicate', label: t('menu.duplicate'), accelerator: accel.duplicate },
@@ -1408,6 +1440,7 @@ export function entryContextMenu(id: string | null): void {
         totp: () => void copyTotp(),
         url: () => void copyField('URL'),
         open: () => window.open(url),
+        autotype: autoType,
         edit: beginEdit,
         duplicate: duplicateItem,
         copy: copyItem,

@@ -17,6 +17,7 @@ import {
   cancelEdit,
   chooseAndOpen,
   closeDatabase,
+  autoType,
   copyField,
   copyTotp,
   copyItem,
@@ -195,6 +196,8 @@ function runMenuCommand(cmd: MenuCommand): void {
       return void copyTotp()
     case 'copy-url':
       return void copyField('URL')
+    case 'auto-type':
+      return autoType()
     case 'database-settings':
       return guard(() => useStore.setState({ modal: { type: 'database-settings' } }))
     case 'toggle-inspector':

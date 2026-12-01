@@ -1,16 +1,19 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell, systemPreferences } from 'electron'
 import type { MenuItemConstructorOptions } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir, unlink } from 'node:fs/promises'
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type SshAddOptions, type Theme } from '../shared/api'
+import { sanitizeSteps, type TypeResult } from '../shared/autotype'
 import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
 import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState } from '../shared/windowState'
 import { isNativeMessagingHost, runNativeMessagingHost } from './browser/host'
+import { AutoType } from './autotype'
 import { BrowserServer, ERR } from './browser/server'
 import { KEY_LIMIT } from './ssh/key'
 import * as ssh from './ssh/keeper'
 import { clearSecret, writeSecret } from './native/pasteboard'
+import { frontProcess, modifiersHeld, prepareTyping, typeCharacter, typeKey } from './native/typing'
 import { touchId, touchIdAvailable } from './native/touchId'
 import { MAX_SECRET, QuickUnlock } from './quickUnlock'
 import { cancelSiteIcon, loadSiteIcon } from './siteIconNet'
@@ -34,6 +37,15 @@ const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
 
 let mainWindow: BrowserWindow | null = null
 const quickUnlock = new QuickUnlock(touchId)
+const autoType = new AutoType({
+  trusted: () => systemPreferences.isTrustedAccessibilityClient(false),
+  leave: () => app.hide(),
+  front: frontProcess,
+  modifiersHeld,
+  text: typeCharacter,
+  key: typeKey,
+  wait: (ms) => new Promise((r) => setTimeout(r, ms))
+})
 let settings: Settings = { ...defaultSettings }
 let documentState = { title: 'KeeStore', edited: false, open: false, browserDoc: null as string | null }
 let pendingOpenPath: string | null = null
@@ -424,6 +436,7 @@ function buildMenu(): void {
         cmd('copy-password', t('menu.copyPassword'), 'CmdOrCtrl+Shift+C'),
         cmd('copy-totp', t('menu.copyTotp'), 'CmdOrCtrl+T'),
         cmd('copy-url', t('menu.copyUrl'), 'CmdOrCtrl+U'),
+        ...(isMac ? [cmd('auto-type', t('menu.autoType'), 'Cmd+Shift+V')] : []),
         { type: 'separator' },
         cmd('password-generator', t('menu.generator'), 'CmdOrCtrl+G')
       ]
@@ -811,6 +824,28 @@ function registerBrowserIpc(): void {
   ipcMain.handle('browser:hosts', () => browserHosts())
   ipcMain.handle('browser:set-host', (_e, id: unknown, enabled: unknown) => setBrowserHost(String(id), !!enabled))
   ipcMain.on('window:focus', focusWindow)
+
+  ipcMain.handle('autotype:run', async (_e, value: unknown): Promise<TypeResult> => {
+    const steps = sanitizeSteps(value)
+    // Only from the window in front: the application behind it is the one the user came from.
+    if (!isMac || !steps || !mainWindow?.isFocused()) return 'failed'
+    let result: TypeResult
+    try {
+      prepareTyping()
+      result = await autoType.run(steps)
+    } catch (e) {
+      console.error(e)
+      result = 'failed'
+    }
+    if (result !== 'done' && result !== 'busy' && result !== 'untrusted') focusWindow()
+    return result
+  })
+
+  ipcMain.handle('autotype:permission', async () => {
+    if (!isMac) return
+    systemPreferences.isTrustedAccessibilityClient(true)
+    await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
+  })
 }
 
 // ---------------------------------------------------------------- context menus

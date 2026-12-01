@@ -1,5 +1,6 @@
 import { formatDate, formatDecimal, t } from '@shared/i18n'
 import { useState, type ReactNode } from 'react'
+import { inheritedSequence } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
 import { beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, setFocus, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
@@ -175,6 +176,12 @@ function Tabs<T extends string>(props: { tabs: { id: T; label: string; count?: n
 
 // ---------------------------------------------------------------- entry
 
+/** Only what differs from the usual. */
+function ReadAutoType({ draft }: { draft: K.EntryDraft }): ReactNode {
+  if (!draft.autoType) return <ReadField label={t('group.autotype')} value={t('group.disabled')} copy={false} />
+  return draft.autoTypeSeq ? <ReadField label={t('autotype.sequence')} value={draft.autoTypeSeq} copy={false} /> : null
+}
+
 type EntryTab = 'general' | 'files' | 'custom' | 'ssh' | 'history'
 
 function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft | null }): ReactNode {
@@ -226,6 +233,13 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               <UrlsEdit draft={d} />
               <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
               <EditField label={t('tags')} value={d.tags.join(', ')} onChange={(v) => set({ tags: v.split(',') })} placeholder={t('field.commaSeparated')} />
+              <div className="field">
+                <label className="checkbox">
+                  <input type="checkbox" checked={d.autoType} onChange={(e) => set({ autoType: e.target.checked })} />
+                  {t('group.autotype')}
+                </label>
+              </div>
+              {d.autoType && <EditField label={t('autotype.sequence')} value={d.autoTypeSeq} onChange={(autoTypeSeq) => set({ autoTypeSeq })} placeholder={inheritedSequence(entry)} />}
               <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
             </>
           ) : (
@@ -253,6 +267,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                   </div>
                 </div>
               )}
+              <ReadAutoType draft={d} />
               <ReadField label={t('notes')} value={d.notes} monospace={d.notesMonospace} multiline />
               <div className="meta-grid">
                 <span>{t('created')}</span>
@@ -358,6 +373,8 @@ function changedFields(version: K.Entry, next: K.Entry): string {
   if (urlsOf(version) !== urlsOf(next)) changed.push(t('history.urls'))
   const totpOf = (e: K.Entry): string => JSON.stringify(K.customFields(e).filter((f) => isTotpField(f.key)))
   if (totpOf(version) !== totpOf(next)) changed.push(t('history.totp'))
+  const autoTypeOf = (e: K.Entry): string => JSON.stringify([e.autoType.enabled, e.autoType.defaultSequence || ''])
+  if (autoTypeOf(version) !== autoTypeOf(next)) changed.push(t('history.autotype'))
   if (version.binaries.size !== next.binaries.size) changed.push(t('history.files'))
   return changed.length ? t('history.changed', { list: changed.join(', ') }) : t('history.other')
 }
@@ -405,6 +422,7 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
       <ReadField label={t('password')} value={v.password} secret />
       <ReadField label={t('history.url')} value={v.url} />
       <ReadUrls fields={v.custom} />
+      <ReadAutoType draft={v} />
       <ReadField label={t('notes')} value={v.notes} monospace={v.notesMonospace} multiline />
       {v.custom.filter((f) => !f.url).map((f) => (
         <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected || isTotpField(f.key)} />

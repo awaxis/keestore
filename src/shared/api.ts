@@ -1,3 +1,4 @@
+import type { TypeResult, TypeStep } from './autotype'
 import type { LanguageSetting } from './i18n'
 import type { WindowState } from './windowState'
 
@@ -183,6 +184,7 @@ export type MenuCommand =
   | 'copy-password'
   | 'copy-totp'
   | 'copy-url'
+  | 'auto-type'
   | 'toggle-inspector'
   | 'password-generator'
   | 'preferences'
@@ -290,6 +292,10 @@ export interface KeeStoreApi {
   replyToBrowser(id: number, reply: BrowserReply): void
   getBrowserHosts(): Promise<BrowserHostStatus[]>
   setBrowserHost(id: string, enabled: boolean): Promise<BrowserHostStatus[]>
+  /** macOS: types into the application behind KeeStore. */
+  autoType(steps: TypeStep[]): Promise<TypeResult>
+  /** macOS: asks for the permission to type, and shows where it is given. */
+  autoTypePermission(): Promise<void>
   /** Brings the KeeStore window to the front. */
   focusWindow(): void
   /** Watches these database files (replacing the previous list) for changes made by other apps or computers. */

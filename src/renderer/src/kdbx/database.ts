@@ -383,6 +383,9 @@ export interface EntryDraft {
   tags: string[]
   expires: boolean
   expiryTime: Date | null
+  autoType: boolean
+  /** The entry's own sequence. Empty: that of its groups. */
+  autoTypeSeq: string
   custom: CustomField[]
   attachments: { name: string; data: ArrayBuffer }[]
   /** The one-time password secret as typed. What can be read of it is already in `custom`. */
@@ -408,6 +411,8 @@ export function entryDraft(entry: Entry): EntryDraft {
     tags: [...entry.tags],
     expires: !!entry.times.expires,
     expiryTime: entry.times.expiryTime ?? null,
+    autoType: entry.autoType.enabled,
+    autoTypeSeq: entry.autoType.defaultSequence ?? '',
     custom: customFields(entry).map((f) => (isUrlField(f.key) ? { ...f, url: true } : f)),
     attachments: [...entry.binaries.keys()].map((name) => ({ name, data: attachmentData(entry, name)! }))
   }
@@ -440,6 +445,7 @@ export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Pr
   entry.tags = d.tags.map((t) => t.trim()).filter(Boolean)
   entry.times.expires = d.expires
   if (d.expires && d.expiryTime) entry.times.expiryTime = d.expiryTime
+  entry.autoType = { ...entry.autoType, enabled: d.autoType, defaultSequence: d.autoTypeSeq.trim() ? d.autoTypeSeq : undefined }
   const keep = new Set(d.attachments.map((a) => a.name))
   for (const name of [...entry.binaries.keys()]) if (!keep.has(name)) entry.binaries.delete(name)
   for (const a of d.attachments) {
