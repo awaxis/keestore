@@ -93,6 +93,7 @@ export const en = {
   'menu.copyUrl': 'Copy URL',
   'menu.openUrl': 'Open URL',
   'menu.autoType': 'Auto-Type',
+  'menu.autoTypeVariant': 'Auto-Type Variants',
   'menu.generator': 'Password Generator…',
   'menu.view': 'View',
   'menu.toggleInspector': 'Toggle Inspector',

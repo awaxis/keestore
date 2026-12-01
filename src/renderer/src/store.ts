@@ -1157,9 +1157,9 @@ export async function copyTotp(entryId?: string): Promise<void> {
 }
 
 /** Types the selected entry into the application behind KeeStore. macOS only. */
-export function autoType(): void {
+export function autoType(sequence?: string): void {
   if (get().modal || needsSingle('entry')) return
-  guard(() => void runAutoType())
+  guard(() => void runAutoType(sequence))
 }
 
 function typeFailure(result: Exclude<TypeResult, 'done' | 'untrusted'>): string {
@@ -1169,13 +1169,13 @@ function typeFailure(result: Exclude<TypeResult, 'done' | 'untrusted'>): string 
   return result === 'stopped' ? t('autotype.stopped') : t('autotype.failed')
 }
 
-async function runAutoType(): Promise<void> {
+async function runAutoType(sequence?: string): Promise<void> {
   const { db, selectedEntryId } = get()
   const e = db && K.findEntry(db, selectedEntryId)
   if (!e) return
   if (!autoTypeEnabled(e)) return showToast(t('autotype.off'))
   try {
-    const result = await api.autoType(await autoTypeSteps(e))
+    const result = await api.autoType(await autoTypeSteps(e, sequence))
     if (result === 'untrusted') set({ modal: { type: 'autotype-permission' } })
     else if (result !== 'done') showToast(typeFailure(result), 8000)
   } catch (err) {
@@ -1390,6 +1390,24 @@ async function popup(items: ContextMenuItem[], actions: Record<string, () => voi
 const sep: ContextMenuItem = { type: 'separator' }
 const pasteMenuItem = (): ContextMenuItem => ({ id: 'paste', label: t('menu.paste'), accelerator: accel.paste, enabled: hasCopiedItem() })
 
+/** What can be typed instead of the entry's sequence, and the fields it takes one of. */
+const typedVariants: { sequence: string; from: string[] }[] = [
+  { sequence: '{USERNAME}{TAB}{PASSWORD}', from: ['UserName', 'Password'] },
+  { sequence: '{USERNAME}', from: ['UserName'] },
+  { sequence: '{PASSWORD}', from: ['Password'] },
+  { sequence: '{URL}', from: ['URL'] },
+  { sequence: '{TOTP}', from: [] }
+]
+
+function autoTypeItems(entry: K.Entry): ContextMenuItem[] {
+  const enabled = autoTypeEnabled(entry)
+  const has = ({ from }: { from: string[] }): boolean => (from.length ? from.some((f) => !!K.fieldText(entry, f)) : !!K.entryTotp(entry))
+  return [
+    { id: 'autotype', label: t('menu.autoType'), accelerator: accel.autoType, enabled },
+    { label: t('menu.autoTypeVariant'), enabled, submenu: typedVariants.map((v) => ({ id: `autotype:${v.sequence}`, label: v.sequence, enabled: enabled && has(v) })) }
+  ]
+}
+
 /** Right-click in the entry list: on an entry (`id`) or on the empty area below the rows. */
 export function entryContextMenu(id: string | null): void {
   guard(() => {
@@ -1424,7 +1442,7 @@ export function entryContextMenu(id: string | null): void {
         { id: 'totp', label: t('menu.copyTotp'), accelerator: accel.copyTotp, enabled: !!K.entryTotp(entry) },
         { id: 'url', label: t('menu.copyUrl'), accelerator: accel.copyUrl, enabled: !!url },
         { id: 'open', label: t('menu.openUrl'), enabled: /^https?:\/\//i.test(url) },
-        ...(api.platform === 'darwin' ? [{ id: 'autotype', label: t('menu.autoType'), accelerator: accel.autoType, enabled: autoTypeEnabled(entry) }] : []),
+        ...(api.platform === 'darwin' ? autoTypeItems(entry) : []),
         sep,
         { id: 'edit', label: t('edit'), accelerator: accel.edit },
         { id: 'duplicate', label: t('menu.duplicate'), accelerator: accel.duplicate },
@@ -1440,7 +1458,8 @@ export function entryContextMenu(id: string | null): void {
         totp: () => void copyTotp(),
         url: () => void copyField('URL'),
         open: () => window.open(url),
-        autotype: autoType,
+        autotype: () => autoType(),
+        ...Object.fromEntries(typedVariants.map((v) => [`autotype:${v.sequence}`, () => autoType(v.sequence)])),
         edit: beginEdit,
         duplicate: duplicateItem,
         copy: copyItem,

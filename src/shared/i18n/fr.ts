@@ -94,6 +94,7 @@ export const fr: Dictionary = {
   'menu.copyUrl': 'Copier l’URL',
   'menu.openUrl': 'Ouvrir l’URL',
   'menu.autoType': 'Saisie automatique',
+  'menu.autoTypeVariant': 'Variantes de saisie automatique',
   'menu.generator': 'Générateur de mots de passe…',
   'menu.view': 'Présentation',
   'menu.toggleInspector': 'Afficher ou masquer l’inspecteur',
