@@ -43,5 +43,8 @@
   "optionalDependencies": {
     "@koromix/koffi-darwin-arm64": "3.3.8",
     "@koromix/koffi-darwin-x64": "3.3.8"
+  },
+  "overrides": {
+    "@xmldom/xmldom": "0.8.15"
   }
 }
