@@ -1176,6 +1176,7 @@ function typeFailure(result: Exclude<TypeResult, 'done' | 'untrusted'>): string 
   if (result === 'blocked') return t('autotype.blocked')
   if (result === 'wayland') return t('autotype.wayland')
   if (result === 'characters') return t('autotype.characterRoom')
+  if (result === 'library') return t('autotype.library')
   return result === 'stopped' ? t('autotype.stopped') : t('autotype.failed')
 }
 

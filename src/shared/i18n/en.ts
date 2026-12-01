@@ -294,6 +294,7 @@ export const en = {
   'autotype.blocked': 'Nothing was typed: this application runs as administrator, and Windows does not let KeeStore type into it.',
   'autotype.wayland': 'Auto-type does not work under Wayland, which does not let applications type into others.',
   'autotype.characterRoom': 'Nothing was typed: the keyboard layout has no room for some of the characters.',
+  'autotype.library': 'Nothing was typed: a component of KeeStore is missing or damaged.',
   'autotype.stopped': 'Typing stopped: another application or window came to the front.',
   'autotype.failed': 'Typing failed. Check what was typed before you try again.',
   'autotype.permission': 'Allow KeeStore to Type',

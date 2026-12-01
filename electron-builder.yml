@@ -8,6 +8,8 @@ files:
   - package.json
   - '!node_modules/@koromix/**'
 asar: true
+# The build fails without the koffi library of its system, which electron-builder only warns about.
+afterPack: ./scripts/after-pack.cjs
 # No auto-update: do not look for a release server.
 publish: null
 fileAssociations:

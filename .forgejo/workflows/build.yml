@@ -74,6 +74,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npm ci
+      # npm skips the optional dependencies of other systems. Packaging checks the hash of this one.
+      - name: Add the Windows koffi library
+        run: |
+          NAME=@koromix/koffi-win32-x64
+          VERSION="$(node -p "require('./package.json').optionalDependencies['$NAME']")"
+          mkdir -p "node_modules/$NAME"
+          tar -xzf "$(npm pack --silent "$NAME@$VERSION")" --strip-components=1 -C "node_modules/$NAME"
       - run: npx electron-vite build
       - run: npx electron-builder --win --x64 --publish never
       - uses: https://code.forgejo.org/forgejo/upload-artifact@v4

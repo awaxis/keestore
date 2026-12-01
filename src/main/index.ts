@@ -14,6 +14,7 @@ import { KEY_LIMIT } from './ssh/key'
 import * as ssh from './ssh/keeper'
 import { clearSecret, writeSecret } from './native/pasteboard'
 import { typist } from './native/typist'
+import { NativeLibraryError } from './native/koffi'
 import { touchId, touchIdAvailable } from './native/touchId'
 import { MAX_SECRET, QuickUnlock } from './quickUnlock'
 import { cancelSiteIcon, loadSiteIcon } from './siteIconNet'
@@ -827,9 +828,9 @@ function registerBrowserIpc(): void {
       result = await autoType.run(() => typist(window), steps)
     } catch (e) {
       console.error(e)
-      result = 'failed'
+      result = e instanceof NativeLibraryError ? 'library' : 'failed'
     }
-    if (!['done', 'busy', 'untrusted', 'wayland'].includes(result)) focusWindow()
+    if (!['done', 'busy', 'untrusted', 'wayland', 'library'].includes(result)) focusWindow()
     return result
   })
 

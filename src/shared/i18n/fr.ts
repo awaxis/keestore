@@ -295,6 +295,7 @@ export const fr: Dictionary = {
   'autotype.blocked': 'Rien n’a été saisi\u00a0: cette application est exécutée en tant qu’administrateur, et Windows ne permet pas à KeeStore d’y saisir.',
   'autotype.wayland': 'La saisie automatique ne fonctionne pas sous Wayland, qui ne permet pas à une application de saisir dans une autre.',
   'autotype.characterRoom': 'Rien n’a été saisi\u00a0: la disposition du clavier ne laisse pas de place pour certains caractères.',
+  'autotype.library': 'Rien n’a été saisi\u00a0: un composant de KeeStore est manquant ou endommagé.',
   'autotype.stopped': 'Saisie interrompue\u00a0: une autre application ou fenêtre est passée au premier plan.',
   'autotype.failed': 'La saisie a échoué. Vérifiez ce qui a été saisi avant de réessayer.',
   'autotype.permission': 'Autoriser KeeStore à saisir',
