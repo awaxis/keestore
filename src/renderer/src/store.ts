@@ -5,6 +5,7 @@ import type { TypeResult } from '@shared/autotype'
 import { defaultSettings, type ContextMenuItem, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
 import * as Q from './kdbx/search'
+import * as T from './kdbx/treeState'
 import * as S from './kdbx/ssh'
 import { autoTypeEnabled, autoTypeSteps } from './kdbx/autotype'
 import { totpCode } from './kdbx/totp'
@@ -155,6 +156,8 @@ interface DocMeta {
   unlockedAt: number | null
   /** Its master key was changed since: the new one must be typed once. */
   keyChanged: boolean
+  /** The tree when it was locked, for the next unlock. */
+  tree: T.TreeState | null
 }
 
 const parked = new Map<string, DocFields>()
@@ -212,7 +215,7 @@ function patchDoc(id: string, patch: Partial<DocFields>): void {
 
 const metaOf = (id: string): DocMeta => {
   let m = docMeta.get(id)
-  if (!m) docMeta.set(id, (m = { diskHash: null, changes: 0, failedHash: null, unlockedAt: null, keyChanged: false }))
+  if (!m) docMeta.set(id, (m = { diskHash: null, changes: 0, failedHash: null, unlockedAt: null, keyChanged: false, tree: null }))
   return m
 }
 
@@ -556,8 +559,9 @@ async function openLocked(open: (data: ArrayBuffer) => Promise<K.Kdbx>): Promise
 
 function loadIntoView(db: K.Kdbx, filePath: string | null, dirty = false): void {
   const root = db.getDefaultGroup()
-  const expanded = new Set<string>([root.uuid.id])
-  for (const g of root.allGroups()) if (g.expanded) expanded.add(g.uuid.id)
+  const meta = metaOf(get().docId!)
+  const expanded = T.expandedGroups(db, meta.tree)
+  meta.tree = null
   set({
     db,
     filePath,
@@ -593,6 +597,7 @@ async function createAndOpen(db: K.Kdbx, suggestedName: string, open: boolean): 
     const created = metaOf(get().docId!)
     created.unlockedAt = Date.now()
     created.keyChanged = false
+    created.tree = null
     loadIntoView(db, path)
     void keepKey(get().docId!, db)
     return true
@@ -634,6 +639,16 @@ function enqueue(task: () => Promise<void>): Promise<void> {
 export const save = (): Promise<boolean> => (get().docId ? enqueueSave(get().docId!, false) : Promise.resolve(false))
 export const saveAs = (): Promise<boolean> => (get().docId ? enqueueSave(get().docId!, true) : Promise.resolve(false))
 
+/** Merges the version of the file on disk into an open database. Returns whether the file lacks something. */
+async function mergeInto(id: string, db: K.Kdbx, data: ArrayBuffer): Promise<boolean> {
+  const known = T.groupIds(db)
+  const ahead = await K.mergeFromDisk(db, data)
+  // Groups that come from the file are shown as they are there. The tree may have changed meanwhile.
+  const d = docOf(id)
+  if (d?.db === db) patchDoc(id, { expanded: T.expandedGroups(db, { expanded: d.expanded, known }) })
+  return ahead
+}
+
 /** Reads the file; if it changed since we last read or wrote it, merges that version in. */
 async function mergeIfChanged(id: string, db: K.Kdbx, path: string): Promise<'unchanged' | 'merged' | 'missing'> {
   let data: ArrayBuffer
@@ -645,7 +660,7 @@ async function mergeIfChanged(id: string, db: K.Kdbx, path: string): Promise<'un
   const meta = metaOf(id)
   const hash = await K.fileHash(data)
   if (hash === meta.diskHash) return 'unchanged'
-  await K.mergeFromDisk(db, data)
+  await mergeInto(id, db, data)
   meta.diskHash = hash
   meta.failedHash = null
   return 'merged'
@@ -675,6 +690,7 @@ async function saveDoc(id: string, chooseFile: boolean): Promise<boolean> {
     }
     // Edits made while the file is being encrypted are not in it, so they keep the database "edited".
     const changesAtStart = meta.changes
+    T.storeExpanded(db, (docOf(id) ?? doc).expanded)
     const data = await K.saveDatabase(db)
     await api.writeDatabase(path!, data)
     meta.diskHash = await K.fileHash(data)
@@ -711,7 +727,7 @@ export function fileChanged(path: string): void {
       if (hash === meta.diskHash || hash === meta.failedHash) return
       let ahead: boolean
       try {
-        ahead = await K.mergeFromDisk(db, data)
+        ahead = await mergeInto(id, db, data)
       } catch (err) {
         meta.failedHash = hash
         showToast(t('toast.cantMerge', { file: fileName(path), error: errorMessage(err) }))
@@ -760,6 +776,7 @@ function lockDoc(id: string): void {
   if (!d) return
   if (itemClipboard && itemClipboard.source === d.db) itemClipboard = null
   api.sshRelease(id)
+  if (d.db) metaOf(id).tree = T.treeState(d.db, d.expanded)
   patchDoc(id, { db: null, multi: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, search: '' })
   if (id === get().docId) set({ modal: null, rev: get().rev + 1 })
   if (!openDocs().length) cancelBrowserPrompts()
