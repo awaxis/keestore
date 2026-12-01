@@ -6,6 +6,7 @@ import type { ContextMenuItem } from '@shared/api'
 import { extendBy, extendTo, selectAll, toggle, type Rows } from '../selection'
 import { modKey, startDrag } from './GroupTree'
 import { useExpired } from '../useExpired'
+import { ClipboardCountdown } from './ClipboardCountdown'
 import { Glyph, ItemIcon } from './Icons'
 import { SearchBox } from './SearchBox'
 import * as Q from '../kdbx/search'
@@ -273,6 +274,7 @@ export function EntryTable(): ReactNode {
             {t('list.expired', { n: expired })}
           </button>
         )}
+        <ClipboardCountdown />
       </div>
     </div>
   )

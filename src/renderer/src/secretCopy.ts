@@ -19,7 +19,8 @@ function selectedSecret(): { text: string; field: boolean } | null {
 export function copySelectedSecrets(): void {
   const handle = (e: ClipboardEvent): void => {
     const secret = selectedSecret()
-    if (!secret) return
+    // An ordinary copy: the clipboard changes after this event.
+    if (!secret) return void setTimeout(() => window.keestore.checkClipboard(), 100)
     e.preventDefault()
     if (e.type === 'cut' && secret.field) document.execCommand('delete')
     void copyValue(secret.text, true)

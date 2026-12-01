@@ -603,6 +603,33 @@ body.resizing * {
 .footer-warning:hover {
   text-decoration: underline;
 }
+.footer-countdown {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin: -1px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  cursor: pointer;
+}
+.footer-countdown:hover {
+  color: var(--text);
+}
+.footer-countdown circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+.ring-track {
+  stroke: var(--border);
+}
+.ring-left {
+  stroke: var(--accent);
+}
 .table-footer {
   display: flex;
   gap: 12px;

@@ -70,15 +70,22 @@ export function writeSecret(secret: string, thisMacOnly: boolean): number {
   })
 }
 
-/** Clears the pasteboard if it still holds this secret, even if another app wrote it again. */
-export function clearSecret(secret: string, written: number): void {
+/** True if nothing was copied since. Does not read the content. */
+export function unchangedSince(written: number): boolean {
   const a = ready()
-  a.pooled(() => {
+  return a.pooled(() => count(a) === written)
+}
+
+/** Clears the pasteboard if it still holds this secret, even if another app wrote it again. False if it does not. */
+export function clearSecret(secret: string, written: number): boolean {
+  const a = ready()
+  return a.pooled(() => {
     const board = a.board()
     if (count(a) !== written) {
       const now = a.fromObject(board, 'stringForType:', a.str(TEXT))
-      if (!now || a.text(now, 'UTF8String') !== secret) return
+      if (!now || a.text(now, 'UTF8String') !== secret) return false
     }
     a.number(board, 'clearContents')
+    return true
   })
 }

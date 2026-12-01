@@ -203,6 +203,7 @@ export const en = {
   'toast.url': 'URL copied',
   'toast.totp': 'One-time code copied',
   'toast.totpClears': 'One-time code copied — clears in {n}s',
+  'toast.clipboardCleared': 'Clipboard cleared',
   'toast.noCopyGroup': 'This group can’t be copied',
   'toast.noDuplicateGroup': 'This group can’t be duplicated',
   'toast.entryCopied': 'Entry copied',
@@ -357,6 +358,8 @@ export const en = {
   'list.matching': { one: '{n} entry matching “{query}”', other: '{n} entries matching “{query}”' },
   'list.expired': { one: '{n} expired entry', other: '{n} expired entries' },
   'list.expiredTip': 'Show the expired entries',
+  'list.clipboardTip': 'The clipboard will be cleared. Click to clear it now.',
+  'list.clipboardSeconds': '{n}s',
 
   // Search
   'search.placeholder': 'Search ({key})',

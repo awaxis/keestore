@@ -204,6 +204,7 @@ export const fr: Dictionary = {
   'toast.url': 'URL copiée',
   'toast.totp': 'Code à usage unique copié',
   'toast.totpClears': 'Code à usage unique copié — effacé dans {n} s',
+  'toast.clipboardCleared': 'Presse-papiers effacé',
   'toast.noCopyGroup': 'Ce groupe ne peut pas être copié',
   'toast.noDuplicateGroup': 'Ce groupe ne peut pas être dupliqué',
   'toast.entryCopied': 'Entrée copiée',
@@ -358,6 +359,8 @@ export const fr: Dictionary = {
   'list.matching': { one: '{n} entrée correspondant à «\u00a0{query}\u00a0»', other: '{n} entrées correspondant à «\u00a0{query}\u00a0»' },
   'list.expired': { one: '{n} entrée expirée', other: '{n} entrées expirées' },
   'list.expiredTip': 'Afficher les entrées expirées',
+  'list.clipboardTip': 'Le presse-papiers sera effacé. Cliquez pour l’effacer maintenant.',
+  'list.clipboardSeconds': '{n}\u00a0s',
 
   // Search
   'search.placeholder': 'Rechercher ({key})',

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { ClipboardClear } from '../shared/clipboardClear'
 import type { BrowserRequest, KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
 
 const LOCALE_ARG = '--keestore-locale='
@@ -42,6 +43,10 @@ const api: KeeStoreApi = {
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   copySecret: (text) => ipcRenderer.invoke('clipboard:copy-secret', text),
   copyText: (text) => ipcRenderer.invoke('clipboard:copy-text', text),
+  clearSecret: () => ipcRenderer.invoke('clipboard:clear-secret'),
+  checkClipboard: () => ipcRenderer.send('clipboard:check'),
+  getClipboardClear: () => ipcRenderer.invoke('clipboard:get-clear-at'),
+  onClipboardClear: (cb) => subscribe<ClipboardClear | null>('clipboard:clear-at', cb),
   setDocumentState: (state) => ipcRenderer.send('document:state', state),
   onMenuCommand: (cb) => subscribe<MenuCommand>('menu:command', cb),
   onLockRequest: (cb) => subscribe<LockReason>('app:lock', cb),

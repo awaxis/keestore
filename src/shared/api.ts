@@ -1,3 +1,4 @@
+import type { ClipboardClear } from './clipboardClear'
 import type { TypeResult, TypeStep } from './autotype'
 import type { LanguageSetting } from './i18n'
 import type { WindowState } from './windowState'
@@ -277,6 +278,13 @@ export interface KeeStoreApi {
   setSettings(patch: Partial<Settings>): Promise<Settings>
   copySecret(text: string): Promise<void>
   copyText(text: string): Promise<void>
+  /** Clears the copied secret now. False if the clipboard no longer holds it. */
+  clearSecret(): Promise<boolean>
+  /** Text was copied without KeeStore's own commands: the countdown may have to go. */
+  checkClipboard(): void
+  /** When the copied secret will be cleared, to show it. Null if there is nothing to show. */
+  getClipboardClear(): Promise<ClipboardClear | null>
+  onClipboardClear(cb: (clear: ClipboardClear | null) => void): () => void
   /**
    * `browserDoc` names the database that answers the browser extension (the active tab, or
    * the first unlocked one), so the extension can be told when it changes.

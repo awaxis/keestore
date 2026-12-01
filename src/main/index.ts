@@ -12,7 +12,8 @@ import { AutoType } from './autotype'
 import { BrowserServer, ERR } from './browser/server'
 import { KEY_LIMIT } from './ssh/key'
 import * as ssh from './ssh/keeper'
-import { clearSecret, writeSecret } from './native/pasteboard'
+import type { ClipboardClear } from '../shared/clipboardClear'
+import { clearSecret, unchangedSince, writeSecret } from './native/pasteboard'
 import { typist } from './native/typist'
 import { NativeLibraryError } from './native/koffi'
 import { touchId, touchIdAvailable } from './native/touchId'
@@ -230,6 +231,7 @@ function createWindow(): void {
     mainWindow?.on('maximize', windowChanged)
     mainWindow?.on('unmaximize', windowChanged)
   })
+  mainWindow.on('focus', () => void checkClipboard())
   // The window title follows the open database (set over IPC), not the page's <title>.
   mainWindow.on('page-title-updated', (e) => e.preventDefault())
 
@@ -527,6 +529,43 @@ let clipboardTimer: NodeJS.Timeout | null = null
 let lastSecret: string | null = null
 /** The pasteboard's change count after the last secret, if it was copied with native calls. */
 let nativeCopy: number | null = null
+/** When the last secret will be cleared. */
+let clearAt: ClipboardClear | null = null
+/** What the window shows: nothing once something else was copied, even if the delay still runs. */
+let shownClear: ClipboardClear | null = null
+
+function showClear(clear: ClipboardClear | null): void {
+  shownClear = clear
+  send('clipboard:clear-at', clear)
+}
+
+function stopClipboardTimer(): void {
+  if (clipboardTimer) clearTimeout(clipboardTimer)
+  clipboardTimer = null
+  clearAt = null
+}
+
+function startClipboardTimer(ms: number): void {
+  if (clipboardTimer) clearTimeout(clipboardTimer)
+  clipboardTimer = setTimeout(() => void clearSecretFromClipboard(), ms)
+}
+
+/** Timers pause while the computer sleeps: the delay counts that time too. */
+function clipboardAfterSleep(): void {
+  if (clearAt) startClipboardTimer(Math.max(0, Math.min(clearAt.total, clearAt.until - Date.now())))
+}
+
+/** Hides the countdown if the clipboard holds something else now. */
+async function checkClipboard(): Promise<void> {
+  const shown = shownClear
+  if (!shown) return
+  try {
+    const same = nativeCopy !== null ? unchangedSince(nativeCopy) : (await clipboard.readText()) === lastSecret
+    if (!same && shownClear === shown) showClear(null)
+  } catch (e) {
+    console.error('Clipboard check failed:', e)
+  }
+}
 
 async function copySecret(text: string): Promise<void> {
   let native: number | null = null
@@ -536,29 +575,35 @@ async function copySecret(text: string): Promise<void> {
     } catch (e) {
       console.error('Native copy failed:', e)
       // An ordinary copy could leave this Mac.
-      if (settings.clipboardThisMacOnly) throw new Error(t('main.notCopied'))
+      if (settings.clipboardThisMacOnly) {
+        void checkClipboard()
+        throw new Error(t('main.notCopied'))
+      }
     }
   }
-  if (clipboardTimer) clearTimeout(clipboardTimer)
-  clipboardTimer = null
+  stopClipboardTimer()
   lastSecret = text
   nativeCopy = native
   if (native === null) await clipboard.writeText(text)
   if (settings.clipboardClearSeconds > 0) {
-    if (clipboardTimer) clearTimeout(clipboardTimer)
-    clipboardTimer = setTimeout(() => void clearSecretFromClipboard(), settings.clipboardClearSeconds * 1000)
+    const total = settings.clipboardClearSeconds * 1000
+    clearAt = { until: Date.now() + total, total }
+    startClipboardTimer(total)
   }
+  showClear(clearAt)
 }
 
-/** Clears the clipboard only if it still holds the secret KeeStore put there. */
-async function clearSecretFromClipboard(): Promise<void> {
+/** Clears the clipboard only if it still holds the secret KeeStore put there. False if it does not. */
+async function clearSecretFromClipboard(): Promise<boolean> {
   const secret = lastSecret
   lastSecret = null
-  if (clipboardTimer) clearTimeout(clipboardTimer)
-  clipboardTimer = null
-  if (secret === null) return
+  stopClipboardTimer()
+  showClear(null)
+  if (secret === null) return false
   if (nativeCopy !== null) return clearSecret(secret, nativeCopy)
-  if ((await clipboard.readText()) === secret) clipboard.clear()
+  if ((await clipboard.readText()) !== secret) return false
+  clipboard.clear()
+  return true
 }
 
 function registerIpc(): void {
@@ -747,7 +792,13 @@ function registerIpc(): void {
 
   ipcMain.handle('menu:context', (e, items: unknown) => showContextMenu(BrowserWindow.fromWebContents(e.sender), items))
 
-  ipcMain.handle('clipboard:copy-text', (_e, text: string) => clipboard.writeText(String(text)))
+  ipcMain.handle('clipboard:copy-text', async (_e, text: string) => {
+    await clipboard.writeText(String(text))
+    showClear(null)
+  })
+  ipcMain.handle('clipboard:clear-secret', () => clearSecretFromClipboard())
+  ipcMain.on('clipboard:check', () => void checkClipboard())
+  ipcMain.handle('clipboard:get-clear-at', () => shownClear)
   ipcMain.handle('clipboard:copy-secret', (_e, text: string) => copySecret(String(text)))
 
   ipcMain.on('document:state', (_e, state: typeof documentState) => {
@@ -893,6 +944,7 @@ function startLockMonitor(): void {
       idleLockSent = false
     }
   }, 10_000)
+  powerMonitor.on('resume', clipboardAfterSleep)
   powerMonitor.on('suspend', () => settings.lockOnSleep && requestLock('sleep'))
   powerMonitor.on('lock-screen', () => settings.lockOnSleep && requestLock('screen-lock'))
 }

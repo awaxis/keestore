@@ -218,11 +218,13 @@ export default function App(): ReactNode {
   useEffect(() => {
     void loadSettings().then(() => setReady(true))
     syncDocumentState()
+    void api.getClipboardClear().then((clipboardClear) => useStore.setState({ clipboardClear }))
     const offs = [
       api.onMenuCommand(runMenuCommand),
       api.onLockRequest(() => void autoLock()),
       api.onOpenFile((path) => showOpenFile(path)),
       api.onSettingsChanged((settings) => useStore.setState({ settings })),
+      api.onClipboardClear((clipboardClear) => useStore.setState({ clipboardClear })),
       startBrowserBridge(),
       api.onFileChanged(fileChanged)
     ]

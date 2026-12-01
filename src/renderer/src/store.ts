@@ -1,3 +1,4 @@
+import type { ClipboardClear } from '@shared/clipboardClear'
 import { currentLanguage, setLanguage, t } from '@shared/i18n'
 import { create } from 'zustand'
 import type { TypeResult } from '@shared/autotype'
@@ -82,6 +83,7 @@ interface State {
   modal: Modal | null
   browserPrompts: BrowserPrompt[]
   toast: string | null
+  clipboardClear: ClipboardClear | null
   busy: string | null
 }
 
@@ -110,6 +112,7 @@ export const useStore = create<State>(() => ({
   sshRev: 0,
   browserPrompts: [],
   toast: null,
+  clipboardClear: null,
   busy: null
 }))
 
@@ -1160,6 +1163,14 @@ export async function copyTotp(entryId?: string): Promise<void> {
   if (!(await copySecret(await totpCode(totp)))) return
   const secs = get().settings.clipboardClearSeconds
   showToast(secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
+}
+
+export async function clearClipboard(): Promise<void> {
+  try {
+    if (await api.clearSecret()) showToast(t('toast.clipboardCleared'))
+  } catch (e) {
+    showToast(errorMessage(e), 6000)
+  }
 }
 
 /** Types the selected entry into the application behind KeeStore. */
