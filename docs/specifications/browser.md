@@ -25,14 +25,14 @@ The description, "KeeStore browser integration (KeePassXC-Browser compatible)", 
 | Firefox | `Mozilla` | `.mozilla` | `Mozilla` |
 
 - macOS and Linux: `<folder>/NativeMessagingHosts/<host>.json` (Firefox on Linux: `native-messaging-hosts`). Another app's manifest is renamed with `.keestore-backup` and put back on removal. Only KeeStore's own manifest is ever deleted.
-- Windows: `<user data>\NativeMessagingHosts\<id>\<host>.json`, pointed to by the default value of `<key>\NativeMessagingHosts\<host>`. The previous value is saved in `registry.keestore-backup` and restored on removal.
+- Windows: `<user data>\NativeMessagingHosts\<id>\<host>.json`, pointed to by the default value of `<key>\NativeMessagingHosts\<host>`. The previous value is saved in `registry.keestore-backup` and restored on removal if the file it names still exists. The value is read with `reg export`, whose file is UTF-16: the output of `reg query` garbles accents.
 - A browser is listed if its folder (or registry key) exists or if KeeStore is registered with it.
 - The program is the packaged executable (the AppImage itself when running as one), except on Windows, where Electron cannot relay (it writes to stdout at startup and its stdin ends at once): there it is `<user data>\browser-host\keestore-host.cmd`, which runs the relay `keestore-host.ps1` beside it with Windows PowerShell. Both are written at registration. On macOS and Linux, development copies write a small script in `<user data>/browser-host` that starts Electron with `--native-messaging-host` and the same profile.
 - Packaged builds rewrite their manifests at startup in case the app moved. Development copies do not.
 
 ### 18.2 Relay
 
-The program runs as a relay if an argument is `--native-messaging-host`, starts with `chrome-extension://`, or is the Firefox extension id. It shows no window or Dock icon and relays whole messages between the browser (stdin/stdout) and the socket, without decrypting.
+The program runs as a relay if an argument is `--native-messaging-host`, starts with `chrome-extension://`, or is the Firefox extension id. On Windows the script does the same (18.1). It shows no window or Dock icon and relays whole messages between the browser (stdin/stdout) and the socket, without decrypting.
 
 - If KeeStore is not running it retries every second, dropping messages.
 - If an established connection closes, it exits, so the browser reports the disconnection and the extension starts a new session.

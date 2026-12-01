@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.5.0** (tag `v1.5.0`).
+Reference version: **1.5.1** (tag `v1.5.1`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.5.0 |
+| Role | Component | Version in 1.5.1 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -156,6 +156,7 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - The countdown of the clipboard notices a copy made in another application only when KeeStore's window becomes active.
 - Copies are not marked for clipboard managers or histories on Windows and Linux.
 - The state of the group tree is shared by every computer that uses the file and is not merged: the last one to save wins. A change of state alone is lost when the database is closed.
+- On Windows, the browser relay is a PowerShell script: a computer whose policies forbid unsigned scripts (execution policy set by group policy, AppLocker, WDAC) can block it, without a message. Removing the registration leaves the script in place.
 - The entry templates and the state of the group tree have not been checked in MacPass, in KeePass with the KPEntryTemplates plugin, or on Windows and Linux.
 
 ## 22. Out of scope

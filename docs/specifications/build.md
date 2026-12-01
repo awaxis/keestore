@@ -50,6 +50,7 @@ The database layer is tested without the interface, using a small key derivation
 - **Predefined and exact searches:** each term alone and combined, quoting, empty values, history, regular expressions.
 - **Templates:** the group, the menu and its limits, what is copied, layout, linked entries, making a template, merge of the setting, searches and browser.
 - **State of the tree:** written at saving, dates unchanged, root and groups without subgroups, a group added by a merge.
+- **Browser on Windows:** values read from the registry on every system; the relay script and the registry itself on Windows only.
 - **Native library:** missing or modified, when loading and when packaging. Dialog position: inside the window.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.

@@ -47,10 +47,10 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.5.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.5.0-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.5.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.5.0_amd64.deb` | `sudo apt install ./keestore_1.5.0_amd64.deb` |
-| Linux (any) | `KeeStore-1.5.0.AppImage` | `chmod +x KeeStore-1.5.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.5.1.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.5.1-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.5.1.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.5.1_amd64.deb` | `sudo apt install ./keestore_1.5.1_amd64.deb` |
+| Linux (any) | `KeeStore-1.5.1.AppImage` | `chmod +x KeeStore-1.5.1.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 
@@ -136,7 +136,7 @@ What the extension can do once connected: fill logins, save new logins (into the
 
 KeeStore stores connections in the database, so a database works with both apps. Your answers to access requests are remembered on each computer instead, so allowing a site never changes the database; clear them in **Settings → Browser**. Permissions KeePassXC stored in the database still apply, unless you decided otherwise on this computer. Only one app can be the extension's host at a time: when KeePassXC is registered for a browser, KeeStore backs up its registration and puts it back when you uncheck that browser.
 
-How it works: the browser starts KeeStore's program as a small relay with no window. The relay forwards the extension's messages over a local socket (a named pipe on Windows) that only your user account can open, to the KeeStore window you already have open. Messages are encrypted end to end between the extension and that window with NaCl (X25519, XSalsa20-Poly1305). Browsers installed as Snap or Flatpak packages on Linux cannot start outside programs, so the integration does not work with them.
+How it works: the browser starts KeeStore's program as a small relay with no window (on Windows, a script that KeeStore writes in its data folder, run by Windows PowerShell). The relay forwards the extension's messages over a local socket (a named pipe on Windows) that only your user account can open, to the KeeStore window you already have open. Messages are encrypted end to end between the extension and that window with NaCl (X25519, XSalsa20-Poly1305). Browsers installed as Snap or Flatpak packages on Linux cannot start outside programs, so the integration does not work with them.
 
 ## Development
 
