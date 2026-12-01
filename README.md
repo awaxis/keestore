@@ -24,9 +24,11 @@ Preserve your existing databases and workflow, but with a better experience.
 - Several URLs per entry: the browser extension and searches look at all of them
 - Links in notes open in your browser, and notes can be shown in a fixed-width font
 - Select several entries or groups to move or delete them, or several entries to copy them
+- Entry templates: choose a group of templates, and create entries from them in the selected group. Templates made with KeePass's KPEntryTemplates plugin keep their field order, labels and dividers
+- The groups you expand or collapse are saved with the next change to the database
 - In English and French, following the system's language or your choice. The language changes at once, without a restart
 - Settings in four tabs: General, Security, Browser, SSH Agent
-- Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin and history limits
+- Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin, templates group and history limits
 - Browser integration with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) extension (see below)
 - Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most
 - One-time codes (TOTP, including Steam): set up from a secret key or an `otpauth://` address, shown with a countdown and copied with one click. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
@@ -45,10 +47,10 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.4.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.4.0-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.4.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.4.0_amd64.deb` | `sudo apt install ./keestore_1.4.0_amd64.deb` |
-| Linux (any) | `KeeStore-1.4.0.AppImage` | `chmod +x KeeStore-1.4.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.5.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.5.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.5.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.5.0_amd64.deb` | `sudo apt install ./keestore_1.5.0_amd64.deb` |
+| Linux (any) | `KeeStore-1.5.0.AppImage` | `chmod +x KeeStore-1.5.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 

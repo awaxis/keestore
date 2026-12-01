@@ -48,6 +48,8 @@ The database layer is tested without the interface, using a small key derivation
 - **Touch ID:** expiry, failures, change of master key, dropping.
 - **Icon from the URL:** finding and choosing icons, limits, redirects, local addresses.
 - **Predefined and exact searches:** each term alone and combined, quoting, empty values, history, regular expressions.
+- **Templates:** the group, the menu and its limits, what is copied, layout, linked entries, making a template, merge of the setting, searches and browser.
+- **State of the tree:** written at saving, dates unchanged, root and groups without subgroups, a group added by a merge.
 - **Native library:** missing or modified, when loading and when packaging. Dialog position: inside the window.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
@@ -101,8 +103,10 @@ A rebuild conforms when:
 | `setDocumentState(state)` | `document:state` | send | `{ title, edited, open, browserDoc }` |
 | `replyToBrowser(id, reply)` | `browser:reply` | send | `{ params }` or `{ error }` |
 | `focusWindow()` | `window:focus` | send | |
+| `setTemplates(items, enabled)` | `menu:templates` | send | Add from Template of the Entry menu; null removes it |
 | `watchFiles(paths)` | `fs:watch` | send | replaces the list |
 | `onMenuCommand` | `menu:command` | event | command id |
+| `onTemplate` | `menu:template` | event | id of the template chosen |
 | `onLockRequest` | `app:lock` | event | `idle`, `sleep`, `screen-lock` |
 | `onOpenFile` | `app:open-file` | event | path |
 | `onSettingsChanged` | `settings:changed` | event | settings |

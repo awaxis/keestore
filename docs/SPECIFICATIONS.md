@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.4.0** (tag `v1.4.0`).
+Reference version: **1.5.0** (tag `v1.5.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.4.0 |
+| Role | Component | Version in 1.5.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -65,7 +65,7 @@ src/main/ssh/              SSH keys and the client of the SSH agent
 src/preload/               the API exposed to the window
 src/shared/api.ts          types, default settings and sanitizers used by both sides
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
-src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, autotype, ssh, browser, browserAccess, customData, itemData, diskDiff
+src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, customData, itemData, diskDiff
 src/renderer/src/store.ts  application state and every user action
 src/renderer/src/selection.ts  rules of the multiple selection
 src/renderer/src/browserBridge.ts  answers the browser extension
@@ -155,6 +155,8 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - The macOS permission to type may have to be given again after an update, as KeeStore is not signed.
 - The countdown of the clipboard notices a copy made in another application only when KeeStore's window becomes active.
 - Copies are not marked for clipboard managers or histories on Windows and Linux.
+- The state of the group tree is shared by every computer that uses the file and is not merged: the last one to save wins. A change of state alone is lost when the database is closed.
+- The entry templates and the state of the group tree have not been checked in MacPass, in KeePass with the KPEntryTemplates plugin, or on Windows and Linux.
 
 ## 22. Out of scope
 
@@ -163,4 +165,4 @@ Not included. The first three are on the roadmap:
 - a global auto-type shortcut that finds the entry by window title, and auto-type under Wayland;
 - passkeys in the browser;
 - signed and notarized releases, automatic updates;
-- KDB (KeePass 1) files, plugins, synchronization services, hardware keys, Windows Hello and Linux fingerprint readers, sharing, importing other formats, Apple Silicon and universal macOS builds, languages other than English and French.
+- KDB (KeePass 1) files, plugins, synchronization services, hardware keys, Windows Hello and Linux fingerprint readers, sharing, importing other formats, ready-made templates, templates from another database, Apple Silicon and universal macOS builds, languages other than English and French.

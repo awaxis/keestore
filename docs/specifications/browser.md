@@ -82,7 +82,7 @@ A decision on this computer wins over the database's; in the database, Allow is 
 | Page is on a subdomain of the entry's host | 60 |
 | Otherwise | 0 |
 
-A scheme written in the entry must be the page's; a port in the entry must match. An entry without a scheme is read as https but matches any scheme. The best of an entry's URLs counts. Excluded: the recycle bin, hidden entries, expired entries. Results are sorted by score, then title.
+A scheme written in the entry must be the page's; a port in the entry must match. An entry without a scheme is read as https but matches any scheme. The best of an entry's URLs counts. Excluded: the recycle bin, the templates group, hidden entries, expired entries. Results are sorted by score, then title.
 
 ### 18.8 Actions
 
@@ -99,7 +99,7 @@ The active tab answers for "the" database. If it is locked, the first unlocked t
 | `get-database-groups` | the active database must be connected; tree without the recycle bin |
 | `create-new-group` | the active database must be connected; path such as `Internet/Shops`; returns it if it exists, else asks and creates the missing groups |
 | `lock-database` | replies, then saves and locks the active database |
-| `get-totp` | the current code of the entry `uuid`, if a `get-logins` reply gave that entry to one of the session's connections since its database was unlocked, and it is not in the bin, hidden or expired. Otherwise an empty code, whatever the reason. Error 8 if no unlocked database is connected |
+| `get-totp` | the current code of the entry `uuid`, if a `get-logins` reply gave that entry to one of the session's connections since its database was unlocked, and it is not in the bin, in the templates group, hidden or expired. Otherwise an empty code, whatever the reason. Error 8 if no unlocked database is connected |
 | anything else | error 12 |
 
 Error codes: 1 database not opened, 2 hash not available, 3 client key missing, 4 cannot decrypt, 5 timeout, 6 cancelled or denied, 7 cannot encrypt, 8 association failed, 9 key change failed, 10 key not recognized, 11 no saved databases, 12 incorrect action, 13 empty message, 14 no URL, 15 no logins, 16 no groups, 17 cannot create group, 18 invalid UUID, 19 access to all entries denied, 34 references not allowed.

@@ -87,6 +87,14 @@ A new entry has the title "New Entry" (in the interface language, as the names b
 
 Applying an edit, in order: push the current version to the history, write all fields, remove custom fields and attachments that are gone, add new attachments, trim tags and drop empty ones, set the expiry, update the modification time, trim the history. Replacing an attachment by another of the same name must store the new content.
 
+**Templates.** The templates are the entries of the templates group (6.8) and of its subgroups. The group counts as unset if it is missing, the root, the bin or inside the bin. The fields of a template are described in custom fields of its own, in the format of the KPEntryTemplates plugin of KeePass, where X is the name of a field:
+
+- `_etm_template`: `1` for a template;
+- `_etm_position_X`: position, from 0; `_etm_title_X`: label; `_etm_type_X`: type; `_etm_options_X`: not used. Types that start with `Protected` hide the field, `Divider` is a dividing title, and the others are plain text;
+- `_etm_template_uuid`, in an entry made from a template: the template's UUID, 32 hexadecimal digits.
+
+An entry that has `_etm_template_uuid` and is not a template itself is *linked*. See 12.5 for their use.
+
 ### 6.3 Groups
 
 Fields: name, notes, icon, custom icon, expiry, autotype (inherit / enabled / disabled), default autotype sequence, include in search (inherit / enabled / disabled). New groups are named "New Group" with icon 48.
@@ -126,6 +134,7 @@ Images stored in the database, shown instead of the standard icon. Images are re
 | Argon2 memory / iterations / parallelism | 1–4096 MiB / 1–1000 / 1–64 |
 | AES-KDF rounds | 1000–10⁹; proposed default 600000 |
 | Recycle bin | on/off, group |
+| Templates group | none, or any group but the root, the bin and the groups in it. It has its own date of change |
 | History versions | 0–10000 or unlimited |
 | History size | 0–1024 MiB or unlimited |
 
@@ -148,7 +157,7 @@ Saves and merges run in one queue and never overlap. To save a database:
 1. Apply the edit in progress (active tab).
 2. For Save As, or with no file, ask for a path. The suggested name is the database name with `\ / : * ? " < > |` replaced by `_`.
 3. Except for a new file, read the file on disk. If its SHA-256 differs from that of the last read or write, merge it. A missing file is simply written again.
-4. Encrypt, write to `<path>.keestore-tmp`, and rename over the file. On failure, delete the temporary file.
+4. Set the `IsExpanded` value of each group from the tree of its tab, whatever the kind of save. The root and groups without subgroups keep theirs. Dates do not change and nothing joins the history. Encrypt, write to `<path>.keestore-tmp`, and rename over the file. On failure, delete the temporary file.
 5. Remember the new hash and mark local edits as saved. In memory, modification and location times of groups, entries and history versions drop their milliseconds, as files store times to the second: otherwise an entry would look newer than itself in the file, and each merge would add it to its own history. The same happens after a merge that leaves nothing to save. The database stays "edited" if it changed while being encrypted.
 
 A failure leaves the database edited and shows the reason. If the file now has another master key, saving refuses to overwrite it and suggests Save As.
@@ -169,12 +178,14 @@ The file is decrypted with the open database's credentials and merged by UUID:
 - the most recently modified properties of each group win;
 - the most recent move wins;
 - deletions on either side apply;
-- database name, description, default username and bin follow the most recent change;
+- database name, description, default username, bin and templates group follow the most recent change;
 - history limits follow the file unless changed locally since the last save;
 - database custom data is merged three ways, against the file as last read or successfully written: a change or removal on one side wins over no change; a new value wins over a removal; if both sides have new values, the most recent dated one wins, else the local one. Pinned searches are merged one by one, where a removal always wins and, if both sides changed the options, the local ones are kept. Changes made while a file is being written are not part of it, and a failed write does not count;
 - custom icons are combined, the most recent winning;
 - custom data of entries and groups, the tags of groups and the quality check setting of entries come from the side whose version won, and each history version keeps its own. kdbxweb leaves them out of a merge, so they must be put back after it;
 - unused custom icons and attachments are removed, and history limits applied.
+
+A group added by a merge is shown as the file has it, expanded or collapsed. The tree otherwise stays as it is.
 
 Browser permissions stored in entries need extra care, since kdbxweb keeps only one side. Both sides are collected before the merge and their Allow and Deny lists combined afterwards. If they disagree about a host, the most recent wins: by the custom data item's date when both sides have one, otherwise by the entry's date. If they are equal, deny wins. A permission on one side only is kept.
 

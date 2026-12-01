@@ -27,7 +27,7 @@ Each open database is a tab with its own file, database, dirty flag, view, selec
 - Click selects; middle click closes; right-click selects it and offers **Lock Database** and **Close Database**.
 - Opening a file that is already open shows its tab. A dialog that is open blocks tab changes.
 - Closing a tab shows the one that takes its place, or the last one; with none left, the welcome view. Next and previous wrap around.
-- Opening a database selects its root group, with the root and the groups marked expanded in the file open.
+- Opening a database selects its root group, with the root and the groups marked expanded in the file open. The tree is kept while the database is locked, as identifiers of groups only, so unlocking shows it as it was left; a group added elsewhere meanwhile is shown as the file has it. Closing the tab forgets it.
 
 ### 7.2 Welcome view
 
@@ -127,7 +127,7 @@ Headed by the database name ("Database" if empty).
 - During a search of the whole database no group is highlighted.
 - Keyboard: Up and Down move; Right opens, then goes to the first child; Left closes, then goes to the parent.
 - Groups and entries can be dragged onto a group to move them. The root and the bin cannot be dragged, and a group cannot be moved into itself or a descendant. Dragging a selected row moves the whole selection, with the number of items as a label under the pointer; if one of the groups cannot be moved there, none is.
-- Expanding a group is a view state; it does not change the database.
+- Expanding or collapsing a group does not mark the database as edited. The state is stored in the file at the next save (8.1), including groups that KeeStore expanded itself.
 
 ### 10.3 Multiple selection
 
@@ -222,8 +222,21 @@ KeeStore is a client of the system's SSH agent (the socket in `SSH_AUTH_SOCK`), 
 - The settings of an entry are the attachment `KeeAgent.settings` (6.2). The key is one of its attachments, in the OpenSSH format: Ed25519, ECDSA or RSA. The passphrase is the entry's password.
 - Reading: type, comment, fingerprint, state (in the agent or not), when it is added and removed, limits; **Copy Public Key**, **Add to Agent**, and **Remove from Agent** for any key of an entry that is in the agent.
 - Editing: whether the key is used, which attachment, add when the database is unlocked, remove when it is locked or closed, ask for confirmation at each use, remove after a time. Changes don't affect a key already in the agent.
-- Unlocking adds the keys set to be added, without waiting for the agent; not those of entries in the bin or expired. Locking, closing and quitting remove those set to be removed, only if KeeStore added them in this session. Keys in the agent from elsewhere are left alone. A key that can't be added gives a message with the entry and the reason.
+- Unlocking adds the keys set to be added, without waiting for the agent; not those of entries in the bin, expired or in the templates group. Locking, closing and quitting remove those set to be removed, only if KeeStore added them in this session. Keys in the agent from elsewhere are left alone. A key that can't be added gives a message with the entry and the reason.
 - Refused with a message: PEM and PuTTY formats, chacha20-poly1305 encryption, more than 2000 bcrypt rounds, keys limited to given hosts, keys in a file on disk.
+
+### 12.5 Templates
+
+With a templates group (6.2, 6.8), **Add from Template** is a submenu of the Entry menu and of the context menus of a group and of the empty part of the list. It is absent without a templates group, and disabled with no template, with several groups selected, or if the selected group is in the bin.
+
+- It lists subgroups that contain templates, as submenus, then templates, each sorted by title. Deeper subgroups are listed in the last level. Titles are shortened to 60 characters. Beyond 40 items, the first 39 are followed by "More (*n* not shown)", disabled. All the entries of the group are offered, even without `_etm_template`.
+- Choosing one adds a copy (6.6, within a database) to the selected group, or the root, and opens it in edit mode with its title selected. Cancel leaves the entry that was added. The browser permissions and "hide from the browser" are not copied, and a copy whose expiry date has passed does not expire.
+- The copy of a template has no `_etm_` field but `_etm_template_uuid`. The custom fields described are created in their order, hidden if their type is protected, with the template's value or empty; the others follow. Standard fields and names starting with `@` are not custom fields. A copy made inside the templates group keeps the `_etm_` fields and is a template. A copy of an entry without `_etm_template` is a plain copy.
+- **Custom tab of a linked entry:** the fields in the template's order, with its labels and dividers, then the others. A divider with nothing after it is not shown. The `_etm_` fields are neither shown nor counted. When editing, a field of the template shows its label, which cannot be changed; it can be removed. Without its template, the fields are in the order of the file. Fields keep their place in the file. In a template, the `_etm_` fields are ordinary fields.
+- An empty protected field is read from a file as not protected: when the entry is edited, the fields that the template hides are protected again.
+- **Copy as Template** and **Convert to Template**, in the context menu of an entry if there is a templates group; disabled in the bin and for a template already in the group. A dialog asks first: "Copy “*title*” as a template?" or "Convert “*title*” to a template?", and says that new entries get all the template's values. The first adds a copy to the templates group. The second pushes the current version to the history and moves the entry there, unless it is already inside. Both select the template, and describe its custom fields in their order, as `Inline` or `Protected Inline`, except additional URLs and one-time password fields. An entry linked to a template takes its layout, and its other fields are added at the end.
+- Templates are left out of the browser (18.7), of the SSH keys added at opening (12.4) and of the predefined searches with their counts and warning (14.5). Other searches find them, without the names and values of `_etm_` fields.
+- The window sends the main process the titles and identifiers of the templates of the active tab, for the Entry menu. They are removed when no database is shown and follow the tab.
 
 ## 13. Item operations and context menus
 
@@ -235,9 +248,9 @@ Native context menus, with shortcuts shown as hints only. A right-click selects 
 
 | On | Items |
 |---|---|
-| Entry | Copy Username · Copy Password · Copy One-Time Code · Copy URL · Open URL — Auto-Type · Auto-Type Variants ▸ — Edit · Duplicate — Copy Entry · Paste — Move to Recycle Bin… *or* Delete… |
-| Empty part of the list | Add Entry · Paste |
-| Group | Add Entry · Add Group — Edit · Duplicate · Expand *or* Collapse (if it has subgroups) — Copy Group · Paste — Export to New Database… — Move to Recycle Bin… *or* Delete… |
+| Entry | Copy Username · Copy Password · Copy One-Time Code · Copy URL · Open URL — Auto-Type · Auto-Type Variants ▸ — Edit · Duplicate — Copy Entry · Paste — Copy as Template · Convert to Template (12.5) — Move to Recycle Bin… *or* Delete… |
+| Empty part of the list | Add Entry · Add from Template ▸ (12.5) · Paste |
+| Group | Add Entry · Add from Template ▸ (12.5) · Add Group — Edit · Duplicate · Expand *or* Collapse (if it has subgroups) — Copy Group · Paste — Export to New Database… — Move to Recycle Bin… *or* Delete… |
 | Recycle bin | same, with Empty Recycle Bin… instead of deletion |
 | Several entries | Copy *n* entries · Paste — Move to Recycle Bin… *or* Delete… |
 | Several groups | Move to Recycle Bin… *or* Delete… |
@@ -295,7 +308,7 @@ Four searches in the sidebar, named in the interface language, each with its num
 | `has:totp` | With one-time code | entries whose one-time code can be read (6.2) |
 | `has:ssh` | With SSH key | entries whose KeeAgent settings allow the key to be used, whether SSH Agent is on or not |
 
-They follow the rules of other searches (bin, groups left out, selected group only). Options for case, regular expressions and fields don't change them, `is:weak` does not need the protected fields option, and with History only the current version counts. A predefined search, or the expired entries warning, turns "Selected group only" off. Counts are calculated once per change. They are not repeated among the recent searches while they are shown.
+They follow the rules of other searches (bin, groups left out, selected group only), and leave templates out (12.5), also when combined with other terms, unless "Selected group only" is used in the templates group. Options for case, regular expressions and fields don't change them, `is:weak` does not need the protected fields option, and with History only the current version counts. A predefined search, or the expired entries warning, turns "Selected group only" off. Counts are calculated once per change. They are not repeated among the recent searches while they are shown.
 
 ## 15. Password generator
 
@@ -351,7 +364,7 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 
 - *General:* Database name, Description, Default username for new entries.
 - *Security:* **Change Master Key…**, File format with **Upgrade to KDBX 4**, Encryption, Key derivation and its parameters, **Test Unlock Time**.
-- *Recycle Bin & History:* Move deleted items to a recycle bin; Recycle bin group ("Create one when needed", or any group as a "Parent / Child" path); the two history limits with **Unlimited**. Unchecking Unlimited proposes 10 versions and 6 MiB.
+- *Groups & History:* Move deleted items to a recycle bin; Recycle bin group ("Create one when needed", or any group as a "Parent / Child" path); Templates group ("None", or any group outside the bin, in the same way); the two history limits with **Unlimited**. Unchecking Unlimited proposes 10 versions and 6 MiB.
 - *Browser:* connected browsers with their date, **Remove** or **Keep**.
 
 **Choose Icon**, wide: *Standard* (69 icons) and *Custom* (with count), **Add Image…**, and for entries **Load from URL** (3.5): it uses the URL being edited, read as https without a scheme, and is disabled without a web address. Its tooltip is "Downloads the icon from *host*". While loading, "Loading…"; closing the dialog cancels. The icon found is added and selected, or reused if the database already has the image. Right-clicking a custom icon offers **Delete Icon…**, confirmed in place with the number of items using it. Choosing a standard icon clears the custom one.
@@ -367,7 +380,7 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 | KeeStore (macOS) | About — Settings… ⌘, — Hide, Hide Others, Show All — Quit |
 | File | New Database… ⌘/Ctrl+Shift+N · Open Database… ⌘/Ctrl+O · Open Recent ▸ — Save ⌘/Ctrl+S · Save As… ⌘/Ctrl+Shift+S — Database Settings… ⌘/Ctrl+Shift+, — Lock Database ⌘/Ctrl+L · Close Database ⌘/Ctrl+W — (Windows, Linux: Settings… Ctrl+, · Quit) |
 | Edit | Undo, Redo — Cut, Copy, Paste, Select All — Find ⌘/Ctrl+F |
-| Entry | Add Entry ⌘/Ctrl+N · Add Group ⌘/Ctrl+Alt+N · Edit ⌘/Ctrl+E · Duplicate ⌘/Ctrl+D · Delete (⌘Backspace, or Delete) — Copy Entry or Group ⌘/Ctrl+Alt+C · Paste Entry or Group — Copy Username ⌘/Ctrl+B · Copy Password ⌘/Ctrl+Shift+C · Copy One-Time Code ⌘/Ctrl+T · Copy URL ⌘/Ctrl+U · Auto-Type ⌘/Ctrl+Shift+V — Password Generator… ⌘/Ctrl+G |
+| Entry | Add Entry ⌘/Ctrl+N · Add from Template ▸ (12.5) · Add Group ⌘/Ctrl+Alt+N · Edit ⌘/Ctrl+E · Duplicate ⌘/Ctrl+D · Delete (⌘Backspace, or Delete) — Copy Entry or Group ⌘/Ctrl+Alt+C · Paste Entry or Group — Copy Username ⌘/Ctrl+B · Copy Password ⌘/Ctrl+Shift+C · Copy One-Time Code ⌘/Ctrl+T · Copy URL ⌘/Ctrl+U · Auto-Type ⌘/Ctrl+Shift+V — Password Generator… ⌘/Ctrl+G |
 | View | Toggle Inspector ⌘/Ctrl+I · Toolbar ▸ (styles, positions, as radio items) — Actual Size, Zoom In, Zoom Out — Toggle Full Screen (macOS: ⌃⌘F) (development: Reload, Developer Tools) |
 | Window | Minimize, Zoom — Show Next Database Ctrl+Tab · Show Previous Database Ctrl+Shift+Tab — (macOS: Bring All to Front) |
 
