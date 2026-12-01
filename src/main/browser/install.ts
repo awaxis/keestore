@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { BrowserHostStatus } from '../../shared/api'
 import { t } from '../../shared/i18n'
+import { registryDefault } from './registry'
 import { MAX_MESSAGE_BYTES, socketPath } from './transport'
 import { RELAY_CMD, relayScript } from './windowsRelay'
 
@@ -77,16 +78,6 @@ async function registryExists(key: string): Promise<boolean> {
     return true
   } catch {
     return false
-  }
-}
-
-async function registryDefault(key: string): Promise<string | null> {
-  try {
-    const { stdout } = await run('reg', ['query', key, '/ve'], { windowsHide: true })
-    const m = /REG_SZ\s+(.+)\s*$/m.exec(stdout)
-    return m ? m[1].trim() : null
-  } catch {
-    return null
   }
 }
 
@@ -180,7 +171,8 @@ async function uninstall(b: BrowserDef): Promise<void> {
       /* nothing to restore */
     }
     if ((await registryDefault(key)) === path) {
-      if (previous) await run('reg', ['add', key, '/ve', '/t', 'REG_SZ', '/d', previous, '/f'], { windowsHide: true })
+      // Another app's manifest that is gone (or a path that was garbled before 1.5.1) is not put back.
+      if (previous && existsSync(previous)) await run('reg', ['add', key, '/ve', '/t', 'REG_SZ', '/d', previous, '/f'], { windowsHide: true })
       else await run('reg', ['delete', key, '/f'], { windowsHide: true }).catch(() => undefined)
     }
     await rm(backup, { force: true })
