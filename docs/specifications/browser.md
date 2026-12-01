@@ -27,7 +27,7 @@ The description, "KeeStore browser integration (KeePassXC-Browser compatible)", 
 - macOS and Linux: `<folder>/NativeMessagingHosts/<host>.json` (Firefox on Linux: `native-messaging-hosts`). Another app's manifest is renamed with `.keestore-backup` and put back on removal. Only KeeStore's own manifest is ever deleted.
 - Windows: `<user data>\NativeMessagingHosts\<id>\<host>.json`, pointed to by the default value of `<key>\NativeMessagingHosts\<host>`. The previous value is saved in `registry.keestore-backup` and restored on removal.
 - A browser is listed if its folder (or registry key) exists or if KeeStore is registered with it.
-- The program is the packaged executable (the AppImage itself when running as one). Development copies write a small script in `<user data>/browser-host` that starts Electron with `--native-messaging-host` and the same profile.
+- The program is the packaged executable (the AppImage itself when running as one), except on Windows, where Electron cannot relay (it writes to stdout at startup and its stdin ends at once): there it is `<user data>\browser-host\keestore-host.cmd`, which runs the relay `keestore-host.ps1` beside it with Windows PowerShell. Both are written at registration. On macOS and Linux, development copies write a small script in `<user data>/browser-host` that starts Electron with `--native-messaging-host` and the same profile.
 - Packaged builds rewrite their manifests at startup in case the app moved. Development copies do not.
 
 ### 18.2 Relay

@@ -17,6 +17,8 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { BrowserHostStatus } from '../../shared/api'
 import { t } from '../../shared/i18n'
+import { MAX_MESSAGE_BYTES, socketPath } from './transport'
+import { RELAY_CMD, relayScript } from './windowsRelay'
 
 const run = promisify(execFile)
 
@@ -92,23 +94,23 @@ async function registryDefault(key: string): Promise<string | null> {
 const shellQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 
 /**
- * The program the browser starts. A packaged KeeStore is started directly; it notices
- * the extension's origin among its arguments. A development copy needs a small script
- * that runs Electron with the project and the same profile folder.
+ * The program the browser starts. On Windows it is a script (see windowsRelay.ts). Elsewhere a
+ * packaged KeeStore is started directly; it notices the extension's origin among its arguments,
+ * and a development copy needs a small script that runs Electron with the project and the same
+ * profile folder.
  */
 async function hostProgram(): Promise<string> {
-  if (app.isPackaged) return (process.platform === 'linux' && process.env.APPIMAGE) || process.execPath
-  const dir = join(app.getPath('userData'), 'browser-host')
-  await mkdir(dir, { recursive: true })
   const profile = app.getPath('userData')
+  const dir = join(profile, 'browser-host')
   if (process.platform === 'win32') {
     const path = join(dir, 'keestore-host.cmd')
-    await writeFile(
-      path,
-      `@echo off\r\nset "KEESTORE_USER_DATA=${profile}"\r\n"${process.execPath}" "${app.getAppPath()}" --native-messaging-host %*\r\n`
-    )
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'keestore-host.ps1'), relayScript(socketPath(), MAX_MESSAGE_BYTES))
+    await writeFile(path, RELAY_CMD)
     return path
   }
+  if (app.isPackaged) return (process.platform === 'linux' && process.env.APPIMAGE) || process.execPath
+  await mkdir(dir, { recursive: true })
   const path = join(dir, 'keestore-host.sh')
   await writeFile(
     path,
