@@ -8,9 +8,13 @@ export type TypeStep = { text: string } | { key: TypedKey } | { delay: number }
  * - `untrusted`: macOS has not given KeeStore the permission
  * - `no-app`: no other application came to the front
  * - `modifiers`: a modifier key stayed down
- * - `stopped`: another application came to the front while typing
+ * - `pressed`: a modifier key was pressed while typing, where that changes what is typed
+ * - `blocked`: the application in front has more rights than KeeStore (Windows)
+ * - `wayland`: Wayland doesn't let an application type into others
+ * - `characters`: the keyboard has no room for all the characters (X11)
+ * - `stopped`: another application (or window, except on macOS) came to the front while typing
  */
-export type TypeResult = 'done' | 'busy' | 'untrusted' | 'no-app' | 'modifiers' | 'stopped' | 'failed'
+export type TypeResult = 'done' | 'busy' | 'untrusted' | 'no-app' | 'modifiers' | 'pressed' | 'blocked' | 'wayland' | 'characters' | 'stopped' | 'failed'
 
 export const MAX_TEXT = 20_000
 export const MAX_STEPS = 2_000

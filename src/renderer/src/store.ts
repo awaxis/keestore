@@ -1162,7 +1162,7 @@ export async function copyTotp(entryId?: string): Promise<void> {
   showToast(secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
 }
 
-/** Types the selected entry into the application behind KeeStore. macOS only. */
+/** Types the selected entry into the application behind KeeStore. */
 export function autoType(sequence?: string): void {
   if (get().modal || needsSingle('entry')) return
   guard(() => void runAutoType(sequence))
@@ -1172,6 +1172,10 @@ function typeFailure(result: Exclude<TypeResult, 'done' | 'untrusted'>): string 
   if (result === 'busy') return t('autotype.busy')
   if (result === 'no-app') return t('autotype.no-app')
   if (result === 'modifiers') return t('autotype.modifiers')
+  if (result === 'pressed') return t('autotype.pressed')
+  if (result === 'blocked') return t('autotype.blocked')
+  if (result === 'wayland') return t('autotype.wayland')
+  if (result === 'characters') return t('autotype.characterRoom')
   return result === 'stopped' ? t('autotype.stopped') : t('autotype.failed')
 }
 
@@ -1378,7 +1382,7 @@ const accel = {
   copyPassword: 'CmdOrCtrl+Shift+C',
   copyTotp: 'CmdOrCtrl+T',
   copyUrl: 'CmdOrCtrl+U',
-  autoType: 'Cmd+Shift+V',
+  autoType: 'CmdOrCtrl+Shift+V',
   edit: 'CmdOrCtrl+E',
   duplicate: 'CmdOrCtrl+D',
   copyItem: 'CmdOrCtrl+Alt+C',
@@ -1448,7 +1452,7 @@ export function entryContextMenu(id: string | null): void {
         { id: 'totp', label: t('menu.copyTotp'), accelerator: accel.copyTotp, enabled: !!K.entryTotp(entry) },
         { id: 'url', label: t('menu.copyUrl'), accelerator: accel.copyUrl, enabled: !!url },
         { id: 'open', label: t('menu.openUrl'), enabled: /^https?:\/\//i.test(url) },
-        ...(api.platform === 'darwin' ? autoTypeItems(entry) : []),
+        ...autoTypeItems(entry),
         sep,
         { id: 'edit', label: t('edit'), accelerator: accel.edit },
         { id: 'duplicate', label: t('menu.duplicate'), accelerator: accel.duplicate },

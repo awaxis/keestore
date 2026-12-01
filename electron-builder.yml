@@ -25,12 +25,18 @@ mac:
   signIgnore: ['native/koffi\.node$']
 win:
   target: [nsis]
+  extraResources:
+    - from: node_modules/@koromix/koffi-win32-${arch}/win32_${arch}/koffi.node
+      to: native/koffi.node
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
 linux:
   category: Utility
   target: [AppImage, deb]
+  extraResources:
+    - from: node_modules/@koromix/koffi-linux-${arch}/linux_${arch}/koffi.node
+      to: native/koffi.node
   maintainer: KeeStore contributors
 electronFuses:
   runAsNode: false

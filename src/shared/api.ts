@@ -292,7 +292,7 @@ export interface KeeStoreApi {
   replyToBrowser(id: number, reply: BrowserReply): void
   getBrowserHosts(): Promise<BrowserHostStatus[]>
   setBrowserHost(id: string, enabled: boolean): Promise<BrowserHostStatus[]>
-  /** macOS: types into the application behind KeeStore. */
+  /** Types into the application behind KeeStore. */
   autoType(steps: TypeStep[]): Promise<TypeResult>
   /** macOS: asks for the permission to type, and shows where it is given. */
   autoTypePermission(): Promise<void>

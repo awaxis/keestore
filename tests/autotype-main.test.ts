@@ -31,81 +31,112 @@ beforeEach(() => {
   front = () => (hidden && time >= 100 ? APP : SELF)
   held = () => false
   typist = {
-    trusted: () => trusted,
+    refusal: () => (trusted ? null : 'untrusted'),
     leave: () => void (hidden = true),
-    front: () => front(),
+    front: () => (front() === SELF ? null : front()),
     modifiersHeld: () => held(),
     text: (c) => void log.push(c),
     key: (k) => void log.push(`<${k}>`),
     wait: async (ms) => void (time += ms)
   }
-  a = new AutoType(typist, SELF)
+  a = new AutoType()
 })
 
 const steps: TypeStep[] = [{ text: 'aé😀' }, { key: 'tab' }, { delay: 120 }, { text: 'b' }, { key: 'enter' }]
 
 describe('typing', () => {
   it('types into the application behind, whole characters at a time', async () => {
-    expect(await a.run(steps)).toBe('done')
+    expect(await a.run(() => typist, steps)).toBe('done')
     expect(log).toEqual(['a', 'é', '😀', '<tab>', 'b', '<enter>'])
     expect(time).toBeGreaterThanOrEqual(100 + 150 + 120)
   })
 
   it('does not hide or type without the permission', async () => {
     trusted = false
-    expect(await a.run(steps)).toBe('untrusted')
+    expect(await a.run(() => typist, steps)).toBe('untrusted')
     expect([hidden, log]).toEqual([false, []])
   })
 
   it.each([SELF, null])('types nothing when no application comes to the front (%s)', async (pid) => {
     front = () => pid
-    expect(await a.run(steps)).toBe('no-app')
+    expect(await a.run(() => typist, steps)).toBe('no-app')
     expect(log).toEqual([])
     expect(time).toBeLessThanOrEqual(2000)
   })
 
   it('waits for the shortcut to be released', async () => {
     held = () => time < 900
-    expect(await a.run(steps)).toBe('done')
+    expect(await a.run(() => typist, steps)).toBe('done')
     expect(time).toBeGreaterThan(900)
   })
 
   it('gives up when a modifier stays down', async () => {
     held = () => true
-    expect(await a.run(steps)).toBe('modifiers')
+    expect(await a.run(() => typist, steps)).toBe('modifiers')
     expect(log).toEqual([])
   })
 
   it.each([[SELF], [3], [null]])('stops when the front changes while typing (%s)', async (pid) => {
     const normal = front
     front = () => (log.length >= 2 ? pid : normal())
-    expect(await a.run(steps)).toBe('stopped')
+    expect(await a.run(() => typist, steps)).toBe('stopped')
     expect(log).toEqual(['a', 'é'])
   })
 
   it('stops when the front changes before the first character or during a delay', async () => {
     front = () => (!hidden || time < 100 ? SELF : time < 200 ? APP : 3)
-    expect(await a.run(steps)).toBe('stopped')
+    expect(await a.run(() => typist, steps)).toBe('stopped')
     expect(log).toEqual([])
     time = 0
     hidden = false
     log = []
     front = () => (!hidden || time < 100 ? SELF : time < 2000 ? APP : 3)
-    expect(await a.run([{ text: 'a' }, { delay: 60_000 }, { text: 'b' }])).toBe('stopped')
+    expect(await a.run(() => typist, [{ text: 'a' }, { delay: 60_000 }, { text: 'b' }])).toBe('stopped')
     expect(log).toEqual(['a'])
     expect(time).toBeLessThan(2200)
   })
 
+  it('stops at a modifier where it matters, and undoes what it began', async () => {
+    const calls: string[] = []
+    typist.begin = async () => (calls.push('begin'), null)
+    typist.end = async () => void calls.push('end')
+    typist.close = () => void calls.push('close')
+    held = () => log.length === 1
+    expect(await a.run(() => typist, steps)).toBe('done')
+    expect(calls).toEqual(['begin', 'end', 'close'])
+    log = []
+    typist.disturbed = true
+    expect(await a.run(() => typist, steps)).toBe('pressed')
+    expect(log).toEqual(['a'])
+    typist.text = () => {
+      throw new Error('x')
+    }
+    held = () => false
+    calls.length = 0
+    await expect(a.run(() => typist, steps)).rejects.toThrow('x')
+    expect(calls).toEqual(['begin', 'end', 'close'])
+  })
+
+  it('types nothing when it is refused', async () => {
+    typist.begin = async () => 'blocked'
+    expect(await a.run(() => typist, steps)).toBe('blocked')
+    expect(log).toEqual([])
+    typist.refusal = () => 'wayland'
+    hidden = false
+    expect(await a.run(() => typist, steps)).toBe('wayland')
+    expect(hidden).toBe(false)
+  })
+
   it('runs one at a time, and again after a failure', async () => {
-    const first = a.run(steps)
-    expect(await a.run(steps)).toBe('busy')
+    const first = a.run(() => typist, steps)
+    expect(await a.run(() => typist, steps)).toBe('busy')
     expect(await first).toBe('done')
     typist.text = () => {
       throw new Error('ERR_KEY_EVENT')
     }
-    await expect(a.run(steps)).rejects.toThrow('ERR_KEY_EVENT')
+    await expect(a.run(() => typist, steps)).rejects.toThrow('ERR_KEY_EVENT')
     typist.text = (c) => void log.push(c)
-    expect(await a.run(steps)).toBe('done')
+    expect(await a.run(() => typist, steps)).toBe('done')
   })
 })
 

@@ -13,7 +13,7 @@ import { BrowserServer, ERR } from './browser/server'
 import { KEY_LIMIT } from './ssh/key'
 import * as ssh from './ssh/keeper'
 import { clearSecret, writeSecret } from './native/pasteboard'
-import { frontProcess, modifiersHeld, prepareTyping, typeCharacter, typeKey } from './native/typing'
+import { typist } from './native/typist'
 import { touchId, touchIdAvailable } from './native/touchId'
 import { MAX_SECRET, QuickUnlock } from './quickUnlock'
 import { cancelSiteIcon, loadSiteIcon } from './siteIconNet'
@@ -37,15 +37,7 @@ const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
 
 let mainWindow: BrowserWindow | null = null
 const quickUnlock = new QuickUnlock(touchId)
-const autoType = new AutoType({
-  trusted: () => systemPreferences.isTrustedAccessibilityClient(false),
-  leave: () => app.hide(),
-  front: frontProcess,
-  modifiersHeld,
-  text: typeCharacter,
-  key: typeKey,
-  wait: (ms) => new Promise((r) => setTimeout(r, ms))
-})
+const autoType = new AutoType()
 let settings: Settings = { ...defaultSettings }
 let documentState = { title: 'KeeStore', edited: false, open: false, browserDoc: null as string | null }
 let pendingOpenPath: string | null = null
@@ -436,7 +428,7 @@ function buildMenu(): void {
         cmd('copy-password', t('menu.copyPassword'), 'CmdOrCtrl+Shift+C'),
         cmd('copy-totp', t('menu.copyTotp'), 'CmdOrCtrl+T'),
         cmd('copy-url', t('menu.copyUrl'), 'CmdOrCtrl+U'),
-        ...(isMac ? [cmd('auto-type', t('menu.autoType'), 'Cmd+Shift+V')] : []),
+        cmd('auto-type', t('menu.autoType'), 'CmdOrCtrl+Shift+V'),
         { type: 'separator' },
         cmd('password-generator', t('menu.generator'), 'CmdOrCtrl+G')
       ]
@@ -828,16 +820,16 @@ function registerBrowserIpc(): void {
   ipcMain.handle('autotype:run', async (_e, value: unknown): Promise<TypeResult> => {
     const steps = sanitizeSteps(value)
     // Only from the window in front: the application behind it is the one the user came from.
-    if (!isMac || !steps || !mainWindow?.isFocused()) return 'failed'
+    const window = mainWindow
+    if (!steps || !window?.isFocused()) return 'failed'
     let result: TypeResult
     try {
-      prepareTyping()
-      result = await autoType.run(steps)
+      result = await autoType.run(() => typist(window), steps)
     } catch (e) {
       console.error(e)
       result = 'failed'
     }
-    if (result !== 'done' && result !== 'busy' && result !== 'untrusted') focusWindow()
+    if (!['done', 'busy', 'untrusted', 'wayland'].includes(result)) focusWindow()
     return result
   })
 
