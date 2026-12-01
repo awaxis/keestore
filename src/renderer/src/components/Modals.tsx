@@ -664,6 +664,10 @@ function Preferences(): ReactNode {
             ]}
             onChange={(toolbarStyle) => void updateSettings({ toolbarStyle })}
           />
+          <label className="checkbox">
+            <input type="checkbox" checked={settings.reopenLast} onChange={(e) => void updateSettings({ reopenLast: e.target.checked })} />
+            {t('prefs.reopen')}
+          </label>
         </div>
       )}
       {tab === 'security' && (

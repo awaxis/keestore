@@ -387,6 +387,7 @@ export const en = {
   'prefs.top': 'Top',
   'prefs.bottom': 'Bottom',
   'prefs.buttons': 'Toolbar buttons',
+  'prefs.reopen': 'Reopen the last database on launch',
   'prefs.clear': 'Clear copied passwords after',
   'prefs.seconds': { one: '{n} second', other: '{n} seconds' },
   'prefs.idle': 'Lock after the computer is idle for',

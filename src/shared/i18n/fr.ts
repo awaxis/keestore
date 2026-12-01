@@ -388,6 +388,7 @@ export const fr: Dictionary = {
   'prefs.top': 'En haut',
   'prefs.bottom': 'En bas',
   'prefs.buttons': 'Boutons de la barre d’outils',
+  'prefs.reopen': 'Rouvrir la dernière base de données au lancement',
   'prefs.clear': 'Effacer les mots de passe copiés après',
   'prefs.seconds': { one: '{n} seconde', other: '{n} secondes' },
   'prefs.idle': 'Verrouiller après une inactivité de l’ordinateur de',

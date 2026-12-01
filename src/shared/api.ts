@@ -82,6 +82,8 @@ export interface Settings {
   toolbarPosition: ToolbarPosition
   toolbarStyle: ToolbarStyle
   showInspector: boolean
+  /** Show the last database, ready to unlock, when KeeStore starts. */
+  reopenLast: boolean
   /** Seconds before a copied secret is cleared from the clipboard. 0 disables clearing. */
   clipboardClearSeconds: number
   /** Minutes of system idle time before the database locks. 0 disables auto-lock. */
@@ -112,6 +114,7 @@ export const defaultSettings: Settings = {
   toolbarPosition: 'top',
   toolbarStyle: 'icons-text',
   showInspector: true,
+  reopenLast: false,
   clipboardClearSeconds: 30,
   lockAfterIdleMinutes: 10,
   lockOnSleep: true,

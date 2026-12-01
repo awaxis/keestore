@@ -30,6 +30,8 @@ let mainWindow: BrowserWindow | null = null
 let settings: Settings = { ...defaultSettings }
 let documentState = { title: 'KeeStore', edited: false, open: false, browserDoc: null as string | null }
 let pendingOpenPath: string | null = null
+/** The page has loaded: it can be told to open a file. */
+let pageReady = false
 
 /**
  * The window may only read or write database files that the user picked in a dialog,
@@ -62,6 +64,7 @@ async function loadSettings(): Promise<void> {
     settings.windowState = sanitizeWindowState(settings.windowState)
     if (!isTheme(settings.theme)) settings.theme = defaultSettings.theme
     if (!isLanguageSetting(settings.language)) settings.language = defaultSettings.language
+    settings.reopenLast = settings.reopenLast === true
   } catch {
     settings = { ...defaultSettings }
   }
@@ -96,6 +99,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (patch.toolbarPosition === 'top' || patch.toolbarPosition === 'bottom') out.toolbarPosition = patch.toolbarPosition
   if (patch.toolbarStyle === 'icons-text' || patch.toolbarStyle === 'icons' || patch.toolbarStyle === 'hidden') out.toolbarStyle = patch.toolbarStyle
   if (typeof patch.showInspector === 'boolean') out.showInspector = patch.showInspector
+  if (typeof patch.reopenLast === 'boolean') out.reopenLast = patch.reopenLast
   if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep
   if (Number.isFinite(patch.clipboardClearSeconds)) out.clipboardClearSeconds = Math.max(0, Math.min(600, Math.round(patch.clipboardClearSeconds!)))
   if (typeof patch.browserIntegration === 'boolean') out.browserIntegration = patch.browserIntegration
@@ -229,6 +233,7 @@ function createWindow(): void {
   })
   mainWindow.on('closed', () => {
     mainWindow = null
+    pageReady = false
     failBrowserRequests()
   })
   // A reloaded page has forgotten the requests it was answering.
@@ -241,7 +246,9 @@ function createWindow(): void {
     void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
 
+  pageReady = false
   mainWindow.webContents.once('did-finish-load', () => {
+    pageReady = true
     if (pendingOpenPath) {
       sendOpenFile(pendingOpenPath)
       pendingOpenPath = null
@@ -256,6 +263,22 @@ function send(channel: string, value: unknown): void {
 function sendOpenFile(path: string): void {
   allowedPaths.add(path)
   send('app:open-file', path)
+}
+
+/** Opens a file now, or once the window's page has loaded. */
+function openWhenReady(path: string): void {
+  if (pageReady) sendOpenFile(path)
+  else pendingOpenPath = path
+}
+
+/** The last database, if the user wants it back at launch and it is still there. */
+async function lastDatabase(): Promise<string | null> {
+  const path = settings.recentFiles[0]
+  if (!settings.reopenLast || !path) return null
+  const exists = stat(path).then((s) => s.isFile(), () => false)
+  // A network drive that doesn't answer must not hold up the launch.
+  const giveUp = new Promise<boolean>((resolve) => setTimeout(resolve, 1500, false))
+  return (await Promise.race([exists, giveUp])) ? path : null
 }
 
 function requestLock(reason: LockReason): void {
@@ -761,7 +784,7 @@ if (nativeHost) {
 } else {
   app.on('second-instance', (_e, argv) => {
     const file = fileFromArgv(argv)
-    if (file) sendOpenFile(file)
+    if (file) openWhenReady(file)
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.focus()
@@ -770,8 +793,7 @@ if (nativeHost) {
 
   app.on('open-file', (e, path) => {
     e.preventDefault()
-    if (mainWindow) sendOpenFile(path)
-    else pendingOpenPath = path
+    openWhenReady(path)
   })
 
   void app.whenReady().then(async () => {
@@ -782,6 +804,11 @@ if (nativeHost) {
     if (argFile) {
       allowedPaths.add(argFile)
       pendingOpenPath = argFile
+    }
+    if (!pendingOpenPath) {
+      const last = await lastDatabase()
+      // A file opened from the Finder in the meantime wins.
+      pendingOpenPath ??= last
     }
     registerIpc()
     registerBrowserIpc()
