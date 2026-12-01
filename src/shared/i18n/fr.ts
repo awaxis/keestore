@@ -423,6 +423,14 @@ export const fr: Dictionary = {
   'icons.used': { one: '{n} élément l’utilise et reprendra une icône standard.', other: '{n} éléments l’utilisent et reprendront une icône standard.' },
   'icons.unused': 'Aucune entrée et aucun groupe ne l’utilise.',
   'icons.add': 'Ajouter une image…',
+  'icons.load': 'Charger depuis l’URL',
+  'icons.loading': 'Chargement…',
+  'icons.loadTip': 'Télécharge l’icône depuis {host}',
+  'icons.badUrl': 'L’entrée n’a pas d’adresse web (http ou https).',
+  'icons.none': 'Aucune icône trouvée sur {host}.',
+  'icons.timeout': '{host} n’a pas répondu à temps.',
+  'icons.local': '{host} mène à une adresse du réseau local. L’icône n’a pas été chargée.',
+  'icons.failed': 'L’icône n’a pas pu être chargée depuis {host}\u00a0: {error}',
 
   // Database settings
   'db.title': 'Réglages de la base de données',

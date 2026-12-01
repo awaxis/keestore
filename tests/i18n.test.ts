@@ -148,8 +148,8 @@ describe('texts left out', () => {
   it('every text shown goes through the dictionaries', () => {
     const left = Object.entries(sources).flatMap(([f, text]) => literals(f, text).map((s) => `${f}: ${s}`))
     expect(Object.keys(sources).length).toBeGreaterThan(30)
-    // EntryTable's column labels are names of texts; the window's title is the app's name.
-    expect(left.filter((s) => !/EntryTable\.tsx: (title|username|password|url|group|modified)$/.test(s))).toEqual([])
+    // EntryTable's column labels are names of texts; the window's title is the app's name; ERR_ codes are Chromium's.
+    expect(left.filter((s) => !/EntryTable\.tsx: (title|username|password|url|group|modified)$|: ERR_[A-Z_]+$/.test(s))).toEqual([])
   })
 
   it('every text in the dictionary is used', () => {

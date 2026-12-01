@@ -12,11 +12,13 @@ import {
   deleteCustomIcon,
   errorMessage,
   exportGroupToFile,
+  reuseCustomIcon,
   resolveCloseDialog,
   updateSettings,
   useStore,
   type Modal
 } from '../store'
+import { hostProblem, parseUrl } from '../kdbx/urls'
 import { customIconUrl, Glyph, KP_ICON_COUNT, KpIcon, toIconPng, type GlyphName } from './Icons'
 import { StrengthMeter } from './Inspector'
 import { DatabaseSettings } from './DatabaseSettings'
@@ -746,14 +748,30 @@ function Preferences(): ReactNode {
   )
 }
 
-function IconPicker(props: { current: number; currentCustom: string | null; onPick: (n: number, customIcon: string | null) => void }): ReactNode {
+/** The host Load from URL asks: null when there is no web address. */
+function iconHost(url: string): string | null {
+  const parsed = parseUrl(url)
+  return parsed && /^https?:$/.test(parsed.url.protocol) && !hostProblem(parsed.url.hostname) ? parsed.url.host : null
+}
+
+function IconPicker(props: { current: number; currentCustom: string | null; url?: string; onPick: (n: number, customIcon: string | null) => void }): ReactNode {
   const db = useStore((s) => s.db)
   useStore((s) => s.rev) // re-render when icons are added or removed
   const [tab, setTab] = useState<'standard' | 'custom'>(props.currentCustom ? 'custom' : 'standard')
   const [confirming, setConfirming] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const open = useRef(true)
+  useEffect(() => {
+    open.current = true
+    return () => {
+      open.current = false
+      window.keestore.cancelSiteIcon()
+    }
+  }, [])
   if (!db) return null
   const custom = K.customIconList(db)
+  const host = iconHost(props.url ?? '')
 
   const pick = (n: number, customIcon: string | null): void => {
     props.onPick(n, customIcon)
@@ -770,6 +788,25 @@ function IconPicker(props: { current: number; currentCustom: string | null; onPi
       if (id) pick(props.current, id)
     } catch (err) {
       setError(errorMessage(err))
+    }
+  }
+
+  const loadFromUrl = async (): Promise<void> => {
+    if (!host) return
+    setError(null)
+    setLoading(true)
+    try {
+      const data = await window.keestore.loadSiteIcon(props.url ?? '')
+      if (!open.current) return
+      if (!data) return setError(t('icons.none', { host }))
+      const png = await toIconPng(data)
+      if (!open.current) return
+      const id = reuseCustomIcon(png, host)
+      if (id) pick(props.current, id)
+    } catch (err) {
+      if (open.current) setError(errorMessage(err))
+    } finally {
+      if (open.current) setLoading(false)
     }
   }
 
@@ -845,9 +882,14 @@ function IconPicker(props: { current: number; currentCustom: string | null; onPi
 
       {error && <div className="error">{error}</div>}
       <div className="modal-buttons">
-        <button className="button" onClick={() => void addImage()}>
+        <button className="button" disabled={loading} onClick={() => void addImage()}>
           {t('icons.add')}
         </button>
+        {props.url !== undefined && (
+          <button className="button" disabled={!host || loading} title={host ? t('icons.loadTip', { host }) : t('icons.badUrl')} onClick={() => void loadFromUrl()}>
+            {loading ? t('icons.loading') : t('icons.load')}
+          </button>
+        )}
         <span className="spacer" />
         <button className="button" onClick={close}>
           {t('cancel')}
@@ -880,6 +922,6 @@ export function Modals(): ReactNode {
     case 'export-group':
       return <ExportGroup groupId={modal.groupId} />
     case 'icon-picker':
-      return <IconPicker current={modal.current} currentCustom={modal.currentCustom} onPick={modal.onPick} />
+      return <IconPicker current={modal.current} currentCustom={modal.currentCustom} url={modal.url} onPick={modal.onPick} />
   }
 }

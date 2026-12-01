@@ -422,6 +422,14 @@ export const en = {
   'icons.used': { one: '{n} item uses it and goes back to a standard icon.', other: '{n} items use it and go back to a standard icon.' },
   'icons.unused': 'No entry or group uses it.',
   'icons.add': 'Add Image…',
+  'icons.load': 'Load from URL',
+  'icons.loading': 'Loading…',
+  'icons.loadTip': 'Downloads the icon from {host}',
+  'icons.badUrl': 'The entry has no web address (http or https).',
+  'icons.none': 'No icon found at {host}.',
+  'icons.timeout': '{host} did not answer in time.',
+  'icons.local': '{host} leads to an address of the local network. The icon was not loaded.',
+  'icons.failed': 'The icon could not be loaded from {host}: {error}',
 
   // Database settings
   'db.title': 'Database Settings',

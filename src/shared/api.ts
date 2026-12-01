@@ -214,6 +214,9 @@ export interface KeeStoreApi {
   openAttachmentDialog(): Promise<{ name: string; data: ArrayBuffer } | null>
   /** Lets the user pick an image (PNG, JPEG, GIF, WebP, ICO, SVG) of at most 2 MB. */
   openImageDialog(): Promise<{ name: string; data: ArrayBuffer } | null>
+  /** Downloads the icon of the site an entry's URL belongs to. Null if there is none, or if it was cancelled. */
+  loadSiteIcon(url: string): Promise<ArrayBuffer | null>
+  cancelSiteIcon(): void
   /** Shows a native context menu at the mouse and resolves with the chosen item's id. */
   showContextMenu(items: ContextMenuItem[]): Promise<string | null>
   getSettings(): Promise<Settings>

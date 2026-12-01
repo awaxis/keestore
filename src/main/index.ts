@@ -8,6 +8,7 @@ import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
 import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState } from '../shared/windowState'
 import { isNativeMessagingHost, runNativeMessagingHost } from './browser/host'
 import { BrowserServer, ERR } from './browser/server'
+import { cancelSiteIcon, loadSiteIcon } from './siteIconNet'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
 
 // Keep settings in a "KeeStore" folder even when Electron is started on a bare script path.
@@ -234,6 +235,7 @@ function createWindow(): void {
   mainWindow.on('closed', () => {
     mainWindow = null
     pageReady = false
+    cancelSiteIcon()
     failBrowserRequests()
   })
   // A reloaded page has forgotten the requests it was answering.
@@ -633,6 +635,12 @@ function registerIpc(): void {
     if ((await stat(path)).size > 2 * 1024 * 1024) throw new Error(t('main.imageTooLarge'))
     return { name: basename(path), data: toArrayBuffer(await readFile(path)) }
   })
+
+  ipcMain.handle('icon:load', async (_e, url: unknown) => {
+    const data = await loadSiteIcon(typeof url === 'string' ? url : '')
+    return data && toArrayBuffer(Buffer.from(data))
+  })
+  ipcMain.on('icon:cancel', cancelSiteIcon)
 
   ipcMain.handle('menu:context', (e, items: unknown) => showContextMenu(BrowserWindow.fromWebContents(e.sender), items))
 

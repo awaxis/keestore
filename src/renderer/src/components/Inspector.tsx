@@ -119,13 +119,15 @@ function Header(props: {
   subtitle: string
   editing: boolean
   onIcon?: (n: number, customIcon: string | null) => void
+  /** Where Load from URL finds the icon. Entries only. */
+  iconUrl?: string
   /** Why the edit cannot be applied yet. */
   blocked?: string
 }): ReactNode {
   const db = useStore((s) => s.db)
   const pickIcon = (): void => {
     if (props.editing && props.onIcon) {
-      useStore.setState({ modal: { type: 'icon-picker', current: props.icon, currentCustom: props.customIcon, onPick: props.onIcon } })
+      useStore.setState({ modal: { type: 'icon-picker', current: props.icon, currentCustom: props.customIcon, url: props.iconUrl, onPick: props.onIcon } })
     }
   }
   return (
@@ -194,6 +196,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
         title={d.title}
         subtitle={group?.name ?? ''}
         editing={editing}
+        iconUrl={d.url}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
         blocked={K.invalidTotp(d) ? t('inspector.totpInvalid') : undefined}
       />

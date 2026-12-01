@@ -484,6 +484,16 @@ export function addCustomIcon(db: Kdbx, data: ArrayBuffer, name?: string): strin
   return uuid.id
 }
 
+/** The custom icon that is exactly this image, if the database has it. */
+export function findCustomIcon(db: Kdbx, data: ArrayBuffer): string | null {
+  const wanted = new Uint8Array(data)
+  for (const [id, icon] of db.meta.customIcons) {
+    const have = new Uint8Array(icon.data)
+    if (have.length === wanted.length && have.every((b, i) => b === wanted[i])) return id
+  }
+  return null
+}
+
 /** Number of entries and groups (not history) that use a custom icon. */
 export function customIconUsage(db: Kdbx, id: string): number {
   const root = db.getDefaultGroup()

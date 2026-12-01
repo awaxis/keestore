@@ -18,7 +18,7 @@ export type Modal =
   | { type: 'database-settings' }
   | { type: 'export-group'; groupId: string }
   | { type: 'empty-bin' }
-  | { type: 'icon-picker'; current: number; currentCustom: string | null; onPick: (icon: number, customIcon: string | null) => void }
+  | { type: 'icon-picker'; current: number; currentCustom: string | null; url?: string; onPick: (icon: number, customIcon: string | null) => void }
 
 /** A question from the browser extension. Kept apart from `modal`, so it never replaces the user's own dialog. */
 export type BrowserPrompt =
@@ -1173,6 +1173,12 @@ export function addCustomIcon(data: ArrayBuffer, name: string): string | null {
   const id = K.addCustomIcon(db, data, name)
   touch()
   return id
+}
+
+/** As addCustomIcon, unless the database already has this image: then that one. */
+export function reuseCustomIcon(data: ArrayBuffer, name: string): string | null {
+  const { db } = get()
+  return (db && K.findCustomIcon(db, data)) ?? addCustomIcon(data, name)
 }
 
 export function deleteCustomIcon(id: string): void {

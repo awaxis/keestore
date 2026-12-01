@@ -14,5 +14,6 @@
     "types": ["vite/client"],
     "paths": { "@shared/*": ["./src/shared/*"] }
   },
-  "include": ["src/renderer/src/**/*", "src/preload/*.d.ts", "src/shared/**/*", "tests/**/*"]
+  "include": ["src/renderer/src/**/*", "src/preload/*.d.ts", "src/shared/**/*", "tests/**/*"],
+  "exclude": ["tests/site-icon.test.ts"]
 }
