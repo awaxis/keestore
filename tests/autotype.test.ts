@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import { autoTypeEnabled, autoTypeSteps, DEFAULT_SEQUENCE, inheritedSequence, sequenceOf } from '../src/renderer/src/kdbx/autotype'
+import { autoTypeEnabled, autoTypeSteps, DEFAULT_SEQUENCE, inheritedSequence, parseSequence, sequenceOf } from '../src/renderer/src/kdbx/autotype'
 import * as K from '../src/renderer/src/kdbx/database'
 
 let db: K.Kdbx
@@ -101,5 +102,14 @@ describe('settings', () => {
     e.autoType = { enabled: true, obfuscation: 1, defaultSequence: '{URL}', items: [] }
     await K.applyEntryDraft(db, e, { ...K.entryDraft(e), title: 'x' })
     expect(e.autoType).toEqual({ enabled: true, obfuscation: 1, defaultSequence: '{URL}', items: [] })
+  })
+})
+
+describe('placeholders offered', () => {
+  it('are all understood', async () => {
+    const source = readFileSync('src/renderer/src/components/SequenceEdit.tsx', 'utf8')
+    const offered = [...source.matchAll(/item\('(\{[^']+\})'/g)].map((m) => m[1])
+    expect(offered.length).toBe(15)
+    for (const text of [...offered, ...[...'+^%~(){}'].map((c) => `{${c}}`)]) expect(() => parseSequence(text)).not.toThrow()
   })
 })

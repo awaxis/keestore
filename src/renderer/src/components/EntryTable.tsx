@@ -1,11 +1,12 @@
 import { formatDate, t } from '@shared/i18n'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
-import { copyField, entryContextMenu, pruneSelection, select, selectEntry, selectionOf, setFocus, showInGroup, useStore } from '../store'
+import { copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, setFocus, showInGroup, useStore } from '../store'
 import type { ContextMenuItem } from '@shared/api'
 import { extendBy, extendTo, selectAll, toggle, type Rows } from '../selection'
 import { modKey, startDrag } from './GroupTree'
-import { ItemIcon } from './Icons'
+import { useExpired } from '../useExpired'
+import { Glyph, ItemIcon } from './Icons'
 import { SearchBox } from './SearchBox'
 import * as Q from '../kdbx/search'
 
@@ -74,6 +75,7 @@ function sortValue(e: K.Entry, col: ColumnId): string | number {
 export function EntryTable(): ReactNode {
   const toolbarHidden = useStore((s) => s.settings.toolbarStyle === 'hidden')
   const { db, rev, selectedGroupId, selectedEntryId, multi, search, searchOptions, focus } = useStore()
+  const expired = useExpired()
   const manyGroups = multi?.kind === 'group'
   const searching = !!search.trim()
   const [sort, setSort] = useState<{ col: ColumnId; asc: boolean }>({ col: 'title', asc: true })
@@ -95,7 +97,7 @@ export function EntryTable(): ReactNode {
       return x < y ? -dir : x > y ? dir : 0
     })
     // `rev` changes whenever the database is mutated in place.
-  }, [db, rev, selectedGroupId, manyGroups, search, searchOptions, sort])
+  }, [db, rev, selectedGroupId, manyGroups, search, searchOptions, sort, expired])
 
   const shown = useMemo<Rows>(() => ({ all: entries.map((e) => e.uuid.id), allowed: () => true }), [entries])
   useEffect(() => pruneSelection('entry', shown), [shown, multi])
@@ -261,8 +263,16 @@ export function EntryTable(): ReactNode {
         {entries.length === 0 && <div className="table-empty">{manyGroups ? t('list.manyGroups') : searching ? t('list.noMatch') : t('list.empty')}</div>}
       </div>
       <div className="table-footer">
-        {searching ? t('list.matching', { n: entries.length, query: search }) : manyGroups ? '' : t('count.entries', { n: entries.length })}
-        {multi?.kind === 'entry' && ` · ${t('many.entries', { n: multi.ids.length })}`}
+        <span className="footer-text">
+          {searching ? t('list.matching', { n: entries.length, query: search }) : manyGroups ? '' : t('count.entries', { n: entries.length })}
+          {multi?.kind === 'entry' && ` · ${t('many.entries', { n: multi.ids.length })}`}
+        </span>
+        {expired > 0 && (
+          <button className="footer-warning" title={t('list.expiredTip')} onClick={() => runCondition('is:expired')}>
+            <Glyph name="warning" size={12} />
+            {t('list.expired', { n: expired })}
+          </button>
+        )}
       </div>
     </div>
   )

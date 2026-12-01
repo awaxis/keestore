@@ -6,7 +6,9 @@ import { t } from '../../../shared/i18n'
  */
 import * as kdbxweb from 'kdbxweb'
 import { PINNED_KEY } from './customData'
-import { fieldText, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
+import { attachmentData, entryTotp, fieldText, isExpired, isInside, passwordEntropy, recycleBin, StdField, WEAK_BITS, type Entry, type Group, type Kdbx } from './database'
+import { readSettings, SETTINGS_NAME } from './ssh'
+import { isTotpField } from './totp'
 import { isUrlField } from './urls'
 
 export interface SearchFields {
@@ -79,10 +81,29 @@ const PREFIXES: Record<string, string> = {
   tags: 'tag'
 }
 
+/** Terms about what an entry is, the same in every language. */
+export const CONDITIONS = ['is:expired', 'is:weak', 'has:totp', 'has:ssh'] as const
+export type Condition = (typeof CONDITIONS)[number]
+
+const conditionTests: Record<Condition, (e: Entry) => boolean> = {
+  'is:expired': (e) => isExpired(e),
+  'is:weak': (e) => {
+    const password = fieldText(e, StdField.Password)
+    return !!password && !/\{REF:/i.test(password) && passwordEntropy(password) < WEAK_BITS
+  },
+  'has:totp': (e) => [...e.fields.keys()].some(isTotpField) && !!entryTotp(e),
+  'has:ssh': (e) => {
+    const data = attachmentData(e, SETTINGS_NAME)
+    return !!data && !!readSettings([{ name: SETTINGS_NAME, data }])?.use
+  }
+}
+
 export interface SearchTerm {
   /** null: any of the checked fields; 'tag': the tags; otherwise a field name. */
   field: string | null
   value: string
+  /** Not a text to find. A quoted prefix names a field instead. */
+  condition?: Condition
 }
 
 /** Quotes a value for a query when it contains spaces or quotes. */
@@ -121,6 +142,11 @@ export function parseQuery(query: string, fieldNames: Map<string, string>, allow
       i++
       const value = readPart(false)
       const name = head.text.toLowerCase()
+      const condition = head.quoted ? undefined : CONDITIONS.find((c) => c === `${name}:${value.text.toLowerCase()}`)
+      if (condition) {
+        terms.push({ field: null, value: value.text, condition })
+        continue
+      }
       const std = PREFIXES[name]
       const field = std ?? fieldNames.get(name)
       const usable = field !== undefined && (field !== StdField.Password || allowProtected)
@@ -166,6 +192,7 @@ function matcher(value: string, o: SearchOptions, exact = false): Matcher | null
 export function queryError(query: string, o: SearchOptions): string | null {
   if (!o.regex) return null
   for (const term of parseQuery(query, new Map(), true)) {
+    if (term.condition) continue
     try {
       new RegExp(term.value, 'u')
     } catch (err) {
@@ -235,6 +262,21 @@ function searchable(g: Group | undefined, scope?: Group): boolean {
   return true
 }
 
+/** The entries of the database that a search can find. */
+function searchableEntries(db: Kdbx): Entry[] {
+  const bin = recycleBin(db)
+  return [...db.getDefaultGroup().allEntries()].filter((e) => !isInside(e, bin) && searchable(e.parentGroup))
+}
+
+/** How many entries each condition finds in the whole database. */
+export function conditionCounts(db: Kdbx): Record<Condition, number> {
+  const counts = { 'is:expired': 0, 'is:weak': 0, 'has:totp': 0, 'has:ssh': 0 }
+  for (const e of searchableEntries(db)) for (const c of CONDITIONS) if (conditionTests[c](e)) counts[c]++
+  return counts
+}
+
+export const expiredCount = (db: Kdbx): number => searchableEntries(db).filter(conditionTests['is:expired']).length
+
 export function searchEntries(db: Kdbx, query: string, o: SearchOptions = defaultSearchOptions, group?: Group): Entry[] {
   const bin = recycleBin(db)
   const scope = o.groupOnly && group ? group : db.getDefaultGroup()
@@ -243,13 +285,22 @@ export function searchEntries(db: Kdbx, query: string, o: SearchOptions = defaul
   const terms = parseQuery(query, customFieldNames(entries), o.protectedFields)
   if (!terms.length) return []
   const tests: { term: SearchTerm; test: Matcher }[] = []
+  const conditions = new Set<Condition>()
   for (const term of terms) {
+    if (term.condition) {
+      conditions.add(term.condition)
+      continue
+    }
     // A tag prefix (clicked in the sidebar) means that exact tag; typed words are partial.
     const test = matcher(term.value, o, term.field === 'tag' && !o.regex)
     if (!test) return []
     tests.push({ term, test })
   }
-  return entries.filter((e) => versionMatches(e, tests, o) || (o.history && e.history.some((h) => versionMatches(h, tests, o))))
+  return entries.filter(
+    (e) =>
+      (versionMatches(e, tests, o) || (o.history && e.history.some((h) => versionMatches(h, tests, o)))) &&
+      [...conditions].every((c) => conditionTests[c](e))
+  )
 }
 
 /** Every tag in the database (outside the recycle bin and groups left out of searches) with its number of entries. */

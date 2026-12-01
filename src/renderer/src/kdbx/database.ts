@@ -872,6 +872,9 @@ export function generatePassword(o: GeneratorOptions): string {
   return chars.join('')
 }
 
+/** Under this many bits a password is weak: the meter's red level. */
+export const WEAK_BITS = 50
+
 /** Rough entropy estimate in bits, for the strength meter. */
 export function passwordEntropy(pw: string): number {
   if (!pw) return 0

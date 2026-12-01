@@ -581,7 +581,31 @@ body.resizing * {
   text-align: center;
   color: var(--text-faint);
 }
+.footer-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.footer-warning {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--warning);
+  cursor: pointer;
+}
+.footer-warning:hover {
+  text-decoration: underline;
+}
 .table-footer {
+  display: flex;
+  gap: 12px;
   flex: none;
   padding: 3px 10px;
   font-size: 11px;
@@ -1493,6 +1517,9 @@ body.resizing * {
   display: flex;
   flex: none;
   color: var(--text-dim);
+}
+.search-row-icon.attention {
+  color: var(--warning);
 }
 .search-row.selected .search-row-icon,
 .search-row.selected .pinned {

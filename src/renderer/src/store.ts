@@ -929,6 +929,12 @@ export function runSearch(query: string, options?: Q.SearchOptions): void {
   })
 }
 
+/** Runs a predefined search. It is about the whole database, whatever group is selected. */
+export function runCondition(condition: Q.Condition): void {
+  const { searchOptions } = get()
+  runSearch(condition, searchOptions.groupOnly ? { ...searchOptions, groupOnly: false } : undefined)
+}
+
 /** Recent searches of the open database, newest first. Kept in this computer's settings. */
 export function recentSearches(): string[] {
   const { filePath, settings } = get()

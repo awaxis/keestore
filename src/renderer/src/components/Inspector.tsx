@@ -1,12 +1,13 @@
 import { formatDate, formatDecimal, t } from '@shared/i18n'
 import { useState, type ReactNode } from 'react'
-import { inheritedSequence } from '../kdbx/autotype'
+import { DEFAULT_SEQUENCE, inheritedSequence } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
 import { beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, setFocus, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon } from './Icons'
 import { NotesEdit, NotesText } from './Notes'
+import { SequenceEdit } from './SequenceEdit'
 import { SshTab } from './SshKey'
 import { TotpEdit, TotpField } from './TotpFields'
 import { UrlsEdit } from './UrlFields'
@@ -92,7 +93,7 @@ function PasswordEdit(props: { value: string; onChange: (v: string) => void }): 
 
 export function StrengthMeter({ password }: { password: string }): ReactNode {
   const bits = K.passwordEntropy(password)
-  const level = bits >= 100 ? 4 : bits >= 75 ? 3 : bits >= 50 ? 2 : bits > 0 ? 1 : 0
+  const level = bits >= 100 ? 4 : bits >= 75 ? 3 : bits >= K.WEAK_BITS ? 2 : bits > 0 ? 1 : 0
   return (
     <div className="strength" title={t('key.strength', { n: bits })}>
       <div className={`strength-bar level-${level}`} style={{ width: `${Math.min(100, bits)}%` }} />
@@ -239,7 +240,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                   {t('group.autotype')}
                 </label>
               </div>
-              {d.autoType && <EditField label={t('autotype.sequence')} value={d.autoTypeSeq} onChange={(autoTypeSeq) => set({ autoTypeSeq })} placeholder={inheritedSequence(entry)} />}
+              {d.autoType && <SequenceEdit label={t('autotype.sequence')} value={d.autoTypeSeq} inherited={inheritedSequence(entry)} custom={d.custom} onChange={(autoTypeSeq) => set({ autoTypeSeq })} />}
               <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
             </>
           ) : (
@@ -513,7 +514,7 @@ function GroupInspector({ db, group, draft }: { db: K.Kdbx; group: K.Group; draf
             <EditField label={t('name')} value={d.name} onChange={(name) => set({ name })} autoFocus />
             <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
             <TriSelect label={t('group.autotype')} value={d.enableAutoType} onChange={(enableAutoType) => set({ enableAutoType })} />
-            <EditField label={t('group.sequence')} value={d.defaultAutoTypeSeq} onChange={(defaultAutoTypeSeq) => set({ defaultAutoTypeSeq })} placeholder="{USERNAME}{TAB}{PASSWORD}{ENTER}" />
+            <SequenceEdit label={t('group.sequence')} value={d.defaultAutoTypeSeq} inherited={DEFAULT_SEQUENCE} onChange={(defaultAutoTypeSeq) => set({ defaultAutoTypeSeq })} />
             <TriSelect label={t('group.search')} value={d.enableSearching} onChange={(enableSearching) => set({ enableSearching })} />
             <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
           </>

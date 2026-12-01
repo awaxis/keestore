@@ -1,20 +1,29 @@
 import { t } from '@shared/i18n'
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import type { ContextMenuItem } from '@shared/api'
 import * as Q from '../kdbx/search'
-import { clearRecentSearches, recentSearches, removeRecentSearch, runSearch, togglePinnedSearch, useStore } from '../store'
+import { clearRecentSearches, recentSearches, removeRecentSearch, runCondition, runSearch, togglePinnedSearch, useStore } from '../store'
+import { useExpired } from '../useExpired'
 import { Glyph, type GlyphName } from './Icons'
 
 const RECENT_SHOWN = 10
 const COLLAPSE_KEY = 'keestore.sidebarSections'
 
-type Part = 'section' | 'searches' | 'tags'
+/** Whether a part is collapsed or, for the predefined searches, hidden. */
+type Part = 'section' | 'searches' | 'tags' | 'predefined'
+
+const PREDEFINED: [Q.Condition, GlyphName, 'sidebar.expired' | 'sidebar.weak' | 'sidebar.totp' | 'sidebar.ssh'][] = [
+  ['is:expired', 'warning', 'sidebar.expired'],
+  ['is:weak', 'lock', 'sidebar.weak'],
+  ['has:totp', 'recent', 'sidebar.totp'],
+  ['has:ssh', 'key', 'sidebar.ssh']
+]
 
 function loadCollapsed(): Record<Part, boolean> {
   try {
-    return { section: false, searches: false, tags: false, ...JSON.parse(localStorage.getItem(COLLAPSE_KEY) ?? '{}') }
+    return { section: false, searches: false, tags: false, predefined: false, ...JSON.parse(localStorage.getItem(COLLAPSE_KEY) ?? '{}') }
   } catch {
-    return { section: false, searches: false, tags: false }
+    return { section: false, searches: false, tags: false, predefined: false }
   }
 }
 
@@ -75,14 +84,17 @@ async function menu(items: ContextMenuItem[], actions: Record<string, () => void
 }
 
 /**
- * The top of the sidebar: pinned searches (stored in the database), the last ten other
+ * The top of the sidebar: predefined searches, pinned searches (stored in the database), the last ten other
  * searches (kept on this computer), and every tag. Clicking one runs that search.
  */
 export function SearchesAndTags(): ReactNode {
   const { db, search } = useStore()
-  useStore((s) => s.rev)
+  const rev = useStore((s) => s.rev)
+  const expired = useExpired()
   useStore((s) => s.settings.recentSearches)
   const [collapsed, setCollapsedState] = useState(loadCollapsed)
+  const hidden = collapsed.predefined
+  const counts = useMemo(() => (db && !hidden ? Q.conditionCounts(db) : null), [db, rev, expired, hidden])
   if (!db) return null
 
   const toggle = (part: Part): void => {
@@ -99,9 +111,14 @@ export function SearchesAndTags(): ReactNode {
   const pinned = Q.pinnedSearches(db)
   const pinnedQueries = new Set(pinned.map((p) => p.query))
   const recent = recentSearches()
-    .filter((q) => !pinnedQueries.has(q))
+    .filter((q) => !pinnedQueries.has(q) && (hidden || !PREDEFINED.some(([c]) => c === q)))
     .slice(0, RECENT_SHOWN)
   const tags = Q.allTags(db)
+
+  const predefinedMenu = (e?: MouseEvent): void => {
+    e?.preventDefault()
+    void menu([{ id: 'show', label: t('sidebar.predefined'), checked: !hidden }], { show: () => toggle('predefined') })
+  }
 
   return (
     <div className="sidebar-section">
@@ -111,13 +128,27 @@ export function SearchesAndTags(): ReactNode {
       </button>
       {!collapsed.section && (
         <>
-          <button className="sidebar-subheader" onClick={() => toggle('searches')} aria-expanded={!collapsed.searches}>
+          <button className="sidebar-subheader" onClick={() => toggle('searches')} onContextMenu={predefinedMenu} aria-expanded={!collapsed.searches}>
             <Disclosure open={!collapsed.searches} />
             {t('sidebar.searches')}
           </button>
           {!collapsed.searches && (
             <div className="search-rows">
-              {pinned.length === 0 && recent.length === 0 && <div className="sidebar-empty">{t('sidebar.empty')}</div>}
+              {hidden && pinned.length === 0 && recent.length === 0 && <div className="sidebar-empty">{t('sidebar.empty')}</div>}
+              {counts &&
+                PREDEFINED.map(([condition, icon, label]) => (
+                  <Row
+                    key={condition}
+                    icon={icon}
+                    iconClass={condition === 'is:expired' && counts[condition] ? 'attention' : undefined}
+                    label={t(label)}
+                    title={`${t(label)} (${condition})`}
+                    badge={counts[condition]}
+                    active={current === condition}
+                    onClick={() => runCondition(condition)}
+                    onContextMenu={() => predefinedMenu()}
+                  />
+                ))}
               {pinned.map((p) => (
                 <Row
                   key={`pin:${p.query}`}

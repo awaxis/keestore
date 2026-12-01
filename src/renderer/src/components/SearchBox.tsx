@@ -1,6 +1,6 @@
 import { t } from '@shared/i18n'
 import { T } from '../i18n'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import * as Q from '../kdbx/search'
 import { recordSearch, setSearch, setSearchOptions, togglePinnedSearch, useStore } from '../store'
 import { Glyph } from './Icons'
@@ -143,6 +143,22 @@ export function SearchBox({ inToolbar = false }: { inToolbar?: boolean }): React
                     </>
                   ),
                   example: <code>"API key":abc</code>
+                }}
+              />
+              <br />
+              <T
+                k="search.conditions"
+                v={{
+                  list: (
+                    <>
+                      {Q.CONDITIONS.map((c, i) => (
+                        <Fragment key={c}>
+                          {i > 0 && ' '}
+                          <code>{c}</code>
+                        </Fragment>
+                      ))}
+                    </>
+                  )
                 }}
               />
             </span>
