@@ -5,6 +5,7 @@ import type { TypeResult } from '@shared/autotype'
 import { defaultSettings, type ContextMenuItem, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
 import * as Q from './kdbx/search'
+import * as Tpl from './kdbx/templates'
 import * as T from './kdbx/treeState'
 import * as S from './kdbx/ssh'
 import { autoTypeEnabled, autoTypeSteps } from './kdbx/autotype'
@@ -23,6 +24,7 @@ export type Modal =
   | { type: 'database-settings' }
   | { type: 'autotype-permission' }
   | { type: 'export-group'; groupId: string }
+  | { type: 'template'; entryId: string; keep: boolean }
   | { type: 'empty-bin' }
   | { type: 'icon-picker'; current: number; currentCustom: string | null; url?: string; onPick: (icon: number, customIcon: string | null) => void }
 
@@ -39,7 +41,7 @@ export type BrowserPrompt =
   | { type: 'create-group'; path: string; resolve: (ok: boolean) => void }
   | { type: 'generate'; resolve: (password: string | null) => void }
 
-export type Draft = { kind: 'entry'; id: string; data: K.EntryDraft } | { kind: 'group'; id: string; data: K.GroupDraft }
+export type Draft = { kind: 'entry'; id: string; data: K.EntryDraft; selectTitle?: boolean } | { kind: 'group'; id: string; data: K.GroupDraft }
 
 /** A database tab, for the tab bar. */
 export interface Tab {
@@ -1004,7 +1006,12 @@ export function beginEdit(): void {
   if (!db || draft || needsSingle(focus)) return
   if (focus === 'entry') {
     const e = K.findEntry(db, selectedEntryId)
-    if (e) set({ draft: { kind: 'entry', id: e.uuid.id, data: K.entryDraft(e) }, draftChanged: false })
+    if (e) {
+      const data = K.entryDraft(e)
+      const template = Tpl.templateOf(db, e)
+      if (template) data.custom = Tpl.hideSecrets(Tpl.templateLayout(template), data.custom)
+      set({ draft: { kind: 'entry', id: e.uuid.id, data }, draftChanged: false })
+    }
   } else {
     const g = K.findGroup(db, selectedGroupId)
     if (g) set({ draft: { kind: 'group', id: g.uuid.id, data: K.groupDraft(g) }, draftChanged: false })
@@ -1058,6 +1065,66 @@ export function addEntry(): void {
     // A new entry opens straight in edit mode.
     set({ draft: { kind: 'entry', id: entry.uuid.id, data: K.entryDraft(entry) }, draftChanged: true })
   })
+}
+
+/** Adds a copy of a template to the selected group. `item`: its id in the menu. */
+export function addFromTemplate(item: string): void {
+  if (needsSingle('group')) return
+  guard(() => {
+    const { db, selectedGroupId } = get()
+    const template = db && K.findEntry(db, item.slice(Tpl.TEMPLATE_ITEM.length))
+    if (!db || !template || !K.isInside(template, K.templatesGroup(db))) return
+    const target = K.findGroup(db, selectedGroupId) ?? db.getDefaultGroup()
+    if (K.isInside(target, K.recycleBin(db))) return
+    const entry = Tpl.addFromTemplate(db, template, target)
+    set({ selectedGroupId: target.uuid.id, selectedEntryId: entry.uuid.id, focus: 'entry', search: '' })
+    touch()
+    set({ draft: { kind: 'entry', id: entry.uuid.id, data: K.entryDraft(entry), selectTitle: true }, draftChanged: true })
+  })
+}
+
+/** The templates can be used: there are some, and one group to add to. */
+function templatesUsable(items: ContextMenuItem[]): boolean {
+  const { db, selectedGroupId, multi } = get()
+  const target = db && (K.findGroup(db, selectedGroupId) ?? db.getDefaultGroup())
+  return !!target && items.length > 0 && multi?.kind !== 'group' && !K.isInside(target, K.recycleBin(db))
+}
+
+/** The Add from Template submenu, if the database has a templates group. */
+function templateItems(): { items: ContextMenuItem[]; actions: Record<string, () => void> } {
+  const { db } = get()
+  const submenu = db && Tpl.templateMenu(db)
+  if (!submenu) return { items: [], actions: {} }
+  const ids = (list: ContextMenuItem[]): string[] => list.flatMap((i) => ('submenu' in i && i.submenu ? ids(i.submenu) : 'id' in i && i.id ? [i.id] : []))
+  return {
+    items: [{ label: t('menu.addTemplate'), submenu, enabled: templatesUsable(submenu) }],
+    actions: Object.fromEntries(ids(submenu).map((id) => [id, () => addFromTemplate(id)]))
+  }
+}
+
+// The Entry menu belongs to the main process: it gets the titles and ids of the templates of the
+// active database, and loses them when that one is locked or closed or another becomes active.
+let shownTemplates: string | undefined
+useStore.subscribe((s, prev) => {
+  if (shownTemplates !== undefined && s.db === prev.db && s.rev === prev.rev && s.selectedGroupId === prev.selectedGroupId && s.multi === prev.multi && s.settings.language === prev.settings.language) return
+  const items = s.db && s.view === 'main' ? Tpl.templateMenu(s.db) : null
+  const enabled = !!items && templatesUsable(items)
+  const key = JSON.stringify([items, enabled])
+  if (key === shownTemplates) return
+  shownTemplates = key
+  api.setTemplates(items, enabled)
+})
+
+/** Makes a template of an entry, or of a copy of it. */
+export function makeTemplate(entryId: string, keep: boolean): void {
+  set({ modal: null })
+  const { db } = get()
+  const entry = db && K.findEntry(db, entryId)
+  if (!db || !entry) return
+  const template = keep ? Tpl.copyAsTemplate(db, entry) : Tpl.convertToTemplate(db, entry)
+  if (!template) return
+  set({ selectedGroupId: template.parentGroup!.uuid.id, selectedEntryId: template.uuid.id, multi: null, focus: 'entry', search: '' })
+  touch()
 }
 
 export function addGroup(): void {
@@ -1336,10 +1403,11 @@ async function giveKey(docId: string, entry: K.Entry, again: boolean): Promise<v
 async function addSshKeys(docId: string, db: K.Kdbx): Promise<void> {
   if (!get().settings.sshAgent) return
   const bin = K.recycleBin(db)
+  const templates = K.templatesGroup(db)
   const errors: string[] = []
   let asked = false
   for (const entry of db.getDefaultGroup().allEntries()) {
-    if (!entry.binaries.has(S.SETTINGS_NAME) || K.isInside(entry, bin) || K.isExpired(entry)) continue
+    if (!entry.binaries.has(S.SETTINGS_NAME) || K.isInside(entry, bin) || K.isInside(entry, templates) || K.isExpired(entry)) continue
     const s = S.readSettings(K.entryDraft(entry).attachments)
     if (!s?.use || !s.addAtOpen) continue
     // Locked meanwhile, or the feature was turned off.
@@ -1454,7 +1522,8 @@ export function entryContextMenu(id: string | null): void {
     if (!db) return
     const entry = K.findEntry(db, id)
     if (!entry) {
-      void popup([{ id: 'add', label: t('menu.addEntry'), accelerator: accel.addEntry }, pasteMenuItem()], { add: addEntry, paste: pasteItem })
+      const templates = templateItems()
+      void popup([{ id: 'add', label: t('menu.addEntry'), accelerator: accel.addEntry }, ...templates.items, pasteMenuItem()], { add: addEntry, paste: pasteItem, ...templates.actions })
       return
     }
     const multi = get().multi
@@ -1474,6 +1543,7 @@ export function entryContextMenu(id: string | null): void {
     }
     set({ selectedEntryId: entry.uuid.id, multi: null, focus: 'entry' })
     const url = K.fieldText(entry, 'URL')
+    const canBeTemplate = Tpl.canBeTemplate(db, entry)
     void popup(
       [
         { id: 'user', label: t('menu.copyUsername'), accelerator: accel.copyUser, enabled: !!K.fieldText(entry, 'UserName') },
@@ -1488,6 +1558,13 @@ export function entryContextMenu(id: string | null): void {
         sep,
         { id: 'copy', label: t('menu.copyEntry'), accelerator: accel.copyItem },
         pasteMenuItem(),
+        ...(K.templatesGroup(db)
+          ? [
+              sep,
+              { id: 'copy-template', label: t('menu.copyTemplate'), enabled: canBeTemplate },
+              { id: 'convert-template', label: t('menu.convertTemplate'), enabled: canBeTemplate }
+            ]
+          : []),
         sep,
         { id: 'delete', label: K.deletesPermanently(db, entry) ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete }
       ],
@@ -1501,6 +1578,8 @@ export function entryContextMenu(id: string | null): void {
         ...Object.fromEntries(typedVariants.map((v) => [`autotype:${v.sequence}`, () => autoType(v.sequence)])),
         edit: beginEdit,
         duplicate: duplicateItem,
+        'copy-template': () => set({ modal: { type: 'template', entryId: entry.uuid.id, keep: true } }),
+        'convert-template': () => set({ modal: { type: 'template', entryId: entry.uuid.id, keep: false } }),
         copy: copyItem,
         paste: pasteItem,
         delete: requestDelete
@@ -1522,6 +1601,7 @@ export function groupContextMenu(id: string): void {
       return
     }
     set({ selectedGroupId: id, selectedEntryId: null, multi: null, focus: 'group', search: '' })
+    const templates = templateItems()
     const special = isSpecialGroup(db, group)
     const isRoot = group === db.getDefaultGroup()
     const inBin = K.isInside(group, K.recycleBin(db))
@@ -1530,6 +1610,7 @@ export function groupContextMenu(id: string): void {
     void popup(
       [
         { id: 'add-entry', label: t('menu.addEntry'), accelerator: accel.addEntry, enabled: !inBin },
+        ...templates.items,
         { id: 'add-group', label: t('menu.addGroup'), accelerator: accel.addGroup, enabled: !inBin },
         sep,
         { id: 'edit', label: t('edit'), accelerator: accel.edit },
@@ -1546,6 +1627,7 @@ export function groupContextMenu(id: string): void {
           : { id: 'delete', label: K.deletesPermanently(db, group) ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete, enabled: !isRoot }
       ],
       {
+        ...templates.actions,
         'add-entry': addEntry,
         'add-group': addGroup,
         edit: beginEdit,

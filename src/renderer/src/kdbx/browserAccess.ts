@@ -11,7 +11,7 @@ type Kdbx = kdbxweb.Kdbx
 /** Decisions kept on this computer: decisionId → allowed. */
 export type Decisions = Record<string, boolean>
 
-const ENTRY_SETTINGS = 'KeePassXC-Browser Settings'
+export const ENTRY_SETTINGS = 'KeePassXC-Browser Settings'
 
 // ---------------------------------------------------------------- on this computer
 

@@ -7,7 +7,7 @@
  * logins in the "KeePassXC-Browser Passwords" group. Access decisions: see browserAccess.ts.
  */
 import * as kdbxweb from 'kdbxweb'
-import { addEntry, entryTotp, fieldText, findEntry, isExpired, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
+import { templatesGroup, addEntry, entryTotp, fieldText, findEntry, isExpired, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
 import { decisionFor, type Decisions } from './browserAccess'
 import { pushHistory } from './itemData'
 import { totpCode } from './totp'
@@ -15,7 +15,7 @@ import { isUrlField, parseUrl } from './urls'
 
 const KEY_PREFIX = 'KPXC_BROWSER_'
 const CREATED_PREFIX = '_CREATED_'
-const HIDE_ENTRY = 'BrowserHideEntry'
+export const HIDE_ENTRY = 'BrowserHideEntry'
 const SKIP_AUTO_SUBMIT = 'BrowserSkipAutoSubmit'
 export const BROWSER_GROUP_NAME = 'KeePassXC-Browser Passwords'
 const BROWSER_ICON = 1
@@ -128,11 +128,12 @@ export interface LoginMatches {
 /** `decisions` are the ones remembered on this computer. */
 export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, decisions: Decisions = {}): Promise<LoginMatches> {
   const bin = recycleBin(db)
+  const templates = templatesGroup(db)
   const siteHost = hostOf(siteUrl)
   const formHost = hostOf(formUrl)
   const scored: { e: Entry; score: number }[] = []
   for (const e of db.getDefaultGroup().allEntries()) {
-    if (isInside(e, bin) || e.customData?.get(HIDE_ENTRY)?.value === 'true') continue
+    if (isInside(e, bin) || isInside(e, templates) || e.customData?.get(HIDE_ENTRY)?.value === 'true') continue
     const score = Math.max(0, ...entryUrls(e).map((u) => urlMatchScore(u, siteUrl)))
     if (score > 0) scored.push({ e, score })
   }
@@ -199,7 +200,7 @@ export async function codeFor(db: Kdbx, keys: Key[], hex: string): Promise<strin
   const e = findEntryByHex(db, hex)
   if (!e || !keys.some((k) => isConnected(db, [k]) && released.get(db)?.get(keyName(k))?.has(e.uuid.id))) return null
   // What findLogins leaves out may have changed since.
-  if (isInside(e, recycleBin(db)) || e.customData?.get(HIDE_ENTRY)?.value === 'true' || isExpired(e)) return null
+  if (isInside(e, recycleBin(db)) || isInside(e, templatesGroup(db)) || e.customData?.get(HIDE_ENTRY)?.value === 'true' || isExpired(e)) return null
   const totp = entryTotp(e)
   return totp && totpCode(totp)
 }

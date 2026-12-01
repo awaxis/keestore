@@ -290,6 +290,9 @@ export interface KeeStoreApi {
    * the first unlocked one), so the extension can be told when it changes.
    */
   setDocumentState(state: { title: string; edited: boolean; open: boolean; browserDoc: string | null }): void
+  /** The templates of the active database, for the Entry menu. Null: none. The ids come back through onTemplate. */
+  setTemplates(items: ContextMenuItem[] | null, enabled: boolean): void
+  onTemplate(cb: (id: string) => void): () => void
   onMenuCommand(cb: (cmd: MenuCommand) => void): () => void
   onLockRequest(cb: (reason: LockReason) => void): () => void
   onOpenFile(cb: (path: string) => void): () => void

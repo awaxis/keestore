@@ -6,7 +6,7 @@ import { t } from '../../../shared/i18n'
  */
 import * as kdbxweb from 'kdbxweb'
 import { PINNED_KEY } from './customData'
-import { attachmentData, entryTotp, fieldText, isExpired, isInside, passwordEntropy, recycleBin, StdField, WEAK_BITS, type Entry, type Group, type Kdbx } from './database'
+import { templatesGroup, isMetaField, attachmentData, entryTotp, fieldText, isExpired, isInside, passwordEntropy, recycleBin, StdField, WEAK_BITS, type Entry, type Group, type Kdbx } from './database'
 import { readSettings, SETTINGS_NAME } from './ssh'
 import { isTotpField } from './totp'
 import { isUrlField } from './urls'
@@ -235,7 +235,7 @@ function plainTexts(e: Entry, o: SearchOptions): string[] {
   }
   if (o.fields.notes) add(StdField.Notes)
   if (o.protectedFields) add(StdField.Password)
-  if (o.fields.custom) for (const key of e.fields.keys()) if (!std.has(key) && !isUrlField(key)) add(key)
+  if (o.fields.custom) for (const key of e.fields.keys()) if (!std.has(key) && !isUrlField(key) && !isMetaField(key)) add(key)
   if (o.fields.tags) out.push(...e.tags)
   return out
 }
@@ -258,7 +258,7 @@ function versionMatches(e: Entry, terms: { term: SearchTerm; test: Matcher }[], 
 /** Custom field names of the database, lowercase → as written. */
 function customFieldNames(entries: Entry[]): Map<string, string> {
   const names = new Map<string, string>()
-  for (const e of entries) for (const key of e.fields.keys()) if (!std.has(key)) names.set(key.toLowerCase(), key)
+  for (const e of entries) for (const key of e.fields.keys()) if (!std.has(key) && !isMetaField(key)) names.set(key.toLowerCase(), key)
   return names
 }
 
@@ -271,10 +271,11 @@ function searchable(g: Group | undefined, scope?: Group): boolean {
   return true
 }
 
-/** The entries of the database that a search can find. */
+/** The entries of the database that a predefined search can find: not the templates. */
 function searchableEntries(db: Kdbx): Entry[] {
   const bin = recycleBin(db)
-  return [...db.getDefaultGroup().allEntries()].filter((e) => !isInside(e, bin) && searchable(e.parentGroup))
+  const templates = templatesGroup(db)
+  return [...db.getDefaultGroup().allEntries()].filter((e) => !isInside(e, bin) && !isInside(e, templates) && searchable(e.parentGroup))
 }
 
 /** How many entries each condition finds in the whole database. */
@@ -305,8 +306,12 @@ export function searchEntries(db: Kdbx, query: string, o: SearchOptions = defaul
     if (!test) return []
     tests.push({ term, test })
   }
+  // Templates have no expired or weak password to warn of, unless their group is searched on purpose.
+  const templates = conditions.size ? templatesGroup(db) : undefined
+  const skipped = templates && !isInside(scope, templates) ? templates : undefined
   return entries.filter(
     (e) =>
+      !isInside(e, skipped) &&
       (versionMatches(e, tests, o) || (o.history && e.history.some((h) => versionMatches(h, tests, o)))) &&
       [...conditions].every((c) => conditionTests[c](e))
   )

@@ -11,6 +11,7 @@ import { Toolbar } from './components/Toolbar'
 import { focusSearchEvent } from './components/SearchBox'
 import {
   addEntry,
+  addFromTemplate,
   addGroup,
   autoLock,
   beginEdit,
@@ -221,6 +222,10 @@ export default function App(): ReactNode {
     void api.getClipboardClear().then((clipboardClear) => useStore.setState({ clipboardClear }))
     const offs = [
       api.onMenuCommand(runMenuCommand),
+      api.onTemplate((id) => {
+        const { modal, browserPrompts } = useStore.getState()
+        if (!modal && !browserPrompts.length) addFromTemplate(id)
+      }),
       api.onLockRequest(() => void autoLock()),
       api.onOpenFile((path) => showOpenFile(path)),
       api.onSettingsChanged((settings) => useStore.setState({ settings })),

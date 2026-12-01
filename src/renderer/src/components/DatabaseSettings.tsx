@@ -11,11 +11,12 @@ type KeyFileChoice = { kind: 'keep' } | { kind: 'none' } | { kind: 'new'; name: 
 
 const close = (): void => useStore.setState({ modal: null })
 
-/** Every group except the root, as "Parent / Child" paths, for the recycle bin choice. */
-function groupPaths(db: K.Kdbx): { id: string; path: string }[] {
+/** Every group except the root, and except one and what is in it, as "Parent / Child" paths. */
+function groupPaths(db: K.Kdbx, without?: K.Group): { id: string; path: string }[] {
   const out: { id: string; path: string }[] = []
   const walk = (g: K.Group, prefix: string): void => {
     for (const c of g.groups) {
+      if (c === without) continue
       const path = prefix ? `${prefix} / ${c.name ?? ''}` : (c.name ?? '')
       out.push({ id: c.uuid.id, path })
       walk(c, path)
@@ -87,6 +88,13 @@ export function DatabaseSettings(): ReactNode {
   const update = (patch: Partial<K.DatabaseSettings>): void => {
     setS({ ...s, ...patch })
     if ('kdf' in patch || 'argonMemoryMiB' in patch || 'argonIterations' in patch || 'argonParallelism' in patch) setBenchmark(null)
+  }
+  const binGroup = s.recycleBinEnabled && s.recycleBinGroup ? K.findGroup(db, s.recycleBinGroup) : undefined
+  const templateGroups = groupPaths(db, binGroup)
+  /** The templates can't be in the bin. */
+  const setBin = (recycleBinGroup: string | null): void => {
+    const left = groupPaths(db, (recycleBinGroup && K.findGroup(db, recycleBinGroup)) || undefined)
+    update({ recycleBinGroup, templatesGroup: left.some((g) => g.id === s.templatesGroup) ? s.templatesGroup : null })
   }
   const isKdbx4 = db.header.versionMajor >= 4 || upgrade
   const hadKeyFile = K.hasKeyFile(db)
@@ -296,10 +304,21 @@ export function DatabaseSettings(): ReactNode {
             <select
               disabled={!s.recycleBinEnabled}
               value={s.recycleBinGroup ?? ''}
-              onChange={(e) => update({ recycleBinGroup: e.target.value || null })}
+              onChange={(e) => setBin(e.target.value || null)}
             >
               <option value="">{t('db.binAuto')}</option>
               {groupPaths(db).map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.path}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <div className="field-label">{t('db.templatesGroup')}</div>
+            <select value={s.templatesGroup ?? ''} onChange={(e) => update({ templatesGroup: e.target.value || null })}>
+              <option value="">{t('none')}</option>
+              {templateGroups.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.path}
                 </option>

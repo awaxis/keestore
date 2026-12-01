@@ -931,6 +931,19 @@ body.resizing * {
   align-items: center;
 }
 
+.custom-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.custom-divider {
+  margin-top: 6px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+
 .strength {
   height: 3px;
   border-radius: 2px;

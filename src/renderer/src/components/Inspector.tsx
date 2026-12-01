@@ -1,8 +1,9 @@
 import { formatDate, formatDecimal, t } from '@shared/i18n'
-import { useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { DEFAULT_SEQUENCE, inheritedSequence } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
 import { beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, setFocus, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
+import { arrangeFields, hidesMeta, templateLayout, templateOf } from '../kdbx/templates'
 import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon } from './Icons'
@@ -67,11 +68,17 @@ function ReadUrls({ fields, link }: { fields: K.CustomField[]; link?: boolean })
     .map((f, i) => <ReadField key={f.key} label={t('urls.label')} hideLabel={i > 0} value={f.value} link={link} />)
 }
 
-function EditField(props: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; placeholder?: string }): ReactNode {
+function EditField(props: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; placeholder?: string; select?: boolean }): ReactNode {
+  const selected = useRef(false)
+  const selectOnce = (el: HTMLInputElement | null): void => {
+    if (!el || !props.select || selected.current) return
+    selected.current = true
+    el.select()
+  }
   return (
     <label className="field">
       <div className="field-label">{props.label}</div>
-      <input type="text" value={props.value} onChange={(e) => props.onChange(e.target.value)} autoFocus={props.autoFocus} placeholder={props.placeholder} spellCheck={false} />
+      <input type="text" ref={selectOnce} value={props.value} onChange={(e) => props.onChange(e.target.value)} autoFocus={props.autoFocus} placeholder={props.placeholder} spellCheck={false} />
     </label>
   )
 }
@@ -197,7 +204,17 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
   // The additional URLs and the fields of a one-time password appear in General. One that cannot be read stays here as it is.
   // While editing, a field typed in Custom stays there: only those General already handles are left out.
   const handled = usedTotpFields(editing && d.totpText === undefined ? K.customFields(entry) : d.custom)
-  const shownHere = (f: K.CustomField): boolean => !f.url && !handled.has(f.key)
+  const db = useStore((s) => s.db)
+  const rev = useStore((s) => s.rev)
+  const selectTitle = useStore((s) => s.draft?.kind === 'entry' && !!s.draft.selectTitle)
+  const layout = useMemo(() => {
+    const template = db && templateOf(db, entry)
+    return template ? templateLayout(template) : []
+  }, [db, entry, rev])
+  const noMeta = hidesMeta(entry)
+  const isMeta = (f: K.CustomField): boolean => noMeta && !f.typed && K.isMetaField(f.key)
+  const shownHere = (f: K.CustomField): boolean => !f.url && !handled.has(f.key) && !isMeta(f)
+  const arranged = arrangeFields(layout, d.custom, shownHere)
 
   return (
     <>
@@ -226,7 +243,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
         {tab === 'general' &&
           (editing ? (
             <>
-              <EditField label={t('title')} value={d.title} onChange={(title) => set({ title })} autoFocus />
+              <EditField label={t('title')} value={d.title} onChange={(title) => set({ title })} autoFocus select={selectTitle} />
               <EditField label={t('username')} value={d.username} onChange={(username) => set({ username })} />
               <PasswordEdit value={d.password} onChange={(password) => set({ password })} />
               <TotpEdit draft={d} />
@@ -240,7 +257,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                   {t('group.autotype')}
                 </label>
               </div>
-              {d.autoType && <SequenceEdit label={t('autotype.sequence')} value={d.autoTypeSeq} inherited={inheritedSequence(entry)} custom={d.custom} onChange={(autoTypeSeq) => set({ autoTypeSeq })} />}
+              {d.autoType && <SequenceEdit label={t('autotype.sequence')} value={d.autoTypeSeq} inherited={inheritedSequence(entry)} custom={d.custom.filter((f) => !isMeta(f))} onChange={(autoTypeSeq) => set({ autoTypeSeq })} />}
               <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
             </>
           ) : (
@@ -315,35 +332,32 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
         {tab === 'custom' && (
           <div className="list">
             {!d.custom.some(shownHere) && !editing && <div className="empty-note">{t('inspector.noCustom')}</div>}
-            {editing
-              ? d.custom.map((f, i) => shownHere(f) && (
-                  <div key={i} className="custom-edit">
-                    <input
-                      type="text"
-                      placeholder={t('name')}
-                      value={f.key}
-                      onChange={(e) => set({ custom: d.custom.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)) })}
-                    />
-                    <input
-                      type={f.protected ? 'password' : 'text'}
-                      placeholder={t('inspector.value')}
-                      value={f.value}
-                      onChange={(e) => set({ custom: d.custom.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })}
-                    />
-                    <label className="checkbox small" title={t('inspector.protect')}>
-                      <input
-                        type="checkbox"
-                        checked={f.protected}
-                        onChange={(e) => set({ custom: d.custom.map((x, j) => (j === i ? { ...x, protected: e.target.checked } : x)) })}
-                      />
-                      {t('inspector.hidden')}
-                    </label>
-                    <IconButton glyph="minus" title={t('inspector.removeField')} onClick={() => set({ custom: d.custom.filter((_, j) => j !== i) })} />
-                  </div>
-                ))
-              : d.custom.filter(shownHere).map((f) => <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected} />)}
+            {arranged.map((item) => {
+              if ('divider' in item) return <div key={`divider-${item.divider}`} className="custom-divider">{item.divider}</div>
+              const { index: i, label } = item
+              const f = d.custom[i]
+              if (!editing) return <ReadField key={f.key} label={label ?? f.key} value={f.value} secret={f.protected} />
+              const change = (p: Partial<K.CustomField>): void => set({ custom: d.custom.map((x, j) => (j === i ? { ...x, ...p } : x)) })
+              return (
+                <div key={i} className="custom-edit">
+                  {label === undefined ? (
+                    <input type="text" placeholder={t('name')} value={f.key} onChange={(e) => change({ key: e.target.value, typed: true })} />
+                  ) : (
+                    <span className="custom-label" title={f.key}>
+                      {label}
+                    </span>
+                  )}
+                  <input type={f.protected ? 'password' : 'text'} placeholder={t('inspector.value')} aria-label={label} value={f.value} onChange={(e) => change({ value: e.target.value })} />
+                  <label className="checkbox small" title={t('inspector.protect')}>
+                    <input type="checkbox" checked={f.protected} onChange={(e) => change({ protected: e.target.checked })} />
+                    {t('inspector.hidden')}
+                  </label>
+                  <IconButton glyph="minus" title={t('inspector.removeField')} onClick={() => set({ custom: d.custom.filter((_, j) => j !== i) })} />
+                </div>
+              )
+            })}
             {editing && (
-              <button className="button add-row" onClick={() => set({ custom: [...d.custom, { key: '', value: '', protected: false }] })}>
+              <button className="button add-row" onClick={() => set({ custom: [...d.custom, { key: '', value: '', protected: false, typed: true }] })}>
                 <Glyph name="plus" size={12} /> {t('inspector.addField')}
               </button>
             )}
@@ -425,7 +439,7 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
       <ReadUrls fields={v.custom} />
       <ReadAutoType draft={v} />
       <ReadField label={t('notes')} value={v.notes} monospace={v.notesMonospace} multiline />
-      {v.custom.filter((f) => !f.url).map((f) => (
+      {v.custom.filter((f) => !f.url && !(hidesMeta(version) && K.isMetaField(f.key))).map((f) => (
         <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected || isTotpField(f.key)} />
       ))}
       {v.attachments.length > 0 && (

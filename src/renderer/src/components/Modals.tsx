@@ -12,6 +12,7 @@ import {
   createNewDatabase,
   deleteCustomIcon,
   errorMessage,
+  makeTemplate,
   exportGroupToFile,
   reuseCustomIcon,
   resolveCloseDialog,
@@ -213,6 +214,29 @@ function ConfirmDelete({ kind, ids }: { kind: 'entry' | 'group'; ids: string[] }
         {kind === 'group' && ` ${t('ask.groupContents')}`}
       </p>
       {buttons}
+    </Dialog>
+  )
+}
+
+function MakeTemplate({ entryId, keep }: { entryId: string; keep: boolean }): ReactNode {
+  const db = useStore((s) => s.db)
+  const entry = db && K.findEntry(db, entryId)
+  const group = db && K.templatesGroup(db)
+  if (!entry || !group) return null
+  const title = K.fieldText(entry, 'Title') || t('untitled')
+  return (
+    <Dialog title={t(keep ? 'template.copyTitle' : 'template.convertTitle', { title })}>
+      <p>{t(keep ? 'template.copyText' : 'template.convertText', { group: group.name ?? '' })}</p>
+      <p>{t('template.values')}</p>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button className="button" onClick={close}>
+          {t('cancel')}
+        </button>
+        <button className="button primary" autoFocus onClick={() => makeTemplate(entryId, keep)}>
+          {t(keep ? 'template.copyButton' : 'template.convertButton')}
+        </button>
+      </div>
     </Dialog>
   )
 }
@@ -1064,6 +1088,8 @@ export function Modals(): ReactNode {
       return <DatabaseSettings />
     case 'autotype-permission':
       return <AutoTypePermission />
+    case 'template':
+      return <MakeTemplate entryId={modal.entryId} keep={modal.keep} />
     case 'empty-bin':
       return <EmptyBin />
     case 'export-group':

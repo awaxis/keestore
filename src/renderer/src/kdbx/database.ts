@@ -160,6 +160,8 @@ export interface DatabaseSettings {
   recycleBinEnabled: boolean
   /** Group used as the recycle bin; null = KeeStore creates one when needed. */
   recycleBinGroup: string | null
+  /** Group of the templates; null = none. */
+  templatesGroup: string | null
   /** -1 = unlimited */
   historyMaxItems: number
   /** -1 = unlimited */
@@ -190,9 +192,17 @@ export function databaseSettings(db: Kdbx): DatabaseSettings {
     aesRounds: !isArgon ? (p ? num(p.get('R')) : (db.header.keyEncryptionRounds ?? 60000)) : 600000,
     recycleBinEnabled: binEnabled(db),
     recycleBinGroup: recycleBinId(db),
+    templatesGroup: templatesGroup(db)?.uuid.id ?? null,
     historyMaxItems: db.meta.historyMaxItems ?? 10,
     historyMaxSizeMiB: db.meta.historyMaxSize === undefined || db.meta.historyMaxSize < 0 ? -1 : Math.round(db.meta.historyMaxSize / MiB)
   }
+}
+
+/** The group of the templates. None if it was deleted, or if it can't be one: the root, the bin and what is in it. */
+export function templatesGroup(db: Kdbx): Group | undefined {
+  const id = db.meta.entryTemplatesGroup
+  const group = id && !id.empty ? db.getGroup(id) : undefined
+  return group && group !== db.getDefaultGroup() && !isInside(group, recycleBin(db)) ? group : undefined
 }
 
 function recycleBinId(db: Kdbx): string | null {
@@ -228,6 +238,11 @@ export function applyDatabaseSettings(db: Kdbx, s: DatabaseSettings): void {
     db.meta.recycleBinEnabled = s.recycleBinEnabled
     db.meta.recycleBinUuid = s.recycleBinGroup ? new kdbxweb.KdbxUuid(s.recycleBinGroup) : undefined
     db.meta.recycleBinChanged = now
+  }
+  if ((templatesGroup(db)?.uuid.id ?? null) !== s.templatesGroup) {
+    // An unused setting is an empty UUID, as kdbxweb writes in a new database.
+    db.meta.entryTemplatesGroup = s.templatesGroup ? new kdbxweb.KdbxUuid(s.templatesGroup) : new kdbxweb.KdbxUuid()
+    db.meta.entryTemplatesGroupChanged = now
   }
   db.meta.historyMaxItems = s.historyMaxItems < 0 ? -1 : clampInt(s.historyMaxItems, 0, 10000)
   db.meta.historyMaxSize = s.historyMaxSizeMiB < 0 ? -1 : clampInt(s.historyMaxSizeMiB, 0, 1024) * MiB
@@ -333,12 +348,17 @@ export function isProtected(entry: Entry, key: string): boolean {
   return entry.fields.get(key) instanceof kdbxweb.ProtectedValue
 }
 
+/** A field that describes a template or names one, see templates.ts. */
+export const isMetaField = (key: string): boolean => key.startsWith('_etm_')
+
 export interface CustomField {
   key: string
   value: string
   protected: boolean
   /** In a draft: an additional URL, edited in General. A field typed in Custom isn't one until the edit is applied. */
   url?: true
+  /** In a draft: named by the user. It keeps its place, whatever its name becomes. */
+  typed?: true
 }
 
 export function customFields(entry: Entry): CustomField[] {

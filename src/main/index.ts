@@ -356,6 +356,12 @@ function clearRecent(): void {
   send('settings:changed', settings)
 }
 
+/** The templates of the active database, as the window sent them. */
+let templates: { items: unknown; enabled: boolean } | null = null
+
+const templateItems = (): MenuItemConstructorOptions[] =>
+  templates ? [{ label: t('menu.addTemplate'), enabled: templates.enabled, submenu: contextTemplate(templates.items, (id) => send('menu:template', id), 1) }] : []
+
 function buildMenu(): void {
   const cmd = (id: MenuCommand, label: string, accelerator?: string): MenuItemConstructorOptions => ({
     label,
@@ -417,6 +423,7 @@ function buildMenu(): void {
       label: t('menu.entry'),
       submenu: [
         cmd('add-entry', t('menu.addEntry'), 'CmdOrCtrl+N'),
+        ...templateItems(),
         cmd('add-group', t('menu.addGroup'), 'CmdOrCtrl+Alt+N'),
         cmd('edit', t('edit'), 'CmdOrCtrl+E'),
         cmd('duplicate', t('menu.duplicate'), 'CmdOrCtrl+D'),
@@ -801,6 +808,10 @@ function registerIpc(): void {
   ipcMain.handle('clipboard:get-clear-at', () => shownClear)
   ipcMain.handle('clipboard:copy-secret', (_e, text: string) => copySecret(String(text)))
 
+  ipcMain.on('menu:templates', (_e, items: unknown, enabled: unknown) => {
+    templates = Array.isArray(items) ? { items, enabled: enabled === true } : null
+    buildMenu()
+  })
   ipcMain.on('document:state', (_e, state: typeof documentState) => {
     const before = documentState.browserDoc
     const browserDoc = typeof state.browserDoc === 'string' ? state.browserDoc : null
