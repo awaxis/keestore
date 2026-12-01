@@ -706,6 +706,8 @@ function Preferences(): ReactNode {
   }
   const keyFileCount = Object.keys(settings.keyFiles).length
   const decisionCount = Object.keys(settings.browserDecisions ?? {}).length
+  const [touchId, setTouchId] = useState(false)
+  useEffect(() => void window.keestore.touchIdAvailable().then(setTouchId), [])
   return (
     <Dialog title={t('settings')}>
       <div className="pref-tabs" role="tablist">
@@ -798,6 +800,15 @@ function Preferences(): ReactNode {
             <input type="checkbox" checked={settings.lockOnSleep} onChange={(e) => void updateSettings({ lockOnSleep: e.target.checked })} />
             {t('prefs.sleep')}
           </label>
+          {(touchId || settings.touchId) && (
+            <>
+              <label className="checkbox">
+                <input type="checkbox" checked={settings.touchId} onChange={(e) => void updateSettings({ touchId: e.target.checked })} />
+                {t('prefs.touchId')}
+              </label>
+              <p className="hint">{t('prefs.touchIdText')}</p>
+            </>
+          )}
           <div className="section-title">{t('prefs.keyFiles')}</div>
           <label className="checkbox">
             <input type="checkbox" checked={settings.rememberKeyFiles} onChange={(e) => void updateSettings({ rememberKeyFiles: e.target.checked })} />

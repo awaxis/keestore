@@ -957,6 +957,11 @@ body.resizing * {
   border: 1px solid var(--border);
   color: var(--text-dim);
 }
+.touch-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .keyfile-row {
   display: flex;
   gap: 8px;

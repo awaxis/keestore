@@ -116,6 +116,8 @@ export interface Settings {
   /** Minutes of system idle time before the database locks. 0 disables auto-lock. */
   lockAfterIdleMinutes: number
   lockOnSleep: boolean
+  /** macOS: unlock again with a fingerprint, within a session. */
+  touchId: boolean
   /** Answer the KeePassXC-Browser extension. */
   browserIntegration: boolean
   /** Give the SSH keys of entries to the system's SSH agent. */
@@ -149,6 +151,7 @@ export const defaultSettings: Settings = {
   clipboardThisMacOnly: true,
   lockAfterIdleMinutes: 10,
   lockOnSleep: true,
+  touchId: false,
   browserIntegration: false,
   sshAgent: false,
   recentFiles: [],
@@ -258,6 +261,14 @@ export interface KeeStoreApi {
   sshRemove(file: ArrayBuffer): Promise<void>
   /** The database was locked or closed: removes the keys it added, if they are set to be removed. */
   sshRelease(doc: string): void
+  /** Whether this computer has Touch ID, with a fingerprint enrolled. */
+  touchIdAvailable(): Promise<boolean>
+  /** Keeps what unlocks an open database, encrypted by the Secure Enclave. Nothing if the option is off. */
+  touchIdKeep(doc: string, secret: ArrayBuffer, unlockedAt: number): Promise<void>
+  touchIdReady(doc: string): Promise<boolean>
+  /** Asks for the finger. `left`: attempts left before the master key is needed. */
+  touchIdOpen(doc: string): Promise<{ secret: ArrayBuffer } | { cancelled: true } | { refused: true; left: number }>
+  touchIdForget(doc: string): void
   /** Shows a native context menu at the mouse and resolves with the chosen item's id. */
   showContextMenu(items: ContextMenuItem[]): Promise<string | null>
   getSettings(): Promise<Settings>

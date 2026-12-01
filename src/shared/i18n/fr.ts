@@ -155,6 +155,11 @@ export const fr: Dictionary = {
   'unlock.keyFileMissing': 'Fichier clé introuvable\u00a0: {name}',
   'unlock.useKeyFile': 'Utiliser un fichier clé…',
   'unlock.remember': 'Mémoriser ce fichier clé pour cette base de données',
+  'touch.unlock': 'Déverrouiller avec Touch ID',
+  'touch.refused': 'Touch ID n’a pas reconnu votre doigt. Réessayez, ou saisissez la clé maître.',
+  'touch.over': 'Touch ID ne peut plus déverrouiller cette base de données : saisissez la clé maître.',
+  'touch.otherKey': 'La clé maître a été changée ailleurs : saisissez la nouvelle.',
+  'touch.notKept': 'Touch ID ne pourra pas déverrouiller cette base de données : la Secure Enclave n’a pas répondu.',
 
   // Master key
   'key.master': 'Mot de passe maître',
@@ -398,6 +403,8 @@ export const fr: Dictionary = {
   'prefs.idle': 'Verrouiller après une inactivité de l’ordinateur de',
   'prefs.minutes': { one: '{n} minute', other: '{n} minutes' },
   'prefs.sleep': 'Verrouiller à la mise en veille ou au verrouillage de l’écran',
+  'prefs.touchId': 'Déverrouiller avec Touch ID',
+  'prefs.touchIdText': 'Après un déverrouillage avec la clé maître, une empreinte peut déverrouiller de nouveau la base de données pendant 8 heures après chaque déverrouillage. Ce qu’il faut pour cela reste en mémoire, chiffré, et disparaît quand KeeStore quitte.',
   'prefs.keyFiles': 'Fichiers clés',
   'prefs.remember': 'Mémoriser le fichier clé de chaque base de données',
   'prefs.rememberText': 'KeeStore mémorise l’emplacement de chaque fichier clé, jamais son contenu. Vous pouvez changer ce choix pour chaque base de données en la déverrouillant.',

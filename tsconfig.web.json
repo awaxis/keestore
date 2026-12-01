@@ -15,5 +15,5 @@
     "paths": { "@shared/*": ["./src/shared/*"] }
   },
   "include": ["src/renderer/src/**/*", "src/preload/*.d.ts", "src/shared/**/*", "tests/**/*"],
-  "exclude": ["tests/site-icon.test.ts", "tests/ssh-agent.test.ts", "tests/native.test.ts"]
+  "exclude": ["tests/site-icon.test.ts", "tests/ssh-agent.test.ts", "tests/native.test.ts", "tests/quick-unlock.test.ts"]
 }

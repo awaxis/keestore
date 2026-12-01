@@ -1,7 +1,7 @@
 import { t } from '@shared/i18n'
 import icon from '../assets/icon.png'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { chooseAndOpen, closeDatabase, errorMessage, fileName, showOpenFile, unlock, useStore } from '../store'
+import { chooseAndOpen, closeDatabase, errorMessage, fileName, showOpenFile, unlock, unlockWithTouchId, useStore } from '../store'
 import { Glyph } from '../components/Icons'
 
 /** The app icon: build/icon.png, reduced to 256 px. */
@@ -47,7 +47,10 @@ type KeyFileChoice = { name: string; path: string; data?: ArrayBuffer }
 const baseName = (p: string): string => p.split(/[\\/]/).pop() ?? p
 
 export function UnlockView(): ReactNode {
-  const { filePath, busy } = useStore()
+  const { filePath, docId, busy } = useStore()
+  const touchOn = useStore((s) => s.settings.touchId)
+  const [touchReady, setTouchReady] = useState(false)
+  const [touching, setTouching] = useState(false)
   const rememberByDefault = useStore((s) => s.settings.rememberKeyFiles)
   const [password, setPassword] = useState('')
   const [keyFile, setKeyFile] = useState<KeyFileChoice | null>(null)
@@ -88,6 +91,36 @@ export function UnlockView(): ReactNode {
       setKeyFile(f)
       setMissing(null)
     })
+
+  // Asked again when the window comes back: the time may be up.
+  useEffect(() => {
+    let current = true
+    const ask = (): void => {
+      if (docId) void window.keestore.touchIdReady(docId).then((ready) => current && setTouchReady(ready))
+    }
+    setTouchReady(false)
+    ask()
+    window.addEventListener('focus', ask)
+    return () => {
+      current = false
+      window.removeEventListener('focus', ask)
+    }
+  }, [docId, touchOn])
+
+  const touch = async (): Promise<void> => {
+    setError(null)
+    setTouching(true)
+    try {
+      await unlockWithTouchId()
+    } catch (err) {
+      // Not on the screen of another tab.
+      if (useStore.getState().docId === docId) setError(errorMessage(err))
+    } finally {
+      setTouching(false)
+      if (docId && useStore.getState().docId === docId) setTouchReady(await window.keestore.touchIdReady(docId))
+      inputRef.current?.focus()
+    }
+  }
 
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
@@ -158,6 +191,11 @@ export function UnlockView(): ReactNode {
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
             {t('unlock.remember')}
           </label>
+        )}
+        {touchReady && (
+          <button type="button" className="button touch-id" disabled={!!busy || touching} onClick={() => void touch()}>
+            <Glyph name="fingerprint" size={15} /> {t('touch.unlock')}
+          </button>
         )}
         {error && <div className="error">{error}</div>}
         <div className="start-buttons">

@@ -43,15 +43,48 @@ export function makeCredentials(password: string, keyFile?: ArrayBuffer | null):
   return new kdbxweb.Credentials(password ? kdbxweb.ProtectedValue.fromString(password) : null, keyFile ?? null)
 }
 
-export async function openDatabase(data: ArrayBuffer, password: string, keyFile?: ArrayBuffer | null): Promise<Kdbx> {
+/** What unlocks a database, without the password itself: the hashes of the password and of the key file. */
+export function exportKey(from: Kdbx | kdbxweb.KdbxCredentials): ArrayBuffer {
+  const c = 'credentials' in from ? from.credentials : from
+  const parts = [c.passwordHash, c.keyFileHash].map((h) => h?.getBinary() ?? null)
+  const out = new Uint8Array(parts.reduce((n, p) => n + 3 + (p?.length ?? 0), 0))
+  let i = 0
+  for (const p of parts) {
+    out.set([p ? 1 : 0, (p?.length ?? 0) >> 8, (p?.length ?? 0) & 255], i)
+    if (p) out.set(p, i + 3)
+    i += 3 + (p?.length ?? 0)
+    p?.fill(0)
+  }
+  return out.buffer
+}
+
+/** Credentials from exportKey's bytes, which are erased. */
+export function importKey(key: ArrayBuffer): kdbxweb.KdbxCredentials {
+  const bytes = new Uint8Array(key)
+  const credentials = makeCredentials('')
+  let i = 0
+  const read = (): kdbxweb.ProtectedValue | undefined => {
+    const n = (bytes[i + 1] << 8) | bytes[i + 2]
+    const value = bytes[i] ? kdbxweb.ProtectedValue.fromBinary(bytes.slice(i + 3, i + 3 + n).buffer) : undefined
+    i += 3 + n
+    return value
+  }
+  credentials.passwordHash = read()
+  credentials.keyFileHash = read()
+  bytes.fill(0)
+  return credentials
+}
+
+/** `key`: the master password, or credentials. */
+export async function openDatabase(data: ArrayBuffer, key: string | kdbxweb.KdbxCredentials, keyFile?: ArrayBuffer | null): Promise<Kdbx> {
   initCrypto()
   try {
-    const db = await kdbxweb.Kdbx.load(data, makeCredentials(password, keyFile))
+    const db = await kdbxweb.Kdbx.load(data, typeof key === 'string' ? makeCredentials(key, keyFile) : key)
     customDataRead(db)
     return db
   } catch (err) {
     if (err instanceof kdbxweb.KdbxError && err.code === kdbxweb.Consts.ErrorCodes.InvalidKey) {
-      throw new Error(t('error.wrongKey'))
+      throw new WrongKeyError(t('error.wrongKey'))
     }
     if (err instanceof kdbxweb.KdbxError && err.code === kdbxweb.Consts.ErrorCodes.BadSignature) {
       throw new Error(t('error.notKeePass'))
@@ -59,6 +92,8 @@ export async function openDatabase(data: ArrayBuffer, password: string, keyFile?
     throw err
   }
 }
+
+export class WrongKeyError extends Error {}
 
 export interface KdfStrength {
   memoryMiB: number

@@ -154,6 +154,11 @@ export const en = {
   'unlock.keyFileMissing': 'Key file not found: {name}',
   'unlock.useKeyFile': 'Use a key file…',
   'unlock.remember': 'Remember this key file for this database',
+  'touch.unlock': 'Unlock with Touch ID',
+  'touch.refused': 'Touch ID did not recognize your finger. Try again, or type the master key.',
+  'touch.over': 'Touch ID can no longer unlock this database: type the master key.',
+  'touch.otherKey': 'The master key was changed elsewhere: type the new one.',
+  'touch.notKept': 'Touch ID will not be able to unlock this database: the Secure Enclave did not answer.',
 
   // Master key
   'key.master': 'Master password',
@@ -397,6 +402,8 @@ export const en = {
   'prefs.idle': 'Lock after the computer is idle for',
   'prefs.minutes': { one: '{n} minute', other: '{n} minutes' },
   'prefs.sleep': 'Lock when the computer sleeps or the screen locks',
+  'prefs.touchId': 'Unlock with Touch ID',
+  'prefs.touchIdText': 'After you unlock a database with its master key, a fingerprint can unlock it again for 8 hours after each unlock. What this needs stays in memory, encrypted, and is gone when KeeStore quits.',
   'prefs.keyFiles': 'Key files',
   'prefs.remember': 'Remember the key file of each database',
   'prefs.rememberText': 'KeeStore stores where each key file is, never its contents. You can change this for each database when you unlock it.',

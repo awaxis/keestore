@@ -145,6 +145,10 @@ interface DocMeta {
   changes: number
   /** A version on disk that could not be merged; reported once. */
   failedHash: string | null
+  /** When it was last unlocked (or created), in this session. */
+  unlockedAt: number | null
+  /** Its master key was changed since: the new one must be typed once. */
+  keyChanged: boolean
 }
 
 const parked = new Map<string, DocFields>()
@@ -202,7 +206,7 @@ function patchDoc(id: string, patch: Partial<DocFields>): void {
 
 const metaOf = (id: string): DocMeta => {
   let m = docMeta.get(id)
-  if (!m) docMeta.set(id, (m = { diskHash: null, changes: 0, failedHash: null }))
+  if (!m) docMeta.set(id, (m = { diskHash: null, changes: 0, failedHash: null, unlockedAt: null, keyChanged: false }))
   return m
 }
 
@@ -260,6 +264,7 @@ function closeActiveTab(): void {
   tabOrder = tabOrder.filter((id) => id !== docId)
   docMeta.delete(docId)
   api.sshRelease(docId)
+  api.touchIdForget(docId)
   if (itemClipboard && itemClipboard.source === get().db) itemClipboard = null
   const nextId = tabOrder[Math.min(i, tabOrder.length - 1)]
   if (nextId) {
@@ -403,9 +408,10 @@ export async function loadSettings(): Promise<void> {
 }
 
 export async function updateSettings(patch: Partial<Settings>): Promise<void> {
-  const before = get().settings.sshAgent
+  const { sshAgent: before, touchId } = get().settings
   set({ settings: await api.setSettings(patch) })
   if (!before && get().settings.sshAgent) for (const { id, db } of openDocs()) void addSshKeys(id, db)
+  if (!touchId && get().settings.touchId) for (const { id, db } of openDocs()) void keepKey(id, db)
 }
 
 /** Keeps answers to browser access requests on this computer. */
@@ -470,17 +476,70 @@ export async function resolveCloseDialog(choice: 'save' | 'discard' | 'cancel'):
 }
 
 export async function unlock(password: string, keyFile: ArrayBuffer | null): Promise<void> {
+  return openLocked((data) => K.openDatabase(data, password, keyFile))
+}
+
+/** Unlocks the active database with a fingerprint. False if the user cancelled. */
+export async function unlockWithTouchId(): Promise<boolean> {
+  const { docId } = get()
+  if (!docId) return false
+  const r = await api.touchIdOpen(docId)
+  if ('cancelled' in r) return false
+  if ('refused' in r) throw new Error(r.left > 0 ? t('touch.refused') : t('touch.over'))
+  // Another tab is shown, or the password was typed in the meantime.
+  if (get().docId !== docId || get().view !== 'unlock' || get().busy) {
+    new Uint8Array(r.secret).fill(0)
+    return false
+  }
+  const key = K.importKey(r.secret)
+  try {
+    await openLocked((data) => K.openDatabase(data, key))
+  } catch (err) {
+    if (err instanceof K.WrongKeyError) throw new Error(t('touch.otherKey'))
+    // The file can't be read for now (a drive that is away): the fingerprint can serve again.
+    await keepKey(docId, key)
+    throw err
+  }
+  return true
+}
+
+/** Lets a fingerprint unlock this database again, if the option is on. */
+async function keepKey(docId: string, from: K.Kdbx | K.Kdbx['credentials']): Promise<void> {
+  const meta = metaOf(docId)
+  if (!get().settings.touchId || meta.keyChanged || meta.unlockedAt === null) return
+  const key = K.exportKey(from)
+  try {
+    await api.touchIdKeep(docId, key, meta.unlockedAt)
+  } catch {
+    showToast(t('touch.notKept'), 6000)
+  } finally {
+    new Uint8Array(key).fill(0)
+  }
+}
+
+/** A database has a new master key: it must be typed at the next unlock. */
+export function masterKeyChanged(): void {
+  const { docId } = get()
+  if (!docId) return
+  metaOf(docId).keyChanged = true
+  api.touchIdForget(docId)
+}
+
+async function openLocked(open: (data: ArrayBuffer) => Promise<K.Kdbx>): Promise<void> {
   const { filePath, docId } = get()
   if (!filePath || !docId) return
   set({ busy: t('unlock.unlocking') })
   try {
     const data = await api.readDatabase(filePath)
-    const db = await K.openDatabase(data, password, keyFile)
+    const db = await open(data)
     const meta = metaOf(docId)
     meta.diskHash = await K.fileHash(data)
     meta.failedHash = null
     if (get().docId === docId) {
+      meta.unlockedAt = Date.now()
+      meta.keyChanged = false
       loadIntoView(db, filePath)
+      void keepKey(docId, db)
       // Never waited for: the agent may be slow, or not there.
       void addSshKeys(docId, db)
     }
@@ -525,7 +584,11 @@ async function createAndOpen(db: K.Kdbx, suggestedName: string, open: boolean): 
     if (existing) showTab(existing)
     else openTab(blankDoc(path))
     metaOf(get().docId!).diskHash = await K.fileHash(data)
+    const created = metaOf(get().docId!)
+    created.unlockedAt = Date.now()
+    created.keyChanged = false
     loadIntoView(db, path)
+    void keepKey(get().docId!, db)
     return true
   } finally {
     set({ busy: null })

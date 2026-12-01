@@ -2,7 +2,7 @@ import { formatDecimal, t } from '@shared/i18n'
 import { useState, type ReactNode } from 'react'
 import * as B from '../kdbx/browser'
 import * as K from '../kdbx/database'
-import { errorMessage, markChanged, useStore } from '../store'
+import { errorMessage, markChanged, masterKeyChanged, useStore } from '../store'
 import { Dialog } from './Modals'
 import { StrengthMeter } from './Inspector'
 
@@ -123,7 +123,10 @@ export function DatabaseSettings(): ReactNode {
     try {
       if (upgrade) K.upgradeToKdbx4(db)
       K.applyDatabaseSettings(db, s)
-      if (changeKey) await K.changeMasterKey(db, password, keyFile.kind === 'keep' ? 'keep' : keyFile.kind === 'none' ? null : keyFile.data)
+      if (changeKey) {
+        masterKeyChanged()
+        await K.changeMasterKey(db, password, keyFile.kind === 'keep' ? 'keep' : keyFile.kind === 'none' ? null : keyFile.data)
+      }
       removed.forEach((id) => B.removeConnection(db, id))
       markChanged()
       close()

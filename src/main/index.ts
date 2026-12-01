@@ -11,6 +11,8 @@ import { BrowserServer, ERR } from './browser/server'
 import { KEY_LIMIT } from './ssh/key'
 import * as ssh from './ssh/keeper'
 import { clearSecret, writeSecret } from './native/pasteboard'
+import { touchId, touchIdAvailable } from './native/touchId'
+import { MAX_SECRET, QuickUnlock } from './quickUnlock'
 import { cancelSiteIcon, loadSiteIcon } from './siteIconNet'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
 
@@ -31,6 +33,7 @@ const isMac = process.platform === 'darwin'
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
 
 let mainWindow: BrowserWindow | null = null
+const quickUnlock = new QuickUnlock(touchId)
 let settings: Settings = { ...defaultSettings }
 let documentState = { title: 'KeeStore', edited: false, open: false, browserDoc: null as string | null }
 let pendingOpenPath: string | null = null
@@ -70,6 +73,7 @@ async function loadSettings(): Promise<void> {
     if (!isLanguageSetting(settings.language)) settings.language = defaultSettings.language
     settings.reopenLast = settings.reopenLast === true
     settings.sshAgent = settings.sshAgent === true
+    settings.touchId = settings.touchId === true
     settings.clipboardClearOnQuit = settings.clipboardClearOnQuit !== false
     settings.clipboardThisMacOnly = settings.clipboardThisMacOnly !== false
   } catch {
@@ -112,6 +116,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.clipboardClearOnQuit === 'boolean') out.clipboardClearOnQuit = patch.clipboardClearOnQuit
   if (typeof patch.clipboardThisMacOnly === 'boolean') out.clipboardThisMacOnly = patch.clipboardThisMacOnly
   if (typeof patch.browserIntegration === 'boolean') out.browserIntegration = patch.browserIntegration
+  if (typeof patch.touchId === 'boolean') out.touchId = patch.touchId
   if (typeof patch.sshAgent === 'boolean') out.sshAgent = patch.sshAgent
   if (typeof patch.rememberKeyFiles === 'boolean') out.rememberKeyFiles = patch.rememberKeyFiles
   if (patch.recentSearches && typeof patch.recentSearches === 'object' && !Array.isArray(patch.recentSearches)) {
@@ -135,6 +140,7 @@ async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   settings = { ...settings, ...sanitizeSettings(patch ?? {}) }
   // Also switches menus, dialogs and the title bar, and the window's prefers-color-scheme.
   if (!settings.sshAgent) void ssh.releaseAll()
+  if (!settings.touchId) quickUnlock.forgetAll()
   nativeTheme.themeSource = settings.theme
   setLanguage(settings.language, systemLocale())
   await saveSettings()
@@ -247,14 +253,19 @@ function createWindow(): void {
     pageReady = false
     cancelSiteIcon()
     void ssh.releaseAll()
+    quickUnlock.forgetAll()
     failBrowserRequests()
   })
   // A reloaded page has forgotten the requests it was answering.
   mainWindow.webContents.on('did-start-loading', failBrowserRequests)
   mainWindow.webContents.on('render-process-gone', failBrowserRequests)
   // Its databases are closed, too.
-  mainWindow.webContents.on('did-start-loading', () => void ssh.releaseAll())
-  mainWindow.webContents.on('render-process-gone', () => void ssh.releaseAll())
+  const pageGone = (): void => {
+    void ssh.releaseAll()
+    quickUnlock.forgetAll()
+  }
+  mainWindow.webContents.on('did-start-loading', pageGone)
+  mainWindow.webContents.on('render-process-gone', pageGone)
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -708,6 +719,26 @@ function registerIpc(): void {
   })
   ipcMain.on('ssh:release', (_e, doc: unknown) => void ssh.release(String(doc)))
 
+  ipcMain.handle('touch:available', () => touchIdAvailable())
+  ipcMain.handle('touch:keep', (_e, doc: unknown, secret: unknown, at: unknown) => {
+    if (!settings.touchId || !touchIdAvailable() || !(secret instanceof ArrayBuffer) || secret.byteLength > MAX_SECRET) return
+    const bytes = Buffer.from(secret)
+    try {
+      quickUnlock.keep(String(doc), bytes, Number.isFinite(at) ? Number(at) : undefined)
+    } finally {
+      bytes.fill(0)
+    }
+  })
+  ipcMain.handle('touch:ready', (_e, doc: unknown) => settings.touchId && quickUnlock.has(String(doc)))
+  ipcMain.handle('touch:open', async (_e, doc: unknown) => {
+    const r = await quickUnlock.open(String(doc))
+    if (!('secret' in r)) return r
+    const secret = toArrayBuffer(r.secret)
+    r.secret.fill(0)
+    return { secret }
+  })
+  ipcMain.on('touch:forget', (_e, doc: unknown) => quickUnlock.forget(String(doc)))
+
   ipcMain.handle('menu:context', (e, items: unknown) => showContextMenu(BrowserWindow.fromWebContents(e.sender), items))
 
   ipcMain.handle('clipboard:copy-text', (_e, text: string) => clipboard.writeText(String(text)))
@@ -877,6 +908,9 @@ if (nativeHost) {
       // A file opened from the Finder in the meantime wins.
       pendingOpenPath ??= last
     }
+    // Electron quits at the first of these signals, but a second one ends it at once, before it has
+    // cleaned up, and Ctrl+C on npm run dev sends two. Electron sets its own handlers before it is ready.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => app.quit())
     registerIpc()
     registerBrowserIpc()
     buildMenu()
@@ -908,9 +942,6 @@ if (nativeHost) {
     holdingQuit = true
     const clear = clearing ? clearSecretFromClipboard() : Promise.resolve()
     void Promise.allSettled([clear, settingsWrite]).then(() => {
-    // Electron quits at the first of these signals, but a second one ends it at once, before it has
-    // cleaned up, and Ctrl+C on npm run dev sends two. Electron sets its own handlers before it is ready.
-    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => app.quit())
       holdingQuit = false
       readyToQuit = true
       app.quit()

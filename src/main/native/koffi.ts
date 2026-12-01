@@ -3,10 +3,22 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+export type Pointer = unknown
+export interface NativeFunction {
+  (...args: unknown[]): unknown
+  /** On another thread. The last argument is the callback. */
+  async(...args: unknown[]): void
+}
+export interface Library {
+  func(name: string, result: string, args: string[]): NativeFunction
+  func(prototype: string): NativeFunction
+  symbol(name: string, type: string): Pointer
+}
 /** The part of koffi that is used. Its library is loaded directly, without its JavaScript. */
 export interface Koffi {
   version: string
-  load(path: string): { func(name: string, result: string, args: string[]): (...args: unknown[]) => unknown }
+  load(path: string): Library
+  decode(pointer: Pointer, type: string): Pointer
 }
 
 /**
