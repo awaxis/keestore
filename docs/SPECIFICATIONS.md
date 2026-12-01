@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.3.0** (tag `v1.3.0`).
+Reference version: **1.4.0** (tag `v1.4.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -25,7 +25,7 @@ KeeStore is a desktop password manager for macOS, Windows and Linux. It opens an
 Principles, in order of priority:
 
 1. **Never lose data.** Writes are atomic, changes made elsewhere are merged before saving, edits keep the previous version, and unsaved work is never dropped silently.
-2. **Secrets stay local.** The app makes no network request. Secrets never reach the settings file.
+2. **Secrets stay local.** The app makes no network request, except to the site of an entry when the user clicks **Load from URL** (3.5). Secrets never reach the settings file.
 3. **Compatible.** A database used in KeeStore still works in KeePass, KeePassXC, MacPass, KeeWeb and mobile apps.
 4. **Simple three-pane interface**: groups, entries, inspector. One click on a group shows its entries *and* its details. Details are read-only until the user chooses **Edit**.
 5. **Native conventions** on each operating system: menus, shortcuts, theme, native context menus and file dialogs.
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.3.0 |
+| Role | Component | Version in 1.4.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -46,6 +46,8 @@ The interface is in English and French (9.4).
 | KDBX | kdbxweb | 2.1.1 |
 | Argon2 | hash-wasm (WebAssembly) | 4.13.0 |
 | Browser cryptography | tweetnacl | 1.0.3 |
+| System calls | koffi, prebuilt library only (3.6) | 3.3.8 |
+| SSH key passphrases | bcrypt-pbkdf | 1.0.2 |
 | Icons | Font Awesome Free, solid and brands, SVG data only | 7.3.1 |
 | Tests | Vitest; playwright-core for end-to-end scripts | 5.1.2 / 1.65.1 |
 
@@ -57,10 +59,13 @@ src/main/browser/host.ts       native messaging relay (no window)
 src/main/browser/transport.ts  socket location and message framing
 src/main/browser/server.ts     encrypted protocol server
 src/main/browser/install.ts    registration with the browsers
+src/main/autotype.ts       runs an auto-type; quickUnlock.ts: Touch ID; siteIcon.ts, siteIconNet.ts: icon from the URL
+src/main/native/           calls to the system through koffi: typing, pasteboard, Touch ID
+src/main/ssh/              SSH keys and the client of the SSH agent
 src/preload/               the API exposed to the window
 src/shared/api.ts          types, default settings and sanitizers used by both sides
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
-src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, browser, browserAccess, customData, itemData, diskDiff
+src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, autotype, ssh, browser, browserAccess, customData, itemData, diskDiff
 src/renderer/src/store.ts  application state and every user action
 src/renderer/src/selection.ts  rules of the multiple selection
 src/renderer/src/browserBridge.ts  answers the browser extension
@@ -103,12 +108,31 @@ Everything the window sends (settings, context menus, browser replies, watch lis
 - Passwords and protected fields are kept as kdbxweb `ProtectedValue`s.
 - Settings contain no password, key file content or database content. They do contain recent paths, key file paths and recent search queries in plain text.
 - Entries copied inside KeeStore never touch the system clipboard.
-- Copied secrets are cleared from the system clipboard after a delay (default 30 s), **only if the clipboard still holds that secret**. A pending secret is also cleared on quit, whatever the delay setting.
+- Copied secrets are cleared from the system clipboard after a delay (default 30 s), **only if the clipboard still holds that secret**. With "Clear the clipboard on quit" (default), a pending secret is also cleared on quit, whatever the delay. Time spent asleep counts: on waking, the secret is cleared at once if the delay has passed.
 - Locking drops the decrypted database. JavaScript memory cannot be wiped, so traces may remain until garbage collection. This limit is documented to users.
+- On macOS, copied secrets are marked `org.nspasteboard.ConcealedType`, for clipboard managers. With "Keep copied passwords on this Mac" (default), they are also limited to this Mac, away from Universal Clipboard; if that fails, nothing is copied. With it off, a failure falls back to an ordinary copy. Selected text that includes a secret shown on screen is copied as a secret.
+- **Touch ID** (macOS, off by default): a Secure Enclave key of the session, usable only with a currently enrolled fingerprint, encrypts the hashes of the password and key file. The result stays in the memory of the main process and is never written to disk. See 7.5.
+- **SSH keys** are decrypted in memory and never written to disk. The window can only ask to add, remove and list keys, and cannot choose the socket.
 
 ### 3.4 Packaged program
 
 Electron fuses: `runAsNode` off, Node options variable off, Node inspect arguments off, cookie encryption on, embedded ASAR integrity validation on, load app only from ASAR on.
+
+### 3.5 Icon from the URL
+
+The only network request, made by the main process when the user clicks **Load from URL**. The window gives a URL and receives an image; its Content Security Policy does not change.
+
+- Only the origin of the URL is requested, without its path, query, user name or password, and never an icon service. A separate in-memory session: no cookies, credentials, cache or referrer, and a neutral user agent. Certificate errors are refused.
+- Looked for: the icons declared by the home page, the Apple touch icon, then `/favicon.ico`. The best is the smallest of at least 64 px, otherwise the largest.
+- Limits: http and https, 5 redirects, 10 seconds in all, 1 MB for the page, 2 MB per image. A public site must not lead to an address of the local network. The page is only searched for its icon links: it is never rendered and its scripts never run.
+
+### 3.6 Native library
+
+Calls to the system go through koffi's prebuilt library, without its JavaScript or install script. It is packaged as `native/koffi.node`, outside the ASAR and not signed again. Its SHA-256 must be checked before loading, and packaging must fail if it is missing or different. The hashes of the six systems are in `src/main/native/koffi-sha256.json`: changing the version means changing them.
+
+### 3.7 Auto-type
+
+Secrets are never passed on a command line or through the clipboard. The sequence is worked out in the window before anything is typed, and the main process validates the steps. The application in front must be checked before every character and key, and during delays; typing stops if it changes. Nothing is typed while the screen is locked, into KeeStore, or, on Windows, into an administrator's application. See 12.3.
 
 ## 21. Limits
 
@@ -125,12 +149,18 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - Detailed errors from the system or kdbxweb stay in English. Buttons of system dialogs, date pickers and items macOS adds to menus may follow the system language. A message already shown keeps its language.
 - The macOS View menu offers no Fn F for full screen.
 - Custom data of entries and groups lost in a merge by a version before 1.3.0 cannot be recovered.
+- Auto-type: a move to another field of the same window is not noticed. Under Wayland nothing is typed. Under X11, other programs of the session can read the keys, a screen locked while typing may not be noticed, and characters that the layout lacks may be lost. It has not been checked on a real Linux computer. A remote desktop may not accept the characters.
+- SSH agent: not on Windows. If KeeStore crashes, the keys stay in the agent until it restarts, their lifetime ends, or they are removed by hand.
+- Touch ID works within a session only: after a restart, it needs signed releases.
+- The macOS permission to type may have to be given again after an update, as KeeStore is not signed.
+- The countdown of the clipboard notices a copy made in another application only when KeeStore's window becomes active.
+- Copies are not marked for clipboard managers or histories on Windows and Linux.
 
 ## 22. Out of scope
 
 Not included. The first three are on the roadmap:
 
-- autotype (limited under Wayland);
+- a global auto-type shortcut that finds the entry by window title, and auto-type under Wayland;
 - passkeys in the browser;
 - signed and notarized releases, automatic updates;
-- KDB (KeePass 1) files, plugins, synchronization services, hardware keys, biometric unlock, sharing, importing other formats, Apple Silicon and universal macOS builds, languages other than English and French.
+- KDB (KeePass 1) files, plugins, synchronization services, hardware keys, Windows Hello and Linux fingerprint readers, sharing, importing other formats, Apple Silicon and universal macOS builds, languages other than English and French.

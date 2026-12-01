@@ -10,10 +10,11 @@ Part of the [specifications](../SPECIFICATIONS.md).
 - A `.kdbx` file can be opened by double-click (file association), command-line argument or the macOS `open-file` event. A file received before the window has loaded is opened once it has.
 - One window: 1100 × 720 the first time, minimum 760 × 480, shown when ready. Its title is "KeeStore" with no database, otherwise the file name, followed by " — Edited" when the active database has unsaved changes. On macOS the window's edited mark is set if *any* tab has unsaved changes.
 - **Size and position** are saved half a second after the window stops moving or resizing, when it closes and on quit, and restored when a window is created. Maximized is restored too (on macOS a zoomed window is an ordinary size); full screen and minimized are not, and leave the saved state as it was. The window goes exactly where it was, even across screens or partly off one. It is centered on the primary screen, and reduced to it if larger, when less than 100 px of its width is on a screen, its top is above a screen or within 100 px of its bottom, or it is larger than all screens together (10 px of tolerance for invisible borders). Under Wayland, apps cannot know or set their position: only the size is restored.
+- With "Reopen the last database on launch", the unlock view of the most recent file is shown at launch only. A file opened from the system or the command line wins; a missing file shows the welcome view without an error.
 - Startup order: deny permissions, load settings, register IPC, build the menu, create the window, start the lock monitor, start the browser server if enabled, refresh browser registrations (packaged builds only).
 - **Closing the window** with unsaved changes asks: "Some databases have unsaved changes." with **Cancel** (default) and **Discard Changes**. An edit in progress counts as an unsaved change.
 - Closing the last window quits, except on macOS, where the app stays and clicking the Dock icon, or choosing a recent file, opens a window again.
-- **Quit** is held while a copied secret must be cleared or settings are being written, then resumes. If the user cancels that quit, the next one is held again in the same way.
+- **Quit** is held while a copied secret must be cleared, settings are being written or SSH keys are being removed (3 seconds at most), then resumes. SIGINT, SIGTERM and SIGHUP quit in the same way. If the user cancels that quit, the next one is held again in the same way.
 
 ## 7. Databases, tabs and locking
 
@@ -53,6 +54,14 @@ A remembered key file is proposed automatically and read only on unlock. After a
 - sleep or screen lock, if enabled.
 
 When no database remains unlocked, pending browser questions are refused. Locking or closing a database clears the items copied from it.
+
+### 7.5 Touch ID
+
+macOS, within a session, if the option is on and Touch ID is available. The unlock view of a database already unlocked since KeeStore started has an **Unlock with Touch ID** button; the password field stays.
+
+- Each unlock, with Touch ID or the master key, gives 8 hours. Creating a database counts as typing its master key. Turning the option on covers the databases already unlocked, from their last unlock.
+- The master key is needed again after 8 hours, 3 failures, a change of the enrolled fingerprints or of the master key, if the clock is set back, and if the window is closed or reloaded. A cancelled prompt is not a failure.
+- Each Secure Enclave key serves for one successful unlock; every unlock makes a new one. Quitting drops everything; closing a database or turning the option off drops its part.
 
 ## 9. Main window layout
 
@@ -99,7 +108,7 @@ The interface is in English or French. The setting is **System** (default), **En
 
 A collapsible section above the groups, with two collapsible parts:
 
-- **Searches**: pinned searches first (pin icon), then the last 10 recent searches that are not pinned (clock icon). Empty: "Searches you run appear here".
+- **Searches**: the predefined searches (14.5) first, then pinned searches (pin icon), then the last 10 recent searches that are not pinned (clock icon). Empty: "Searches you run appear here".
 - **Tags**: every tag outside the recycle bin, with its number of entries, sorted by name, compared without case. Empty: "No tags".
 
 Clicking a row runs the search; the row of the current search is highlighted. A pinned search restores the options it was pinned with. A pin button appears on hover on searches. Right-click:
@@ -107,6 +116,7 @@ Clicking a row runs the search; the row of the current search is highlighted. A 
 - pinned: **Unpin Search**;
 - recent: **Pin Search**, **Remove from Recent Searches**, **Clear Recent Searches**;
 - tag: **Pin Search** or **Unpin Search**.
+- the title Searches, or a predefined search: **Predefined Searches**, with a check mark, hides or shows them all. This is remembered on this computer.
 
 ### 10.2 Group tree
 
@@ -152,6 +162,8 @@ Shows the entries directly in the selected group, or the search results.
 - Up and Down move the selection and scroll to it. Rows can be dragged to a group, with the rest of the selection if the row is part of it (10.2).
 - Empty: "No entries in this group" or "No matching entries". With several groups selected, no entry is listed: "Several groups are selected".
 - Footer: "*n* entries" ("1 entry"), and while searching: matching “*query*”. With several entries selected it adds " · *n* entries selected"; with several groups selected it is empty.
+- Footer, right: if entries have expired, a warning icon and "*n* expired entries" as a link that runs `is:expired`. Entries left out of searches are not counted. An entry that expires while the database is open is noticed within 30 seconds.
+- Footer, far right: the **clipboard countdown**. While a copied secret waits to be cleared, a ring that empties and the seconds left ("24s"), whatever the kind of copy and the tab. A click clears the clipboard if it still holds the secret ("Clipboard cleared"), and leaves another copy alone; the list keeps the keyboard. It is hidden with the delay at Never, after another copy made in KeeStore, and when the window becomes active after a copy made elsewhere; the delay itself still runs. On macOS the number of changes of the pasteboard is compared, without reading it; elsewhere the text is compared in the main process. A new window shows it again.
 
 ## 12. Inspector and editing
 
@@ -161,7 +173,7 @@ Shows the selected entry (entry focus), else the selected group when not searchi
 
 **Header:** icon (32 px), name, subtitle (an entry's group; "in *parent*" or "Root group" for a group), and **Edit**, or **Cancel** and **Done** while editing. While editing, the icon opens the icon picker.
 
-**Entry tabs:** General, Files, Custom and History; the last three show a count.
+**Entry tabs:** General, Files, Custom and History, the last three with a count, and SSH when SSH Agent is on (12.4). General also has Autotype and the entry's own sequence (12.3), kept in the history.
 
 - **General, reading:** Username, Password (hidden), One-time code (if set up: the code, the seconds left, in red for the last 5, and a copy button), URL, Additional URLs (if any: one per line, each with open and copy buttons, never hidden even if protected), Expires (if set, in red when past), Tags (if any), Notes, then Created, Modified and UUID. Values have buttons on hover: show/hide (secrets), open in browser (http and https URLs), copy. An empty value shows "None".
 - **General, editing:** Title (focused), Username, Password (show/hide, generate, strength meter), One-time password secret (hidden, show/hide; a Base32 secret or an `otpauth://` address, which is replaced by its secret) with type (SHA-1, SHA-256, SHA-512, Steam), digits and period once it is valid, URL, Additional URLs, Expires with date and time (proposed: in 90 days), Tags (comma separated), Notes.
@@ -189,6 +201,30 @@ Details are read-only until Edit. Editing works on a *draft*; the database chang
 
 New entries and groups open directly in edit mode, in the selected group, or in the root if the selection is in the recycle bin.
 
+### 12.3 Auto-type
+
+Types the sequence of the selected entry into the application behind KeeStore: **Auto-Type** in the Entry menu and the context menu, ⌘/Ctrl+Shift+V. **Auto-Type Variants** in the context menu: `{USERNAME}{TAB}{PASSWORD}`, `{USERNAME}`, `{PASSWORD}`, `{URL}`, `{TOTP}`, each disabled when the entry has nothing for it.
+
+- The sequence is the entry's, otherwise that of the nearest group that has one, otherwise `{USERNAME}{TAB}{PASSWORD}{ENTER}`. With autotype off for the entry or its group, the context menu item is disabled and the command shows a message.
+- Understood: `{TITLE}`, `{USERNAME}`, `{PASSWORD}`, `{URL}`, `{TOTP}`, `{S:field}`, `{TAB}`, `{ENTER}`, `~` (Enter), `{SPACE}`, the arrows, `{BACKSPACE}`, repeats up to 100 (`{TAB 3}`), `{DELAY n}`, `{+} {^} {%} {~} {(} {)} {{} {}}` and literal text. Anything else is refused with a message and nothing is typed: `+ ^ %` and parentheses alone, `{DELAY=n}`, other placeholders, a field with a `{REF:…}` reference, a line break or a control character. Text from a field is never read as a sequence. An empty field types nothing.
+- Limits: 60 seconds of delays, 20,000 characters, 2,000 steps.
+- KeeStore hides (macOS) or minimizes its window, waits up to 2 seconds for another application and up to 3 seconds for the modifier keys to be released, then types. On any failure it comes back with a message. Typing stops when the application changes, and on Windows and X11 when the window changes or a modifier key is pressed, or, on X11, when the keyboard layout changes.
+- **macOS:** CGEvent. Without the permission, the dialog "Allow KeeStore to Type" explains it; **Open System Settings** asks macOS and opens its Accessibility page.
+- **Windows:** SendInput with the characters themselves. The desktop and the taskbar are not windows to type into.
+- **X11:** XTest. Characters the layout lacks are put on unused keys while typing, then removed; without room for all of them, nothing is typed. KeeStore waits 500 ms after changing the keyboard and before restoring it. Caps Lock is turned off while typing. Under Wayland, nothing is typed and a message says why.
+- A missing, damaged or unloadable native library (3.6) has its own message, and KeeStore does not hide.
+- While editing a sequence, a menu beside it lists the placeholders with a hint, the keys, the special characters and, for an entry, its custom fields. The one chosen is inserted at the caret.
+
+### 12.4 SSH keys
+
+KeeStore is a client of the system's SSH agent (the socket in `SSH_AUTH_SOCK`), on macOS and Linux. The SSH tab is shown when SSH Agent is on.
+
+- The settings of an entry are the attachment `KeeAgent.settings` (6.2). The key is one of its attachments, in the OpenSSH format: Ed25519, ECDSA or RSA. The passphrase is the entry's password.
+- Reading: type, comment, fingerprint, state (in the agent or not), when it is added and removed, limits; **Copy Public Key**, **Add to Agent**, and **Remove from Agent** for any key of an entry that is in the agent.
+- Editing: whether the key is used, which attachment, add when the database is unlocked, remove when it is locked or closed, ask for confirmation at each use, remove after a time. Changes don't affect a key already in the agent.
+- Unlocking adds the keys set to be added, without waiting for the agent; not those of entries in the bin or expired. Locking, closing and quitting remove those set to be removed, only if KeeStore added them in this session. Keys in the agent from elsewhere are left alone. A key that can't be added gives a message with the entry and the reason.
+- Refused with a message: PEM and PuTTY formats, chacha20-poly1305 encryption, more than 2000 bcrypt rounds, keys limited to given hosts, keys in a file on disk.
+
 ## 13. Item operations and context menus
 
 - **Delete** asks for confirmation: "Move “*name*” to the Recycle Bin?" ("You can restore it from the Recycle Bin later.") or "Delete “*name*” permanently?" ("This cannot be undone once the database is saved."). For a group: "All entries and subgroups inside it are included." Cancel is the default. For several items, one confirmation: "Move *items* to the Recycle Bin?" ("You can restore them from the Recycle Bin later."), "Delete *items* permanently?", or, when only some are in the bin, "Delete *items*?" ("*x* will move to the Recycle Bin, and *y* already in it will be deleted permanently."). For groups: "All entries and subgroups inside them are included." *Items* is "2 entries" or "2 groups". Deleting the bin itself empties it; the root cannot be deleted.
@@ -199,7 +235,7 @@ Native context menus, with shortcuts shown as hints only. A right-click selects 
 
 | On | Items |
 |---|---|
-| Entry | Copy Username · Copy Password · Copy One-Time Code · Copy URL · Open URL — Edit · Duplicate — Copy Entry · Paste — Move to Recycle Bin… *or* Delete… |
+| Entry | Copy Username · Copy Password · Copy One-Time Code · Copy URL · Open URL — Auto-Type · Auto-Type Variants ▸ — Edit · Duplicate — Copy Entry · Paste — Move to Recycle Bin… *or* Delete… |
 | Empty part of the list | Add Entry · Paste |
 | Group | Add Entry · Add Group — Edit · Duplicate · Expand *or* Collapse (if it has subgroups) — Copy Group · Paste — Export to New Database… — Move to Recycle Bin… *or* Delete… |
 | Recycle bin | same, with Empty Recycle Bin… instead of deletion |
@@ -232,6 +268,8 @@ A query is a list of terms separated by spaces; an entry must match **all** of t
 - Any other text before a colon, such as `https://…`, makes the whole token plain text.
 - **Website** and `url:` cover the URL and the additional URLs, even those another app protected. Additional URLs are not part of "Custom fields".
 - `tag:` matches the whole tag; tags as plain words match partially.
+- `prefix:=value` matches a field that is exactly the value (`title:="My Bank"`), following "Case-sensitive"; spaces at the ends count. `prefix:=""` finds empty fields: for `url:`, when the additional URLs are empty too; a custom field the entry lacks is not found. `url:=` compares texts, with the URL or one additional URL. With regular expressions, `=` changes nothing. A value that starts with `=` is quoted: `title:"=x"`.
+- `is:expired`, `is:weak`, `has:totp`, `has:ssh` are the predefined searches (14.5). They are read before custom field names; `"is":value` is a custom field.
 - Regular expressions apply per term, with the `u` flag, plus `i` unless case-sensitive. An invalid expression gives no result.
 - Protected fields match only with their option on.
 - With History, an entry matches if one of its versions matches all terms.
@@ -245,6 +283,19 @@ A search becomes recent when the user presses Enter or opens a result. Recent se
 Pinned searches are stored in the database under `KeeStore.PinnedSearches`, as a JSON array of `{ "query", "options" }`, with a modification date. Options have the shape `{ fields: { title, username, url, notes, custom, tags }, caseSensitive, regex, protectedFields, history, groupOnly }`. Malformed items are ignored and missing options take the defaults. The key is removed when the list is empty. Pinning marks the database as edited.
 
 A clicked tag runs `tag:name`, quoted if it contains spaces or quotes (quotes inside are removed).
+
+### 14.5 Predefined searches
+
+Four searches in the sidebar, named in the interface language, each with its number of entries. They combine with other terms, as typed, in any language.
+
+| Term | Name | Finds |
+|---|---|---|
+| `is:expired` | Expired | entries whose own expiry date has passed |
+| `is:weak` | Weak passwords | entries with a password under 50 bits (12.1); not an empty password or a field reference |
+| `has:totp` | With one-time code | entries whose one-time code can be read (6.2) |
+| `has:ssh` | With SSH key | entries whose KeeAgent settings allow the key to be used, whether SSH Agent is on or not |
+
+They follow the rules of other searches (bin, groups left out, selected group only). Options for case, regular expressions and fields don't change them, `is:weak` does not need the protected fields option, and with History only the current version counts. A predefined search, or the expired entries warning, turns "Selected group only" off. Counts are calculated once per change. They are not repeated among the recent searches while they are shown.
 
 ## 15. Password generator
 
@@ -283,17 +334,18 @@ A 620 px dialog. Left: the list of presets with **+** and **−** below. Right: 
 
 ## 16. Dialogs
 
-Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the top. Esc closes or cancels. Menu commands are ignored while a dialog is open, except Settings.
+Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the top. Esc closes or cancels. A dialog can be dragged by its title, stays inside the window, and returns to its place with a double click on the title; the backdrop is lighter once it has moved. Menu commands are ignored while a dialog is open, except Settings.
 
 **New Database:** Name ("Passwords"), Master password with strength meter, Repeat password, Key file (**Choose…**, **Create…**, **Remove**), and "The database uses KDBX 4 with Argon2id. If you forget the master password, nobody can recover your data." **Create…** asks where to save, writes the file and opens it in a tab. Errors: "Set a password, a key file, or both.", "The passwords do not match."
 
 **Export:** same master key fields, a description with the number of entries, and "Open the new database in a tab" (checked). The source does not change. Writing over a file open in a tab shows the new database there.
 
-**Settings**, three tabs with icons, applied immediately, **Done**:
+**Settings**, four tabs with icons, applied immediately, **Done**:
 
-- *General:* Language (System, English, Français); Theme (System, Light, Dark); Toolbar position (Top, Bottom); Toolbar buttons (Icon and Text, Icon Only, Hide Toolbar).
-- *Security:* Clear copied passwords after (10, 20, 30, 60, 120 seconds, Never); Lock after the computer is idle for (1, 5, 10, 15, 30, 60 minutes, Never); Lock when the computer sleeps or the screen locks; Remember the key file of each database; **Forget All Key File Locations** with the number stored.
+- *General:* Language (System, English, Français); Theme (System, Light, Dark); Toolbar position (Top, Bottom); Toolbar buttons (Icon and Text, Icon Only, Hide Toolbar), all as dropdown lists; Reopen the last database on launch.
+- *Security:* Clear copied passwords after (10, 20, 30, 60, 120 seconds, Never); Clear the clipboard on quit; on macOS, Keep copied passwords on this Mac, and Unlock with Touch ID where available; Lock after the computer is idle for (1, 5, 10, 15, 30, 60 minutes, Never); Lock when the computer sleeps or the screen locks; Remember the key file of each database; **Forget All Key File Locations** with the number stored.
 - *Browser:* Fill logins in the browser with the KeePassXC-Browser extension; when on, a checkbox per installed browser, with a note if KeePassXC is registered for it; **Forget All Decisions** with the number remembered, and "Your answers are remembered on this computer only. They are never written to the database."; a note on several open databases.
+- *SSH Agent:* Give the SSH keys of entries to the SSH agent; when on, the state of the connection.
 
 **Database Settings**, wide, four tabs, **Cancel** and **OK** (nothing changes before OK, which marks the database as edited):
 
@@ -302,7 +354,7 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 - *Recycle Bin & History:* Move deleted items to a recycle bin; Recycle bin group ("Create one when needed", or any group as a "Parent / Child" path); the two history limits with **Unlimited**. Unchecking Unlimited proposes 10 versions and 6 MiB.
 - *Browser:* connected browsers with their date, **Remove** or **Keep**.
 
-**Choose Icon**, wide: *Standard* (69 icons) and *Custom* (with count), **Add Image…**. Right-clicking a custom icon offers **Delete Icon…**, confirmed in place with the number of items using it. Choosing a standard icon clears the custom one.
+**Choose Icon**, wide: *Standard* (69 icons) and *Custom* (with count), **Add Image…**, and for entries **Load from URL** (3.5): it uses the URL being edited, read as https without a scheme, and is disabled without a web address. Its tooltip is "Downloads the icon from *host*". While loading, "Loading…"; closing the dialog cancels. The icon found is added and selected, or reused if the database already has the image. Right-clicking a custom icon offers **Delete Icon…**, confirmed in place with the number of items using it. Choosing a standard icon clears the custom one.
 
 **Save the database?** on closing or locking: **Cancel**, **Discard Changes**, **Save**. If saving fails the action is abandoned.
 
@@ -315,7 +367,7 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 | KeeStore (macOS) | About — Settings… ⌘, — Hide, Hide Others, Show All — Quit |
 | File | New Database… ⌘/Ctrl+Shift+N · Open Database… ⌘/Ctrl+O · Open Recent ▸ — Save ⌘/Ctrl+S · Save As… ⌘/Ctrl+Shift+S — Database Settings… ⌘/Ctrl+Shift+, — Lock Database ⌘/Ctrl+L · Close Database ⌘/Ctrl+W — (Windows, Linux: Settings… Ctrl+, · Quit) |
 | Edit | Undo, Redo — Cut, Copy, Paste, Select All — Find ⌘/Ctrl+F |
-| Entry | Add Entry ⌘/Ctrl+N · Add Group ⌘/Ctrl+Alt+N · Edit ⌘/Ctrl+E · Duplicate ⌘/Ctrl+D · Delete (⌘Backspace, or Delete) — Copy Entry or Group ⌘/Ctrl+Alt+C · Paste Entry or Group — Copy Username ⌘/Ctrl+B · Copy Password ⌘/Ctrl+Shift+C · Copy One-Time Code ⌘/Ctrl+T · Copy URL ⌘/Ctrl+U — Password Generator… ⌘/Ctrl+G |
+| Entry | Add Entry ⌘/Ctrl+N · Add Group ⌘/Ctrl+Alt+N · Edit ⌘/Ctrl+E · Duplicate ⌘/Ctrl+D · Delete (⌘Backspace, or Delete) — Copy Entry or Group ⌘/Ctrl+Alt+C · Paste Entry or Group — Copy Username ⌘/Ctrl+B · Copy Password ⌘/Ctrl+Shift+C · Copy One-Time Code ⌘/Ctrl+T · Copy URL ⌘/Ctrl+U · Auto-Type ⌘/Ctrl+Shift+V — Password Generator… ⌘/Ctrl+G |
 | View | Toggle Inspector ⌘/Ctrl+I · Toolbar ▸ (styles, positions, as radio items) — Actual Size, Zoom In, Zoom Out — Toggle Full Screen (macOS: ⌃⌘F) (development: Reload, Developer Tools) |
 | Window | Minimize, Zoom — Show Next Database Ctrl+Tab · Show Previous Database Ctrl+Shift+Tab — (macOS: Bring All to Front) |
 
@@ -407,6 +459,12 @@ An unknown index shows icon 0.
 | Auto-lock failed | Auto-lock skipped for *file*: it could not be saved. |
 | Copied | Password copied — clears in *n*s · Password copied · One-time code copied — clears in *n*s · One-time code copied · Username copied · URL copied · *label* copied |
 | Empty field | Nothing to copy |
+| Clipboard | Clipboard cleared · The secret was not copied: KeeStore could not keep it on this Mac. |
+| Auto-type, refused | Autotype is off for this entry · This entry has nothing to type · KeeStore is already typing · Nothing was typed: *reason* |
+| Auto-type, stopped | Typing stopped: another application or window came to the front. · Typing stopped: a modifier key was pressed, or the keyboard layout changed. · Typing failed. Check what was typed before you try again. |
+| Touch ID | Touch ID did not recognize your finger. Try again, or type the master key. · Touch ID can no longer unlock this database: type the master key. · The master key was changed elsewhere: type the new one. |
+| Icon from the URL | No icon found at *host*. · *host* did not answer in time. · *host* leads to an address of the local network. The icon was not loaded. |
+| SSH | Public key copied · The SSH key of *title* was not added: *reason* · The SSH keys were not added. *reason* |
 | Items | Entry copied · Group copied · Entry pasted · Group pasted · *n* entries copied · *n* entries pasted |
 | Several selected | Select a single entry · Select a single group |
 | One-time password | The one-time password secret is not valid: it was not changed |

@@ -15,9 +15,14 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `toolbarPosition` | `top` \| `bottom` | `top` | |
 | `toolbarStyle` | `icons-text` \| `icons` \| `hidden` | `icons-text` | |
 | `showInspector` | boolean | `true` | |
+| `reopenLast` | boolean | `false` | see 4 |
 | `clipboardClearSeconds` | integer | 30 | 0–600; 0 = never |
+| `clipboardClearOnQuit` | boolean | `true` | see 3.3 |
+| `clipboardThisMacOnly` | boolean | `true` | macOS, see 3.3 |
 | `lockAfterIdleMinutes` | integer | 10 | 0–1440; 0 = never |
 | `lockOnSleep` | boolean | `true` | sleep and screen lock |
+| `touchId` | boolean | `false` | macOS, see 7.5 |
+| `sshAgent` | boolean | `false` | see 12.4 |
 | `browserIntegration` | boolean | `false` | |
 | `recentFiles` | paths | `[]` | newest first, 10 at most; managed by main |
 | `rememberKeyFiles` | boolean | `false` | default of the unlock screen's checkbox |
@@ -42,7 +47,7 @@ Layout preferences only; failures are ignored. In `localStorage`:
 | `keestore.inspector` | inspector width, default 320 |
 | `keestore.columns` | `{ widths, hidden, fit }` |
 | `keestore.searchOptions` | search options |
-| `keestore.sidebarSections` | collapsed state: `{ section, searches, tags }` |
+| `keestore.sidebarSections` | collapsed state: `{ section, searches, tags }`, and `predefined`: the predefined searches are hidden |
 
 In `sessionStorage`: `keestore.prefTab`, the last Settings tab.
 
@@ -74,7 +79,7 @@ Defaults: 30 seconds, 6 digits, SHA-1. Periods go from 1 to 86400 seconds and di
 
 A new secret goes to a protected `otp` field, as an `otpauth://` address. Changing one rewrites the conventions the entry already uses, with a Base32 secret, unless they cannot hold the settings (`TimeOtp`: no Steam, 8 digits at most; `TOTP Seed`: SHA-1 only), and keeps the address's label, issuer and unknown parameters. Removing it removes the fields that could be read. Fields that cannot be read, such as a counter-based `otp`, are ordinary custom fields; only a new secret with nowhere else to go replaces an unreadable `otp`.
 
-Entries also have an icon (0–68), an optional custom icon, tags, an optional expiry date, attachments and history. Unknown data (autotype settings, colors, custom data) must be preserved.
+Entries also have an icon (0–68), an optional custom icon, tags, an optional expiry date, attachments and history. Unknown data (window associations of autotype, colors, custom data) must be preserved. Autotype on or off and the sequence of an entry are the standard KDBX fields. SSH settings are the attachment `KeeAgent.settings` (XML), as KeeAgent and KeePassXC write it: use of the key, add at opening, remove at closing, confirmation, lifetime in seconds, location of the key. Its unknown elements are kept.
 
 A new entry has the title "New Entry" (in the interface language, as the names below), icon 0, the database's default username and an empty password.
 
@@ -86,7 +91,7 @@ Applying an edit, in order: push the current version to the history, write all f
 
 Fields: name, notes, icon, custom icon, expiry, autotype (inherit / enabled / disabled), default autotype sequence, include in search (inherit / enabled / disabled). New groups are named "New Group" with icon 48.
 
-Autotype values are stored for other apps; KeeStore does not perform autotype. "Include in search" must be honored by search and the tag list, with inheritance. "Selected group only" includes the selected group whatever its setting.
+Autotype values are inherited by entries when auto-typing (12.3). "Include in search" must be honored by search and the tag list, with inheritance. "Selected group only" includes the selected group whatever its setting.
 
 ### 6.4 Recycle bin
 

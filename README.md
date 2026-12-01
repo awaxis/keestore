@@ -25,12 +25,18 @@ Preserve your existing databases and workflow, but with a better experience.
 - Links in notes open in your browser, and notes can be shown in a fixed-width font
 - Select several entries or groups to move or delete them, or several entries to copy them
 - In English and French, following the system's language or your choice. The language changes at once, without a restart
-- Settings in three tabs: General, Security, Browser
+- Settings in four tabs: General, Security, Browser, SSH Agent
 - Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin and history limits
 - Browser integration with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) extension (see below)
 - Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most
 - One-time codes (TOTP, including Steam): set up from a secret key or an `otpauth://` address, shown with a countdown and copied with one click. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
-- Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default)
+- Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default). A countdown shows the time left, and a click on it clears the clipboard at once. On macOS, they stay on this Mac
+- Auto-type: types the username and password into the application behind KeeStore, on macOS, Windows and Linux (X11), with sequences per entry or group
+- SSH keys kept in entries and given to the system's SSH agent while the database is unlocked (macOS and Linux), with the settings of KeePassXC and KeeAgent
+- Unlock again with Touch ID on macOS, during a session
+- Searches for expired entries, weak passwords, one-time codes and SSH keys, with a warning when entries have expired
+- Load an entry's icon from its site, only when you ask
+- Can reopen the last database on launch
 - Auto-lock after idle time, on sleep and when the screen locks
 
 ## Installing
@@ -39,10 +45,10 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.3.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.3.0-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.3.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.3.0_amd64.deb` | `sudo apt install ./keestore_1.3.0_amd64.deb` |
-| Linux (any) | `KeeStore-1.3.0.AppImage` | `chmod +x KeeStore-1.3.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.4.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.4.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.4.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.4.0_amd64.deb` | `sudo apt install ./keestore_1.4.0_amd64.deb` |
+| Linux (any) | `KeeStore-1.4.0.AppImage` | `chmod +x KeeStore-1.4.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 
@@ -76,6 +82,7 @@ Your databases are never stored inside the app. KeeStore's settings (recent file
 | Copy username | ⌘B | Ctrl+B |
 | Copy one-time code | ⌘T | Ctrl+T |
 | Copy URL | ⌘U | Ctrl+U |
+| Auto-type the selected entry | ⇧⌘V | Ctrl+Shift+V |
 | Edit selected item | ⌘E or Return | Ctrl+E or Enter |
 | Duplicate entry or group | ⌘D | Ctrl+D |
 | Copy entry or group | ⌥⌘C (⌘C in the group tree) | Ctrl+Alt+C (Ctrl+C in the group tree) |
@@ -100,6 +107,8 @@ Type words to find entries containing all of them. Click the magnifier for the s
 | `"my bank"` | the exact phrase |
 | `tag:work` | entries tagged exactly "work" (`tag:"two words"` for tags with spaces) |
 | `title:bank` `user:alice` `url:github` `notes:pin` | the word in that field only |
+| `title:=Gmail` `title:="My Bank"` | a field that is exactly the text (`user:=""` for an empty one) |
+| `is:expired` `is:weak` `has:totp` `has:ssh` | expired entries, weak passwords, entries with a one-time code or an SSH key |
 | `"API key":abc` | a custom field, by its name |
 | `pass:abc` | the password (only with "Passwords and protected fields" checked) |
 
@@ -156,13 +165,14 @@ tests/          Vitest tests
 
 - The window runs sandboxed with context isolation, no Node.js access, a strict Content Security Policy and no remote content. It cannot navigate away or open new windows.
 - Decryption happens in the window, using [kdbxweb](https://github.com/keeweb/kdbxweb) with Argon2 from [hash-wasm](https://github.com/Daninet/hash-wasm). The main process only reads and writes files. It refuses any path the user did not choose in a dialog, open from the OS, or have in the recent-files list.
+- KeeStore makes no network request, except to an entry's own site when you click **Load from URL**.
 - Saves are atomic: KeeStore writes a temporary file, then renames it over the database.
 - Settings (`settings.json` in the app's data folder) hold no secrets, but they do list recent files, remembered key file locations and recent searches, in plain text. Remembered browser decisions are stored as hashes that don't reveal the site or the login. Clear them in Settings and from the sidebar's right-click menu.
 - Passwords are stored in memory as kdbxweb `ProtectedValue`s. JavaScript strings cannot be wiped from memory, so unlocked secrets can stay in the process until garbage collection. Lock the database when you step away.
 
 ## Roadmap
 
-- Autotype (global hotkey, window matching). Under Wayland, Linux restricts typing into other apps, so support there will be limited.
+- A global auto-type shortcut that finds the entry by window title. Under Wayland, Linux restricts typing into other apps, so support there will be limited.
 - Passkeys in the browser integration
 - Signed and notarized releases, and auto-update
 
@@ -172,5 +182,6 @@ KeeStore is free software under the **MIT License**. See [LICENSE](LICENSE).
 
 - The entry and group icons are drawn with [Font Awesome Free](https://fontawesome.com) by Fonticons, Inc. The icons are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and the code under MIT.
 - The KDBX format support comes from [kdbxweb](https://github.com/keeweb/kdbxweb) (MIT), with Argon2 from [hash-wasm](https://github.com/Daninet/hash-wasm) (MIT).
+- Calls to the system use [koffi](https://koffi.dev) (MIT), and SSH key passphrases [bcrypt-pbkdf](https://github.com/joyent/node-bcrypt-pbkdf) (BSD).
 - The browser integration uses [TweetNaCl.js](https://github.com/dchest/tweetnacl-js) (public domain) and is compatible with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) protocol. KeeStore contains no KeePassXC code.
 - The layout is inspired by [MacPass](https://github.com/MacPass/MacPass). KeeStore is an independent project, shares no code with MacPass and is not affiliated with it.

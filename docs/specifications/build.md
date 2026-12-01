@@ -6,7 +6,7 @@ Part of the [specifications](../SPECIFICATIONS.md).
 
 | Command | Effect |
 |---|---|
-| `npm run dev` | run with hot reload |
+| `npm run dev` | run with hot reload; first installs Electron if it is missing or belongs to another system |
 | `npm run typecheck` | main and renderer type checks |
 | `npm test` | unit tests |
 | `npm run dist` | installers for the current system (`dist:mac`, `dist:win`, `dist:linux`) |
@@ -22,6 +22,8 @@ electron-builder: application id `io.github.keestore.app`, ASAR, output in `dist
 CI (GitHub Actions, Node 22): on pushes to `main`, `v*` tags and pull requests, type check and test on Ubuntu, then package on macOS, Windows and Ubuntu. A `v*` tag creates a draft release with the installers. Builds are unsigned.
 
 CI (Forgejo Actions): pushes to `main` and pull requests run the type check and the tests only. A manual run also builds the Linux and Windows (with Wine) x64 installers on a Linux runner, and the macOS installers on a Mac runner when the variable `MACOS_RUNNER` is `true`. A `v*` tag must match the version in `package.json`; it does the same, then publishes a release with the installers. A newer push to a branch cancels the run in progress; a tag's run is never cancelled.
+
+Every package has the koffi library of its own system (3.6). npm installs only that of the system it runs on: packages are built on their system and architecture, except the Windows installer of Forgejo, whose job first downloads the library. `scripts/after-pack.cjs` fails the build if the library is missing or not the expected one.
 
 ### Required test coverage
 
@@ -40,6 +42,13 @@ The database layer is tested without the interface, using a small key derivation
 - **File put back to an older version:** every kind of change kept and reported, history, ordinary changes not reported, times to the second.
 - **Corrections:** every bug report. Closing the window during an edit, and the browser's connection checks, need the running app.
 - **Browser:** URL scores, remembered and stored decisions, adding and updating logins, connections, hash, merging permissions, cleaning decisions.
+- **Auto-type:** sequences, inheritance, refusals, limits, the typing run with a simulated system, the Windows and X11 code with simulated system functions.
+- **Clipboard countdown:** rounding, ticks, clock moved.
+- **SSH:** key formats against keys made by ssh-keygen, the settings attachment, agent messages. Tests must use a separate ssh-agent, never the user's.
+- **Touch ID:** expiry, failures, change of master key, dropping.
+- **Icon from the URL:** finding and choosing icons, limits, redirects, local addresses.
+- **Predefined and exact searches:** each term alone and combined, quoting, empty values, history, regular expressions.
+- **Native library:** missing or modified, when loading and when packaging. Dialog position: inside the window.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
 
@@ -55,7 +64,7 @@ A rebuild conforms when:
 4. the unmodified KeePassXC-Browser extension connects, fills, saves and updates logins;
 5. allowing a site leaves the database file unchanged;
 6. the window cannot read a file the user did not choose;
-7. no network connection is made;
+7. no network connection is made, except by Load from URL;
 8. none of the bugs corrected so far is present.
 
 ## Appendix B: window API and IPC channels
@@ -80,6 +89,14 @@ A rebuild conforms when:
 | `showContextMenu(items)` | `menu:context` | invoke | chosen id or null |
 | `getSettings()` / `setSettings(patch)` | `settings:get` / `settings:set` | invoke | settings |
 | `copySecret(text)` / `copyText(text)` | `clipboard:copy-secret` / `clipboard:copy-text` | invoke | |
+| `clearSecret()` / `getClipboardClear()` | `clipboard:clear-secret` / `clipboard:get-clear-at` | invoke | boolean / `{ until, total }` or null |
+| `checkClipboard()` | `clipboard:check` | send | after an ordinary copy |
+| `loadSiteIcon(url)` / `cancelSiteIcon()` | `icon:load` / `icon:cancel` | invoke / send | bytes or null |
+| `sshStatus()`, `sshKeyInfo(file)`, `sshAdd(doc, file, passphrase, options)`, `sshRemove(file)` | `ssh:status`, `ssh:info`, `ssh:add`, `ssh:remove` | invoke | |
+| `sshRelease(doc)` | `ssh:release` | send | removes the keys added for a database |
+| `touchIdAvailable()`, `touchIdKeep(doc, secret, at)`, `touchIdReady(doc)`, `touchIdOpen(doc)` | `touch:available`, `touch:keep`, `touch:ready`, `touch:open` | invoke | |
+| `touchIdForget(doc)` | `touch:forget` | send | |
+| `autoType(steps)` / `autoTypePermission()` | `autotype:run` / `autotype:permission` | invoke | result / nothing |
 | `getBrowserHosts()` / `setBrowserHost(id, on)` | `browser:hosts` / `browser:set-host` | invoke | `[{ id, name, available, installed, otherHost }]` |
 | `setDocumentState(state)` | `document:state` | send | `{ title, edited, open, browserDoc }` |
 | `replyToBrowser(id, reply)` | `browser:reply` | send | `{ params }` or `{ error }` |
@@ -91,5 +108,6 @@ A rebuild conforms when:
 | `onSettingsChanged` | `settings:changed` | event | settings |
 | `onBrowserRequest` | `browser:request` | event | `{ id, action, message, connections }` |
 | `onFileChanged` | `fs:changed` | event | path |
+| `onClipboardClear` | `clipboard:clear-at` | event | `{ until, total }` or null |
 
-Menu commands: `new-database`, `open-database`, `save`, `save-as`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-totp`, `copy-url`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `previous-tab`.
+Menu commands: `new-database`, `open-database`, `save`, `save-as`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-totp`, `copy-url`, `auto-type`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `previous-tab`.
