@@ -109,6 +109,10 @@ export interface Settings {
   reopenLast: boolean
   /** Seconds before a copied secret is cleared from the clipboard. 0 disables clearing. */
   clipboardClearSeconds: number
+  /** Clear a copied secret when KeeStore quits, without waiting for the delay. */
+  clipboardClearOnQuit: boolean
+  /** macOS: keep copied secrets away from Universal Clipboard. */
+  clipboardThisMacOnly: boolean
   /** Minutes of system idle time before the database locks. 0 disables auto-lock. */
   lockAfterIdleMinutes: number
   lockOnSleep: boolean
@@ -141,6 +145,8 @@ export const defaultSettings: Settings = {
   showInspector: true,
   reopenLast: false,
   clipboardClearSeconds: 30,
+  clipboardClearOnQuit: true,
+  clipboardThisMacOnly: true,
   lockAfterIdleMinutes: 10,
   lockOnSleep: true,
   browserIntegration: false,

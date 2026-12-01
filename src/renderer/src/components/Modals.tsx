@@ -534,7 +534,7 @@ export function Generator({ onUse, onClose, title }: { onUse?: (pw: string) => v
         </div>
         <div className="preset-details">
           <div className="generator-output">
-            <span className="monospace selectable">{pw || '—'}</span>
+            <span className="monospace selectable" data-secret>{pw || '—'}</span>
             <button className="icon-button" title={t('gen.another')} onClick={() => setPw(K.generatePassword(preset))}>
               <Glyph name="dice" size={16} />
             </button>
@@ -771,6 +771,19 @@ function Preferences(): ReactNode {
               ))}
             </select>
           </label>
+          <label className="checkbox">
+            <input type="checkbox" checked={settings.clipboardClearOnQuit} onChange={(e) => void updateSettings({ clipboardClearOnQuit: e.target.checked })} />
+            {t('prefs.clearOnQuit')}
+          </label>
+          {window.keestore.platform === 'darwin' && (
+            <>
+              <label className="checkbox">
+                <input type="checkbox" checked={settings.clipboardThisMacOnly} onChange={(e) => void updateSettings({ clipboardThisMacOnly: e.target.checked })} />
+                {t('prefs.thisMac')}
+              </label>
+              <p className="hint">{t('prefs.thisMacText')}</p>
+            </>
+          )}
           <label className="field">
             <div className="field-label">{t('prefs.idle')}</div>
             <select value={settings.lockAfterIdleMinutes} onChange={(e) => void updateSettings({ lockAfterIdleMinutes: Number(e.target.value) })}>

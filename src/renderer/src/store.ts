@@ -1050,6 +1050,17 @@ export function moveItems(kind: 'entry' | 'group', ids: string[], targetGroupId:
 
 // ---------------------------------------------------------------- clipboard
 
+/** False, with a message, if the secret could not be copied. */
+async function copySecret(value: string): Promise<boolean> {
+  try {
+    await api.copySecret(value)
+    return true
+  } catch (e) {
+    showToast(errorMessage(e), 6000)
+    return false
+  }
+}
+
 export async function copyField(field: 'UserName' | 'Password' | 'URL', entryId?: string): Promise<void> {
   if (!entryId && needsSingle('entry')) return
   const { db, selectedEntryId } = get()
@@ -1058,7 +1069,7 @@ export async function copyField(field: 'UserName' | 'Password' | 'URL', entryId?
   const value = K.fieldText(e, field)
   if (!value) return showToast(t('toast.nothing'))
   if (field === 'Password') {
-    await api.copySecret(value)
+    if (!(await copySecret(value))) return
     const secs = get().settings.clipboardClearSeconds
     showToast(secs ? t('toast.passwordClears', { n: secs }) : t('toast.password'))
   } else {
@@ -1074,15 +1085,16 @@ export async function copyTotp(entryId?: string): Promise<void> {
   if (!e) return
   const totp = K.entryTotp(e)
   if (!totp) return showToast(t('toast.nothing'))
-  await api.copySecret(await totpCode(totp))
+  if (!(await copySecret(await totpCode(totp)))) return
   const secs = get().settings.clipboardClearSeconds
   showToast(secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
 }
 
 export async function copyValue(value: string, secret: boolean, label = t('copied')): Promise<void> {
   if (!value) return
-  if (secret) await api.copySecret(value)
-  else await api.copyText(value)
+  if (secret) {
+    if (!(await copySecret(value))) return
+  } else await api.copyText(value)
   showToast(label)
 }
 

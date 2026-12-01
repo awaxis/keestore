@@ -10,6 +10,7 @@ import { isNativeMessagingHost, runNativeMessagingHost } from './browser/host'
 import { BrowserServer, ERR } from './browser/server'
 import { KEY_LIMIT } from './ssh/key'
 import * as ssh from './ssh/keeper'
+import { clearSecret, writeSecret } from './native/pasteboard'
 import { cancelSiteIcon, loadSiteIcon } from './siteIconNet'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
 
@@ -69,6 +70,8 @@ async function loadSettings(): Promise<void> {
     if (!isLanguageSetting(settings.language)) settings.language = defaultSettings.language
     settings.reopenLast = settings.reopenLast === true
     settings.sshAgent = settings.sshAgent === true
+    settings.clipboardClearOnQuit = settings.clipboardClearOnQuit !== false
+    settings.clipboardThisMacOnly = settings.clipboardThisMacOnly !== false
   } catch {
     settings = { ...defaultSettings }
   }
@@ -106,6 +109,8 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.reopenLast === 'boolean') out.reopenLast = patch.reopenLast
   if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep
   if (Number.isFinite(patch.clipboardClearSeconds)) out.clipboardClearSeconds = Math.max(0, Math.min(600, Math.round(patch.clipboardClearSeconds!)))
+  if (typeof patch.clipboardClearOnQuit === 'boolean') out.clipboardClearOnQuit = patch.clipboardClearOnQuit
+  if (typeof patch.clipboardThisMacOnly === 'boolean') out.clipboardThisMacOnly = patch.clipboardThisMacOnly
   if (typeof patch.browserIntegration === 'boolean') out.browserIntegration = patch.browserIntegration
   if (typeof patch.sshAgent === 'boolean') out.sshAgent = patch.sshAgent
   if (typeof patch.rememberKeyFiles === 'boolean') out.rememberKeyFiles = patch.rememberKeyFiles
@@ -503,6 +508,30 @@ const kdbxFilters = (): Electron.FileFilter[] => [
 
 let clipboardTimer: NodeJS.Timeout | null = null
 let lastSecret: string | null = null
+/** The pasteboard's change count after the last secret, if it was copied with native calls. */
+let nativeCopy: number | null = null
+
+async function copySecret(text: string): Promise<void> {
+  let native: number | null = null
+  if (isMac) {
+    try {
+      native = writeSecret(text, settings.clipboardThisMacOnly)
+    } catch (e) {
+      console.error('Native copy failed:', e)
+      // An ordinary copy could leave this Mac.
+      if (settings.clipboardThisMacOnly) throw new Error(t('main.notCopied'))
+    }
+  }
+  if (clipboardTimer) clearTimeout(clipboardTimer)
+  clipboardTimer = null
+  lastSecret = text
+  nativeCopy = native
+  if (native === null) await clipboard.writeText(text)
+  if (settings.clipboardClearSeconds > 0) {
+    if (clipboardTimer) clearTimeout(clipboardTimer)
+    clipboardTimer = setTimeout(() => void clearSecretFromClipboard(), settings.clipboardClearSeconds * 1000)
+  }
+}
 
 /** Clears the clipboard only if it still holds the secret KeeStore put there. */
 async function clearSecretFromClipboard(): Promise<void> {
@@ -510,7 +539,9 @@ async function clearSecretFromClipboard(): Promise<void> {
   lastSecret = null
   if (clipboardTimer) clearTimeout(clipboardTimer)
   clipboardTimer = null
-  if (secret !== null && (await clipboard.readText()) === secret) clipboard.clear()
+  if (secret === null) return
+  if (nativeCopy !== null) return clearSecret(secret, nativeCopy)
+  if ((await clipboard.readText()) === secret) clipboard.clear()
 }
 
 function registerIpc(): void {
@@ -680,14 +711,7 @@ function registerIpc(): void {
   ipcMain.handle('menu:context', (e, items: unknown) => showContextMenu(BrowserWindow.fromWebContents(e.sender), items))
 
   ipcMain.handle('clipboard:copy-text', (_e, text: string) => clipboard.writeText(String(text)))
-  ipcMain.handle('clipboard:copy-secret', async (_e, text: string) => {
-    if (clipboardTimer) clearTimeout(clipboardTimer)
-    lastSecret = String(text)
-    await clipboard.writeText(lastSecret)
-    if (settings.clipboardClearSeconds > 0) {
-      clipboardTimer = setTimeout(() => void clearSecretFromClipboard(), settings.clipboardClearSeconds * 1000)
-    }
-  })
+  ipcMain.handle('clipboard:copy-secret', (_e, text: string) => copySecret(String(text)))
 
   ipcMain.on('document:state', (_e, state: typeof documentState) => {
     const before = documentState.browserDoc
@@ -877,11 +901,12 @@ if (nativeHost) {
       return
     }
     saveWindowState()
-    if (lastSecret === null && pendingSettingsWrites === 0) return
+    const clearing = lastSecret !== null && settings.clipboardClearOnQuit
+    if (!clearing && pendingSettingsWrites === 0) return
     e.preventDefault()
     if (holdingQuit) return
     holdingQuit = true
-    const clear = lastSecret === null ? Promise.resolve() : clearSecretFromClipboard()
+    const clear = clearing ? clearSecretFromClipboard() : Promise.resolve()
     void Promise.allSettled([clear, settingsWrite]).then(() => {
       holdingQuit = false
       readyToQuit = true

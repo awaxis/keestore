@@ -45,7 +45,7 @@ function ReadField(props: { label: string; value: string; secret?: boolean; copy
     <div className={`field${props.hideLabel ? ' follows' : ''}`}>
       {!props.hideLabel && <div className="field-label">{label}</div>}
       <div className={`field-value${multiline ? ' multiline' : ''}${props.monospace ? ' code' : ''}${secret && revealed ? ' monospace' : ''}`}>
-        <span className={`field-text${value ? '' : ' placeholder'}`}>{multiline && shown ? <NotesText text={shown} /> : shown || t('none')}</span>
+        <span className={`field-text${value ? '' : ' placeholder'}`} data-secret={secret && revealed ? true : undefined}>{multiline && shown ? <NotesText text={shown} /> : shown || t('none')}</span>
         {value && (
           <span className="field-actions">
             {secret && <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)} />}
@@ -80,7 +80,7 @@ function PasswordEdit(props: { value: string; onChange: (v: string) => void }): 
     <div className="field">
       <div className="field-label">{t('password')}</div>
       <div className="input-row">
-        <input type={revealed ? 'text' : 'password'} className="monospace" value={props.value} onChange={(e) => props.onChange(e.target.value)} spellCheck={false} autoComplete="off" />
+        <input data-secret type={revealed ? 'text' : 'password'} className="monospace" value={props.value} onChange={(e) => props.onChange(e.target.value)} spellCheck={false} autoComplete="off" />
         <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)} />
         <IconButton glyph="dice" title={t('field.generate')} onClick={() => useStore.setState({ modal: { type: 'generator', onUse: props.onChange } })} />
       </div>

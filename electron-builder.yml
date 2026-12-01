@@ -6,6 +6,7 @@ directories:
 files:
   - out/**
   - package.json
+  - '!node_modules/@koromix/**'
 asar: true
 # No auto-update: do not look for a release server.
 publish: null
@@ -17,6 +18,11 @@ mac:
   category: public.app-category.productivity
   target: [dmg, zip]
   hardenedRuntime: true
+  # Native calls. KeeStore checks the file's hash, so it must not be signed again.
+  extraResources:
+    - from: node_modules/@koromix/koffi-darwin-${arch}/darwin_${arch}/koffi.node
+      to: native/koffi.node
+  signIgnore: ['native/koffi\.node$']
 win:
   target: [nsis]
 nsis:

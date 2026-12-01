@@ -39,5 +39,9 @@
     "vite": "8.4.0",
     "vitest": "5.1.2",
     "zustand": "5.1.0"
+  },
+  "optionalDependencies": {
+    "@koromix/koffi-darwin-arm64": "3.3.8",
+    "@koromix/koffi-darwin-x64": "3.3.8"
   }
 }

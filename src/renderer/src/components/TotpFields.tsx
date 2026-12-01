@@ -32,7 +32,7 @@ export function TotpField({ entry, totp }: { entry: K.Entry; totp: T.Totp }): Re
     <div className="field">
       <div className="field-label">{t('totp.code')}</div>
       <div className="field-value totp">
-        <span className="field-text monospace totp-code">{totp.steam ? code : `${code.slice(0, half)} ${code.slice(half)}`}</span>
+        <span className="field-text monospace totp-code" data-secret>{totp.steam ? code : `${code.slice(0, half)} ${code.slice(half)}`}</span>
         <span className={`totp-left${left <= 5 ? ' ending' : ''}`} title={t('totp.left', { n: left })}>
           {left} s
         </span>
@@ -86,6 +86,7 @@ export function TotpEdit({ draft }: { draft: K.EntryDraft }): ReactNode {
       <div className="field-label">{t('totp.secret')}</div>
       <div className="input-row">
         <input
+          data-secret
           type={revealed ? 'text' : 'password'}
           className="monospace"
           aria-label={t('totp.secret')}
