@@ -155,6 +155,7 @@ textarea {
   cursor: pointer;
 }
 
+input:not([type]),
 input[type='text'],
 input[type='password'],
 input[type='search'],
