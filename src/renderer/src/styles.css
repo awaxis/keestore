@@ -1028,9 +1028,21 @@ body.resizing * {
 .modal.wide {
   width: 520px;
 }
+/* Moved by hand, to see what is behind. */
+.modal-backdrop.moved {
+  background: rgba(0, 0, 0, 0.08);
+}
+/* Up to the dialog's edges and the content below: the dialog is dragged by it. */
 .modal h2 {
-  margin: 0;
+  margin: -18px -20px -12px;
+  padding: 18px 20px 12px;
   font-size: 14px;
+  flex: none;
+  cursor: grab;
+  touch-action: none;
+}
+.modal h2:active {
+  cursor: grabbing;
 }
 .modal p {
   margin: 0;

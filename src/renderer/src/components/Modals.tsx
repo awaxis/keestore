@@ -1,5 +1,6 @@
 import { LANGUAGES, t } from '@shared/i18n'
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
+import { HOME, limitOffset, type Offset } from '../dialogPosition'
 import * as K from '../kdbx/database'
 import {
   addCustomIcon,
@@ -32,6 +33,60 @@ import {
 
 const close = (): void => useStore.setState({ modal: null })
 
+/** Lets a dialog be dragged by its title. A double click puts it back. */
+function useMovable(): { offset: Offset; dialog: RefObject<HTMLDivElement | null>; title: HTMLAttributes<HTMLElement> } {
+  const [offset, setOffset] = useState(HOME)
+  const dialog = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ from: Offset; start: Offset; moving: boolean } | null>(null)
+
+  const limit = (want: Offset): Offset => {
+    const el = dialog.current
+    const heading = el?.querySelector('h2')
+    if (!el || !heading) return HOME
+    // The layout position: the offset doesn't change it.
+    const home = { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, title: heading.offsetHeight }
+    return limitOffset(want, home, { width: window.innerWidth, height: window.innerHeight })
+  }
+
+  useEffect(() => {
+    // A dialog nobody moved stays where the layout puts it.
+    const onResize = (): void => setOffset((o) => (o.x || o.y ? limit(o) : o))
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  const end = (): void => {
+    drag.current = null
+  }
+  return {
+    offset,
+    dialog,
+    title: {
+      // Keeps the focus where it is.
+      onMouseDown: (e) => e.preventDefault(),
+      onPointerDown: (e) => {
+        if (e.button !== 0 || !e.isPrimary) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drag.current = { from: { x: e.clientX, y: e.clientY }, start: offset, moving: false }
+      },
+      onPointerMove: (e) => {
+        const d = drag.current
+        if (!d || !e.isPrimary) return
+        const x = e.clientX - d.from.x
+        const y = e.clientY - d.from.y
+        // A click with a shaking hand is not a move.
+        if (!d.moving && Math.hypot(x, y) < 4) return
+        d.moving = true
+        setOffset(limit({ x: d.start.x + x, y: d.start.y + y }))
+      },
+      onPointerUp: end,
+      onPointerCancel: end,
+      onLostPointerCapture: end,
+      onDoubleClick: () => setOffset(HOME)
+    }
+  }
+}
+
 export function Dialog(props: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean; className?: string }): ReactNode {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -43,10 +98,19 @@ export function Dialog(props: { title: string; children: ReactNode; onClose?: ()
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [props.onClose])
+  const { offset, dialog, title } = useMovable()
+  const moved = offset.x !== 0 || offset.y !== 0
   return (
-    <div className="modal-backdrop">
-      <div className={`modal${props.wide ? ' wide' : ''}${props.className ? ` ${props.className}` : ''}`} role="dialog" aria-modal aria-label={props.title}>
-        <h2>{props.title}</h2>
+    <div className={`modal-backdrop${moved ? ' moved' : ''}`}>
+      <div
+        ref={dialog}
+        style={moved ? { translate: `${offset.x}px ${offset.y}px` } : undefined}
+        className={`modal${props.wide ? ' wide' : ''}${props.className ? ` ${props.className}` : ''}`}
+        role="dialog"
+        aria-modal
+        aria-label={props.title}
+      >
+        <h2 {...title}>{props.title}</h2>
         {props.children}
       </div>
     </div>
