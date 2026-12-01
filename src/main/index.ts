@@ -3,11 +3,13 @@ import type { MenuItemConstructorOptions } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir, unlink } from 'node:fs/promises'
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme } from '../shared/api'
+import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type SshAddOptions, type Theme } from '../shared/api'
 import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
 import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState } from '../shared/windowState'
 import { isNativeMessagingHost, runNativeMessagingHost } from './browser/host'
 import { BrowserServer, ERR } from './browser/server'
+import { KEY_LIMIT } from './ssh/key'
+import * as ssh from './ssh/keeper'
 import { cancelSiteIcon, loadSiteIcon } from './siteIconNet'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
 
@@ -66,6 +68,7 @@ async function loadSettings(): Promise<void> {
     if (!isTheme(settings.theme)) settings.theme = defaultSettings.theme
     if (!isLanguageSetting(settings.language)) settings.language = defaultSettings.language
     settings.reopenLast = settings.reopenLast === true
+    settings.sshAgent = settings.sshAgent === true
   } catch {
     settings = { ...defaultSettings }
   }
@@ -104,6 +107,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep
   if (Number.isFinite(patch.clipboardClearSeconds)) out.clipboardClearSeconds = Math.max(0, Math.min(600, Math.round(patch.clipboardClearSeconds!)))
   if (typeof patch.browserIntegration === 'boolean') out.browserIntegration = patch.browserIntegration
+  if (typeof patch.sshAgent === 'boolean') out.sshAgent = patch.sshAgent
   if (typeof patch.rememberKeyFiles === 'boolean') out.rememberKeyFiles = patch.rememberKeyFiles
   if (patch.recentSearches && typeof patch.recentSearches === 'object' && !Array.isArray(patch.recentSearches)) {
     const clean: Record<string, string[]> = {}
@@ -125,6 +129,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
 async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   settings = { ...settings, ...sanitizeSettings(patch ?? {}) }
   // Also switches menus, dialogs and the title bar, and the window's prefers-color-scheme.
+  if (!settings.sshAgent) void ssh.releaseAll()
   nativeTheme.themeSource = settings.theme
   setLanguage(settings.language, systemLocale())
   await saveSettings()
@@ -236,11 +241,15 @@ function createWindow(): void {
     mainWindow = null
     pageReady = false
     cancelSiteIcon()
+    void ssh.releaseAll()
     failBrowserRequests()
   })
   // A reloaded page has forgotten the requests it was answering.
   mainWindow.webContents.on('did-start-loading', failBrowserRequests)
   mainWindow.webContents.on('render-process-gone', failBrowserRequests)
+  // Its databases are closed, too.
+  mainWindow.webContents.on('did-start-loading', () => void ssh.releaseAll())
+  mainWindow.webContents.on('render-process-gone', () => void ssh.releaseAll())
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -642,6 +651,32 @@ function registerIpc(): void {
   })
   ipcMain.on('icon:cancel', cancelSiteIcon)
 
+  const sshOn = (): void => {
+    if (!settings.sshAgent) throw new Error(t('ssh.off'))
+  }
+  const keyBytes = (file: unknown): Uint8Array => {
+    if (!(file instanceof ArrayBuffer) || file.byteLength > KEY_LIMIT) throw new Error(t('ssh.badFormat'))
+    return new Uint8Array(file)
+  }
+  ipcMain.handle('ssh:status', () => {
+    sshOn()
+    return ssh.status()
+  })
+  ipcMain.handle('ssh:info', (_e, file: unknown) => {
+    sshOn()
+    return ssh.info(keyBytes(file))
+  })
+  ipcMain.handle('ssh:add', (_e, doc: unknown, file: unknown, passphrase: unknown, o: Partial<SshAddOptions> | undefined) => {
+    sshOn()
+    const lifetime = Number.isInteger(o?.lifetime) ? Math.max(0, Math.min(0xffffffff, o!.lifetime!)) : 0
+    return ssh.add(String(doc), keyBytes(file), String(passphrase), { confirm: !!o?.confirm, lifetime, removeAtClose: !!o?.removeAtClose, again: !!o?.again })
+  })
+  ipcMain.handle('ssh:remove', (_e, fingerprint: unknown) => {
+    sshOn()
+    return ssh.remove(String(fingerprint))
+  })
+  ipcMain.on('ssh:release', (_e, doc: unknown) => void ssh.release(String(doc)))
+
   ipcMain.handle('menu:context', (e, items: unknown) => showContextMenu(BrowserWindow.fromWebContents(e.sender), items))
 
   ipcMain.handle('clipboard:copy-text', (_e, text: string) => clipboard.writeText(String(text)))
@@ -856,5 +891,16 @@ if (nativeHost) {
   app.on('window-all-closed', () => {
     if (!isMac) app.quit()
   })
-  app.on('will-quit', () => browserServer.stop())
+  // The windows are closed: take the keys out of the SSH agent before leaving.
+  let sshDone = false
+  app.on('will-quit', (e) => {
+    browserServer.stop()
+    if (sshDone || !settings.sshAgent) return
+    e.preventDefault()
+    sshDone = true
+    void ssh.releaseAll()
+    const giveUp = new Promise((resolve) => setTimeout(resolve, 3000))
+    // Not before this quit is really stopped: a quit asked during it is ignored.
+    void Promise.race([ssh.settled(), giveUp]).then(() => setTimeout(() => app.quit(), 0))
+  })
 }

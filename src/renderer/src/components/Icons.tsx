@@ -298,6 +298,12 @@ const paths: Record<string, ReactNode> = {
       <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" />
     </>
   ),
+  key: (
+    <>
+      <circle cx="7.5" cy="16.5" r="4" />
+      <path d="M10.4 13.6L20 4M16 8l3 3M13.2 10.8l2 2" />
+    </>
+  ),
   download: <path d="M12 4v11M7 10l5 5 5-5M5 19.5h14" />
 }
 

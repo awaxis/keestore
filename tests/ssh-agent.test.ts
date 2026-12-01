@@ -1,0 +1,232 @@
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { bcryptPbkdf } from '../src/main/ssh/bcrypt'
+import { agentSocket, listKeys } from '../src/main/ssh/agent'
+import { privateKey, publicInfo } from '../src/main/ssh/key'
+import * as keeper from '../src/main/ssh/keeper'
+import bcrypt from 'bcrypt-pbkdf'
+
+const has = (cmd: string): boolean => {
+  try {
+    execFileSync('which', [cmd], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+/** Needs OpenSSH, which a build machine may not have. */
+const openssh = process.platform !== 'win32' && ['ssh-keygen', 'ssh-agent', 'ssh-add'].every(has)
+const mine = process.env.SSH_AUTH_SOCK
+const dir = mkdtempSync(join(tmpdir(), 'ks-'))
+const file = (name: string): Uint8Array => readFileSync(join(dir, name))
+const pub = (name: string): string => readFileSync(join(dir, `${name}.pub`), 'utf8').trim()
+const PASS = 'pâss wörd'
+const opts = { confirm: false, lifetime: 0, removeAtClose: true, again: false }
+
+const KINDS: [string, string[]][] = [
+  ['ed', ['-t', 'ed25519']],
+  ['ec256', ['-t', 'ecdsa', '-b', '256']],
+  ['ec384', ['-t', 'ecdsa', '-b', '384']],
+  ['ec521', ['-t', 'ecdsa', '-b', '521']],
+  ['rsa', ['-t', 'rsa', '-b', '2048']],
+  ['rsa3', ['-t', 'rsa', '-b', '3072']]
+]
+const CIPHERS = ['aes128-ctr', 'aes192-ctr', 'aes256-ctr', 'aes128-cbc', 'aes192-cbc', 'aes256-cbc', 'aes128-gcm@openssh.com', 'aes256-gcm@openssh.com']
+
+let agent: ChildProcess | undefined
+const sock = join(dir, 'a')
+const listed = (): string => {
+  try {
+    return execFileSync('ssh-add', ['-l'], { env: { ...process.env, SSH_AUTH_SOCK: sock } }).toString()
+  } catch (err) {
+    return String((err as { stdout: Buffer }).stdout)
+  }
+}
+const sshAdd = (...args: string[]): void => void execFileSync('ssh-add', args, { env: { ...process.env, SSH_AUTH_SOCK: sock }, stdio: 'ignore' })
+
+beforeAll(async () => {
+  if (!openssh) return
+  const gen = (name: string, args: string[], pass = ''): void => void execFileSync('ssh-keygen', ['-q', '-f', join(dir, name), '-N', pass, '-C', `${name} comment`, ...args])
+  for (const [name, args] of KINDS) gen(name, args)
+  for (const c of CIPHERS) gen(`c-${c}`, ['-t', 'ed25519', '-a', '2', '-Z', c], PASS)
+  gen('default', ['-t', 'ed25519'], PASS)
+  gen('chacha', ['-t', 'ed25519', '-a', '2', '-Z', 'chacha20-poly1305@openssh.com'], PASS)
+  gen('pem', ['-t', 'rsa', '-b', '2048', '-m', 'PEM'])
+  gen('slow', ['-t', 'ed25519', '-a', '400'], PASS)
+  process.env.SSH_AUTH_SOCK = sock
+  agent = spawn('ssh-agent', ['-D', '-a', sock], { stdio: 'ignore' })
+  for (let i = 0; i < 100 && !existsSync(sock); i++) await new Promise((r) => setTimeout(r, 50))
+})
+afterEach(async () => {
+  if (!openssh) return
+  await keeper.releaseAll()
+  process.env.SSH_AUTH_SOCK = sock
+  sshAdd('-D')
+})
+afterAll(() => {
+  agent?.kill()
+  process.env.SSH_AUTH_SOCK = mine
+  rmSync(dir, { recursive: true, force: true })
+})
+
+it('derives keys like the library', async () => {
+  const pass = Buffer.from('secret')
+  const salt = Buffer.from('0123456789abcdef')
+  for (const length of [16, 28, 32, 44, 48]) {
+    const want = new Uint8Array(length)
+    ;(bcrypt as unknown as { pbkdf(...a: unknown[]): number }).pbkdf(pass, pass.length, salt, salt.length, want, length, 3)
+    expect([...(await bcryptPbkdf(pass, salt, length, 3))]).toEqual([...want])
+  }
+})
+
+describe.skipIf(!openssh)('key files', () => {
+  for (const [name] of KINDS) {
+    it(`reads ${name}`, () => {
+      const i = publicInfo(file(name))
+      expect(i.publicKey).toBe(pub(name))
+      const line = execFileSync('ssh-keygen', ['-lf', join(dir, name)]).toString()
+      expect(line).toContain(i.fingerprint)
+      expect(line.startsWith(`${i.bits} `)).toBe(true)
+      expect(i).toMatchObject({ encrypted: false, comment: `${name} comment` })
+    })
+  }
+  for (const c of CIPHERS) {
+    it(`decrypts ${c}`, async () => {
+      expect(publicInfo(file(`c-${c}`))).toMatchObject({ encrypted: true, comment: null })
+      expect((await privateKey(file(`c-${c}`), PASS)).comment).toBe(`c-${c} comment`)
+      await expect(privateKey(file(`c-${c}`), 'wrong')).rejects.toThrow('not the passphrase')
+      await expect(privateKey(file(`c-${c}`), '')).rejects.toThrow('has a passphrase')
+    })
+  }
+  it('decrypts the default settings', async () => expect((await privateKey(file('default'), PASS)).comment).toBe('default comment'))
+  it('says what it does not handle', async () => {
+    expect(publicInfo(file('chacha')).encrypted).toBe(true)
+    await expect(privateKey(file('chacha'), PASS)).rejects.toThrow('chacha20')
+    expect(() => publicInfo(file('pem'))).toThrow('OpenSSH format')
+    expect(() => publicInfo(file('ed.pub'))).toThrow('OpenSSH format')
+    expect(() => publicInfo(new Uint8Array(70_000))).toThrow('OpenSSH format')
+  })
+  it('survives damaged files', async () => {
+    for (const name of ['ed', 'rsa', 'ec521', 'c-aes256-ctr', 'c-aes256-gcm@openssh.com']) {
+      const lines = Buffer.from(file(name)).toString().trim().split('\n')
+      const raw = Buffer.from(lines.slice(1, -1).join(''), 'base64')
+      for (let i = 0; i < raw.length; i += 7) {
+        for (const bad of [raw.subarray(0, i), Buffer.concat([raw.subarray(0, i), Buffer.from([raw[i] ^ 0xff]), raw.subarray(i + 1)])]) {
+          const text = Buffer.from(`${lines[0]}\n${bad.toString('base64')}\n${lines.at(-1)}\n`)
+          const err = await privateKey(text, PASS).then(
+            () => null,
+            (e: Error) => e.message
+          )
+          if (err !== null) expect(err).toMatch(/OpenSSH format|passphrase|type|encryption|rounds/)
+        }
+      }
+    }
+  })
+  it('does not freeze, and stops', async () => {
+    let ticks = 0
+    let stop = false
+    const timer = setInterval(() => (stop = ++ticks >= 3), 5)
+    await expect(privateKey(file('slow'), PASS, () => stop)).rejects.toThrow('CANCELLED')
+    clearInterval(timer)
+    expect(ticks).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe.skipIf(!openssh)('the agent', () => {
+  it('is the one of the test', () => expect(agentSocket()).toBe(sock))
+
+  it('gets every kind of key, and can sign with it', async () => {
+    for (const [name] of KINDS) {
+      expect(await keeper.add('d', file(name), '', opts)).toBe(true)
+      expect(listed()).toContain(`${name} comment`)
+      execFileSync('ssh-add', ['-T', join(dir, `${name}.pub`)], { env: { ...process.env, SSH_AUTH_SOCK: sock }, stdio: 'ignore' })
+    }
+    expect((await keeper.info(file('ed'))).state).toBe('ours')
+    expect(await keeper.status()).toEqual({ ok: true, keys: KINDS.length })
+    await keeper.release('d')
+    expect(listed()).toContain('no identities')
+    expect((await keeper.info(file('ed'))).state).toBe('absent')
+  })
+  it('gets encrypted keys', async () => {
+    await keeper.add('d', file('default'), PASS, opts)
+    expect(listed()).toContain('default comment')
+    await expect(keeper.add('d', file('c-aes256-ctr'), 'x', opts)).rejects.toThrow('not the passphrase')
+  })
+  it('applies the lifetime and the confirmation', async () => {
+    await keeper.add('d', file('ed'), '', { ...opts, lifetime: 3 })
+    await keeper.add('d', file('rsa'), '', { ...opts, confirm: true })
+    expect(listed()).toContain('ed comment')
+    expect(() => execFileSync('ssh-add', ['-T', join(dir, 'rsa.pub')], { env: { ...process.env, SSH_AUTH_SOCK: sock, SSH_ASKPASS: '/usr/bin/false' }, stdio: 'ignore' })).toThrow()
+    await new Promise((r) => setTimeout(r, 4500))
+    expect(listed()).not.toContain('ed comment')
+    expect(listed()).toContain('rsa comment')
+    // Gone by itself: adding again works.
+    await keeper.add('d', file('ed'), '', opts)
+    expect(listed()).toContain('ed comment')
+  })
+  it('leaves keys of others alone', async () => {
+    sshAdd(join(dir, 'ed'))
+    expect(await keeper.add('d', file('ed'), '', opts)).toBe(false)
+    expect((await keeper.info(file('ed'))).state).toBe('other')
+    await expect(keeper.remove(publicInfo(file('ed')).fingerprint)).rejects.toThrow('did not add')
+    await keeper.release('d')
+    expect(listed()).toContain('ed comment')
+  })
+  it('keeps a key until its last database closes', async () => {
+    await keeper.add('a', file('ed'), '', opts)
+    await keeper.add('b', file('ed'), '', opts)
+    await keeper.release('a')
+    expect(listed()).toContain('ed comment')
+    await keeper.release('b')
+    expect(listed()).not.toContain('ed comment')
+  })
+  it('keeps a key not set to be removed, and can remove it by hand', async () => {
+    await keeper.add('a', file('ed'), '', { ...opts, removeAtClose: false })
+    await keeper.releaseAll()
+    expect(listed()).toContain('ed comment')
+    await keeper.remove(publicInfo(file('ed')).fingerprint)
+    expect(listed()).not.toContain('ed comment')
+  })
+  it('a database locked during an addition keeps nothing in the agent', async () => {
+    const adding = keeper.add('d', file('slow'), PASS, opts)
+    await new Promise((r) => setTimeout(r, 60))
+    const start = Date.now()
+    await keeper.release('d')
+    expect(await adding).toBe(true)
+    expect(Date.now() - start).toBeLessThan(1500)
+    expect(listed()).toContain('no identities')
+    const all = keeper.add('d', file('ed'), '', opts)
+    await keeper.releaseAll()
+    await all
+    expect(listed()).toContain('no identities')
+    // The same database, unlocked again.
+    await keeper.add('d', file('ed'), '', opts)
+    expect(listed()).toContain('ed comment')
+  })
+  it('a key taken out elsewhere is no trouble', async () => {
+    await keeper.add('d', file('ed'), '', opts)
+    sshAdd('-D')
+    expect((await keeper.info(file('ed'))).state).toBe('absent')
+    await keeper.release('d')
+  })
+  it('says when there is no agent, or not a real one', async () => {
+    delete process.env.SSH_AUTH_SOCK
+    expect(await keeper.status()).toMatchObject({ ok: false, message: 'No SSH agent was found.' })
+    process.env.SSH_AUTH_SOCK = 'relative'
+    expect(agentSocket()).toBeNull()
+    process.env.SSH_AUTH_SOCK = join(dir, 'nobody')
+    await expect(listKeys()).rejects.toThrow('does not answer')
+    expect((await keeper.info(file('ed'))).state).toBe('unknown')
+    for (const answer of [[0, 0, 0, 1, 5], [0, 0, 0, 5, 12, 255, 255, 255, 255], [255, 255, 255, 255], [0, 0, 0, 0], [0, 0, 0, 1, 99]]) {
+      const path = join(dir, `s${answer.join('')}`.slice(0, 12))
+      const server = createServer((s) => s.on('error', () => undefined).end(Buffer.from(answer))).listen(path)
+      process.env.SSH_AUTH_SOCK = path
+      await expect(listKeys()).rejects.toThrow(/refused|does not answer/)
+      server.close()
+    }
+  })
+})

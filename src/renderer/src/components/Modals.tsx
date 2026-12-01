@@ -28,7 +28,8 @@ import {
   GENERATOR_MAX_LENGTH,
   GENERATOR_MIN_LENGTH,
   type BrowserHostStatus,
-  type GeneratorPreset
+  type GeneratorPreset,
+  type SshStatus
 } from '@shared/api'
 
 const close = (): void => useStore.setState({ modal: null })
@@ -651,12 +652,13 @@ function BrowserHosts(): ReactNode {
   )
 }
 
-type PrefTab = 'general' | 'security' | 'browser'
+type PrefTab = 'general' | 'security' | 'browser' | 'ssh'
 
 const PREF_TABS: [PrefTab, GlyphName][] = [
   ['general', 'sliders'],
   ['security', 'lock'],
-  ['browser', 'globe']
+  ['browser', 'globe'],
+  ['ssh', 'key']
 ]
 
 function Choice<T extends string>(props: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (value: T) => void }): ReactNode {
@@ -674,6 +676,27 @@ function Choice<T extends string>(props: { label: string; value: T; options: rea
   )
 }
 
+/** Whether the system's agent answers, while its tab is shown. */
+function SshState(): ReactNode {
+  const [status, setStatus] = useState<SshStatus | null>(null)
+  const rev = useStore((s) => s.sshRev)
+  useEffect(() => {
+    let current = true
+    const show = (s: SshStatus): void => {
+      if (current) setStatus(s)
+    }
+    const ask = (): void => void window.keestore.sshStatus().then(show, (err: unknown) => show({ ok: false, message: errorMessage(err) }))
+    ask()
+    const timer = setInterval(ask, 3000)
+    return () => {
+      current = false
+      clearInterval(timer)
+    }
+  }, [rev])
+  if (!status) return null
+  return <p className={status.ok ? 'hint' : 'error'}>{status.ok ? t('ssh.connected', { n: status.keys }) : status.message}</p>
+}
+
 function Preferences(): ReactNode {
   const settings = useStore((s) => s.settings)
   const [tab, setTab] = useState<PrefTab>(() => (sessionStorage.getItem('keestore.prefTab') as PrefTab) || 'general')
@@ -689,7 +712,7 @@ function Preferences(): ReactNode {
         {PREF_TABS.map(([id, icon]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={`pref-tab${tab === id ? ' on' : ''}`} onClick={() => choose(id)}>
             <Glyph name={icon} size={20} />
-            <span>{t(id)}</span>
+            <span>{t(id === 'ssh' ? 'ssh.title' : id)}</span>
           </button>
         ))}
       </div>
@@ -800,6 +823,16 @@ function Preferences(): ReactNode {
           <p className="hint">
             {t('prefs.browserText')}
           </p>
+        </div>
+      )}
+      {tab === 'ssh' && (
+        <div className="form">
+          <label className="checkbox">
+            <input type="checkbox" checked={settings.sshAgent} onChange={(e) => void updateSettings({ sshAgent: e.target.checked })} />
+            {t('ssh.enable')}
+          </label>
+          {settings.sshAgent && <SshState />}
+          <p className="hint">{t('ssh.enableText')}</p>
         </div>
       )}
       <div className="modal-buttons">

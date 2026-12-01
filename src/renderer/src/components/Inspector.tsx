@@ -6,6 +6,7 @@ import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon } from './Icons'
 import { NotesEdit, NotesText } from './Notes'
+import { SshTab } from './SshKey'
 import { TotpEdit, TotpField } from './TotpFields'
 import { UrlsEdit } from './UrlFields'
 
@@ -174,10 +175,12 @@ function Tabs<T extends string>(props: { tabs: { id: T; label: string; count?: n
 
 // ---------------------------------------------------------------- entry
 
-type EntryTab = 'general' | 'files' | 'custom' | 'history'
+type EntryTab = 'general' | 'files' | 'custom' | 'ssh' | 'history'
 
 function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft | null }): ReactNode {
-  const [tab, setTab] = useState<EntryTab>('general')
+  const [chosen, setTab] = useState<EntryTab>('general')
+  const ssh = useStore((s) => s.settings.sshAgent)
+  const tab = chosen === 'ssh' && !ssh ? 'general' : chosen
   const editing = !!draft
   const d = draft ?? K.entryDraft(entry)
   const set = (p: Partial<K.EntryDraft>): void => updateDraft<K.EntryDraft>(p)
@@ -207,6 +210,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
           { id: 'general', label: t('general') },
           { id: 'files', label: t('files'), count: d.attachments.length },
           { id: 'custom', label: t('inspector.custom'), count: d.custom.filter(shownHere).length },
+          ...(ssh ? [{ id: 'ssh' as const, label: t('ssh.tab') }] : []),
           { id: 'history', label: t('history'), count: entry.history.length }
         ]}
       />
@@ -329,6 +333,8 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
             )}
           </div>
         )}
+
+        {tab === 'ssh' && <SshTab entry={entry} draft={d} editing={editing} />}
 
         {tab === 'history' && <HistoryTab entry={entry} editing={editing} />}
       </div>

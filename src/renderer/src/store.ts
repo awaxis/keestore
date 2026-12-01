@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { defaultSettings, type ContextMenuItem, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
 import * as Q from './kdbx/search'
+import * as S from './kdbx/ssh'
 import { totpCode } from './kdbx/totp'
 import { prune, type Rows, type Selection } from './selection'
 
@@ -60,6 +61,8 @@ interface State {
   db: K.Kdbx | null
   /** Bumped after every in-place mutation of `db` so components re-render. */
   rev: number
+  /** Bumped when keys were added to the SSH agent or removed from it. */
+  sshRev: number
   dirty: boolean
   selectedGroupId: string | null
   selectedEntryId: string | null
@@ -101,6 +104,7 @@ export const useStore = create<State>(() => ({
   draft: null,
   draftChanged: false,
   modal: null,
+  sshRev: 0,
   browserPrompts: [],
   toast: null,
   busy: null
@@ -114,10 +118,10 @@ const set = useStore.setState
 export const fileName = (path: string | null): string => (path ? path.split(/[\\/]/).pop()! : t('untitled'))
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined
-export function showToast(message: string): void {
+export function showToast(message: string, ms = 2500): void {
   clearTimeout(toastTimer)
   set({ toast: message })
-  toastTimer = setTimeout(() => set({ toast: null }), 2500)
+  toastTimer = setTimeout(() => set({ toast: null }), ms)
 }
 
 function errorMessage(err: unknown): string {
@@ -255,6 +259,7 @@ function closeActiveTab(): void {
   const i = tabOrder.indexOf(docId)
   tabOrder = tabOrder.filter((id) => id !== docId)
   docMeta.delete(docId)
+  api.sshRelease(docId)
   if (itemClipboard && itemClipboard.source === get().db) itemClipboard = null
   const nextId = tabOrder[Math.min(i, tabOrder.length - 1)]
   if (nextId) {
@@ -398,7 +403,9 @@ export async function loadSettings(): Promise<void> {
 }
 
 export async function updateSettings(patch: Partial<Settings>): Promise<void> {
+  const before = get().settings.sshAgent
   set({ settings: await api.setSettings(patch) })
+  if (!before && get().settings.sshAgent) for (const { id, db } of openDocs()) void addSshKeys(id, db)
 }
 
 /** Keeps answers to browser access requests on this computer. */
@@ -472,7 +479,11 @@ export async function unlock(password: string, keyFile: ArrayBuffer | null): Pro
     const meta = metaOf(docId)
     meta.diskHash = await K.fileHash(data)
     meta.failedHash = null
-    if (get().docId === docId) loadIntoView(db, filePath)
+    if (get().docId === docId) {
+      loadIntoView(db, filePath)
+      // Never waited for: the agent may be slow, or not there.
+      void addSshKeys(docId, db)
+    }
   } finally {
     set({ busy: null })
   }
@@ -679,6 +690,7 @@ function lockDoc(id: string): void {
   const d = docOf(id)
   if (!d) return
   if (itemClipboard && itemClipboard.source === d.db) itemClipboard = null
+  api.sshRelease(id)
   patchDoc(id, { db: null, multi: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, search: '' })
   if (id === get().docId) set({ modal: null, rev: get().rev + 1 })
   if (!openDocs().length) cancelBrowserPrompts()
@@ -1163,6 +1175,65 @@ export function duplicateItem(): void {
     else set({ selectedGroupId: copy.uuid.id, selectedEntryId: null, focus: 'group', search: '' })
     touch()
   })
+}
+
+// ---------------------------------------------------------------- SSH agent
+
+async function giveKey(docId: string, entry: K.Entry, again: boolean): Promise<void> {
+  const { attachments, password } = K.entryDraft(entry)
+  const s = S.readSettings(attachments)
+  const file = S.keyFile(attachments, s)
+  if (!s || !file) throw new Error(s?.location === 'file' ? t('ssh.onDisk') : t('ssh.missing', { name: s?.attachment ?? '' }))
+  if (s.destinations) throw new Error(t('ssh.destinations'))
+  await api.sshAdd(docId, file, password, { confirm: s.confirm, lifetime: s.useLifetime ? s.lifetime : 0, removeAtClose: s.removeAtClose, again })
+}
+
+/** A database was unlocked: gives the agent the keys that are set to be added. */
+async function addSshKeys(docId: string, db: K.Kdbx): Promise<void> {
+  if (!get().settings.sshAgent) return
+  const bin = K.recycleBin(db)
+  const errors: string[] = []
+  let asked = false
+  for (const entry of db.getDefaultGroup().allEntries()) {
+    if (!entry.binaries.has(S.SETTINGS_NAME) || K.isInside(entry, bin) || K.isExpired(entry)) continue
+    const s = S.readSettings(K.entryDraft(entry).attachments)
+    if (!s?.use || !s.addAtOpen) continue
+    // Locked meanwhile, or the feature was turned off.
+    if (docOf(docId)?.db !== db || !get().settings.sshAgent) return
+    try {
+      if (!asked) {
+        asked = true
+        const status = await api.sshStatus()
+        // No agent: said once, not for each key.
+        if (!status.ok) return showToast(t('ssh.noneAdded', { error: status.message }), 8000)
+      }
+      await giveKey(docId, entry, false)
+    } catch (err) {
+      errors.push(t('ssh.notAdded', { title: K.fieldText(entry, 'Title') || t('untitled'), error: errorMessage(err) }))
+    }
+  }
+  set((s) => ({ sshRev: s.sshRev + 1 }))
+  if (docOf(docId)?.db !== db || !errors.length) return
+  showToast(errors.length > 1 ? `${errors[0]} ${t('ssh.more', { n: errors.length - 1 })}` : errors[0], 8000)
+}
+
+/** Adds the key of an entry of the active database. */
+export async function addSshKey(entry: K.Entry): Promise<void> {
+  const { docId } = get()
+  if (!docId) return
+  try {
+    await giveKey(docId, entry, true)
+  } finally {
+    set((s) => ({ sshRev: s.sshRev + 1 }))
+  }
+}
+
+export async function removeSshKey(fingerprint: string): Promise<void> {
+  try {
+    await api.sshRemove(fingerprint)
+  } finally {
+    set((s) => ({ sshRev: s.sshRev + 1 }))
+  }
 }
 
 // ---------------------------------------------------------------- custom icons

@@ -75,6 +75,29 @@ export function sanitizeDecisions(map: unknown): Record<string, boolean> {
   return Object.fromEntries(valid.slice(-5000))
 }
 
+export type SshStatus = { ok: true; keys: number } | { ok: false; message: string }
+
+export interface SshKeyInfo {
+  type: string
+  bits: number
+  fingerprint: string
+  publicKey: string
+  encrypted: boolean
+  /** Null when it can't be read without the passphrase. */
+  comment: string | null
+  /** Where the key is: in the agent because KeeStore added it, or someone else, or not in it. */
+  state: 'ours' | 'other' | 'absent' | 'unknown'
+}
+
+export interface SshAddOptions {
+  confirm: boolean
+  /** Seconds. 0 for no limit. */
+  lifetime: number
+  removeAtClose: boolean
+  /** Add it even if KeeStore already did, to apply other constraints. */
+  again: boolean
+}
+
 export interface Settings {
   /** 'system' follows the OS. */
   theme: Theme
@@ -91,6 +114,8 @@ export interface Settings {
   lockOnSleep: boolean
   /** Answer the KeePassXC-Browser extension. */
   browserIntegration: boolean
+  /** Give the SSH keys of entries to the system's SSH agent. */
+  sshAgent: boolean
   recentFiles: string[]
   /** Default of the "Remember key file" checkbox on the unlock screen. */
   rememberKeyFiles: boolean
@@ -119,6 +144,7 @@ export const defaultSettings: Settings = {
   lockAfterIdleMinutes: 10,
   lockOnSleep: true,
   browserIntegration: false,
+  sshAgent: false,
   recentFiles: [],
   rememberKeyFiles: false,
   keyFiles: {},
@@ -217,6 +243,15 @@ export interface KeeStoreApi {
   /** Downloads the icon of the site an entry's URL belongs to. Null if there is none, or if it was cancelled. */
   loadSiteIcon(url: string): Promise<ArrayBuffer | null>
   cancelSiteIcon(): void
+  sshStatus(): Promise<SshStatus>
+  /** Reads a private key's public part. Rejects if it isn't one KeeStore handles. */
+  sshKeyInfo(file: ArrayBuffer): Promise<SshKeyInfo>
+  /** Adds a key for an open database. False if the agent has it from elsewhere, and it was left alone. */
+  sshAdd(doc: string, file: ArrayBuffer, passphrase: string, options: SshAddOptions): Promise<boolean>
+  /** Removes a key KeeStore added. */
+  sshRemove(fingerprint: string): Promise<void>
+  /** The database was locked or closed: removes the keys it added, if they are set to be removed. */
+  sshRelease(doc: string): void
   /** Shows a native context menu at the mouse and resolves with the chosen item's id. */
   showContextMenu(items: ContextMenuItem[]): Promise<string | null>
   getSettings(): Promise<Settings>
