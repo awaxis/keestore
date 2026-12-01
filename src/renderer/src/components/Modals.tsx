@@ -593,6 +593,21 @@ const PREF_TABS: [PrefTab, GlyphName][] = [
   ['browser', 'globe']
 ]
 
+function Choice<T extends string>(props: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (value: T) => void }): ReactNode {
+  return (
+    <label className="field">
+      <div className="field-label">{props.label}</div>
+      <select value={props.value} onChange={(e) => props.onChange(e.target.value as T)}>
+        {props.options.map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
 function Preferences(): ReactNode {
   const settings = useStore((s) => s.settings)
   const [tab, setTab] = useState<PrefTab>(() => (sessionStorage.getItem('keestore.prefTab') as PrefTab) || 'general')
@@ -614,58 +629,41 @@ function Preferences(): ReactNode {
       </div>
       {tab === 'general' && (
         <div className="form">
-          <div className="field">
-            <div className="field-label">{t('prefs.language')}</div>
-            <div className="segmented">
-              {([['system', t('prefs.system')], ...LANGUAGES] as const).map(([language, label]) => (
-                <button key={language} className={settings.language === language ? 'on' : ''} onClick={() => void updateSettings({ language })}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="field">
-            <div className="field-label">{t('prefs.theme')}</div>
-            <div className="segmented">
-              {(
-                [
-                  ['system', t('prefs.system')],
-                  ['light', t('prefs.light')],
-                  ['dark', t('prefs.dark')]
-                ] as const
-              ).map(([theme, label]) => (
-                <button key={theme} className={settings.theme === theme ? 'on' : ''} onClick={() => void updateSettings({ theme })}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="field">
-            <div className="field-label">{t('prefs.position')}</div>
-            <div className="segmented">
-              {(['top', 'bottom'] as const).map((pos) => (
-                <button key={pos} className={settings.toolbarPosition === pos ? 'on' : ''} onClick={() => void updateSettings({ toolbarPosition: pos })}>
-                  {pos === 'top' ? t('prefs.top') : t('prefs.bottom')}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="field">
-            <div className="field-label">{t('prefs.buttons')}</div>
-            <div className="segmented">
-              {(
-                [
-                  ['icons-text', t('menu.iconText')],
-                  ['icons', t('menu.iconOnly')],
-                  ['hidden', t('menu.hideToolbar')]
-                ] as const
-              ).map(([style, label]) => (
-                <button key={style} className={settings.toolbarStyle === style ? 'on' : ''} onClick={() => void updateSettings({ toolbarStyle: style })}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <Choice
+            label={t('prefs.language')}
+            value={settings.language}
+            options={[['system', t('prefs.system')], ...LANGUAGES]}
+            onChange={(language) => void updateSettings({ language })}
+          />
+          <Choice
+            label={t('prefs.theme')}
+            value={settings.theme}
+            options={[
+              ['system', t('prefs.system')],
+              ['light', t('prefs.light')],
+              ['dark', t('prefs.dark')]
+            ]}
+            onChange={(theme) => void updateSettings({ theme })}
+          />
+          <Choice
+            label={t('prefs.position')}
+            value={settings.toolbarPosition}
+            options={[
+              ['top', t('prefs.top')],
+              ['bottom', t('prefs.bottom')]
+            ]}
+            onChange={(toolbarPosition) => void updateSettings({ toolbarPosition })}
+          />
+          <Choice
+            label={t('prefs.buttons')}
+            value={settings.toolbarStyle}
+            options={[
+              ['icons-text', t('menu.iconText')],
+              ['icons', t('menu.iconOnly')],
+              ['hidden', t('menu.hideToolbar')]
+            ]}
+            onChange={(toolbarStyle) => void updateSettings({ toolbarStyle })}
+          />
         </div>
       )}
       {tab === 'security' && (
