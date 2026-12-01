@@ -367,6 +367,7 @@ export const en = {
   'search.pin': 'Pin this search (saved in the database)',
   'search.unpin': 'Unpin this search',
   'search.help': 'Search one field with a prefix: {fields} or a custom field name, like {example}.',
+  'search.exact': 'The whole field with {example}, an empty one with {empty}.',
   'search.conditions': 'Or by what entries are: {list}',
   'search.reset': 'Reset',
   'sidebar.title': 'Searches & Tags',

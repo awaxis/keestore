@@ -87,7 +87,7 @@ describe('what is stored', () => {
 })
 
 /** Names and notations that are the same in every language. */
-const SAME = /^(KeeStore|AES-256|ChaCha20|Argon2d|Argon2id|AES-KDF|SHA-\d+|Steam|KDBX.*|https:\/\/|\{USERNAME\}.*|title:|user:|url:|notes:|tag:|pass:|"API key":abc|s|A–Z|a–z|Ctrl\+|Canvas unavailable|measuring)$/
+const SAME = /^(KeeStore|AES-256|ChaCha20|Argon2d|Argon2id|AES-KDF|SHA-\d+|Steam|KDBX.*|https:\/\/|\{USERNAME\}.*|title:|user:|url:|notes:|tag:|pass:|"API key":abc|title:=Gmail|user:=""|s|A–Z|a–z|Ctrl\+|Canvas unavailable|measuring)$/
 const ATTRIBUTES = new Set(['title', 'label', 'placeholder', 'aria-label', 'alt', 'suffix', 'subtitle', 'action', 'children'])
 const CALLS = new Set(['showToast', 'setError', 'setBenchmark', 'Error'])
 

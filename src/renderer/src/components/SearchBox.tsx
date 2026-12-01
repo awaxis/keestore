@@ -146,6 +146,8 @@ export function SearchBox({ inToolbar = false }: { inToolbar?: boolean }): React
                 }}
               />
               <br />
+              <T k="search.exact" v={{ example: <code>title:=Gmail</code>, empty: <code>user:=""</code> }} />
+              <br />
               <T
                 k="search.conditions"
                 v={{

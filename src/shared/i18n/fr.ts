@@ -368,6 +368,7 @@ export const fr: Dictionary = {
   'search.pin': 'Épingler cette recherche (enregistrée dans la base de données)',
   'search.unpin': 'Détacher cette recherche',
   'search.help': 'Pour chercher dans un seul champ, utilisez un préfixe\u00a0: {fields} ou le nom d’un champ personnalisé, comme {example}.',
+  'search.exact': 'Le champ entier avec {example}, un champ vide avec {empty}.',
   'search.conditions': 'Ou selon ce que sont les entrées\u00a0: {list}',
   'search.reset': 'Réinitialiser',
   'sidebar.title': 'Recherches et étiquettes',

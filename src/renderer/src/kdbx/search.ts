@@ -104,6 +104,8 @@ export interface SearchTerm {
   value: string
   /** Not a text to find. A quoted prefix names a field instead. */
   condition?: Condition
+  /** The whole field, as in title:=Gmail. The value can be empty. */
+  exact?: true
 }
 
 /** Quotes a value for a query when it contains spaces or quotes. */
@@ -115,9 +117,9 @@ export const tagQuery = (tag: string): string => `tag:${quoteTerm(tag)}`
 /**
  * Splits a query into terms. `fieldNames` holds the custom field names of the database
  * (lowercase); a prefix that names neither a standard nor a custom field is plain text,
- * so `https://example.com` is not mistaken for a field.
+ * so `https://example.com` is not mistaken for a field. `equals`: a value after `=` is the whole field.
  */
-export function parseQuery(query: string, fieldNames: Map<string, string>, allowProtected: boolean): SearchTerm[] {
+export function parseQuery(query: string, fieldNames: Map<string, string>, allowProtected: boolean, equals = true): SearchTerm[] {
   const terms: SearchTerm[] = []
   let i = 0
   const readPart = (stopAtColon: boolean): { text: string; quoted: boolean } => {
@@ -140,9 +142,11 @@ export function parseQuery(query: string, fieldNames: Map<string, string>, allow
     const head = readPart(true)
     if (query[i] === ':' && head.text) {
       i++
+      const exact = equals && query[i] === '='
+      if (exact) i++
       const value = readPart(false)
       const name = head.text.toLowerCase()
-      const condition = head.quoted ? undefined : CONDITIONS.find((c) => c === `${name}:${value.text.toLowerCase()}`)
+      const condition = head.quoted || exact ? undefined : CONDITIONS.find((c) => c === `${name}:${value.text.toLowerCase()}`)
       if (condition) {
         terms.push({ field: null, value: value.text, condition })
         continue
@@ -151,7 +155,8 @@ export function parseQuery(query: string, fieldNames: Map<string, string>, allow
       const field = std ?? fieldNames.get(name)
       const usable = field !== undefined && (field !== StdField.Password || allowProtected)
       if (usable) {
-        if (value.text) terms.push({ field, value: value.text })
+        if (exact && (value.text || value.quoted)) terms.push({ field, value: value.text, exact })
+        else if (value.text) terms.push({ field, value: value.text })
         continue
       }
       // Not a field: the whole token is plain text, up to the next space.
@@ -191,7 +196,7 @@ function matcher(value: string, o: SearchOptions, exact = false): Matcher | null
 /** Whether a query is usable: false for an invalid regular expression. */
 export function queryError(query: string, o: SearchOptions): string | null {
   if (!o.regex) return null
-  for (const term of parseQuery(query, new Map(), true)) {
+  for (const term of parseQuery(query, new Map(), true, false)) {
     if (term.condition) continue
     try {
       new RegExp(term.value, 'u')
@@ -239,9 +244,13 @@ function versionMatches(e: Entry, terms: { term: SearchTerm; test: Matcher }[], 
   let plain: string[] | null = null
   return terms.every(({ term, test }) => {
     if (term.field === null) return (plain ??= plainTexts(e, o)).some(test)
-    if (term.field === 'tag') return e.tags.some(test)
+    const empty = !!term.exact && !term.value
+    if (term.field === 'tag') return empty ? !e.tags.length : e.tags.some(test)
+    // An entry has no URL when the additional ones are empty too.
+    if (term.field === StdField.URL && empty && additionalUrls(e).some(Boolean)) return false
     if (term.field === StdField.URL && additionalUrls(e).some(test)) return true
     const v = fieldValue(e, term.field, o.protectedFields)
+    if (v === null && empty && std.has(term.field)) return !e.fields.has(term.field)
     return v !== null && test(v)
   })
 }
@@ -282,7 +291,7 @@ export function searchEntries(db: Kdbx, query: string, o: SearchOptions = defaul
   const scope = o.groupOnly && group ? group : db.getDefaultGroup()
   const searchBin = !!bin && (scope === bin || isInside(scope, bin))
   const entries = [...scope.allEntries()].filter((e) => (searchBin || !isInside(e, bin)) && searchable(e.parentGroup, o.groupOnly ? scope : undefined))
-  const terms = parseQuery(query, customFieldNames(entries), o.protectedFields)
+  const terms = parseQuery(query, customFieldNames(entries), o.protectedFields, !o.regex)
   if (!terms.length) return []
   const tests: { term: SearchTerm; test: Matcher }[] = []
   const conditions = new Set<Condition>()
@@ -292,7 +301,7 @@ export function searchEntries(db: Kdbx, query: string, o: SearchOptions = defaul
       continue
     }
     // A tag prefix (clicked in the sidebar) means that exact tag; typed words are partial.
-    const test = matcher(term.value, o, term.field === 'tag' && !o.regex)
+    const test = matcher(term.value, o, !!term.exact || (term.field === 'tag' && !o.regex))
     if (!test) return []
     tests.push({ term, test })
   }
