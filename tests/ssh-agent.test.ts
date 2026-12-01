@@ -172,9 +172,20 @@ describe.skipIf(!openssh)('the agent', () => {
     sshAdd(join(dir, 'ed'))
     expect(await keeper.add('d', file('ed'), '', opts)).toBe(false)
     expect((await keeper.info(file('ed'))).state).toBe('other')
-    await expect(keeper.remove(publicInfo(file('ed')).fingerprint)).rejects.toThrow('did not add')
     await keeper.release('d')
+    await keeper.releaseAll()
     expect(listed()).toContain('ed comment')
+  })
+  it('removes a key left by an earlier session when asked', async () => {
+    sshAdd(join(dir, 'ed'))
+    await keeper.remove(file('ed'))
+    expect(listed()).not.toContain('ed comment')
+    // Then it can be added, and is KeeStore's.
+    await keeper.add('d', file('ed'), '', opts)
+    expect((await keeper.info(file('ed'))).state).toBe('ours')
+    // Already gone: nothing to do.
+    sshAdd('-D')
+    await keeper.remove(file('ed'))
   })
   it('keeps a key until its last database closes', async () => {
     await keeper.add('a', file('ed'), '', opts)
@@ -188,7 +199,7 @@ describe.skipIf(!openssh)('the agent', () => {
     await keeper.add('a', file('ed'), '', { ...opts, removeAtClose: false })
     await keeper.releaseAll()
     expect(listed()).toContain('ed comment')
-    await keeper.remove(publicInfo(file('ed')).fingerprint)
+    await keeper.remove(file('ed'))
     expect(listed()).not.toContain('ed comment')
   })
   it('a database locked during an addition keeps nothing in the agent', async () => {

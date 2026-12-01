@@ -101,8 +101,8 @@ function SshRead({ entry, draft: d }: { entry: K.Entry; draft: K.EntryDraft }): 
       )}
       {settings.destinations && <p className="hint">{t('ssh.destinations')}</p>}
       <div className="history-actions">
-        {info.state === 'ours' ? (
-          <button className="button" disabled={busy} onClick={() => run(removeSshKey(info.fingerprint))}>
+        {info.state === 'ours' || info.state === 'other' ? (
+          <button className="button" disabled={busy} onClick={() => run(removeSshKey(file))}>
             {t('ssh.remove')}
           </button>
         ) : (

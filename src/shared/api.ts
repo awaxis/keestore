@@ -254,8 +254,8 @@ export interface KeeStoreApi {
   sshKeyInfo(file: ArrayBuffer): Promise<SshKeyInfo>
   /** Adds a key for an open database. False if the agent has it from elsewhere, and it was left alone. */
   sshAdd(doc: string, file: ArrayBuffer, passphrase: string, options: SshAddOptions): Promise<boolean>
-  /** Removes a key KeeStore added. */
-  sshRemove(fingerprint: string): Promise<void>
+  /** Removes a key, even if KeeStore did not add it. */
+  sshRemove(file: ArrayBuffer): Promise<void>
   /** The database was locked or closed: removes the keys it added, if they are set to be removed. */
   sshRelease(doc: string): void
   /** Shows a native context menu at the mouse and resolves with the chosen item's id. */

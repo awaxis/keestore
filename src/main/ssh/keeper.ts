@@ -1,6 +1,7 @@
 /**
- * Which keys KeeStore put in the agent, and for which open databases. It removes only those:
- * a key that was already there (from ssh-add, or another program) is never touched.
+ * Which keys KeeStore put in the agent, and for which open databases. By itself, it removes only
+ * those: a key that was already there (from ssh-add, or another program) stays, unless the user
+ * asks to remove it.
  */
 import { t } from '../../shared/i18n'
 import type { SshAddOptions, SshKeyInfo, SshStatus } from '../../shared/api'
@@ -78,12 +79,14 @@ export function add(owner: string, file: Uint8Array, passphrase: string, o: SshA
   })
 }
 
-/** Removes a key KeeStore added. */
-export function remove(fingerprint: string): Promise<void> {
+/**
+ * Removes an entry's key because the user asks for it, even if KeeStore doesn't know it added it:
+ * it may have been left there by a crash.
+ */
+export function remove(file: Uint8Array): Promise<void> {
+  const { blob, fingerprint } = publicInfo(file)
   return inTurn(async () => {
-    const key = added.get(fingerprint)
-    if (!key) throw new Error(t('ssh.notOurs'))
-    if ((await inAgent()).has(fingerprint)) await agent.removeKey(key.blob)
+    if ((await inAgent()).has(fingerprint)) await agent.removeKey(Buffer.from(blob))
     added.delete(fingerprint)
   })
 }

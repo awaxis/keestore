@@ -702,9 +702,9 @@ function registerIpc(): void {
     const lifetime = Number.isInteger(o?.lifetime) ? Math.max(0, Math.min(0xffffffff, o!.lifetime!)) : 0
     return ssh.add(String(doc), keyBytes(file), String(passphrase), { confirm: !!o?.confirm, lifetime, removeAtClose: !!o?.removeAtClose, again: !!o?.again })
   })
-  ipcMain.handle('ssh:remove', (_e, fingerprint: unknown) => {
+  ipcMain.handle('ssh:remove', (_e, file: unknown) => {
     sshOn()
-    return ssh.remove(String(fingerprint))
+    return ssh.remove(keyBytes(file))
   })
   ipcMain.on('ssh:release', (_e, doc: unknown) => void ssh.release(String(doc)))
 
@@ -908,6 +908,9 @@ if (nativeHost) {
     holdingQuit = true
     const clear = clearing ? clearSecretFromClipboard() : Promise.resolve()
     void Promise.allSettled([clear, settingsWrite]).then(() => {
+    // Electron quits at the first of these signals, but a second one ends it at once, before it has
+    // cleaned up, and Ctrl+C on npm run dev sends two. Electron sets its own handlers before it is ready.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => app.quit())
       holdingQuit = false
       readyToQuit = true
       app.quit()
