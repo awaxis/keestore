@@ -1071,7 +1071,7 @@ function AutoTypePermission(): ReactNode {
   )
 }
 
-/** About KeeStore, on Windows and Linux. macOS has its own panel. */
+/** About KeeStore: the application menu on macOS, the Help menu elsewhere. */
 function About(): ReactNode {
   return (
     <Dialog title={t('menu.about', { app: 'KeeStore' })} className="about">

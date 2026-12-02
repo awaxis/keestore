@@ -375,7 +375,7 @@ function buildMenu(): void {
           {
             label: app.name,
             submenu: [
-              { role: 'about', label: t('menu.about', { app: app.name }) },
+              cmd('about', t('menu.about', { app: app.name })),
               { type: 'separator' },
               cmd('preferences', t('settingsMore'), 'Cmd+,'),
               { type: 'separator' },
@@ -512,7 +512,7 @@ function buildMenu(): void {
         ...(isMac ? ([{ type: 'separator' }, { role: 'front', label: t('menu.front') }] as MenuItemConstructorOptions[]) : [])
       ]
     },
-    // macOS has About in the application menu.
+    // On macOS, About is in the application menu.
     ...(isMac ? [] : [{ label: t('menu.help'), submenu: [cmd('about', t('menu.about', { app: app.name }))] }])
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
