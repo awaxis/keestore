@@ -1,6 +1,6 @@
 # Forgejo Actions. Forgejo uses this folder instead of .github/workflows.
 # Pushes to main and pull requests run the tests only. A manual run also builds the installers,
-# and a `v*` tag builds them and publishes a release.
+# and a `v*` tag builds them and publishes a release, described by docs/release-notes/<tag>.md.
 # Linux and Windows installers are built in containers on a Linux runner labelled `ubuntu-latest`.
 # The macOS job needs a runner on a Mac labelled `macos-latest:host`, and the repository
 # (or organization) variable MACOS_RUNNER set to `true`. Without it, the job is skipped.
@@ -121,6 +121,16 @@ jobs:
       && (needs.macos.result == 'success' || needs.macos.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
+      # For the release notes, written with each release in docs/release-notes/<tag>.md.
+      - uses: actions/checkout@v4
+      - name: Check that the release notes exist
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ ! -s "docs/release-notes/$TAG.md" ]; then
+            echo "docs/release-notes/$TAG.md is missing or empty."
+            exit 1
+          fi
       - uses: https://code.forgejo.org/forgejo/download-artifact@v4
         with:
           path: dist/release
@@ -130,3 +140,4 @@ jobs:
         with:
           direction: upload
           release-dir: dist/release
+          release-notes-file: docs/release-notes/${{ github.ref_name }}.md
