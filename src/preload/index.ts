@@ -3,6 +3,7 @@ import type { ClipboardClear } from '../shared/clipboardClear'
 import type { BrowserRequest, KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
 
 const LOCALE_ARG = '--keestore-locale='
+const VERSION_ARG = '--keestore-version='
 
 function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, value: T): void => cb(value)
@@ -13,6 +14,7 @@ function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
 const api: KeeStoreApi = {
   platform: process.platform,
   systemLocale: process.argv.find((a) => a.startsWith(LOCALE_ARG))?.slice(LOCALE_ARG.length) ?? 'en',
+  version: process.argv.find((a) => a.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? '',
   openDatabaseDialog: () => ipcRenderer.invoke('dialog:open-database'),
   saveDatabaseDialog: (name) => ipcRenderer.invoke('dialog:save-database', name),
   openKeyFileDialog: () => ipcRenderer.invoke('dialog:open-keyfile'),

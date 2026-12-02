@@ -21,6 +21,7 @@ export type Modal =
   | { type: 'new-database' }
   | { type: 'generator'; onUse?: (pw: string) => void }
   | { type: 'preferences' }
+  | { type: 'about' }
   | { type: 'database-settings' }
   | { type: 'autotype-permission' }
   | { type: 'export-group'; groupId: string }

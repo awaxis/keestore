@@ -217,7 +217,7 @@ function createWindow(): void {
       webSecurity: true,
       spellcheck: false,
       devTools: isDev,
-      additionalArguments: [`--keestore-locale=${systemLocale()}`]
+      additionalArguments: [`--keestore-locale=${systemLocale()}`, `--keestore-version=${app.getVersion()}`]
     }
   })
 
@@ -511,7 +511,9 @@ function buildMenu(): void {
         cmd('previous-tab', t('menu.previousTab'), 'Ctrl+Shift+Tab'),
         ...(isMac ? ([{ type: 'separator' }, { role: 'front', label: t('menu.front') }] as MenuItemConstructorOptions[]) : [])
       ]
-    }
+    },
+    // macOS has About in the application menu.
+    ...(isMac ? [] : [{ label: t('menu.help'), submenu: [cmd('about', t('menu.about', { app: app.name }))] }])
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }

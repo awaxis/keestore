@@ -156,6 +156,8 @@ function runMenuCommand(cmd: MenuCommand): void {
       return void chooseAndOpen()
     case 'preferences':
       return useStore.setState({ modal: { type: 'preferences' } })
+    case 'about':
+      return useStore.setState({ modal: { type: 'about' } })
     case 'password-generator':
       return useStore.setState({ modal: { type: 'generator' } })
     case 'close-database':
