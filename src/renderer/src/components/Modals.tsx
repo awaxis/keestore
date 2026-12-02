@@ -24,10 +24,12 @@ import { hostProblem, parseUrl } from '../kdbx/urls'
 import { customIconUrl, Glyph, KP_ICON_COUNT, KpIcon, toIconPng, type GlyphName } from './Icons'
 import { StrengthMeter } from './Inspector'
 import { DatabaseSettings } from './DatabaseSettings'
+import { Logo } from '../views/StartViews'
 import {
   DEFAULT_PRESET_ID,
   GENERATOR_MAX_LENGTH,
   GENERATOR_MIN_LENGTH,
+  PROJECT_URL,
   type BrowserHostStatus,
   type GeneratorPreset,
   type SshStatus
@@ -669,6 +671,7 @@ function BrowserHosts(): ReactNode {
             {h.name}
           </label>
           {h.otherHost && <p className="hint browser-note">{t('prefs.otherHost', { name: h.name })}</p>}
+          {h.otherKeeStore && <p className="hint browser-note">{t('prefs.otherKeeStore', { name: h.name })}</p>}
         </div>
       ))}
       {error && <div className="error">{error}</div>}
@@ -1068,6 +1071,29 @@ function AutoTypePermission(): ReactNode {
   )
 }
 
+/** About KeeStore, on Windows and Linux. macOS has its own panel. */
+function About(): ReactNode {
+  return (
+    <Dialog title={t('menu.about', { app: 'KeeStore' })} className="about">
+      <Logo size={64} />
+      <p className="about-name">KeeStore</p>
+      <p>{t('about.version', { version: window.keestore.version })}</p>
+      <p>{t('about.license')}</p>
+      <p>
+        <a href={PROJECT_URL} target="_blank" rel="noreferrer">
+          {t('about.website')}
+        </a>
+      </p>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button className="button primary" onClick={close} autoFocus>
+          {t('close')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
 export function Modals(): ReactNode {
   const modal: Modal | null = useStore((s) => s.modal)
   if (!modal) return null
@@ -1084,6 +1110,8 @@ export function Modals(): ReactNode {
       return <Generator onUse={modal.onUse} />
     case 'preferences':
       return <Preferences />
+    case 'about':
+      return <About />
     case 'database-settings':
       return <DatabaseSettings />
     case 'autotype-permission':

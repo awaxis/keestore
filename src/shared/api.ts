@@ -166,7 +166,11 @@ export const defaultSettings: Settings = {
   windowState: null
 }
 
+/** The project's page, shown in About. */
+export const PROJECT_URL = 'https://tree.awaxis.me/awaxis/keestore'
+
 export type MenuCommand =
+  | 'about'
   | 'new-database'
   | 'open-database'
   | 'save'
@@ -225,6 +229,8 @@ export interface BrowserHostStatus {
   installed: boolean
   /** Another app (KeePassXC) is registered instead. */
   otherHost: boolean
+  /** Another copy of KeeStore, with another data folder, is registered instead. */
+  otherKeeStore: boolean
 }
 
 export type LockReason = 'idle' | 'sleep' | 'screen-lock'
@@ -233,6 +239,8 @@ export interface KeeStoreApi {
   platform: 'darwin' | 'win32' | 'linux' | (string & {})
   /** The system's preferred language, for example fr-FR. */
   systemLocale: string
+  /** KeeStore's version, for example 1.5.2. */
+  version: string
   openDatabaseDialog(): Promise<string | null>
   saveDatabaseDialog(defaultName: string): Promise<string | null>
   /** Opens a key file chosen by the user and returns its bytes. */

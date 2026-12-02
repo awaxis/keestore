@@ -6,7 +6,8 @@
  * Windows: a manifest file in KeeStore's own folder, pointed to by a registry key.
  *
  * A KeePassXC manifest already in place is backed up and put back when KeeStore's
- * is removed, so switching between the two apps stays easy.
+ * is removed, so switching between the two apps stays easy. Each copy of KeeStore (another
+ * data folder: a development copy, another profile) only takes its own registration for its own.
  */
 import { app } from 'electron'
 import { execFile } from 'node:child_process'
@@ -17,6 +18,7 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { BrowserHostStatus } from '../../shared/api'
 import { t } from '../../shared/i18n'
+import { DESCRIPTION, ownerOf, type Owner } from './ownership'
 import { registryDefault } from './registry'
 import { MAX_MESSAGE_BYTES, socketPath } from './transport'
 import { RELAY_CMD, relayScript } from './windowsRelay'
@@ -24,8 +26,6 @@ import { RELAY_CMD, relayScript } from './windowsRelay'
 const run = promisify(execFile)
 
 export const HOST_NAME = 'org.keepassxc.keepassxc_browser'
-/** Marks our manifests, so we never mistake KeePassXC's for ours (or the other way round). */
-const DESCRIPTION = 'KeeStore browser integration (KeePassXC-Browser compatible)'
 const BACKUP_SUFFIX = '.keestore-backup'
 
 const CHROMIUM_ORIGINS = ['chrome-extension://oboonakemofpalcgghocfoadofidjkkk/', 'chrome-extension://pdffhmdngciaglkoonimfcmckehcpafo/']
@@ -90,19 +90,26 @@ const shellQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
  * and a development copy needs a small script that runs Electron with the project and the same
  * profile folder.
  */
+function programPath(): string {
+  const dir = join(app.getPath('userData'), 'browser-host')
+  if (process.platform === 'win32') return join(dir, 'keestore-host.cmd')
+  if (app.isPackaged) return (process.platform === 'linux' && process.env.APPIMAGE) || process.execPath
+  return join(dir, 'keestore-host.sh')
+}
+
+/** Writes the program of programPath() when it is a script, and returns its path. */
 async function hostProgram(): Promise<string> {
+  const path = programPath()
   const profile = app.getPath('userData')
-  const dir = join(profile, 'browser-host')
+  const dir = dirname(path)
   if (process.platform === 'win32') {
-    const path = join(dir, 'keestore-host.cmd')
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, 'keestore-host.ps1'), relayScript(socketPath(), MAX_MESSAGE_BYTES))
     await writeFile(path, RELAY_CMD)
     return path
   }
-  if (app.isPackaged) return (process.platform === 'linux' && process.env.APPIMAGE) || process.execPath
+  if (app.isPackaged) return path
   await mkdir(dir, { recursive: true })
-  const path = join(dir, 'keestore-host.sh')
   await writeFile(
     path,
     `#!/bin/sh\nexport KEESTORE_USER_DATA=${shellQuote(profile)}\nexec ${shellQuote(process.execPath)} ${shellQuote(app.getAppPath())} --native-messaging-host "$@"\n`
@@ -119,13 +126,22 @@ async function readManifest(path: string): Promise<{ description?: string; path?
   }
 }
 
+/** Whose manifest is at a path. */
+async function ownerAt(path: string | null): Promise<Owner | null> {
+  return ownerOf(path ? await readManifest(path) : null, programPath(), existsSync)
+}
+
+/** Whose registration the browser uses now. */
+async function registered(b: BrowserDef): Promise<Owner | null> {
+  if (process.platform !== 'win32') return ownerAt(manifestPath(b))
+  const target = await registryDefault(registryKey(b))
+  return target === manifestPath(b) ? 'self' : ownerAt(target)
+}
+
 async function status(b: BrowserDef): Promise<BrowserHostStatus> {
   const available = process.platform === 'win32' ? await registryExists(`HKCU\\${b.win}`) : existsSync(browserFolder(b))
-  let target: string | null = manifestPath(b)
-  if (process.platform === 'win32') target = await registryDefault(registryKey(b))
-  const manifest = target ? await readManifest(target) : null
-  const installed = manifest?.description === DESCRIPTION
-  return { id: b.id, name: b.name, available, installed, otherHost: !!manifest && !installed }
+  const owner = await registered(b)
+  return { id: b.id, name: b.name, available, installed: owner === 'self', otherHost: owner === 'other', otherKeeStore: owner === 'keestore' }
 }
 
 export async function browserHosts(): Promise<BrowserHostStatus[]> {
@@ -148,14 +164,18 @@ async function install(b: BrowserDef): Promise<void> {
     const key = registryKey(b)
     const previous = await registryDefault(key)
     const backup = join(dirname(path), `registry${BACKUP_SUFFIX}`)
-    if (previous && previous !== path && !(await readManifest(previous))?.description?.startsWith('KeeStore'))
-      await writeFile(backup, previous)
+    if (previous && previous !== path) {
+      const owner = await ownerAt(previous)
+      // Another app's is always kept. Another copy's never replaces a backup of another app.
+      if (owner === 'other' || (owner === 'keestore' && !existsSync(backup))) await writeFile(backup, previous)
+    }
     await writeFile(path, JSON.stringify(manifest, null, 2))
     await run('reg', ['add', key, '/ve', '/t', 'REG_SZ', '/d', path, '/f'], { windowsHide: true })
     return
   }
-  const current = await readManifest(path)
-  if (current && current.description !== DESCRIPTION) await rename(path, path + BACKUP_SUFFIX)
+  // Every copy uses the same file here, so there is one backup for all of them.
+  const owner = await ownerAt(path)
+  if (owner === 'other' || (owner === 'keestore' && !existsSync(path + BACKUP_SUFFIX))) await rename(path, path + BACKUP_SUFFIX)
   await writeFile(path, JSON.stringify(manifest, null, 2))
 }
 
@@ -170,7 +190,7 @@ async function uninstall(b: BrowserDef): Promise<void> {
     } catch {
       /* nothing to restore */
     }
-    if ((await registryDefault(key)) === path) {
+    if ((await registered(b)) === 'self') {
       // Another app's manifest that is gone (or a path that was garbled before 1.5.1) is not put back.
       if (previous && existsSync(previous)) await run('reg', ['add', key, '/ve', '/t', 'REG_SZ', '/d', previous, '/f'], { windowsHide: true })
       else await run('reg', ['delete', key, '/f'], { windowsHide: true }).catch(() => undefined)
@@ -180,7 +200,7 @@ async function uninstall(b: BrowserDef): Promise<void> {
     return
   }
   // Only ever remove our own manifest.
-  if ((await readManifest(path))?.description === DESCRIPTION) await rm(path, { force: true })
+  if ((await ownerAt(path)) === 'self') await rm(path, { force: true })
   if (existsSync(path + BACKUP_SUFFIX) && !existsSync(path)) await rename(path + BACKUP_SUFFIX, path)
 }
 
@@ -191,7 +211,7 @@ export async function setBrowserHost(id: string, enabled: boolean): Promise<Brow
   return browserHosts()
 }
 
-/** Rewrites our manifests, for example after KeeStore moved to another folder. */
+/** Rewrites our manifests, for example after KeeStore moved to another folder. Never another copy's. */
 export async function refreshBrowserHosts(): Promise<void> {
   for (const s of await browserHosts()) {
     const b = BROWSERS.find((x) => x.id === s.id)
