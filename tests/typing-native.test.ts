@@ -174,7 +174,7 @@ describe('X11', () => {
   })
 
   it('types with the keys of the layout', async () => {
-    const x = new X11Typing(() => 0)
+    const x = new X11Typing(() => [0])
     expect(await x.begin([{ text: 'aAé' }, { key: 'tab' }], wait)).toBe(true)
     x.text('a')
     x.text('A')
@@ -186,7 +186,7 @@ describe('X11', () => {
   })
 
   it('puts the others on unused keys, two to a key, then empties them', async () => {
-    const x = new X11Typing(() => 0)
+    const x = new X11Typing(() => [0])
     expect(await x.begin([{ text: 'a語😀y0' }], wait)).toBe(true)
     expect(log).toEqual(['map 100 1008a9e,101f600', 'map 101 79,30'])
     log = []
@@ -199,7 +199,7 @@ describe('X11', () => {
   })
 
   it('refuses, with nothing changed, when there is no room', async () => {
-    const x = new X11Typing(() => 0)
+    const x = new X11Typing(() => [0])
     expect(await x.begin([{ text: '一二三四五六七' }], wait)).toBe(false)
     expect(await x.begin([{ key: 'up' }], wait)).toBe(false)
     await x.end(wait)
@@ -208,7 +208,7 @@ describe('X11', () => {
 
   it('uses the other layout when it has more, and goes back', async () => {
     state[0] = state[1] = 1
-    const x = new X11Typing(() => 0)
+    const x = new X11Typing(() => [0])
     expect(await x.begin([{ text: 'aé' }], wait)).toBe(true)
     x.text('a')
     expect(x.modifiersHeld()).toBe(false)
@@ -218,14 +218,14 @@ describe('X11', () => {
 
   it('turns Caps Lock off for the time of typing', async () => {
     state[9] = 2
-    const x = new X11Typing(() => 0)
+    const x = new X11Typing(() => [0])
     await x.begin([{ text: 'a' }], wait)
     await x.end(wait)
     expect(log).toEqual(['lock 2 0', 'lock 2 2'])
   })
 
   it('sees the modifiers held or latched, and a layout that changes, but not Num Lock', async () => {
-    const x = new X11Typing(() => 0)
+    const x = new X11Typing(() => [0])
     for (const m of [1, 4, 8, 64, 128]) {
       for (const at of [7, 8]) {
         state[at] = m
@@ -247,9 +247,12 @@ describe('X11', () => {
       ;(a[11] as unknown[])[0] = { value }
       return 0
     }) as never
-    const x = new X11Typing(() => 99)
+    // KeeStore's windows: the main one and the search panel.
+    const x = new X11Typing(() => [99, 55])
     expect(x.front()).toBe(77)
     value = 99
+    expect(x.front()).toBeNull()
+    value = 55
     expect(x.front()).toBeNull()
     value = 0
     expect(x.front()).toBeNull()
@@ -257,10 +260,10 @@ describe('X11', () => {
 
   it('closes the display when it cannot type there', () => {
     native.XTestQueryExtension = () => 0
-    expect(() => new X11Typing(() => 0)).toThrow('ERR_XTEST')
+    expect(() => new X11Typing(() => [0])).toThrow('ERR_XTEST')
     expect(log).toEqual(['close'])
     native.XOpenDisplay = () => null
-    expect(() => new X11Typing(() => 0)).toThrow('ERR_DISPLAY')
+    expect(() => new X11Typing(() => [0])).toThrow('ERR_DISPLAY')
   })
 
   it('knows Wayland', () => {

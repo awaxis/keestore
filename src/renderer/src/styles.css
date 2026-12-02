@@ -1846,3 +1846,14 @@ body.resizing * {
   font-weight: 600;
   margin-top: 8px;
 }
+
+/* The search panel's shortcut in Preferences: click, then type it. */
+.shortcut-field {
+  min-width: 120px;
+  font-variant-numeric: tabular-nums;
+}
+.shortcut-field.recording {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--text-dim);
+}

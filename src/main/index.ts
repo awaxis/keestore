@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell, systemPreferences } from 'electron'
 import type { MenuItemConstructorOptions } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir, unlink } from 'node:fs/promises'
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
@@ -20,6 +20,9 @@ import { touchId, touchIdAvailable } from './native/touchId'
 import { MAX_SECRET, QuickUnlock } from './quickUnlock'
 import { cancelSiteIcon, loadSiteIcon } from './siteIconNet'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
+import { SearchPanel } from './panel'
+import { onWayland } from './native/typingX11'
+import { PANEL_ARG, sanitizeShortcut } from '../shared/panel'
 
 // Keep settings in a "KeeStore" folder even when Electron is started on a bare script path.
 app.setName('KeeStore')
@@ -45,6 +48,20 @@ let documentState = { title: 'KeeStore', edited: false, open: false, browserDoc:
 let pendingOpenPath: string | null = null
 /** The page has loaded: it can be told to open a file. */
 let pageReady = false
+
+/** The compact search panel (CR-020). The main window's page answers its questions. */
+const panel = new SearchPanel({
+  isMac,
+  isDev,
+  wayland: () => process.platform === 'linux' && onWayland(),
+  locale: () => systemLocale(),
+  settings: () => settings,
+  mainPage: () => (mainWindow && pageReady && !mainWindow.isDestroyed() ? mainWindow : null),
+  showMain: () => (mainWindow ? focusWindow() : createWindow()),
+  openRecent: (path) => openRecent(path),
+  type: (window, leaving, steps) => autoType.run(() => typist(window, leaving), steps).catch((e) => (e instanceof NativeLibraryError ? 'library' : Promise.reject(e))),
+  autoTypePermission: () => void askAutoTypePermission()
+})
 
 /**
  * The window may only read or write database files that the user picked in a dialog,
@@ -82,6 +99,7 @@ async function loadSettings(): Promise<void> {
     settings.touchId = settings.touchId === true
     settings.clipboardClearOnQuit = settings.clipboardClearOnQuit !== false
     settings.clipboardThisMacOnly = settings.clipboardThisMacOnly !== false
+    settings.panelShortcut = settings.panelShortcut === null || settings.panelShortcut === undefined ? null : sanitizeShortcut(settings.panelShortcut)
   } catch {
     settings = { ...defaultSettings }
   }
@@ -137,6 +155,11 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (Array.isArray(patch.generatorPresets)) out.generatorPresets = sanitizePresets(patch.generatorPresets)
   if (patch.browserDecisions) out.browserDecisions = sanitizeDecisions(patch.browserDecisions)
   if (typeof patch.generatorStartPreset === 'string' && patch.generatorStartPreset.length <= 64) out.generatorStartPreset = patch.generatorStartPreset
+  if (patch.panelShortcut === null) out.panelShortcut = null
+  else if (patch.panelShortcut !== undefined) {
+    const shortcut = sanitizeShortcut(patch.panelShortcut)
+    if (shortcut !== null) out.panelShortcut = shortcut
+  }
   if (Number.isFinite(patch.lockAfterIdleMinutes)) out.lockAfterIdleMinutes = Math.max(0, Math.min(1440, Math.round(patch.lockAfterIdleMinutes!)))
   return out
 }
@@ -150,6 +173,7 @@ async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   nativeTheme.themeSource = settings.theme
   setLanguage(settings.language, systemLocale())
   await saveSettings()
+  panel.applyShortcut()
   buildMenu()
   applyBrowserIntegration()
   return settings
@@ -258,6 +282,8 @@ function createWindow(): void {
   mainWindow.on('closed', () => {
     mainWindow = null
     pageReady = false
+    // A hidden panel would keep the application running on Windows and Linux.
+    panel.destroy()
     cancelSiteIcon()
     void ssh.releaseAll()
     quickUnlock.forgetAll()
@@ -270,6 +296,7 @@ function createWindow(): void {
   const pageGone = (): void => {
     void ssh.releaseAll()
     quickUnlock.forgetAll()
+    panel.pageGone()
   }
   mainWindow.webContents.on('did-start-loading', pageGone)
   mainWindow.webContents.on('render-process-gone', pageGone)
@@ -283,12 +310,19 @@ function createWindow(): void {
   pageReady = false
   mainWindow.webContents.once('did-finish-load', () => {
     pageReady = true
+    if (panelWanted) {
+      panelWanted = false
+      panel.show()
+    }
     if (pendingOpenPath) {
       sendOpenFile(pendingOpenPath)
       pendingOpenPath = null
     }
   })
 }
+
+/** Started with PANEL_ARG: the panel comes up once the main window's page can answer it. */
+let panelWanted = false
 
 function send(channel: string, value: unknown): void {
   mainWindow?.webContents.send(channel, value)
@@ -509,6 +543,8 @@ function buildMenu(): void {
         // Tabs: one per open database.
         cmd('next-tab', t('menu.nextTab'), 'Ctrl+Tab'),
         cmd('previous-tab', t('menu.previousTab'), 'Ctrl+Shift+Tab'),
+        { type: 'separator' },
+        panelMenuItem(),
         ...(isMac ? ([{ type: 'separator' }, { role: 'front', label: t('menu.front') }] as MenuItemConstructorOptions[]) : [])
       ]
     },
@@ -516,6 +552,18 @@ function buildMenu(): void {
     ...(isMac ? [] : [{ label: t('menu.help'), submenu: [cmd('about', t('menu.about', { app: app.name }))] }])
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  if (isMac) app.dock?.setMenu(Menu.buildFromTemplate([panelMenuItem()]))
+}
+
+/** Window > Search Panel, with its global shortcut as a hint (Electron registers it, not the menu). */
+function panelMenuItem(): MenuItemConstructorOptions {
+  const shortcut = panel.activeShortcut()
+  return {
+    label: t('menu.searchPanel'),
+    accelerator: shortcut ?? undefined,
+    registerAccelerator: false,
+    click: () => panel.show()
+  }
 }
 
 // ---------------------------------------------------------------- IPC
@@ -799,7 +847,16 @@ function registerIpc(): void {
   })
   ipcMain.on('touch:forget', (_e, doc: unknown) => quickUnlock.forget(String(doc)))
 
-  ipcMain.handle('menu:context', (e, items: unknown) => showContextMenu(BrowserWindow.fromWebContents(e.sender), items))
+  ipcMain.handle('menu:context', (e, items: unknown) => {
+    const menu = showContextMenu(BrowserWindow.fromWebContents(e.sender), items)
+    // The panel hides when it loses the focus: not for its own menu.
+    return panel.isPanel(e.sender) ? panel.hold(menu) : menu
+  })
+  ipcMain.handle('panel:shortcut-status', () => panel.shortcutStatus())
+  ipcMain.on('panel:show', (e) => {
+    if (e.sender === mainWindow?.webContents) panel.show()
+  })
+  panel.registerIpc()
 
   ipcMain.handle('clipboard:copy-text', async (_e, text: string) => {
     await clipboard.writeText(String(text))
@@ -823,6 +880,7 @@ function registerIpc(): void {
     if (before !== browserDoc) browserServer.broadcastLockState(browserDoc !== null)
     mainWindow?.setTitle(documentState.title)
     if (isMac) mainWindow?.setDocumentEdited(documentState.edited)
+    panel.changed()
   })
 }
 
@@ -898,11 +956,14 @@ function registerBrowserIpc(): void {
     return result
   })
 
-  ipcMain.handle('autotype:permission', async () => {
-    if (!isMac) return
-    systemPreferences.isTrustedAccessibilityClient(true)
-    await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
-  })
+  ipcMain.handle('autotype:permission', askAutoTypePermission)
+}
+
+/** macOS: asks for the permission to type, and shows where it is given. */
+async function askAutoTypePermission(): Promise<void> {
+  if (!isMac) return
+  systemPreferences.isTrustedAccessibilityClient(true)
+  await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
 }
 
 // ---------------------------------------------------------------- context menus
@@ -974,6 +1035,12 @@ if (nativeHost) {
   app.quit()
 } else {
   app.on('second-instance', (_e, argv) => {
+    // A system shortcut or a taskbar task asks for the panel.
+    if (argv.includes(PANEL_ARG)) {
+      if (!mainWindow || pageReady) panel.show()
+      else panelWanted = true
+      return
+    }
     const file = fileFromArgv(argv)
     if (file) openWhenReady(file)
     if (mainWindow) {
@@ -1006,15 +1073,21 @@ if (nativeHost) {
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => app.quit())
     registerIpc()
     registerBrowserIpc()
+    panel.applyShortcut()
+    panelWanted = process.argv.includes(PANEL_ARG)
     buildMenu()
     createWindow()
+    // Windows: the panel from the taskbar's menu.
+    if (process.platform === 'win32' && app.isPackaged)
+      app.setUserTasks([{ program: process.execPath, arguments: PANEL_ARG, title: t('menu.searchPanel'), description: t('panel.taskText'), iconPath: process.execPath, iconIndex: 0 }])
     startLockMonitor()
     applyBrowserIntegration()
     // Keep the registered program path current if KeeStore was moved or updated. (Not for
     // development copies: the manifests are shared, and a test profile must not take them over.)
     if (app.isPackaged) void refreshBrowserHosts()
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+      // The panel is a window too, often hidden.
+      if (!mainWindow) createWindow()
     })
   })
 
@@ -1047,6 +1120,7 @@ if (nativeHost) {
   let sshDone = false
   app.on('will-quit', (e) => {
     browserServer.stop()
+    globalShortcut.unregisterAll()
     if (sshDone || !settings.sshAgent) return
     e.preventDefault()
     sshDone = true

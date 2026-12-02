@@ -6,11 +6,11 @@ import { onWayland, X11Typing } from './typingX11'
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
-function macTypist(): Typist {
+function macTypist(leave: () => void): Typist {
   mac.prepareTyping()
   return {
     refusal: () => (systemPreferences.isTrustedAccessibilityClient(false) ? null : 'untrusted'),
-    leave: () => app.hide(),
+    leave,
     front: () => {
       const pid = mac.frontProcess()
       return pid === process.pid ? null : pid
@@ -22,10 +22,17 @@ function macTypist(): Typist {
   }
 }
 
-function windowsTypist(window: BrowserWindow): Typist {
+/** How KeeStore gets out of the way, and its windows. By default the main window minimizes. */
+export interface Leaving {
+  leave(): void
+  /** The window typed from, and the others: none of them is typed into. */
+  windows: BrowserWindow[]
+}
+
+function windowsTypist(leaving: Leaving): Typist {
   windows.prepareTyping()
   return {
-    leave: () => window.minimize(),
+    leave: leaving.leave,
     front: windows.frontWindow,
     modifiersHeld: windows.modifiersHeld,
     disturbed: true,
@@ -36,10 +43,10 @@ function windowsTypist(window: BrowserWindow): Typist {
   }
 }
 
-function x11Typist(window: BrowserWindow): Typist {
-  const x = new X11Typing(() => window.getNativeWindowHandle().readUInt32LE())
+function x11Typist(window: BrowserWindow, leaving: Leaving): Typist {
+  const x = new X11Typing(() => leaving.windows.filter((w) => !w.isDestroyed()).map((w) => w.getNativeWindowHandle().readUInt32LE()))
   return {
-    leave: () => window.minimize(),
+    leave: leaving.leave,
     front: () => (window.isFocused() ? null : x.front()),
     modifiersHeld: () => x.modifiersHeld(),
     disturbed: true,
@@ -62,9 +69,13 @@ const wayland: Typist = {
   wait
 }
 
-/** What types on this system, for one run. */
-export function typist(window: BrowserWindow): Typist {
-  if (process.platform === 'darwin') return macTypist()
-  if (process.platform === 'win32') return windowsTypist(window)
-  return onWayland() ? wayland : x11Typist(window)
+/**
+ * What types on this system, for one run, from `window`. On macOS KeeStore hides, unless `leaving`
+ * says otherwise: the search panel does not make KeeStore the active application, so it only has to go.
+ */
+export function typist(window: BrowserWindow, leaving?: Leaving): Typist {
+  if (process.platform === 'darwin') return macTypist(leaving?.leave ?? (() => app.hide()))
+  const way = leaving ?? { leave: () => window.minimize(), windows: [window] }
+  if (process.platform === 'win32') return windowsTypist(way)
+  return onWayland() ? wayland : x11Typist(window, way)
 }

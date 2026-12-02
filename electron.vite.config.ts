@@ -24,12 +24,18 @@ export default defineConfig({
     build: { externalizeDeps: true }
   },
   preload: {
-    build: { externalizeDeps: true }
+    build: {
+      externalizeDeps: true,
+      rollupOptions: { input: { index: resolve('src/preload/index.ts'), panel: resolve('src/preload/panel.ts') } }
+    }
   },
   renderer: {
     resolve: {
       alias: { '@shared': resolve('src/shared'), crypto: resolve('src/renderer/src/shims/empty.ts') }
     },
-    plugins: [react(), contentSecurityPolicy()]
+    plugins: [react(), contentSecurityPolicy()],
+    build: {
+      rollupOptions: { input: { index: resolve('src/renderer/index.html'), panel: resolve('src/renderer/panel.html') } }
+    }
   }
 })

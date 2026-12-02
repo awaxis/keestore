@@ -1,0 +1,207 @@
+import { describe, expect, it } from 'vitest'
+import * as kdbxweb from 'kdbxweb'
+import { addEntry, createDatabase } from '../src/renderer/src/kdbx/database'
+import { entryActions, MAX_RESULTS, panelChips, searchAll, type PanelDoc } from '../src/renderer/src/kdbx/panel'
+import { defaultSearchOptions, pinSearch } from '../src/renderer/src/kdbx/search'
+import {
+  acceleratorOf,
+  defaultPanelShortcut,
+  isReservedShortcut,
+  keyCommand,
+  sanitizePanelRequest,
+  sanitizeShortcut,
+  sanitizeTypeRequest,
+  shortcutLabel
+} from '../src/shared/panel'
+
+const fastKdf = { memoryMiB: 1, iterations: 2, parallelism: 1 }
+const iconUrl = (): string => 'data:image/png;base64,AA=='
+
+function database(name: string, entries: { fields: Record<string, string>; tags?: string[]; group?: string }[]): kdbxweb.Kdbx {
+  const db = createDatabase(name, 'pw', null, fastKdf)
+  const root = db.getDefaultGroup()
+  const groups = new Map<string, kdbxweb.KdbxGroup>()
+  for (const { fields, tags = [], group } of entries) {
+    let parent = root
+    if (group) {
+      parent = groups.get(group) ?? db.createGroup(root, group)
+      groups.set(group, parent)
+    }
+    const e = addEntry(db, parent)
+    for (const [k, v] of Object.entries(fields)) e.fields.set(k, k === 'Password' ? kdbxweb.ProtectedValue.fromString(v) : v)
+    e.tags = tags
+  }
+  return db
+}
+
+const work = (): PanelDoc => ({
+  id: 'd1',
+  name: 'Work.kdbx',
+  db: database('Work', [
+    { fields: { Title: 'GitHub', UserName: 'alice', Password: 'secret-1', URL: 'https://github.com' }, tags: ['dev'], group: 'Code' },
+    { fields: { Title: 'My Git server', UserName: 'admin', Password: 'secret-2', URL: 'ssh://git.example.com' }, tags: ['dev', 'ops'] },
+    { fields: { Title: 'Notes about git', Notes: 'nothing to type' } }
+  ])
+})
+
+const home = (): PanelDoc => ({
+  id: 'd2',
+  name: 'Home.kdbx',
+  db: database('Home', [{ fields: { Title: 'Bank', UserName: 'alice', Password: 'abc' }, tags: ['Dev', 'money'] }])
+})
+
+describe('panel search', () => {
+  it('finds nothing for an empty search', () => {
+    expect(searchAll([work()], '  ', defaultSearchOptions, iconUrl)).toEqual({ results: [], error: null })
+  })
+
+  it('puts titles starting with the search first, and never sends a password', () => {
+    const { results, error } = searchAll([work()], 'git', defaultSearchOptions, iconUrl)
+    expect(error).toBeNull()
+    expect(results.map((r) => r.title)).toEqual(['GitHub', 'My Git server', 'Notes about git'])
+    expect(results[0]).toMatchObject({ doc: 'd1', user: 'alice', group: 'Code', database: '', icon: 0, customIcon: null })
+    expect(JSON.stringify(results)).not.toContain('secret')
+  })
+
+  it('searches every unlocked database and names them', () => {
+    const { results } = searchAll([work(), home()], 'alice', defaultSearchOptions, iconUrl)
+    expect(results.map((r) => [r.title, r.database])).toEqual([
+      ['GitHub', 'Work.kdbx'],
+      ['Bank', 'Home.kdbx']
+    ])
+  })
+
+  it('reports a bad search instead of results', () => {
+    const { results, error } = searchAll([work()], '(', { ...defaultSearchOptions, regex: true }, iconUrl)
+    expect(results).toEqual([])
+    expect(error).toBeTruthy()
+  })
+
+  it('runs a pinned search with its own options', () => {
+    const doc = work()
+    pinSearch(doc.db, 'G.T', { ...defaultSearchOptions, regex: true })
+    expect(searchAll([doc], 'G.T', defaultSearchOptions, iconUrl).results.length).toBe(3)
+    expect(searchAll([doc], 'G.T', defaultSearchOptions, iconUrl).error).toBeNull()
+  })
+
+  it('shows at most MAX_RESULTS entries', () => {
+    const many = database('Many', Array.from({ length: MAX_RESULTS + 5 }, (_, i) => ({ fields: { Title: `Item ${i}` } })))
+    expect(searchAll([{ id: 'm', name: 'Many.kdbx', db: many }], 'item', defaultSearchOptions, iconUrl).results.length).toBe(MAX_RESULTS)
+  })
+
+  it('offers only what the entry has', () => {
+    const { results } = searchAll([work()], 'git', defaultSearchOptions, iconUrl)
+    expect(results[0].actions).toEqual(['autotype', 'user', 'password', 'url', 'open', 'edit', 'show'])
+    // Not a web address: copied, not opened.
+    expect(results[1].actions).toEqual(['autotype', 'user', 'password', 'url', 'edit', 'show'])
+    expect(results[2].actions).toEqual(['autotype', 'edit', 'show'])
+    expect(results[0].variants).toEqual(['{USERNAME}{TAB}{PASSWORD}', '{USERNAME}', '{PASSWORD}', '{URL}'])
+  })
+
+  it('leaves auto-type out when it is off for the entry', () => {
+    const doc = work()
+    const entry = [...doc.db.getDefaultGroup().allEntries()].find((e) => e.fields.get('Title') === 'GitHub')!
+    entry.autoType.enabled = false
+    expect(entryActions(entry)).not.toContain('autotype')
+  })
+})
+
+describe('panel chips', () => {
+  it('merges pinned searches, predefined searches with entries, and tags', () => {
+    const w = work()
+    pinSearch(w.db, 'git', defaultSearchOptions)
+    const { chips, tags } = panelChips([w.db, home().db], false)
+    expect(chips.map((c) => [c.kind, c.query])).toEqual([
+      ['pinned', 'git'],
+      ['condition', 'is:weak']
+    ])
+    // Tags differing only by case are one chip, counted across databases.
+    expect(tags.map((c) => [c.label, c.query, c.count])).toEqual([
+      ['dev', 'tag:dev', 3],
+      ['money', 'tag:money', 1],
+      ['ops', 'tag:ops', 1]
+    ])
+  })
+
+  it('leaves the predefined searches out when the sidebar hides them', () => {
+    expect(panelChips([work().db], true).chips).toEqual([])
+  })
+})
+
+describe('panel keys', () => {
+  const press = (key: string, mod = false, shift = false, alt = false): ReturnType<typeof keyCommand> => keyCommand({ key, mod, shift, alt })
+  it('moves, auto-types, acts and closes', () => {
+    expect(press('ArrowDown')).toEqual({ move: 1 })
+    expect(press('ArrowUp')).toEqual({ move: -1 })
+    expect(press('Enter')).toEqual({ action: 'autotype' })
+    expect(press('Enter', true)).toEqual({ action: 'show' })
+    expect(press('b', true)).toEqual({ action: 'user' })
+    expect(press('C', true, true)).toEqual({ action: 'password' })
+    expect(press('t', true)).toEqual({ action: 'totp' })
+    expect(press('u', true)).toEqual({ action: 'url' })
+    expect(press('o', true)).toEqual({ action: 'open' })
+    expect(press('e', true)).toEqual({ action: 'edit' })
+    expect(press('Escape')).toBe('close')
+  })
+  it('leaves typing and text editing to the search box', () => {
+    for (const k of ['a', 'ArrowLeft', 'Backspace', ' ']) expect(press(k)).toBeNull()
+    for (const k of ['a', 'c', 'v', 'x', 'z']) expect(press(k, true)).toBeNull()
+    expect(press('c', true)).toBeNull()
+    expect(press('Enter', false, true)).toBeNull()
+    expect(press('b', true, false, true)).toBeNull()
+  })
+  it('writes shortcuts as each system does', () => {
+    expect(shortcutLabel('CmdOrCtrl+Shift+C', true)).toBe('⇧⌘C')
+    expect(shortcutLabel('CmdOrCtrl+Shift+C', false)).toBe('Ctrl+Shift+C')
+    expect(shortcutLabel('Alt+Command+K', true)).toBe('⌥⌘K')
+    expect(shortcutLabel('Control+Alt+K', false)).toBe('Ctrl+Alt+K')
+    expect(shortcutLabel('Enter', true)).toBe('↩')
+  })
+})
+
+describe('panel shortcut', () => {
+  it('has a default for each system', () => {
+    expect(defaultPanelShortcut('darwin')).toBe('Command+Alt+K')
+    expect(defaultPanelShortcut('win32')).toBe('Control+Alt+K')
+    expect(defaultPanelShortcut('linux')).toBe('Control+Alt+K')
+  })
+  it('keeps well-formed shortcuts, in a fixed order', () => {
+    expect(sanitizeShortcut('Shift+Control+F5')).toBe('Control+Shift+F5')
+    expect(sanitizeShortcut('Alt+Command+K')).toBe('Command+Alt+K')
+    expect(sanitizeShortcut('')).toBe('')
+    for (const bad of ['K', 'Shift+K', 'Control+Control+K', 'Hyper+K', 'Control+', 'Control+KK', 5, null, 'Control+K'.repeat(10)]) expect(sanitizeShortcut(bad)).toBeNull()
+  })
+  it('reads the key from its place, whatever ⌥ makes of it', () => {
+    const key = { key: 'π', code: 'KeyP', metaKey: true, ctrlKey: false, altKey: true, shiftKey: false }
+    expect(acceleratorOf(key, true)).toBe('Command+Alt+P')
+    expect(acceleratorOf({ ...key, metaKey: false, ctrlKey: true }, false)).toBe('Control+Alt+P')
+    expect(acceleratorOf({ ...key, code: 'AltLeft' }, true)).toBeNull()
+    expect(acceleratorOf({ ...key, metaKey: false, altKey: false, shiftKey: true }, true)).toBeNull()
+  })
+  it('knows shortcuts the systems keep', () => {
+    expect(isReservedShortcut('Command+Space')).toBe(true)
+    expect(isReservedShortcut('Alt+Space')).toBe(true)
+    expect(isReservedShortcut('Command+Alt+K')).toBe(false)
+  })
+})
+
+describe('panel requests', () => {
+  it('keeps what the panel may ask', () => {
+    expect(sanitizePanelRequest({ type: 'search', query: 'git' })).toEqual({ type: 'search', query: 'git' })
+    expect(sanitizePanelRequest({ type: 'action', doc: 'd1', id: 'e', action: 'password' })).toEqual({ type: 'action', doc: 'd1', id: 'e', action: 'password' })
+    expect(sanitizePanelRequest({ type: 'unlock', doc: 'd1', password: '' })).toEqual({ type: 'unlock', doc: 'd1', password: '' })
+  })
+  it('refuses the rest: steps are for the main process only', () => {
+    expect(sanitizePanelRequest({ type: 'steps', doc: 'd1', id: 'e', sequence: null })).toBeNull()
+    expect(sanitizePanelRequest({ type: 'action', doc: 'd1', id: 'e', action: 'autotype' })).toBeNull()
+    expect(sanitizePanelRequest({ type: 'action', doc: 'd1', id: 'e', action: 'delete' })).toBeNull()
+    expect(sanitizePanelRequest({ type: 'search', query: 'x'.repeat(1001) })).toBeNull()
+    expect(sanitizePanelRequest(null)).toBeNull()
+  })
+  it('types only known variants', () => {
+    expect(sanitizeTypeRequest({ doc: 'd1', id: 'e' })).toEqual({ doc: 'd1', id: 'e', sequence: null })
+    expect(sanitizeTypeRequest({ doc: 'd1', id: 'e', sequence: '{PASSWORD}' })).toEqual({ doc: 'd1', id: 'e', sequence: '{PASSWORD}' })
+    expect(sanitizeTypeRequest({ doc: 'd1', id: 'e', sequence: '{PASSWORD}{ENTER}' })).toBeNull()
+    expect(sanitizeTypeRequest({ doc: '', id: 'e' })).toBeNull()
+  })
+})

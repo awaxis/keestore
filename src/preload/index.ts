@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { ClipboardClear } from '../shared/clipboardClear'
 import type { BrowserRequest, KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
+import type { PanelRequest } from '../shared/panel'
 
 const LOCALE_ARG = '--keestore-locale='
 const VERSION_ARG = '--keestore-version='
@@ -64,7 +65,11 @@ const api: KeeStoreApi = {
   autoTypePermission: () => ipcRenderer.invoke('autotype:permission'),
   focusWindow: () => ipcRenderer.send('window:focus'),
   watchFiles: (paths) => ipcRenderer.send('fs:watch', paths),
-  onFileChanged: (cb) => subscribe<string>('fs:changed', cb)
+  onFileChanged: (cb) => subscribe<string>('fs:changed', cb),
+  onPanelRequest: (cb) => subscribe<{ id: number; request: PanelRequest }>('panel:request', cb),
+  replyToPanel: (id, reply) => ipcRenderer.send('panel:reply', id, reply),
+  panelShortcutStatus: () => ipcRenderer.invoke('panel:shortcut-status'),
+  showPanel: () => ipcRenderer.send('panel:show')
 }
 
 contextBridge.exposeInMainWorld('keestore', api)

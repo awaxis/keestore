@@ -83,7 +83,7 @@ export class X11Typing {
   private used: number[] = []
   private capsLock = false
 
-  constructor(private readonly own: () => number) {
+  constructor(private readonly own: () => number[]) {
     const { a } = this
     this.d = a.open(null)
     if (!this.d) throw new Error('ERR_DISPLAY')
@@ -108,7 +108,7 @@ export class X11Typing {
     if (!data[0]) return null
     const window = Number(items[0]) ? Number(a.decode(data[0], 'unsigned long')) : 0
     a.free(data[0])
-    return window && window !== this.own() ? window : null
+    return window && !this.own().includes(window) ? window : null
   }
 
   private state(): { group: number; lockedGroup: number; held: number; locked: number } {

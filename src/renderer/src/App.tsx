@@ -7,6 +7,7 @@ import { BrowserPrompts } from './components/BrowserPrompts'
 import { TabBar } from './components/TabBar'
 import { Modals } from './components/Modals'
 import { startBrowserBridge } from './browserBridge'
+import { startPanelBridge } from './panelBridge'
 import { Toolbar } from './components/Toolbar'
 import { focusSearchEvent } from './components/SearchBox'
 import {
@@ -233,6 +234,7 @@ export default function App(): ReactNode {
       api.onSettingsChanged((settings) => useStore.setState({ settings })),
       api.onClipboardClear((clipboardClear) => useStore.setState({ clipboardClear })),
       startBrowserBridge(),
+      startPanelBridge(),
       api.onFileChanged(fileChanged)
     ]
 

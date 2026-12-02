@@ -2,6 +2,7 @@ import type { ClipboardClear } from './clipboardClear'
 import type { TypeResult, TypeStep } from './autotype'
 import type { LanguageSetting } from './i18n'
 import type { WindowState } from './windowState'
+import type { PanelReply, PanelRequest, PanelResult, PanelState, PanelTypeRequest, ShortcutStatus } from './panel'
 
 export type Theme = 'system' | 'light' | 'dark'
 export type ToolbarPosition = 'top' | 'bottom'
@@ -139,6 +140,8 @@ export interface Settings {
   browserDecisions: Record<string, boolean>
   /** Size and position of the window. Managed by the main process; null until there has been a window. */
   windowState: WindowState | null
+  /** The global shortcut that opens the search panel, as an Electron accelerator. '' for none. Null until chosen: the system's default. */
+  panelShortcut: string | null
 }
 
 export const defaultSettings: Settings = {
@@ -163,7 +166,8 @@ export const defaultSettings: Settings = {
   generatorPresets: [defaultGeneratorPreset],
   generatorStartPreset: DEFAULT_PRESET_ID,
   browserDecisions: {},
-  windowState: null
+  windowState: null,
+  panelShortcut: null
 }
 
 /** The project's page, shown in About. */
@@ -320,4 +324,40 @@ export interface KeeStoreApi {
   /** Watches these database files (replacing the previous list) for changes made by other apps or computers. */
   watchFiles(paths: string[]): void
   onFileChanged(cb: (path: string) => void): () => void
+  /** Requests from the search panel. Answer each with replyToPanel. */
+  onPanelRequest(cb: (request: { id: number; request: PanelRequest }) => void): () => void
+  replyToPanel(id: number, reply: PanelReply): void
+  /** Whether the panel's global shortcut could be registered. */
+  panelShortcutStatus(): Promise<ShortcutStatus>
+  /** Opens the search panel. */
+  showPanel(): void
+}
+
+/** What the search panel's page may do: ask the main window, through the main process. */
+export interface PanelApi {
+  platform: KeeStoreApi['platform']
+  systemLocale: string
+  getState(): Promise<PanelState | null>
+  search(query: string): Promise<{ results: PanelResult[]; error: string | null }>
+  /** Copies, opens or shows an entry. Null when done, else why not ('' when there is nothing to say). */
+  act(doc: string, id: string, action: string): Promise<string | null>
+  /** Auto-types an entry into the application that was in front. Null when done, else why not; the panel is then shown again. */
+  autoType(request: PanelTypeRequest): Promise<{ message: string; permission?: true } | null>
+  unlock(doc: string, password: string): Promise<string | null>
+  touchId(doc: string): Promise<string | null>
+  openLast(path: string): Promise<void>
+  /** Opens System Settings where KeeStore may be allowed to type (macOS). */
+  autoTypePermission(): void
+  showContextMenu(items: ContextMenuItem[]): Promise<string | null>
+  /** The language chosen in KeeStore. */
+  language(): Promise<Settings['language']>
+  /** The panel's content needs this height. */
+  resize(height: number): void
+  hide(): void
+  /** The panel was shown: start again from an empty search. */
+  onShown(cb: () => void): () => void
+  /** Databases were locked, unlocked, opened or closed. */
+  onChanged(cb: () => void): () => void
+  /** Brings up the main window. */
+  showMain(): void
 }

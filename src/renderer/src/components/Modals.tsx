@@ -1,4 +1,5 @@
 import { LANGUAGES, t } from '@shared/i18n'
+import { acceleratorOf, defaultPanelShortcut, isReservedShortcut, PANEL_ARG, shortcutLabel, type ShortcutStatus } from '@shared/panel'
 import { useEffect, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
 import { HOME, limitOffset, type Offset } from '../dialogPosition'
 import * as K from '../kdbx/database'
@@ -724,6 +725,69 @@ function SshState(): ReactNode {
   return <p className={status.ok ? 'hint' : 'error'}>{status.ok ? t('ssh.connected', { n: status.keys }) : status.message}</p>
 }
 
+/** The global shortcut of the search panel (CR-020): click, then type it. */
+function PanelShortcut(): ReactNode {
+  const chosen = useStore((s) => s.settings.panelShortcut)
+  const platform = window.keestore.platform
+  const mac = platform === 'darwin'
+  const current = chosen === null ? defaultPanelShortcut(platform) : chosen
+  const [recording, setRecording] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [status, setStatus] = useState<ShortcutStatus>('ok')
+  useEffect(() => void window.keestore.panelShortcutStatus().then(setStatus), [chosen])
+
+  const onKeyDown = (e: React.KeyboardEvent): void => {
+    if (!recording) return
+    if (e.key === 'Tab') return setRecording(false)
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.key === 'Escape') return setRecording(false)
+    if (['Meta', 'Control', 'Alt', 'Shift', 'AltGraph', 'CapsLock'].includes(e.key)) return
+    const accelerator = acceleratorOf(e.nativeEvent, mac)
+    if (!accelerator) return setProblem(t('prefs.panelInvalid', { mod: mac ? '⌘, ⌃' : 'Ctrl' }))
+    if (isReservedShortcut(accelerator)) return setProblem(t('prefs.panelReserved'))
+    setProblem(null)
+    setRecording(false)
+    void updateSettings({ panelShortcut: accelerator })
+  }
+
+  return (
+    <>
+      <div className="section-title">{t('prefs.panel')}</div>
+      <div className="field">
+        <div className="field-label">{t('prefs.panelShortcut')}</div>
+        <div className="input-row">
+          <button
+            className={`button shortcut-field${recording ? ' recording' : ''}`}
+            onClick={() => {
+              setProblem(null)
+              setRecording(!recording)
+            }}
+            onKeyDown={onKeyDown}
+            onBlur={() => setRecording(false)}
+          >
+            {recording ? t('prefs.panelPress') : current ? shortcutLabel(current, mac) : t('none')}
+          </button>
+          <button className="button" disabled={chosen === null} onClick={() => void updateSettings({ panelShortcut: null })}>
+            {t('prefs.panelDefault')}
+          </button>
+          <button className="button" disabled={current === ''} onClick={() => void updateSettings({ panelShortcut: '' })}>
+            {t('none')}
+          </button>
+        </div>
+        {problem ? (
+          <p className="error">{problem}</p>
+        ) : status === 'taken' ? (
+          <p className="error">{t('prefs.panelTaken')}</p>
+        ) : status === 'unsupported' ? (
+          <p className="hint">{t('prefs.panelUnsupported', { command: `keestore ${PANEL_ARG}` })}</p>
+        ) : null}
+      </div>
+      <p className="hint">{t('prefs.panelText')}</p>
+    </>
+  )
+}
+
 function Preferences(): ReactNode {
   const settings = useStore((s) => s.settings)
   const [tab, setTab] = useState<PrefTab>(() => (sessionStorage.getItem('keestore.prefTab') as PrefTab) || 'general')
@@ -786,6 +850,7 @@ function Preferences(): ReactNode {
             <input type="checkbox" checked={settings.reopenLast} onChange={(e) => void updateSettings({ reopenLast: e.target.checked })} />
             {t('prefs.reopen')}
           </label>
+          <PanelShortcut />
         </div>
       )}
       {tab === 'security' && (

@@ -1,0 +1,369 @@
+/**
+ * The compact search panel (CR-020): a small window that a global shortcut brings up over any
+ * application. It holds no database: its questions go to the main window's page, which answers
+ * with what the panel shows. Auto-type runs from here, into the application that was in front.
+ */
+import { BrowserWindow, globalShortcut, ipcMain, screen, type IpcMainInvokeEvent, type IpcMainEvent } from 'electron'
+import { join } from 'node:path'
+import type { Settings } from '../shared/api'
+import { sanitizeSteps, type TypeResult, type TypeStep } from '../shared/autotype'
+import { t } from '../shared/i18n'
+import { defaultPanelShortcut, sanitizePanelRequest, sanitizeShortcut, sanitizeTypeRequest, type PanelReply, type PanelRequest, type PanelState, type ShortcutStatus } from '../shared/panel'
+import type { Leaving } from './native/typist'
+
+export const PANEL_WIDTH = 640
+const MIN_HEIGHT = 64
+const MAX_HEIGHT = 560
+
+export interface PanelHost {
+  isMac: boolean
+  isDev: boolean
+  wayland(): boolean
+  locale(): string
+  settings(): Settings
+  /** The window holding the databases, if its page has loaded. */
+  mainPage(): BrowserWindow | null
+  /** Brings up the main window, opening one if there is none. */
+  showMain(): void
+  /** Opens a database from the recent list in the main window. */
+  openRecent(path: string): void
+  /** Types into the application in front, getting out of its way first. */
+  type(window: BrowserWindow, leaving: Leaving, steps: TypeStep[]): Promise<TypeResult | 'library'>
+  /** macOS: shows where KeeStore may be allowed to type. */
+  autoTypePermission(): void
+}
+
+/** Why auto-type did nothing, as the main window says it. */
+export function typeMessage(result: Exclude<TypeResult, 'done'> | 'library'): string {
+  switch (result) {
+    case 'busy':
+      return t('autotype.busy')
+    case 'no-app':
+      return t('autotype.no-app')
+    case 'modifiers':
+      return t('autotype.modifiers')
+    case 'pressed':
+      return t('autotype.pressed')
+    case 'blocked':
+      return t('autotype.blocked')
+    case 'wayland':
+      return t('autotype.wayland')
+    case 'characters':
+      return t('autotype.characterRoom')
+    case 'library':
+      return t('autotype.library')
+    case 'untrusted':
+      return t('autotype.permissionText')
+    case 'stopped':
+      return t('autotype.stopped')
+    default:
+      return t('autotype.failed')
+  }
+}
+
+/** How long the main window's page may take to answer. Unlocking derives a key; Touch ID waits for a finger. */
+const timeoutOf = (r: PanelRequest): number => (r.type === 'unlock' || r.type === 'touch-id' ? 120_000 : 15_000)
+
+export class SearchPanel {
+  private window: BrowserWindow | null = null
+  private next = 1
+  private readonly pending = new Map<number, (reply: PanelReply | null) => void>()
+  /** While above zero, losing the focus does not hide the panel: a menu or Touch ID is up. */
+  private holding = 0
+  private shortcut: string | null = null
+  private status: ShortcutStatus = 'off'
+
+  constructor(private readonly host: PanelHost) {}
+
+  // ---------------------------------------------------------------- window
+
+  private create(): BrowserWindow {
+    const w = new BrowserWindow({
+      width: PANEL_WIDTH,
+      height: 120,
+      show: false,
+      frame: false,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      // macOS: a panel comes up over full-screen applications and leaves the one in front active.
+      ...(this.host.isMac ? { type: 'panel' as const } : {}),
+      roundedCorners: true,
+      title: 'KeeStore',
+      backgroundColor: '#00000000',
+      webPreferences: {
+        preload: join(__dirname, '../preload/panel.js'),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        spellcheck: false,
+        devTools: this.host.isDev,
+        additionalArguments: [`--keestore-locale=${this.host.locale()}`]
+      }
+    })
+    if (this.host.isMac) w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+    w.setAlwaysOnTop(true, 'pop-up-menu')
+    w.on('blur', () => {
+      if (this.holding === 0) w.hide()
+    })
+    w.webContents.on('will-navigate', (e) => e.preventDefault())
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    w.on('closed', () => {
+      if (this.window === w) this.window = null
+    })
+    if (process.env.ELECTRON_RENDERER_URL) void w.loadURL(`${process.env.ELECTRON_RENDERER_URL}/panel.html`)
+    else void w.loadFile(join(__dirname, '../renderer/panel.html'))
+    return w
+  }
+
+  isPanel(sender: Electron.WebContents): boolean {
+    return !!this.window && !this.window.isDestroyed() && sender === this.window.webContents
+  }
+
+  get visible(): boolean {
+    return !!this.window && !this.window.isDestroyed() && this.window.isVisible()
+  }
+
+  /** Centred on the screen with the pointer, in its upper third, as Spotlight. */
+  private place(w: BrowserWindow): void {
+    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    const { height } = w.getBounds()
+    w.setBounds({
+      x: Math.round(area.x + (area.width - PANEL_WIDTH) / 2),
+      y: Math.round(area.y + area.height * 0.2),
+      width: PANEL_WIDTH,
+      height
+    })
+  }
+
+  show(): void {
+    let w = this.window
+    if (!w || w.isDestroyed()) w = this.window = this.create()
+    const shown = w
+    const reveal = (): void => {
+      if (shown.isDestroyed()) return
+      this.place(shown)
+      shown.webContents.send('panel:shown')
+      shown.show()
+      shown.focus()
+    }
+    if (shown.webContents.isLoading()) shown.webContents.once('did-finish-load', reveal)
+    else reveal()
+  }
+
+  toggle(): void {
+    if (this.visible && this.window!.isFocused()) this.hide()
+    else this.show()
+  }
+
+  hide(): void {
+    if (this.visible) this.window!.hide()
+  }
+
+  /** The main window's page is gone: its answers will not come. */
+  pageGone(): void {
+    for (const resolve of this.pending.values()) resolve(null)
+    this.pending.clear()
+    this.changed()
+  }
+
+  /** Databases were opened, closed, locked or unlocked. */
+  changed(): void {
+    if (this.visible) this.window!.webContents.send('panel:changed')
+  }
+
+  destroy(): void {
+    this.pageGone()
+    if (this.window && !this.window.isDestroyed()) this.window.destroy()
+    this.window = null
+  }
+
+  /** Keeps the panel up while `during` runs, even if it loses the focus. */
+  async hold<T>(during: Promise<T>): Promise<T> {
+    this.holding++
+    try {
+      return await during
+    } finally {
+      this.holding--
+    }
+  }
+
+  // ---------------------------------------------------------------- shortcut
+
+  /** Registers the shortcut chosen in the settings, replacing the one before. */
+  applyShortcut(): void {
+    const chosen = this.host.settings().panelShortcut
+    const wanted = chosen === null ? defaultPanelShortcut(process.platform) : sanitizeShortcut(chosen) || ''
+    if (wanted === this.shortcut && this.status === 'ok') return
+    if (this.shortcut) globalShortcut.unregister(this.shortcut)
+    this.shortcut = null
+    if (!wanted) {
+      this.status = 'off'
+      return
+    }
+    let ok = false
+    try {
+      ok = globalShortcut.register(wanted, () => this.toggle())
+    } catch {
+      ok = false
+    }
+    if (ok) this.shortcut = wanted
+    // Most Wayland compositors give no global shortcut to applications.
+    this.status = ok ? 'ok' : this.host.wayland() ? 'unsupported' : 'taken'
+  }
+
+  shortcutStatus(): ShortcutStatus {
+    return this.status
+  }
+
+  /** The shortcut in use, to show in the menu. */
+  activeShortcut(): string | null {
+    return this.status === 'ok' ? this.shortcut : null
+  }
+
+  // ---------------------------------------------------------------- questions to the main window
+
+  /** Asks the main window's page. Null if it can't answer. */
+  private ask(request: PanelRequest): Promise<PanelReply | null> {
+    const main = this.host.mainPage()
+    if (!main) return Promise.resolve(null)
+    const id = this.next++
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        resolve(null)
+      }, timeoutOf(request))
+      this.pending.set(id, (reply) => {
+        clearTimeout(timer)
+        resolve(reply)
+      })
+      main.webContents.send('panel:request', { id, request })
+    })
+  }
+
+  /** The main window's page answers. */
+  private reply(e: IpcMainEvent, id: unknown, reply: unknown): void {
+    const main = this.host.mainPage()
+    if (!main || e.sender !== main.webContents || typeof id !== 'number') return
+    const resolve = this.pending.get(id)
+    if (!resolve) return
+    this.pending.delete(id)
+    resolve(reply && typeof reply === 'object' ? (reply as PanelReply) : null)
+  }
+
+  private async state(): Promise<PanelState> {
+    const reply = await this.ask({ type: 'state' })
+    if (reply && 'state' in reply) return reply.state
+    const last = this.host.settings().recentFiles[0]
+    return { status: 'none', last: last ? { path: last, name: last.split(/[\\/]/).pop()! } : null }
+  }
+
+  /** Null when done, or the reason. */
+  private async simple(request: PanelRequest | null): Promise<string | null> {
+    if (!request) return t('autotype.failed')
+    const reply = await (request.type === 'touch-id' ? this.hold(this.ask(request)) : this.ask(request))
+    if (!reply) return t('panel.noAnswer')
+    return 'error' in reply ? reply.error : null
+  }
+
+  private async autoType(raw: unknown): Promise<{ message: string; permission?: true } | null> {
+    const request = sanitizeTypeRequest(raw)
+    const w = this.window
+    if (!request || !w || !w.isVisible()) return { message: t('autotype.failed') }
+    const reply = await this.ask({ type: 'steps', ...request })
+    if (!reply) return { message: t('panel.noAnswer') }
+    if ('error' in reply && typeof reply.error === 'string') return { message: reply.error }
+    const steps = 'steps' in reply ? sanitizeSteps(reply.steps) : null
+    if (!steps) return { message: t('autotype.failed') }
+    // Typed only while the panel is up and in front: the user is looking at what will be typed.
+    if (w.isDestroyed() || !w.isVisible() || !w.isFocused()) return { message: t('autotype.stopped') }
+    const main = this.host.mainPage()
+    const leaving: Leaving = { leave: () => w.hide(), windows: main ? [w, main] : [w] }
+    let result: TypeResult | 'library'
+    try {
+      result = await this.host.type(w, leaving, steps)
+    } catch (err) {
+      console.error(err)
+      result = 'failed'
+    }
+    if (result === 'done') return null
+    // Back, to say why.
+    if (!w.isDestroyed() && !w.isVisible()) {
+      w.show()
+      w.focus()
+    }
+    return result === 'untrusted' ? { message: typeMessage(result), permission: true } : { message: typeMessage(result) }
+  }
+
+  registerIpc(): void {
+    const fromPanel =
+      <A extends unknown[], R>(fallback: R, handler: (...args: A) => R | Promise<R>) =>
+      (e: IpcMainInvokeEvent, ...args: A): R | Promise<R> =>
+        this.isPanel(e.sender) ? handler(...args) : fallback
+    const onPanel =
+      <A extends unknown[]>(handler: (...args: A) => void) =>
+      (e: IpcMainEvent, ...args: A): void => {
+        if (this.isPanel(e.sender)) handler(...args)
+      }
+
+    ipcMain.on('panel:reply', (e, id: unknown, reply: unknown) => this.reply(e, id, reply))
+    ipcMain.handle('panel:state', fromPanel(null, () => this.state()))
+    ipcMain.handle(
+      'panel:search',
+      fromPanel({ results: [], error: null }, async (query: unknown) => {
+        const request = sanitizePanelRequest({ type: 'search', query })
+        const reply = request && (await this.ask(request))
+        return reply && 'results' in reply ? reply : { results: [], error: null }
+      })
+    )
+    ipcMain.handle(
+      'panel:act',
+      fromPanel(null, async (doc: unknown, id: unknown, action: unknown) => {
+        const request = sanitizePanelRequest({ type: 'action', doc, id, action })
+        const error = await this.simple(request)
+        if (error === null && request?.type === 'action') {
+          if (request.action === 'show' || request.action === 'edit') this.host.showMain()
+          this.hide()
+        }
+        return error
+      })
+    )
+    ipcMain.handle('panel:autotype', fromPanel({ message: '' }, (request: unknown) => this.autoType(request)))
+    ipcMain.handle('panel:unlock', fromPanel(null, (doc: unknown, password: unknown) => this.simple(sanitizePanelRequest({ type: 'unlock', doc, password }))))
+    ipcMain.handle('panel:touch-id', fromPanel(null, (doc: unknown) => this.simple(sanitizePanelRequest({ type: 'touch-id', doc }))))
+    ipcMain.handle(
+      'panel:open-last',
+      fromPanel(undefined, async (path: unknown) => {
+        // Only the database the panel was told about: the most recent one.
+        if (typeof path !== 'string' || path !== this.host.settings().recentFiles[0]) return
+        if (this.host.mainPage()) await this.simple(sanitizePanelRequest({ type: 'open-last', path }))
+        else this.host.openRecent(path)
+      })
+    )
+    ipcMain.handle('panel:language', fromPanel('system', () => this.host.settings().language))
+    ipcMain.on('panel:autotype-permission', onPanel(() => this.host.autoTypePermission()))
+    ipcMain.on(
+      'panel:resize',
+      onPanel((height: unknown) => {
+        const w = this.window
+        if (!w || typeof height !== 'number' || !Number.isFinite(height)) return
+        const h = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.ceil(height)))
+        const b = w.getBounds()
+        if (b.height !== h) w.setBounds({ ...b, height: h })
+      })
+    )
+    ipcMain.on('panel:hide', onPanel(() => this.hide()))
+    ipcMain.on(
+      'panel:show-main',
+      onPanel(() => {
+        this.hide()
+        this.host.showMain()
+      })
+    )
+  }
+}
