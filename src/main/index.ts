@@ -1046,6 +1046,9 @@ if (nativeHost) {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.focus()
+    } else if (app.isReady()) {
+      // macOS keeps KeeStore running without a window: a launch opens one (BUG-016).
+      createWindow()
     }
   })
 

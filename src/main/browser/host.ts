@@ -6,7 +6,9 @@
  * between the extension and the KeeStore window process.
  */
 import { app } from 'electron'
+import { spawn } from 'node:child_process'
 import { connect, type Socket } from 'node:net'
+import { handOverLaunches } from './relayLaunch'
 import { frameReader, socketPath } from './transport'
 
 const EXTENSION_ID_FIREFOX = 'keepassxc-browser@keepassxc.org'
@@ -25,6 +27,23 @@ function withLength(body: Buffer): Buffer {
 export function runNativeMessagingHost(): void {
   // No Dock icon, no window, no menu: this process only relays bytes.
   app.dock?.hide()
+  // macOS takes this process for KeeStore: opening KeeStore reaches it. Start KeeStore instead (BUG-016).
+  handOverLaunches(app, {
+    platform: process.platform,
+    packaged: app.isPackaged,
+    execPath: process.execPath,
+    now: () => Date.now(),
+    run: (command, args) => {
+      // stdout is the browser's channel: the new process must not write to it.
+      const child = spawn(command, args, { detached: true, stdio: 'ignore' })
+      child.on('error', () => undefined)
+      child.unref()
+    },
+    handedOver: () => {
+      app.hide()
+      app.dock?.hide()
+    }
+  })
   const path = socketPath()
   let socket: Socket | null = null
   let stopped = false
