@@ -51,6 +51,7 @@ The database layer is tested without the interface, using a small key derivation
 - **Templates:** the group, the menu and its limits, what is copied, layout, linked entries, making a template, merge of the setting, searches and browser.
 - **State of the tree:** written at saving, dates unchanged, root and groups without subgroups, a group added by a merge.
 - **Browser on Windows:** values read from the registry on every system; the relay script and the registry itself on Windows only.
+- **Several copies:** whose registration it is; on macOS and Linux, two copies registering and removing in turn, with KeePassXC, and a copy whose program is gone, in a temporary home folder.
 - **Native library:** missing or modified, when loading and when packaging. Dialog position: inside the window.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
@@ -72,7 +73,7 @@ A rebuild conforms when:
 
 ## Appendix B: window API and IPC channels
 
-`window.keestore` also has `platform` and `systemLocale` (the system's first preferred language, passed by main as the window argument `--keestore-locale=`). *Invoke* calls return a promise; *send* calls return nothing; *event* subscriptions return an unsubscribe function.
+`window.keestore` also has `platform`, `systemLocale` (the system's first preferred language, passed by main as the window argument `--keestore-locale=`) and `version` (the app's, passed as `--keestore-version=`). *Invoke* calls return a promise; *send* calls return nothing; *event* subscriptions return an unsubscribe function.
 
 | Method | Channel | Kind | Notes |
 |---|---|---|---|
@@ -100,7 +101,7 @@ A rebuild conforms when:
 | `touchIdAvailable()`, `touchIdKeep(doc, secret, at)`, `touchIdReady(doc)`, `touchIdOpen(doc)` | `touch:available`, `touch:keep`, `touch:ready`, `touch:open` | invoke | |
 | `touchIdForget(doc)` | `touch:forget` | send | |
 | `autoType(steps)` / `autoTypePermission()` | `autotype:run` / `autotype:permission` | invoke | result / nothing |
-| `getBrowserHosts()` / `setBrowserHost(id, on)` | `browser:hosts` / `browser:set-host` | invoke | `[{ id, name, available, installed, otherHost }]` |
+| `getBrowserHosts()` / `setBrowserHost(id, on)` | `browser:hosts` / `browser:set-host` | invoke | `[{ id, name, available, installed, otherHost, otherKeeStore }]` |
 | `setDocumentState(state)` | `document:state` | send | `{ title, edited, open, browserDoc }` |
 | `replyToBrowser(id, reply)` | `browser:reply` | send | `{ params }` or `{ error }` |
 | `focusWindow()` | `window:focus` | send | |
@@ -115,4 +116,4 @@ A rebuild conforms when:
 | `onFileChanged` | `fs:changed` | event | path |
 | `onClipboardClear` | `clipboard:clear-at` | event | `{ until, total }` or null |
 
-Menu commands: `new-database`, `open-database`, `save`, `save-as`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-totp`, `copy-url`, `auto-type`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `previous-tab`.
+Menu commands: `about`, `new-database`, `open-database`, `save`, `save-as`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-totp`, `copy-url`, `auto-type`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `previous-tab`.

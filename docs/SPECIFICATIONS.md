@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.5.1** (tag `v1.5.1`).
+Reference version: **1.5.2** (tag `v1.5.2`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.5.1 |
+| Role | Component | Version in 1.5.2 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |

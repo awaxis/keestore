@@ -357,7 +357,7 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 
 - *General:* Language (System, English, Français); Theme (System, Light, Dark); Toolbar position (Top, Bottom); Toolbar buttons (Icon and Text, Icon Only, Hide Toolbar), all as dropdown lists; Reopen the last database on launch.
 - *Security:* Clear copied passwords after (10, 20, 30, 60, 120 seconds, Never); Clear the clipboard on quit; on macOS, Keep copied passwords on this Mac, and Unlock with Touch ID where available; Lock after the computer is idle for (1, 5, 10, 15, 30, 60 minutes, Never); Lock when the computer sleeps or the screen locks; Remember the key file of each database; **Forget All Key File Locations** with the number stored.
-- *Browser:* Fill logins in the browser with the KeePassXC-Browser extension; when on, a checkbox per installed browser, with a note if KeePassXC is registered for it; **Forget All Decisions** with the number remembered, and "Your answers are remembered on this computer only. They are never written to the database."; a note on several open databases.
+- *Browser:* Fill logins in the browser with the KeePassXC-Browser extension; when on, a checkbox per installed browser, with a note if KeePassXC, or another copy of KeeStore with another data folder (18.1), is registered for it; **Forget All Decisions** with the number remembered, and "Your answers are remembered on this computer only. They are never written to the database."; a note on several open databases.
 - *SSH Agent:* Give the SSH keys of entries to the SSH agent; when on, the state of the connection.
 
 **Database Settings**, wide, four tabs, **Cancel** and **OK** (nothing changes before OK, which marks the database as edited):
@@ -377,12 +377,15 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 
 | Menu | Items |
 |---|---|
-| KeeStore (macOS) | About — Settings… ⌘, — Hide, Hide Others, Show All — Quit |
+| KeeStore (macOS) | About KeeStore — Settings… ⌘, — Hide, Hide Others, Show All — Quit |
 | File | New Database… ⌘/Ctrl+Shift+N · Open Database… ⌘/Ctrl+O · Open Recent ▸ — Save ⌘/Ctrl+S · Save As… ⌘/Ctrl+Shift+S — Database Settings… ⌘/Ctrl+Shift+, — Lock Database ⌘/Ctrl+L · Close Database ⌘/Ctrl+W — (Windows, Linux: Settings… Ctrl+, · Quit) |
 | Edit | Undo, Redo — Cut, Copy, Paste, Select All — Find ⌘/Ctrl+F |
 | Entry | Add Entry ⌘/Ctrl+N · Add from Template ▸ (12.5) · Add Group ⌘/Ctrl+Alt+N · Edit ⌘/Ctrl+E · Duplicate ⌘/Ctrl+D · Delete (⌘Backspace, or Delete) — Copy Entry or Group ⌘/Ctrl+Alt+C · Paste Entry or Group — Copy Username ⌘/Ctrl+B · Copy Password ⌘/Ctrl+Shift+C · Copy One-Time Code ⌘/Ctrl+T · Copy URL ⌘/Ctrl+U · Auto-Type ⌘/Ctrl+Shift+V — Password Generator… ⌘/Ctrl+G |
 | View | Toggle Inspector ⌘/Ctrl+I · Toolbar ▸ (styles, positions, as radio items) — Actual Size, Zoom In, Zoom Out — Toggle Full Screen (macOS: ⌃⌘F) (development: Reload, Developer Tools) |
 | Window | Minimize, Zoom — Show Next Database Ctrl+Tab · Show Previous Database Ctrl+Shift+Tab — (macOS: Bring All to Front) |
+| Help (Windows, Linux) | About KeeStore |
+
+**About KeeStore** opens a dialog on every system, not Electron's panel: the icon, "KeeStore", "Version *n*" (the app's version), "Free software under the MIT license.", a **Project page** link that opens in the browser, and **Close**.
 
 On macOS, Toggle Full Screen is an ordinary item, not Electron's role: macOS adds a second item to the role's and does not always hide one of them.
 
