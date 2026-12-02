@@ -32,8 +32,9 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `generatorStartPreset` | preset id | `default` | 64 characters at most |
 | `browserDecisions` | SHA-256 hex → boolean | `{}` | newest 5000 kept, see 18.6 |
 | `windowState` | `{ x, y, width, height, maximized }` or null | `null` | managed by main, see 4; an invalid value counts as null |
+| `panelShortcut` | accelerator, `''` or null | `null` | the search panel's global shortcut (14.6); null: the system's default, `''`: none. At least one modifier other than Shift, modifiers in the order Command, Control, Alt, Shift, Super; an invalid value counts as null |
 
-Writes are serialized, one at a time. Each goes to `settings.json.tmp`, is flushed to disk, then renamed over the file, so the file is always complete. A change rebuilds the menu, applies the theme and language, and starts or stops the browser server. Changes made by the main process (menu, recent files) are sent to the window.
+Writes are serialized, one at a time. Each goes to `settings.json.tmp`, is flushed to disk, then renamed over the file, so the file is always complete. A change rebuilds the menu, applies the theme and language, registers the search panel's shortcut, and starts or stops the browser server. Changes made by the main process (menu, recent files) are sent to the window.
 
 Reading or writing a database puts its path first in the recent files and, on macOS and Windows, in the system's recent documents.
 

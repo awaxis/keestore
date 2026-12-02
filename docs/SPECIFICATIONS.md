@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.5.2** (tag `v1.5.2`).
+Reference version: **1.6.0** (tag `v1.6.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.5.2 |
+| Role | Component | Version in 1.6.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -60,20 +60,22 @@ src/main/browser/transport.ts  socket location and message framing
 src/main/browser/server.ts     encrypted protocol server
 src/main/browser/install.ts    registration with the browsers
 src/main/autotype.ts       runs an auto-type; quickUnlock.ts: Touch ID; siteIcon.ts, siteIconNet.ts: icon from the URL
+src/main/panel.ts          the search panel's window, global shortcut and relay to the main window
 src/main/native/           calls to the system through koffi: typing, pasteboard, Touch ID
 src/main/ssh/              SSH keys and the client of the SSH agent
-src/preload/               the API exposed to the window
-src/shared/api.ts          types, default settings and sanitizers used by both sides
+src/preload/               the API exposed to the window (index.ts) and to the search panel (panel.ts)
+src/shared/api.ts          types, default settings and sanitizers used by both sides; panel.ts: the search panel's
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
-src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, customData, itemData, diskDiff
+src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, customData, itemData, diskDiff, panel
 src/renderer/src/store.ts  application state and every user action
 src/renderer/src/selection.ts  rules of the multiple selection
-src/renderer/src/browserBridge.ts  answers the browser extension
+src/renderer/src/browserBridge.ts  answers the browser extension; panelBridge.ts: answers the search panel
+src/renderer/src/panel/    the search panel's page (panel.html)
 src/renderer/src/components, views
 tests/
 ```
 
-**Division of work.** The *main process* reads and writes files, shows native dialogs and menus, owns the settings and clipboard, and runs the browser socket. The *renderer* (the window) decrypts, edits and encrypts databases. The *preload* script exposes one object, `window.keestore` (appendix B). A third mode of the same program, the *relay*, is started by browsers and opens no window.
+**Division of work.** The *main process* reads and writes files, shows native dialogs and menus, owns the settings and clipboard, and runs the browser socket. The *renderer* (the window) decrypts, edits and encrypts databases. The *preload* script exposes one object, `window.keestore` (appendix B). A third mode of the same program, the *relay*, is started by browsers and opens no window. The *search panel* (14.6) is a second window with its own preload, `window.keestorePanel`; it holds no database and asks the main window's page through the main process.
 
 kdbxweb has no Argon2: the app plugs in hash-wasm's `argon2id` and `argon2d`. Only Argon2 version 0x13 is accepted. The Node `crypto` import of kdbxweb is aliased to an empty module, since the window has Web Crypto.
 
@@ -132,7 +134,7 @@ Calls to the system go through koffi's prebuilt library, without its JavaScript 
 
 ### 3.7 Auto-type
 
-Secrets are never passed on a command line or through the clipboard. The sequence is worked out in the window before anything is typed, and the main process validates the steps. The application in front must be checked before every character and key, and during delays; typing stops if it changes. Nothing is typed while the screen is locked, into KeeStore, or, on Windows, into an administrator's application. See 12.3.
+Secrets are never passed on a command line or through the clipboard. The sequence is worked out in the window before anything is typed, and the main process validates the steps. The application in front must be checked before every character and key, and during delays; typing stops if it changes. Nothing is typed while the screen is locked, into KeeStore (the main window or the search panel), or, on Windows, into an administrator's application. From the search panel, the main process asks for the steps itself, and types only while the panel is visible and in front: the panel's page cannot ask for steps or start typing an entry it did not choose from its results. See 12.3 and 14.6.
 
 ## 21. Limits
 
@@ -158,12 +160,13 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - The state of the group tree is shared by every computer that uses the file and is not merged: the last one to save wins. A change of state alone is lost when the database is closed.
 - On Windows, the browser relay is a PowerShell script: a computer whose policies forbid unsigned scripts (execution policy set by group policy, AppLocker, WDAC) can block it, without a message. Removing the registration leaves the script in place.
 - The entry templates and the state of the group tree have not been checked in MacPass, in KeePass with the KPEntryTemplates plugin, or on Windows and Linux.
+- Search panel: it needs KeeStore running with its window. Most Wayland desktops give no global shortcut to applications: a desktop shortcut that runs `keestore --search-panel` is needed. It has not been checked on Linux, on full-screen Spaces of macOS, or with several screens.
 
 ## 22. Out of scope
 
 Not included. The first three are on the roadmap:
 
-- a global auto-type shortcut that finds the entry by window title, and auto-type under Wayland;
+- a global auto-type shortcut that finds the entry by window title (the search panel, 14.6, finds it by search), and auto-type under Wayland;
 - passkeys in the browser;
 - signed and notarized releases, automatic updates;
-- KDB (KeePass 1) files, plugins, synchronization services, hardware keys, Windows Hello and Linux fingerprint readers, sharing, importing other formats, ready-made templates, templates from another database, Apple Silicon and universal macOS builds, languages other than English and French.
+- KDB (KeePass 1) files, a tray or menu bar icon keeping KeeStore running without its window, editing in the search panel, plugins, synchronization services, hardware keys, Windows Hello and Linux fingerprint readers, sharing, importing other formats, ready-made templates, templates from another database, Apple Silicon and universal macOS builds, languages other than English and French.

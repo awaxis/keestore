@@ -34,6 +34,7 @@ Preserve your existing databases and workflow, but with a better experience.
 - One-time codes (TOTP, including Steam): set up from a secret key or an `otpauth://` address, shown with a countdown and copied with one click. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
 - Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default). A countdown shows the time left, and a click on it clears the clipboard at once. On macOS, they stay on this Mac
 - Auto-type: types the username and password into the application behind KeeStore, on macOS, Windows and Linux (X11), with sequences per entry or group
+- Search panel: a shortcut from any application (⌥⌘K on macOS, Ctrl+Alt+K on Windows and Linux) brings up a small search box over the application you are in. Type a few letters, press Enter to auto-type the entry into that application, or copy its fields with the buttons under the results
 - SSH keys kept in entries and given to the system's SSH agent while the database is unlocked (macOS and Linux), with the settings of KeePassXC and KeeAgent
 - Unlock again with Touch ID on macOS, during a session
 - Searches for expired entries, weak passwords, one-time codes and SSH keys, with a warning when entries have expired
@@ -47,10 +48,10 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.5.2.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.5.2-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.5.2.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.5.2_amd64.deb` | `sudo apt install ./keestore_1.5.2_amd64.deb` |
-| Linux (any) | `KeeStore-1.5.2.AppImage` | `chmod +x KeeStore-1.5.2.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.6.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.6.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.6.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.6.0_amd64.deb` | `sudo apt install ./keestore_1.6.0_amd64.deb` |
+| Linux (any) | `KeeStore-1.6.0.AppImage` | `chmod +x KeeStore-1.6.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 
@@ -98,6 +99,7 @@ Your databases are never stored inside the app. KeeStore's settings (recent file
 | Password generator | ⌘G | Ctrl+G |
 | Database settings | ⇧⌘, | Ctrl+Shift+, |
 | Next / previous database tab | ⌃Tab / ⌃⇧Tab | Ctrl+Tab / Ctrl+Shift+Tab |
+| Search panel, from any application | ⌥⌘K | Ctrl+Alt+K |
 
 ## Searching
 
@@ -115,6 +117,21 @@ Type words to find entries containing all of them. Click the magnifier for the s
 | `pass:abc` | the password (only with "Passwords and protected fields" checked) |
 
 A prefix searches its field even when that field is unchecked in the options. Anything else before a colon, such as `https://`, is plain text. A search counts as recent when you press Enter or open one of its results.
+
+### Search panel
+
+Press ⌥⌘K (macOS) or Ctrl+Alt+K (Windows, Linux) in any application, or choose Window > Search Panel. A search box comes up over the application you are in, with your pinned and predefined searches and your tags under it. It searches every unlocked database; if they are locked, you can unlock one from the panel.
+
+| Key | In the search panel |
+|---|---|
+| ↑ ↓ | Choose an entry |
+| Enter | Auto-type it into the application you came from |
+| ⌘B / ⇧⌘C / ⌘T / ⌘U (Ctrl on Windows and Linux) | Copy the username, password, one-time code or URL |
+| ⌘O | Open the URL in the browser |
+| ⌘E / ⌘Return | Edit the entry, or show it, in the KeeStore window |
+| Esc | Close the panel |
+
+Right-click a result for the auto-type variants. The shortcut can be changed or turned off in Settings > General. Under Wayland, where applications cannot set a global shortcut, add one in the desktop's keyboard settings that runs `keestore --search-panel`. KeeStore must be running for the panel to open.
 
 ## Databases in a synced folder
 

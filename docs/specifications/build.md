@@ -53,6 +53,7 @@ The database layer is tested without the interface, using a small key derivation
 - **Browser on Windows:** values read from the registry on every system; the relay script and the registry itself on Windows only.
 - **Several copies:** whose registration it is; on macOS and Linux, two copies registering and removing in turn, with KeePassXC, and a copy whose program is gone, in a temporary home folder.
 - **Native library:** missing or modified, when loading and when packaging. Dialog position: inside the window.
+- **Search panel:** ranking, every database, no secret in the results, invalid queries, pinned searches with their options, the limit, actions and variants per entry, chips merged across databases, keys, shortcut labels, cleaning and refusing shortcuts, what the panel's page may ask.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
 
@@ -115,5 +116,22 @@ A rebuild conforms when:
 | `onBrowserRequest` | `browser:request` | event | `{ id, action, message, connections }` |
 | `onFileChanged` | `fs:changed` | event | path |
 | `onClipboardClear` | `clipboard:clear-at` | event | `{ until, total }` or null |
+| `onPanelRequest` / `replyToPanel(id, reply)` | `panel:request` / `panel:reply` | event / send | the search panel's questions and their answers |
+| `panelShortcutStatus()` / `showPanel()` | `panel:shortcut-status` / `panel:show` | invoke / send | `ok`, `off`, `taken` or `unsupported` |
+
+`window.keestorePanel`, in the search panel only, has `platform` and `systemLocale`. The main process answers its channels only for the panel's page.
+
+| Method | Channel | Kind | Notes |
+|---|---|---|---|
+| `getState()` | `panel:state` | invoke | `none` with the last file, `locked` with the locked tabs, or `open` with the chips |
+| `search(query)` | `panel:search` | invoke | `{ results, error }`, 1000 characters at most |
+| `act(doc, id, action)` | `panel:act` | invoke | null when done, otherwise the message; never `autotype` |
+| `autoType({ doc, id, sequence })` | `panel:autotype` | invoke | null or `{ message, permission? }`; sequence null or one of the variants |
+| `unlock(doc, password)` / `touchId(doc)` / `openLast(path)` | `panel:unlock` / `panel:touch-id` / `panel:open-last` | invoke | `openLast` only for the most recent file |
+| `language()` / `showContextMenu(items)` | `panel:language` / `menu:context` | invoke | |
+| `autoTypePermission()`, `resize(height)`, `hide()`, `showMain()` | `panel:autotype-permission`, `panel:resize`, `panel:hide`, `panel:show-main` | send | height kept within 64–560 |
+| `onShown` / `onChanged` | `panel:shown` / `panel:changed` | event | |
+
+The main window's page answers `state`, `search`, `action`, `unlock`, `touch-id`, `open-last` and, for the main process only, `steps`.
 
 Menu commands: `about`, `new-database`, `open-database`, `save`, `save-as`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-totp`, `copy-url`, `auto-type`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `previous-tab`.
