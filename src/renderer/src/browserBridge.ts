@@ -7,6 +7,7 @@ import type { BrowserReply, BrowserRequest } from '@shared/api'
 import * as B from './kdbx/browser'
 import { decisionId, type Decisions } from './kdbx/browserAccess'
 import * as K from './kdbx/database'
+import * as P from './kdbx/passkey'
 import { askBrowser, browserChanged, fileName, lockDocNow, openDocs, rememberDecisions, useStore } from './store'
 
 // Error codes of the KeePassXC-Browser protocol.
@@ -23,6 +24,8 @@ const CANNOT_USE_REFERENCES = 34
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const fail = (error: number): BrowserReply => ({ error })
+/** Passkey errors go inside the reply, where the extension reads them to tell the page why. */
+const passkeyFail = (errorCode: number): BrowserReply => ({ params: { response: { errorCode } } })
 
 /** The keys the extension says it holds, for databases it was connected to. */
 function keyList(message: Record<string, unknown>): { id: string; key: string }[] {
@@ -194,6 +197,72 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
       }
       // An empty code: the extension says there is none. It doesn't tell a missing entry from a refused one.
       return ok({ totp: '' })
+    }
+
+    case 'passkeys-register':
+    case 'passkeys-get': {
+      const publicKey = m.publicKey
+      if (!publicKey || typeof publicKey !== 'object' || Array.isArray(publicKey) || !Object.keys(publicKey).length) {
+        return passkeyFail(P.PASSKEY_ERR.EMPTY_PUBLIC_KEY)
+      }
+      if (!connected.length) return fail(ASSOCIATION_FAILED)
+      const name = (doc: Doc): string | undefined => (docs.length > 1 ? fileName(openDocs().find((o) => o.id === doc.id)?.filePath ?? null) : undefined)
+      try {
+        if (request.action === 'passkeys-register') {
+          const req = P.readRegister(publicKey as Record<string, unknown>, m.origin)
+          if (connected.some((d) => P.isExcluded(d.db, req))) return passkeyFail(P.PASSKEY_ERR.CREDENTIAL_IS_EXCLUDED)
+          // New passkeys go to the active database when it is connected, else the first connected one.
+          const target = connected.find((d) => d.id === active.id) ?? connected[0]
+          const decisions = useStore.getState().settings.browserDecisions ?? {}
+          const logins = await B.findLogins(target.db, req.origin, '', decisions)
+          const candidates = P.registerCandidates(target.db, req, [...logins.allowed, ...logins.toConfirm])
+          const choice = await askBrowser<{ entryId: string | null } | null>((resolve) => ({
+            type: 'passkey-register',
+            site: req.rpId,
+            username: req.userName,
+            database: name(target),
+            entries: candidates.map((e) => ({
+              id: e.uuid.id,
+              title: K.fieldText(e, K.StdField.Title),
+              username: K.fieldText(e, K.StdField.UserName),
+              hasPasskey: P.hasPasskey(e)
+            })),
+            resolve
+          }))
+          if (!stillOpen(target)) return fail(DATABASE_NOT_OPENED)
+          if (!choice) return passkeyFail(P.PASSKEY_ERR.REQUEST_CANCELED)
+          // The entry may have been deleted while the question was open.
+          const entry = choice.entryId ? candidates.find((e) => e.uuid.id === choice.entryId && K.findEntry(target.db, e.uuid.id) === e) : undefined
+          if (choice.entryId && !entry) return passkeyFail(P.PASSKEY_ERR.UNKNOWN_ERROR)
+          const { response } = await P.register(target.db, req, entry ? { entry } : { group: P.passkeyGroup(target.db, str(m.groupName)) })
+          if (entry) K.trimHistory(target.db, entry)
+          browserChanged(target.id)
+          return ok({ response }, target)
+        }
+
+        const req = P.readGet(publicKey as Record<string, unknown>, m.origin)
+        const found = connected.flatMap((doc) => P.getCandidates(doc.db, req).map((e) => ({ e, doc })))
+        if (!found.length) return passkeyFail(P.PASSKEY_ERR.NO_LOGINS_FOUND)
+        // Always asked, even with one passkey: the reply tells the site the user was verified.
+        const picked = await askBrowser<string | null>((resolve) => ({
+          type: 'passkey-get',
+          site: req.rpId,
+          entries: found.map(({ e, doc }) => ({
+            id: `${doc.id}:${e.uuid.id}`,
+            title: K.fieldText(e, K.StdField.Title),
+            username: P.passkeyInfo(e)?.username || K.fieldText(e, K.StdField.UserName),
+            database: name(doc)
+          })),
+          resolve
+        }))
+        if (!picked) return passkeyFail(P.PASSKEY_ERR.REQUEST_CANCELED)
+        const pick = found.find(({ e, doc }) => `${doc.id}:${e.uuid.id}` === picked)
+        if (!pick || !stillOpen(pick.doc)) return fail(DATABASE_NOT_OPENED)
+        return ok({ response: await P.assert(pick.e, req) }, pick.doc)
+      } catch (err) {
+        if (err instanceof P.PasskeyError) return passkeyFail(err.code)
+        throw err
+      }
     }
 
     default:

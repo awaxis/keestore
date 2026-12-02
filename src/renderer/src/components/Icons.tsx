@@ -305,7 +305,16 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   fingerprint: <path d="M5 9.5a7.5 7.5 0 0 1 14 0M4.5 14v-1M19.5 13v3M8 19.5c-.7-1.6-1-3.6-1-6.5a5 5 0 0 1 10 0c0 2.6-.1 4.6-.6 6.5M11.4 20.5C10.4 18.4 10 16 10 13a2 2 0 0 1 4 0c0 3-.1 5.5-.8 7.5" />,
-  download: <path d="M12 4v11M7 10l5 5 5-5M5 19.5h14" />
+  download: <path d="M12 4v11M7 10l5 5 5-5M5 19.5h14" />,
+  /** A person with a key: a passkey. */
+  passkey: (
+    <>
+      <circle cx="9" cy="7.5" r="3.5" />
+      <path d="M2.5 20c0-3.6 2.9-6.5 6.5-6.5 1.3 0 2.5.4 3.5 1" />
+      <circle cx="17.5" cy="13.5" r="2.5" />
+      <path d="M17.5 16v5M17.5 19h2" />
+    </>
+  )
 }
 
 export type GlyphName = keyof typeof paths

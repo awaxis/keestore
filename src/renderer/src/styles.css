@@ -1231,6 +1231,25 @@ body.resizing * {
 .browser-prompt .modal-backdrop {
   z-index: 20;
 }
+.passkey-mark {
+  flex: none;
+  display: inline-flex;
+  opacity: 0.6;
+}
+.passkey-divider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.passkey-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.passkey-head svg {
+  flex: none;
+  color: var(--accent);
+}
 .access-list {
   display: flex;
   flex-direction: column;

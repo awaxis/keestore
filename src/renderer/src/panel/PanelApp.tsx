@@ -136,7 +136,14 @@ function Result(props: { r: PanelResult; selected: boolean; onSelect: () => void
     >
       <span className="panel-result-icon">{r.customIcon ? <img src={r.customIcon} width={20} height={20} alt="" draggable={false} /> : <KpIcon n={r.icon} size={20} />}</span>
       <span className="panel-result-text">
-        <span className="panel-result-title">{r.title || t('untitled')}</span>
+        <span className="panel-result-title">
+          {r.title || t('untitled')}
+          {r.passkey && (
+            <span className="panel-passkey" title={t('passkey.title')}>
+              <Glyph name="passkey" size={13} />
+            </span>
+          )}
+        </span>
         <span className="panel-result-sub">
           {r.user && <span>{r.user}</span>}
           <span className="panel-result-group">{r.database ? `${r.database} › ${r.group}` : r.group}</span>

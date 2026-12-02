@@ -7,6 +7,7 @@ import { t } from '../../../shared/i18n'
 import * as kdbxweb from 'kdbxweb'
 import { PINNED_KEY } from './customData'
 import { templatesGroup, isMetaField, attachmentData, entryTotp, fieldText, isExpired, isInside, passwordEntropy, recycleBin, StdField, WEAK_BITS, type Entry, type Group, type Kdbx } from './database'
+import { hasPasskey } from './passkey'
 import { readSettings, SETTINGS_NAME } from './ssh'
 import { isTotpField } from './totp'
 import { isUrlField } from './urls'
@@ -82,7 +83,7 @@ const PREFIXES: Record<string, string> = {
 }
 
 /** Terms about what an entry is, the same in every language. */
-export const CONDITIONS = ['is:expired', 'is:weak', 'has:totp', 'has:ssh'] as const
+export const CONDITIONS = ['is:expired', 'is:weak', 'has:totp', 'has:ssh', 'has:passkey'] as const
 export type Condition = (typeof CONDITIONS)[number]
 
 const conditionTests: Record<Condition, (e: Entry) => boolean> = {
@@ -95,7 +96,8 @@ const conditionTests: Record<Condition, (e: Entry) => boolean> = {
   'has:ssh': (e) => {
     const data = attachmentData(e, SETTINGS_NAME)
     return !!data && !!readSettings([{ name: SETTINGS_NAME, data }])?.use
-  }
+  },
+  'has:passkey': (e) => hasPasskey(e)
 }
 
 export interface SearchTerm {
@@ -280,7 +282,7 @@ function searchableEntries(db: Kdbx): Entry[] {
 
 /** How many entries each condition finds in the whole database. */
 export function conditionCounts(db: Kdbx): Record<Condition, number> {
-  const counts = { 'is:expired': 0, 'is:weak': 0, 'has:totp': 0, 'has:ssh': 0 }
+  const counts = { 'is:expired': 0, 'is:weak': 0, 'has:totp': 0, 'has:ssh': 0, 'has:passkey': 0 }
   for (const e of searchableEntries(db)) for (const c of CONDITIONS) if (conditionTests[c](e)) counts[c]++
   return counts
 }

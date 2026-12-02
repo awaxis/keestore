@@ -6,6 +6,7 @@ import { t } from '../../../shared/i18n'
 import { TYPED_VARIANTS, type PanelAction, type PanelChip, type PanelResult, type TypedVariant } from '../../../shared/panel'
 import { autoTypeEnabled } from './autotype'
 import * as K from './database'
+import { hasPasskey } from './passkey'
 import * as Q from './search'
 
 export interface PanelDoc {
@@ -18,11 +19,12 @@ export interface PanelDoc {
 /** Results shown at most: the panel is for finding one entry. */
 export const MAX_RESULTS = 50
 
-const CONDITION_LABELS: [Q.Condition, 'sidebar.expired' | 'sidebar.weak' | 'sidebar.totp' | 'sidebar.ssh'][] = [
+const CONDITION_LABELS: [Q.Condition, 'sidebar.expired' | 'sidebar.weak' | 'sidebar.totp' | 'sidebar.ssh' | 'sidebar.passkey'][] = [
   ['is:expired', 'sidebar.expired'],
   ['is:weak', 'sidebar.weak'],
   ['has:totp', 'sidebar.totp'],
-  ['has:ssh', 'sidebar.ssh']
+  ['has:ssh', 'sidebar.ssh'],
+  ['has:passkey', 'sidebar.passkey']
 ]
 
 /** Pinned searches, predefined searches and tags of every unlocked database, merged. */
@@ -36,7 +38,7 @@ export function panelChips(dbs: K.Kdbx[], hidePredefined: boolean): { chips: Pan
       chips.push({ kind: 'pinned', label: p.query, query: p.query })
     }
   if (!hidePredefined) {
-    const counts = { 'is:expired': 0, 'is:weak': 0, 'has:totp': 0, 'has:ssh': 0 }
+    const counts = { 'is:expired': 0, 'is:weak': 0, 'has:totp': 0, 'has:ssh': 0, 'has:passkey': 0 }
     for (const db of dbs) {
       const c = Q.conditionCounts(db)
       for (const [k] of CONDITION_LABELS) counts[k] += c[k]
@@ -113,7 +115,8 @@ export function searchAll(docs: PanelDoc[], query: string, options: Q.SearchOpti
         icon: e.icon ?? 0,
         customIcon: icon ? iconUrl(icon.data) : null,
         actions: entryActions(e),
-        variants: variants(e)
+        variants: variants(e),
+        passkey: hasPasskey(e)
       }
     })
   }

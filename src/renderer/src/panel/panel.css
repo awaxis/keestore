@@ -224,3 +224,10 @@ body {
   padding-top: 10px;
   color: var(--text-dim);
 }
+
+.panel-passkey {
+  display: inline-flex;
+  vertical-align: -2px;
+  margin-left: 5px;
+  opacity: 0.6;
+}

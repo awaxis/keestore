@@ -5,6 +5,7 @@ import * as K from '../kdbx/database'
 import { beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, setFocus, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { arrangeFields, hidesMeta, templateLayout, templateOf } from '../kdbx/templates'
 import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
+import { draftPasskey, isPasskeyField, PASSKEY_TAG, type PasskeyInfo } from '../kdbx/passkey'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon } from './Icons'
 import { NotesEdit, NotesText } from './Notes'
@@ -57,6 +58,39 @@ function ReadField(props: { label: string; value: string; secret?: boolean; copy
           </span>
         )}
       </div>
+    </div>
+  )
+}
+
+/** An entry's passkey: what it is for, never its private key. */
+function PasskeyFields({ info, onRemove }: { info: PasskeyInfo; onRemove?: () => void }): ReactNode {
+  const [confirming, setConfirming] = useState(false)
+  return (
+    <div className="passkey-fields">
+      <div className="custom-divider passkey-divider">
+        <Glyph name="passkey" size={14} /> {t('passkey.title')}
+      </div>
+      <ReadField label={t('passkey.site')} value={info.relyingParty} />
+      <ReadField label={t('username')} value={info.username} />
+      <ReadField label={t('passkey.credentialId')} value={info.credentialId} monospace copy={false} />
+      {onRemove &&
+        (confirming ? (
+          <div className="field">
+            <p className="hint">{t('passkey.removeText', { site: info.relyingParty })}</p>
+            <div className="modal-buttons">
+              <button className="button" onClick={() => setConfirming(false)}>
+                {t('cancel')}
+              </button>
+              <button className="button danger" onClick={onRemove}>
+                {t('passkey.removeConfirm')}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button className="button add-row" onClick={() => setConfirming(true)}>
+            <Glyph name="minus" size={12} /> {t('passkey.remove')}
+          </button>
+        ))}
     </div>
   )
 }
@@ -213,7 +247,8 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
   }, [db, entry, rev])
   const noMeta = hidesMeta(entry)
   const isMeta = (f: K.CustomField): boolean => noMeta && !f.typed && K.isMetaField(f.key)
-  const shownHere = (f: K.CustomField): boolean => !f.url && !handled.has(f.key) && !isMeta(f)
+  const shownHere = (f: K.CustomField): boolean => !f.url && !handled.has(f.key) && !isMeta(f) && !isPasskeyField(f.key)
+  const passkey = draftPasskey(d.custom)
   const arranged = arrangeFields(layout, d.custom, shownHere)
 
   return (
@@ -249,6 +284,12 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               <TotpEdit draft={d} />
               <EditField label={t('history.url')} value={d.url} onChange={(url) => set({ url })} placeholder="https://" />
               <UrlsEdit draft={d} />
+              {passkey && (
+                <PasskeyFields
+                  info={passkey}
+                  onRemove={() => set({ custom: d.custom.filter((f) => !isPasskeyField(f.key)), tags: d.tags.filter((x) => x !== PASSKEY_TAG) })}
+                />
+              )}
               <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
               <EditField label={t('tags')} value={d.tags.join(', ')} onChange={(v) => set({ tags: v.split(',') })} placeholder={t('field.commaSeparated')} />
               <div className="field">
@@ -267,6 +308,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               {totp && <TotpField entry={entry} totp={totp} />}
               <ReadField label={t('history.url')} value={d.url} link />
               <ReadUrls fields={d.custom} link />
+              {passkey && <PasskeyFields info={passkey} />}
               {d.expires && (
                 <div className="field">
                   <div className="field-label">{t('expires')}</div>
@@ -388,6 +430,8 @@ function changedFields(version: K.Entry, next: K.Entry): string {
   if (urlsOf(version) !== urlsOf(next)) changed.push(t('history.urls'))
   const totpOf = (e: K.Entry): string => JSON.stringify(K.customFields(e).filter((f) => isTotpField(f.key)))
   if (totpOf(version) !== totpOf(next)) changed.push(t('history.totp'))
+  const passkeyOf = (e: K.Entry): string => JSON.stringify(K.customFields(e).filter((f) => isPasskeyField(f.key)))
+  if (passkeyOf(version) !== passkeyOf(next)) changed.push(t('history.passkey'))
   const autoTypeOf = (e: K.Entry): string => JSON.stringify([e.autoType.enabled, e.autoType.defaultSequence || ''])
   if (autoTypeOf(version) !== autoTypeOf(next)) changed.push(t('history.autotype'))
   if (version.binaries.size !== next.binaries.size) changed.push(t('history.files'))
@@ -439,7 +483,8 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
       <ReadUrls fields={v.custom} />
       <ReadAutoType draft={v} />
       <ReadField label={t('notes')} value={v.notes} monospace={v.notesMonospace} multiline />
-      {v.custom.filter((f) => !f.url && !(hidesMeta(version) && K.isMetaField(f.key))).map((f) => (
+      {draftPasskey(v.custom) && <ReadField label={t('passkey.title')} value={draftPasskey(v.custom)!.relyingParty} />}
+      {v.custom.filter((f) => !f.url && !isPasskeyField(f.key) && !(hidesMeta(version) && K.isMetaField(f.key))).map((f) => (
         <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected || isTotpField(f.key)} />
       ))}
       {v.attachments.length > 0 && (

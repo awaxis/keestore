@@ -10,6 +10,7 @@ import { ClipboardCountdown } from './ClipboardCountdown'
 import { Glyph, ItemIcon } from './Icons'
 import { SearchBox } from './SearchBox'
 import * as Q from '../kdbx/search'
+import { hasPasskey } from '../kdbx/passkey'
 
 type ColumnId = 'title' | 'username' | 'password' | 'url' | 'group' | 'modified'
 
@@ -256,6 +257,11 @@ export function EntryTable(): ReactNode {
                 >
                   {c.id === 'title' && <ItemIcon db={db} n={e.icon ?? 0} custom={e.customIcon?.id} />}
                   <span className="cell-text">{c.value(e)}</span>
+                  {c.id === 'title' && hasPasskey(e) && (
+                    <span className="passkey-mark" title={t('passkey.title')}>
+                      <Glyph name="passkey" size={13} />
+                    </span>
+                  )}
                 </div>
               ))}
             </div>

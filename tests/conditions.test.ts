@@ -149,7 +149,7 @@ describe('scope', () => {
     expire(gone)
     K.removeItem(db, gone)
     for (const q of ['is:expired', 'is:weak']) expect(find(q)).toEqual(['seen'])
-    expect(conditionCounts(db)).toEqual({ 'is:expired': 1, 'is:weak': 1, 'has:totp': 0, 'has:ssh': 0 })
+    expect(conditionCounts(db)).toEqual({ 'is:expired': 1, 'is:weak': 1, 'has:totp': 0, 'has:ssh': 0, 'has:passkey': 0 })
     expect(expiredCount(db)).toBe(1)
     expect(find('is:weak', { groupOnly: true }, left)).toEqual(['left out'])
   })

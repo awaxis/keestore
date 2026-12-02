@@ -37,6 +37,8 @@ export interface PanelResult {
   actions: PanelAction[]
   /** Auto-type variants the entry has the fields for. */
   variants: TypedVariant[]
+  /** The entry holds a passkey. */
+  passkey: boolean
 }
 
 export interface LockedDatabase {

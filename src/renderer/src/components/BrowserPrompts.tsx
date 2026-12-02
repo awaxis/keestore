@@ -3,6 +3,7 @@ import { T } from '../i18n'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import * as B from '../kdbx/browser'
 import { useStore, type BrowserPrompt } from '../store'
+import { Glyph } from './Icons'
 import { Dialog, Generator } from './Modals'
 
 function Associate({ resolve }: { resolve: (name: string | null) => void }): ReactNode {
@@ -101,6 +102,83 @@ function Confirm(props: { title: string; children: ReactNode; action: string; re
   )
 }
 
+function PasskeyRegister({ prompt }: { prompt: Extract<BrowserPrompt, { type: 'passkey-register' }> }): ReactNode {
+  // A new entry unless the site's own passkey for this user exists: then replacing it is the likely wish.
+  const [choice, setChoice] = useState<string>(() => prompt.entries.find((e) => e.hasPasskey)?.id ?? '')
+  return (
+    <Dialog title={t('ext.passkeyNewTitle')} onClose={() => prompt.resolve(null)}>
+      <p className="passkey-head">
+        <Glyph name="passkey" size={22} />
+        <span>
+          <T k="ext.passkeyNewText" v={{ site: <b>{prompt.site}</b>, user: <b>{prompt.username || t('ext.noName')}</b> }} />
+        </span>
+      </p>
+      {prompt.database && <p className="hint">{t('ext.passkeyDatabase', { database: prompt.database })}</p>}
+      {prompt.entries.length > 0 && (
+        <>
+          <p>{t('ext.passkeyIn')}</p>
+          <div className="access-list">
+            <label className="checkbox">
+              <input type="radio" name="passkey-target" checked={choice === ''} onChange={() => setChoice('')} />
+              <span className="access-title">{t('ext.passkeyNewEntry')}</span>
+            </label>
+            {prompt.entries.map((e) => (
+              <label key={e.id} className="checkbox">
+                <input type="radio" name="passkey-target" checked={choice === e.id} onChange={() => setChoice(e.id)} />
+                <span className="access-title">{e.title || t('ext.noTitle')}</span>
+                {e.username && <span className="access-user">{e.username}</span>}
+                {e.hasPasskey && <span className="access-user">· {t('ext.passkeyReplace')}</span>}
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button className="button" onClick={() => prompt.resolve(null)}>
+          {t('cancel')}
+        </button>
+        <button className="button primary" autoFocus onClick={() => prompt.resolve({ entryId: choice || null })}>
+          {t('ext.passkeyCreate')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+function PasskeyGet({ prompt }: { prompt: Extract<BrowserPrompt, { type: 'passkey-get' }> }): ReactNode {
+  const [choice, setChoice] = useState(prompt.entries[0]?.id ?? '')
+  return (
+    <Dialog title={t('ext.passkeyUseTitle')} onClose={() => prompt.resolve(null)}>
+      <p className="passkey-head">
+        <Glyph name="passkey" size={22} />
+        <span>
+          <T k="ext.passkeyUseText" n={prompt.entries.length} v={{ site: <b>{prompt.site}</b> }} />
+        </span>
+      </p>
+      <div className="access-list">
+        {prompt.entries.map((e) => (
+          <label key={e.id} className="checkbox">
+            <input type="radio" name="passkey-use" checked={choice === e.id} onChange={() => setChoice(e.id)} />
+            <span className="access-title">{e.username || e.title || t('ext.noName')}</span>
+            {e.username && e.title && <span className="access-user">{e.title}</span>}
+            {e.database && <span className="access-user">· {e.database}</span>}
+          </label>
+        ))}
+      </div>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button className="button" onClick={() => prompt.resolve(null)}>
+          {t('cancel')}
+        </button>
+        <button className="button primary" autoFocus disabled={!choice} onClick={() => prompt.resolve(choice)}>
+          {t('ext.passkeyUse')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
 const promptKeys = new WeakMap<BrowserPrompt, number>()
 let nextPromptKey = 1
 const keyOf = (p: BrowserPrompt): number => {
@@ -140,6 +218,12 @@ export function BrowserPrompts(): ReactNode {
           <T k="ext.groupText" v={{ path: <b>{prompt.path}</b> }} />
         </Confirm>
       )
+      break
+    case 'passkey-register':
+      body = <PasskeyRegister prompt={prompt} />
+      break
+    case 'passkey-get':
+      body = <PasskeyGet prompt={prompt} />
       break
     case 'generate':
       body = <Generator title={t('gen.browserTitle')} onUse={(pw) => prompt.resolve(pw)} onClose={() => prompt.resolve(null)} />

@@ -70,7 +70,9 @@ const ERROR_MESSAGES: Record<number, string> = {
 }
 
 /** Actions that need a connection the user has approved (associate or test-associate first). */
-const NEEDS_ASSOCIATION = new Set(['get-logins', 'set-login', 'get-database-groups', 'create-new-group', 'get-totp'])
+const NEEDS_ASSOCIATION = new Set(['get-logins', 'set-login', 'get-database-groups', 'create-new-group', 'get-totp', 'passkeys-register', 'passkeys-get'])
+/** Actions whose message lists the connection keys the extension holds. */
+const LISTS_KEYS = new Set(['get-logins', 'passkeys-register', 'passkeys-get'])
 /** Actions handed to the renderer. Everything else is answered with "incorrect action". */
 const RENDERER_ACTIONS = new Set([
   'get-databasehash',
@@ -82,7 +84,9 @@ const RENDERER_ACTIONS = new Set([
   'get-database-groups',
   'create-new-group',
   'lock-database',
-  'get-totp'
+  'get-totp',
+  'passkeys-register',
+  'passkeys-get'
 ])
 
 interface Session {
@@ -244,7 +248,8 @@ export class BrowserServer {
     const requestID = typeof message.requestID === 'string' ? message.requestID : typeof json.requestID === 'string' ? json.requestID : undefined
 
     if (!this.hooks.isOpen()) {
-      if (json.triggerUnlock === 'true' || json.triggerUnlock === true) this.hooks.focus()
+      // A passkey request has no unlock flag, but the user is waiting at the site: show KeeStore to unlock it.
+      if (json.triggerUnlock === 'true' || json.triggerUnlock === true || action.startsWith('passkeys-')) this.hooks.focus()
       return errorReply(action, ERR.DATABASE_NOT_OPENED, requestID)
     }
 
@@ -263,7 +268,7 @@ export class BrowserServer {
     }
 
     if (action === 'test-associate') this.present(session, message)
-    if (action === 'get-logins' && Array.isArray(message.keys)) message.keys.forEach((k) => this.present(session, k))
+    if (LISTS_KEYS.has(action) && Array.isArray(message.keys)) message.keys.forEach((k) => this.present(session, k))
 
     const id = this.nextId++
     let reply: BrowserReply
