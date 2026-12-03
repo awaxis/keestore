@@ -7,6 +7,8 @@ import type { PanelReply, PanelRequest, PanelResult, PanelState, PanelTypeReques
 export type Theme = 'system' | 'light' | 'dark'
 export type ToolbarPosition = 'top' | 'bottom'
 export type ToolbarStyle = 'icons-text' | 'icons' | 'hidden'
+/** When databases are saved without asking: never, or a moment after each applied change (CR-025). */
+export type AutoSave = 'off' | 'change'
 
 /** A saved set of password generator options. */
 export interface GeneratorPreset {
@@ -110,6 +112,7 @@ export interface Settings {
   showInspector: boolean
   /** Show the last database, ready to unlock, when KeeStore starts. */
   reopenLast: boolean
+  autoSave: AutoSave
   /** Seconds before a copied secret is cleared from the clipboard. 0 disables clearing. */
   clipboardClearSeconds: number
   /** Clear a copied secret when KeeStore quits, without waiting for the delay. */
@@ -151,6 +154,7 @@ export const defaultSettings: Settings = {
   toolbarStyle: 'icons-text',
   showInspector: true,
   reopenLast: false,
+  autoSave: 'off',
   clipboardClearSeconds: 30,
   clipboardClearOnQuit: true,
   clipboardThisMacOnly: true,

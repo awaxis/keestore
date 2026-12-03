@@ -11,6 +11,7 @@ import * as S from './kdbx/ssh'
 import { autoTypeEnabled, autoTypeSteps } from './kdbx/autotype'
 import { totpCode } from './kdbx/totp'
 import { prune, type Rows, type Selection } from './selection'
+import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsaved'
 
 export type Focus = 'group' | 'entry'
 
@@ -87,6 +88,12 @@ interface State {
   /** Bumped when keys were added to the SSH agent or removed from it. */
   sshRev: number
   dirty: boolean
+  /** The last change came from a merge and the file on disk lacks it (8.4): the stripe says so. */
+  diskLacks: boolean
+  /** Why the last save failed, until a save succeeds. Shown in the stripe; stops auto-save. */
+  saveError: string | null
+  /** The unsaved changes stripe was closed: it comes back at the next change or after a while. */
+  stripeDismissed: boolean
   selectedGroupId: string | null
   selectedEntryId: string | null
   /** Several items selected: at least two. The selected entry or group above is one of them. */
@@ -117,6 +124,9 @@ export const useStore = create<State>(() => ({
   db: null,
   rev: 0,
   dirty: false,
+  diskLacks: false,
+  saveError: null,
+  stripeDismissed: false,
   selectedGroupId: null,
   selectedEntryId: null,
   multi: null,
@@ -159,7 +169,21 @@ function errorMessage(err: unknown): string {
 /** The per-database part of the state. The active tab's lives in the store; the others are parked here. */
 type DocFields = Pick<
   State,
-  'view' | 'filePath' | 'db' | 'dirty' | 'selectedGroupId' | 'selectedEntryId' | 'multi' | 'focus' | 'expanded' | 'search' | 'draft' | 'draftChanged'
+  | 'view'
+  | 'filePath'
+  | 'db'
+  | 'dirty'
+  | 'diskLacks'
+  | 'saveError'
+  | 'stripeDismissed'
+  | 'selectedGroupId'
+  | 'selectedEntryId'
+  | 'multi'
+  | 'focus'
+  | 'expanded'
+  | 'search'
+  | 'draft'
+  | 'draftChanged'
 >
 
 /** Bookkeeping that never needs a re-render. */
@@ -190,6 +214,9 @@ function snapshot(): DocFields {
     filePath: s.filePath,
     db: s.db,
     dirty: s.dirty,
+    diskLacks: s.diskLacks,
+    saveError: s.saveError,
+    stripeDismissed: s.stripeDismissed,
     selectedGroupId: s.selectedGroupId,
     selectedEntryId: s.selectedEntryId,
     multi: s.multi,
@@ -207,6 +234,9 @@ function blankDoc(filePath: string | null, view: DocFields['view'] = 'unlock'): 
     filePath,
     db: null,
     dirty: false,
+    diskLacks: false,
+    saveError: null,
+    stripeDismissed: false,
     selectedGroupId: null,
     selectedEntryId: null,
     multi: null,
@@ -290,6 +320,7 @@ function closeActiveTab(): void {
   const i = tabOrder.indexOf(docId)
   tabOrder = tabOrder.filter((id) => id !== docId)
   docMeta.delete(docId)
+  forgetTimers(docId)
   api.sshRelease(docId)
   api.touchIdForget(docId)
   if (itemClipboard && itemClipboard.source === get().db) itemClipboard = null
@@ -308,6 +339,7 @@ function touch(dirty = true): void {
   const { docId } = get()
   if (docId) metaOf(docId).changes++
   set((s) => ({ rev: s.rev + 1, dirty: s.dirty || dirty }))
+  if (dirty && docId) changed(docId)
   syncDocumentState()
 }
 
@@ -316,9 +348,56 @@ function touchDoc(id: string): void {
   if (id === get().docId) return touch()
   metaOf(id).changes++
   patchDoc(id, { dirty: true })
+  changed(id)
   set({ rev: get().rev + 1 })
   syncDocumentState()
 }
+
+// ---------------------------------------------------------------- unsaved changes stripe and auto-save (CR-025)
+
+const autoSaver = new TabTimers(AUTO_SAVE_DELAY, (id) => {
+  const d = docOf(id)
+  if (d && autoSaveDue({ ...d, hasDb: !!d.db, draft: !!d.draft }, get().settings.autoSave)) void enqueueSave(id, false, true)
+})
+const stripeReturn = new TabTimers(STRIPE_RETURN, (id) => patchDoc(id, { stripeDismissed: false }))
+
+/** An applied change: the stripe shows again, and auto-save starts counting. */
+function changed(id: string): void {
+  patchDoc(id, { diskLacks: false, stripeDismissed: false })
+  stripeReturn.cancel(id)
+  scheduleAutoSave(id)
+}
+
+function scheduleAutoSave(id: string): void {
+  if (get().settings.autoSave === 'change' && docOf(id)?.saveError === null) autoSaver.restart(id)
+}
+
+function forgetTimers(id: string): void {
+  autoSaver.cancel(id)
+  stripeReturn.cancel(id)
+}
+
+/** Closes the stripe of the active tab until the next change, or for a while. */
+export function dismissStripe(): void {
+  const { docId } = get()
+  if (!docId) return
+  set({ stripeDismissed: true })
+  stripeReturn.restart(docId)
+}
+
+// Auto-save waits for an open draft: once it is applied or dropped, the database may be due.
+useStore.subscribe((s, prev) => {
+  if (s.docId && s.docId === prev.docId && prev.draft && !s.draft && s.dirty) scheduleAutoSave(s.docId)
+})
+
+// Turning auto-save on saves what is pending; turning it off stops what was about to be saved.
+useStore.subscribe((s, prev) => {
+  if (s.settings.autoSave === prev.settings.autoSave) return
+  for (const id of tabOrder) {
+    if (s.settings.autoSave === 'off') autoSaver.cancel(id)
+    else if (docOf(id)?.dirty) scheduleAutoSave(id)
+  }
+})
 
 let watched = ''
 
@@ -578,6 +657,7 @@ async function openLocked(open: (data: ArrayBuffer) => Promise<K.Kdbx>): Promise
 function loadIntoView(db: K.Kdbx, filePath: string | null, dirty = false): void {
   const root = db.getDefaultGroup()
   const meta = metaOf(get().docId!)
+  forgetTimers(get().docId!)
   const expanded = T.expandedGroups(db, meta.tree)
   meta.tree = null
   set({
@@ -585,6 +665,9 @@ function loadIntoView(db: K.Kdbx, filePath: string | null, dirty = false): void 
     filePath,
     view: 'main',
     dirty,
+    diskLacks: false,
+    saveError: null,
+    stripeDismissed: false,
     rev: get().rev + 1,
     selectedGroupId: root.uuid.id,
     selectedEntryId: null,
@@ -642,8 +725,8 @@ export async function exportGroupToFile(groupId: string, password: string, keyFi
 /** The last save started. Saves (and merges) never overlap: each one waits for the previous one. */
 let saving: Promise<boolean> = Promise.resolve(true)
 
-function enqueueSave(id: string, chooseFile: boolean): Promise<boolean> {
-  const run = (): Promise<boolean> => saveDoc(id, chooseFile)
+function enqueueSave(id: string, chooseFile: boolean, auto = false): Promise<boolean> {
+  const run = (): Promise<boolean> => saveDoc(id, chooseFile, auto)
   saving = saving.then(run, run)
   return saving
 }
@@ -684,8 +767,15 @@ async function mergeIfChanged(id: string, db: K.Kdbx, path: string): Promise<'un
   return 'merged'
 }
 
-async function saveDoc(id: string, chooseFile: boolean): Promise<boolean> {
+/** Saves a database. `auto`: an auto-save, which never applies a draft and makes no noise. */
+async function saveDoc(id: string, chooseFile: boolean, auto = false): Promise<boolean> {
   const active = id === get().docId
+  if (auto) {
+    // Things may have changed while waiting in the queue.
+    const d = docOf(id)
+    if (!d || !autoSaveDue({ ...d, hasDb: !!d.db, draft: !!d.draft }, get().settings.autoSave)) return false
+  }
+  autoSaver.cancel(id)
   if (active && get().draft) await commitDraft()
   const doc = docOf(id)
   const db = doc?.db
@@ -698,7 +788,7 @@ async function saveDoc(id: string, chooseFile: boolean): Promise<boolean> {
     if (!path) return false
     patchDoc(id, { filePath: path })
   }
-  if (active) set({ busy: t('saving') })
+  if (active && !auto) set({ busy: t('saving') })
   const meta = metaOf(id)
   try {
     // Never overwrite changes made elsewhere (another computer, through a cloud drive): merge them first.
@@ -713,16 +803,27 @@ async function saveDoc(id: string, chooseFile: boolean): Promise<boolean> {
     await api.writeDatabase(path!, data)
     meta.diskHash = await K.fileHash(data)
     K.markSaved(db)
-    if (docOf(id)?.db === db && meta.changes === changesAtStart) patchDoc(id, { dirty: false })
+    if (docOf(id)?.db === db) {
+      patchDoc(id, { saveError: null })
+      if (meta.changes === changesAtStart) {
+        patchDoc(id, { dirty: false, diskLacks: false, stripeDismissed: false })
+        stripeReturn.cancel(id)
+      } else scheduleAutoSave(id)
+    }
     syncDocumentState()
-    if (active) showToast(t('toast.saved'))
+    if (active && !auto) showToast(t('toast.saved'))
     return true
   } catch (err) {
-    const failed = t('toast.notSaved', { file: fileName(path), error: errorMessage(err) })
-    showToast(err instanceof K.OtherMasterKeyError ? `${failed} ${t('toast.useSaveAs')}` : failed)
+    const reason = err instanceof K.OtherMasterKeyError ? `${errorMessage(err)} ${t('toast.useSaveAs')}` : errorMessage(err)
+    if (docOf(id)?.db === db) {
+      patchDoc(id, { saveError: reason, stripeDismissed: false })
+      stripeReturn.cancel(id)
+    }
+    // An auto-save that fails says so in the stripe only, not with a toast each time.
+    if (!auto) showToast(t('toast.notSaved', { file: fileName(path), error: reason }))
     return false
   } finally {
-    if (active) set({ busy: null })
+    if (active && !auto) set({ busy: null })
   }
 }
 
@@ -755,8 +856,10 @@ export function fileChanged(path: string): void {
       meta.failedHash = null
       if (docOf(id)?.db !== db) return // locked meanwhile
       const wasDirty = !!docOf(id)?.dirty
-      if (ahead) touchDoc(id)
-      else {
+      if (ahead) {
+        touchDoc(id)
+        if (!wasDirty) patchDoc(id, { diskLacks: true })
+      } else {
         if (!wasDirty) K.markSaved(db)
         set({ rev: get().rev + 1 })
         syncDocumentState()
@@ -795,7 +898,8 @@ function lockDoc(id: string): void {
   if (itemClipboard && itemClipboard.source === d.db) itemClipboard = null
   api.sshRelease(id)
   if (d.db) metaOf(id).tree = T.treeState(d.db, d.expanded)
-  patchDoc(id, { db: null, multi: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, search: '' })
+  forgetTimers(id)
+  patchDoc(id, { db: null, multi: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, diskLacks: false, saveError: null, stripeDismissed: false, search: '' })
   if (id === get().docId) set({ modal: null, rev: get().rev + 1 })
   if (!openDocs().length) cancelBrowserPrompts()
   syncDocumentState()

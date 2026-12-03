@@ -850,6 +850,15 @@ function Preferences(): ReactNode {
             <input type="checkbox" checked={settings.reopenLast} onChange={(e) => void updateSettings({ reopenLast: e.target.checked })} />
             {t('prefs.reopen')}
           </label>
+          <Choice
+            label={t('prefs.autoSave')}
+            value={settings.autoSave}
+            options={[
+              ['off', t('prefs.autoSaveOff')],
+              ['change', t('prefs.autoSaveChange')]
+            ]}
+            onChange={(autoSave) => void updateSettings({ autoSave })}
+          />
           <PanelShortcut />
         </div>
       )}

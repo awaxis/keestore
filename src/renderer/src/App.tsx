@@ -9,6 +9,7 @@ import { Modals } from './components/Modals'
 import { startBrowserBridge } from './browserBridge'
 import { startPanelBridge } from './panelBridge'
 import { Toolbar } from './components/Toolbar'
+import { UnsavedStripe } from './components/UnsavedStripe'
 import { focusSearchEvent } from './components/SearchBox'
 import {
   addEntry,
@@ -118,6 +119,7 @@ function MainView(): ReactNode {
   return (
     <div className={`main toolbar-at-${settings.toolbarPosition}${draft ? ' is-editing' : ''}`}>
       {settings.toolbarPosition === 'top' && toolbar}
+      <UnsavedStripe />
       <div className="panes">
         <div style={{ width: sidebar }} className="pane-fixed">
           <GroupTree />
