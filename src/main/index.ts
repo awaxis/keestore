@@ -95,6 +95,7 @@ async function loadSettings(): Promise<void> {
     if (!isTheme(settings.theme)) settings.theme = defaultSettings.theme
     if (!isLanguageSetting(settings.language)) settings.language = defaultSettings.language
     settings.reopenLast = settings.reopenLast === true
+    settings.panelTotp = settings.panelTotp !== false
     if (settings.autoSave !== 'change') settings.autoSave = 'off'
     settings.sshAgent = settings.sshAgent === true
     settings.touchId = settings.touchId === true
@@ -136,6 +137,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (patch.toolbarStyle === 'icons-text' || patch.toolbarStyle === 'icons' || patch.toolbarStyle === 'hidden') out.toolbarStyle = patch.toolbarStyle
   if (typeof patch.showInspector === 'boolean') out.showInspector = patch.showInspector
   if (typeof patch.reopenLast === 'boolean') out.reopenLast = patch.reopenLast
+  if (typeof patch.panelTotp === 'boolean') out.panelTotp = patch.panelTotp
   if (patch.autoSave === 'off' || patch.autoSave === 'change') out.autoSave = patch.autoSave
   if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep
   if (Number.isFinite(patch.clipboardClearSeconds)) out.clipboardClearSeconds = Math.max(0, Math.min(600, Math.round(patch.clipboardClearSeconds!)))

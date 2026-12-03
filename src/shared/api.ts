@@ -2,7 +2,7 @@ import type { ClipboardClear } from './clipboardClear'
 import type { TypeResult, TypeStep } from './autotype'
 import type { LanguageSetting } from './i18n'
 import type { WindowState } from './windowState'
-import type { PanelReply, PanelRequest, PanelResult, PanelState, PanelTypeRequest, ShortcutStatus } from './panel'
+import type { PanelReply, PanelRequest, PanelResult, PanelState, PanelTotp, PanelTypeRequest, ShortcutStatus } from './panel'
 
 export type Theme = 'system' | 'light' | 'dark'
 export type ToolbarPosition = 'top' | 'bottom'
@@ -145,6 +145,8 @@ export interface Settings {
   windowState: WindowState | null
   /** The global shortcut that opens the search panel, as an Electron accelerator. '' for none. Null until chosen: the system's default. */
   panelShortcut: string | null
+  /** The search panel shows the selected result's one-time code (CR-024). */
+  panelTotp: boolean
 }
 
 export const defaultSettings: Settings = {
@@ -171,7 +173,8 @@ export const defaultSettings: Settings = {
   generatorStartPreset: DEFAULT_PRESET_ID,
   browserDecisions: {},
   windowState: null,
-  panelShortcut: null
+  panelShortcut: null,
+  panelTotp: true
 }
 
 /** The project's page, shown in About. */
@@ -345,6 +348,8 @@ export interface PanelApi {
   search(query: string): Promise<{ results: PanelResult[]; error: string | null }>
   /** Copies, opens or shows an entry. Null when done, else why not ('' when there is nothing to say). */
   act(doc: string, id: string, action: string): Promise<string | null>
+  /** The entry's current one-time code, while the panel is shown and the setting allows it. */
+  totp(doc: string, id: string): Promise<PanelTotp | null>
   /** Auto-types an entry into the application that was in front. Null when done, else why not; the panel is then shown again. */
   autoType(request: PanelTypeRequest): Promise<{ message: string; permission?: true } | null>
   unlock(doc: string, password: string): Promise<string | null>
@@ -360,6 +365,8 @@ export interface PanelApi {
   hide(): void
   /** The panel was shown: start again from an empty search. */
   onShown(cb: () => void): () => void
+  /** The panel was hidden: forget what it showed. */
+  onHidden(cb: () => void): () => void
   /** Databases were locked, unlocked, opened or closed. */
   onChanged(cb: () => void): () => void
   /** Brings up the main window. */

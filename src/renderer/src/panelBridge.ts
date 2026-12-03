@@ -3,9 +3,9 @@
  * it shows (titles, user names, groups, icons) and asks for actions by entry, never for a secret.
  */
 import { t } from '@shared/i18n'
-import type { LockedDatabase, PanelAction, PanelReply, PanelRequest, PanelState } from '@shared/panel'
+import type { LockedDatabase, PanelAction, PanelReply, PanelRequest, PanelState, PanelTotp } from '@shared/panel'
 import * as K from './kdbx/database'
-import { panelChips, searchAll } from './kdbx/panel'
+import { entryTotpCode, panelChips, searchAll } from './kdbx/panel'
 import { autoTypeEnabled, autoTypeSteps } from './kdbx/autotype'
 import { totpCode } from './kdbx/totp'
 import { customIconUrl } from './components/Icons'
@@ -91,6 +91,13 @@ async function act(doc: string, id: string, action: Exclude<PanelAction, 'autoty
   }
 }
 
+/** The entry's current one-time code, unless the setting hides it. */
+async function currentTotp(doc: string, id: string): Promise<PanelTotp | null> {
+  if (!useStore.getState().settings.panelTotp) return null
+  const found = entryOf(doc, id)
+  return found ? entryTotpCode(found.entry) : null
+}
+
 export async function handlePanel(request: PanelRequest): Promise<PanelReply> {
   try {
     switch (request.type) {
@@ -105,6 +112,8 @@ export async function handlePanel(request: PanelRequest): Promise<PanelReply> {
         )
       case 'action':
         return await act(request.doc, request.id, request.action)
+      case 'totp':
+        return { totp: await currentTotp(request.doc, request.id) }
       case 'steps': {
         const found = entryOf(request.doc, request.id)
         if (!found) return { error: t('panel.gone') }

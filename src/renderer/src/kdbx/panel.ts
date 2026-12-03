@@ -3,11 +3,12 @@
  * without any secret. The main window's page runs this; the panel never sees the databases.
  */
 import { t } from '../../../shared/i18n'
-import { TYPED_VARIANTS, type PanelAction, type PanelChip, type PanelResult, type TypedVariant } from '../../../shared/panel'
+import { TYPED_VARIANTS, type PanelAction, type PanelChip, type PanelResult, type PanelTotp, type TypedVariant } from '../../../shared/panel'
 import { autoTypeEnabled } from './autotype'
 import * as K from './database'
 import { hasPasskey } from './passkey'
 import * as Q from './search'
+import { totpCode, totpRemaining } from './totp'
 
 export interface PanelDoc {
   id: string
@@ -69,6 +70,15 @@ export function entryActions(e: K.Entry): PanelAction[] {
   if (/^https?:\/\//i.test(url)) out.push('open')
   out.push('edit', 'show')
   return out
+}
+
+/** An entry's one-time code at `now` and when it ends (CR-024): what the panel may get, never the secret. */
+export async function entryTotpCode(e: K.Entry, now = Date.now()): Promise<PanelTotp | null> {
+  const totp = K.entryTotp(e)
+  if (!totp) return null
+  // The end of the current period, to the second, as the code is computed.
+  const ends = (Math.floor(now / 1000) + totpRemaining(totp, now)) * 1000
+  return { code: await totpCode(totp, now), ends, steam: totp.steam }
 }
 
 function variants(e: K.Entry): TypedVariant[] {

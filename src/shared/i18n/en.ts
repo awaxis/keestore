@@ -496,6 +496,7 @@ export const en = {
   'prefs.bottom': 'Bottom',
   'prefs.buttons': 'Toolbar buttons',
   'prefs.reopen': 'Reopen the last database on launch',
+  'prefs.panelTotp': 'Show one-time codes in the search panel',
   'prefs.autoSave': 'Save automatically',
   'prefs.autoSaveOff': 'Off',
   'prefs.autoSaveChange': 'After each change',

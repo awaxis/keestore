@@ -16,6 +16,7 @@ const api: PanelApi = {
   getState: () => ipcRenderer.invoke('panel:state'),
   search: (query) => ipcRenderer.invoke('panel:search', query),
   act: (doc, id, action) => ipcRenderer.invoke('panel:act', doc, id, action),
+  totp: (doc, id) => ipcRenderer.invoke('panel:totp', doc, id),
   autoType: (request) => ipcRenderer.invoke('panel:autotype', request),
   unlock: (doc, password) => ipcRenderer.invoke('panel:unlock', doc, password),
   touchId: (doc) => ipcRenderer.invoke('panel:touch-id', doc),
@@ -26,6 +27,7 @@ const api: PanelApi = {
   resize: (height) => ipcRenderer.send('panel:resize', height),
   hide: () => ipcRenderer.send('panel:hide'),
   onShown: (cb) => subscribe<void>('panel:shown', cb),
+  onHidden: (cb) => subscribe<void>('panel:hidden', cb),
   onChanged: (cb) => subscribe<void>('panel:changed', cb),
   showMain: () => ipcRenderer.send('panel:show-main')
 }

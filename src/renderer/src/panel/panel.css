@@ -225,6 +225,43 @@ body {
   color: var(--text-dim);
 }
 
+/* A result's one-time code, at the right of its row (CR-024). */
+.panel-totp {
+  display: inline-flex;
+  align-items: baseline;
+  flex: none;
+  gap: 6px;
+}
+.panel-totp-code {
+  border: 0;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-family: var(--mono);
+  font-size: 15px;
+  letter-spacing: 0.5px;
+}
+.panel-totp-code:hover {
+  background: var(--hover);
+}
+.panel-totp-left {
+  min-width: 26px;
+  text-align: right;
+  opacity: 0.7;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.panel-totp-left.ending {
+  color: var(--danger);
+  opacity: 1;
+}
+/* Red does not read on the selected row's accent: bold instead. */
+.panel-result.selected .panel-totp-left.ending {
+  color: inherit;
+  font-weight: 600;
+}
+
 .panel-passkey {
   display: inline-flex;
   vertical-align: -2px;

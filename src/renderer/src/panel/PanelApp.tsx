@@ -1,6 +1,6 @@
 import { setLanguage, t } from '@shared/i18n'
 import type { ContextMenuItem } from '@shared/api'
-import { ACTION_KEYS, keyCommand, shortcutLabel, type PanelAction, type PanelChip, type PanelResult, type PanelState, type TypedVariant } from '@shared/panel'
+import { ACTION_KEYS, keyCommand, shortcutLabel, type PanelAction, type PanelChip, type PanelResult, type PanelState, type PanelTotp, type TypedVariant } from '@shared/panel'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Glyph, KpIcon } from '../components/Icons'
 
@@ -113,7 +113,7 @@ function Chips(props: { chips: PanelChip[]; query: string; onPick: (query: strin
   )
 }
 
-function Result(props: { r: PanelResult; selected: boolean; onSelect: () => void; onRun: () => void; onMenu: () => void }): ReactNode {
+function Result(props: { r: PanelResult; selected: boolean; now: number | null; onSelect: () => void; onRun: () => void; onMenu: () => void; onCopyTotp: () => void }): ReactNode {
   const { r } = props
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -149,8 +149,60 @@ function Result(props: { r: PanelResult; selected: boolean; onSelect: () => void
           <span className="panel-result-group">{r.database ? `${r.database} › ${r.group}` : r.group}</span>
         </span>
       </span>
+      {props.now !== null && r.actions.includes('totp') && <RowTotp doc={r.doc} id={r.id} now={props.now} onCopy={props.onCopyTotp} />}
       {props.selected && r.actions.includes('autotype') && <kbd className="panel-key">{keyHint('autotype')}</kbd>}
     </div>
+  )
+}
+
+/**
+ * A result's one-time code and its countdown, at the right of its row (CR-024). Asked again when
+ * it ends; gone when the result leaves the list, the panel hides or the database locks.
+ */
+function RowTotp(props: { doc: string; id: string; now: number; onCopy: () => void }): ReactNode {
+  const { doc, id } = props
+  const [totp, setTotp] = useState<PanelTotp | null>(null)
+
+  useEffect(() => {
+    let current = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const ask = async (): Promise<void> => {
+      const next = await api.totp(doc, id)
+      if (!current) return
+      setTotp(next)
+      // A little after the end, so the main window computes the next code.
+      if (next) timer = setTimeout(() => void ask(), Math.max(0, next.ends - Date.now()) + 50)
+    }
+    void ask()
+    return () => {
+      current = false
+      clearTimeout(timer)
+      setTotp(null)
+    }
+  }, [doc, id])
+
+  if (!totp) return null
+  const left = Math.max(0, Math.ceil((totp.ends - props.now) / 1000))
+  const half = Math.ceil(totp.code.length / 2)
+  return (
+    <span className="panel-totp">
+      <button
+        className="panel-totp-code"
+        tabIndex={-1}
+        title={`${t('totp.copy')} (${keyHint('totp')})`}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          e.stopPropagation()
+          props.onCopy()
+        }}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        {totp.steam ? totp.code : `${totp.code.slice(0, half)} ${totp.code.slice(half)}`}
+      </button>
+      <span className={`panel-totp-left${left <= 5 ? ' ending' : ''}`} title={t('totp.left', { n: left })}>
+        {left} s
+      </span>
+    </span>
   )
 }
 
@@ -238,6 +290,8 @@ export function PanelApp(): ReactNode {
   const [searchError, setSearchError] = useState<string | null>(null)
   const [selected, setSelected] = useState(0)
   const [message, setMessage] = useState<Message>(null)
+  /** False once the panel hides: what it showed, such as a one-time code, is dropped. */
+  const [visible, setVisible] = useState(true)
   const [, setLang] = useState('')
   const root = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -264,6 +318,7 @@ export function PanelApp(): ReactNode {
   // Each time the panel comes up: an empty search, and what is open now.
   useEffect(() => {
     const shown = (): void => {
+      setVisible(true)
       setQuery('')
       setResults([])
       setSearchError(null)
@@ -274,12 +329,14 @@ export function PanelApp(): ReactNode {
     }
     shown()
     const offShown = api.onShown(shown)
+    const offHidden = api.onHidden(() => setVisible(false))
     const offChanged = api.onChanged(() => {
       void refreshState()
       void search(queryRef.current)
     })
     return () => {
       offShown()
+      offHidden()
       offChanged()
     }
   }, [refreshState, search])
@@ -307,6 +364,16 @@ export function PanelApp(): ReactNode {
   }, [])
 
   const current = results[Math.min(selected, results.length - 1)]
+
+  // One clock for every code's countdown, running only while codes can be shown.
+  const showCodes = visible && results.some((r) => r.actions.includes('totp'))
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!showCodes) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(timer)
+  }, [showCodes])
 
   const run = async (action: PanelAction, result = current, sequence: TypedVariant | null = null): Promise<void> => {
     if (!result || !result.actions.includes(action)) return
@@ -386,7 +453,16 @@ export function PanelApp(): ReactNode {
           {results.length > 0 && (
             <div className="panel-results" role="listbox" aria-label={t('panel.results')}>
               {results.map((r, i) => (
-                <Result key={`${r.doc}:${r.id}`} r={r} selected={r === current} onSelect={() => setSelected(i)} onRun={() => void run('autotype', r)} onMenu={() => void menu(r)} />
+                <Result
+                  key={`${r.doc}:${r.id}`}
+                  r={r}
+                  selected={r === current}
+                  now={showCodes ? now : null}
+                  onSelect={() => setSelected(i)}
+                  onRun={() => void run('autotype', r)}
+                  onMenu={() => void menu(r)}
+                  onCopyTotp={() => void run('totp', r)}
+                />
               ))}
             </div>
           )}

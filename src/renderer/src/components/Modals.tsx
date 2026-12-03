@@ -860,6 +860,10 @@ function Preferences(): ReactNode {
             onChange={(autoSave) => void updateSettings({ autoSave })}
           />
           <PanelShortcut />
+          <label className="checkbox">
+            <input type="checkbox" checked={settings.panelTotp} onChange={(e) => void updateSettings({ panelTotp: e.target.checked })} />
+            {t('prefs.panelTotp')}
+          </label>
         </div>
       )}
       {tab === 'security' && (

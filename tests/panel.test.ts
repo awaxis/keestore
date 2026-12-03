@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { defaultSettings } from '../src/shared/api'
 import * as kdbxweb from 'kdbxweb'
 import { addEntry, createDatabase } from '../src/renderer/src/kdbx/database'
-import { entryActions, MAX_RESULTS, panelChips, searchAll, type PanelDoc } from '../src/renderer/src/kdbx/panel'
+import { entryActions, entryTotpCode, MAX_RESULTS, panelChips, searchAll, type PanelDoc } from '../src/renderer/src/kdbx/panel'
 import { defaultSearchOptions, pinSearch } from '../src/renderer/src/kdbx/search'
 import {
   acceleratorOf,
@@ -10,6 +11,7 @@ import {
   keyCommand,
   sanitizePanelRequest,
   sanitizeShortcut,
+  sanitizeTotp,
   sanitizeTypeRequest,
   shortcutLabel
 } from '../src/shared/panel'
@@ -203,5 +205,52 @@ describe('panel requests', () => {
     expect(sanitizeTypeRequest({ doc: 'd1', id: 'e', sequence: '{PASSWORD}' })).toEqual({ doc: 'd1', id: 'e', sequence: '{PASSWORD}' })
     expect(sanitizeTypeRequest({ doc: 'd1', id: 'e', sequence: '{PASSWORD}{ENTER}' })).toBeNull()
     expect(sanitizeTypeRequest({ doc: '', id: 'e' })).toBeNull()
+  })
+})
+
+describe('one-time code in the panel (CR-024)', () => {
+  // RFC 6238's SHA-1 secret, "12345678901234567890".
+  const S = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
+  const entryWith = (fields: Record<string, string>): ReturnType<typeof addEntry> => {
+    const db = database('Codes', [{ fields: { Title: 'Site', ...fields } }])
+    return db.getDefaultGroup().entries[0]
+  }
+
+  it('gives the code and when it ends, never the secret', async () => {
+    const e = entryWith({ otp: `otpauth://totp/x?secret=${S}&digits=8` })
+    const totp = await entryTotpCode(e, 59_000)
+    expect(totp).toEqual({ code: '94287082', ends: 60_000, steam: false })
+    expect(JSON.stringify(totp)).not.toContain(S)
+  })
+
+  it('ends with the period, whatever its length', async () => {
+    const e = entryWith({ otp: `otpauth://totp/x?secret=${S}&period=60` })
+    expect((await entryTotpCode(e, 61_500))?.ends).toBe(120_000)
+  })
+
+  it('gives Steam codes, marked as such', async () => {
+    const e = entryWith({ otp: `otpauth://totp/x?secret=${S}&encoder=steam` })
+    expect(await entryTotpCode(e, 1111111109000)).toEqual({ code: 'PY4YB', ends: 1111111110000, steam: true })
+  })
+
+  it('gives nothing for an entry without one', async () => {
+    expect(await entryTotpCode(entryWith({}))).toBeNull()
+  })
+
+  it('accepts a request for one entry', () => {
+    expect(sanitizePanelRequest({ type: 'totp', doc: 'd1', id: 'e1' })).toEqual({ type: 'totp', doc: 'd1', id: 'e1' })
+    expect(sanitizePanelRequest({ type: 'totp', doc: 'd1' })).toBeNull()
+  })
+
+  it('passes on only the code, its end and its kind', () => {
+    const now = 1_000_000
+    expect(sanitizeTotp({ code: '123456', ends: now + 20_000, steam: false, secret: S }, now)).toEqual({ code: '123456', ends: now + 20_000, steam: false })
+    expect(sanitizeTotp({ code: 'PY4YB', ends: now + 1, steam: true }, now)).toEqual({ code: 'PY4YB', ends: now + 1, steam: true })
+    for (const bad of [null, 'x', { code: S, ends: now + 1 }, { code: '12 34', ends: now + 1 }, { code: '123456', ends: now }, { code: '123456', ends: now + 90_000_000 }, { code: '123456' }])
+      expect(sanitizeTotp(bad, now), JSON.stringify(bad)).toBeNull()
+  })
+
+  it('is shown by default', () => {
+    expect(defaultSettings.panelTotp).toBe(true)
   })
 })

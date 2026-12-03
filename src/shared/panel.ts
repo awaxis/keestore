@@ -41,6 +41,17 @@ export interface PanelResult {
   passkey: boolean
 }
 
+/**
+ * The selected result's one-time code (CR-024): the code and when it ends, never the secret.
+ * `steam`: a Steam code, shown in one piece rather than in two groups.
+ */
+export interface PanelTotp {
+  code: string
+  /** When the code stops being valid, in milliseconds since 1970. */
+  ends: number
+  steam: boolean
+}
+
 export interface LockedDatabase {
   doc: string
   name: string
@@ -59,6 +70,8 @@ export type PanelRequest =
   | { type: 'state' }
   | { type: 'search'; query: string }
   | { type: 'action'; doc: string; id: string; action: Exclude<PanelAction, 'autotype'> }
+  /** The one-time code of the selected result, asked only while the panel is shown. */
+  | { type: 'totp'; doc: string; id: string }
   /** Asked by the main process only, for an auto-type it is about to run. */
   | { type: 'steps'; doc: string; id: string; sequence: TypedVariant | null }
   | { type: 'unlock'; doc: string; password: string }
@@ -69,6 +82,7 @@ export type PanelReply =
   | { state: PanelState }
   | { results: PanelResult[]; error: string | null }
   | { ok: true }
+  | { totp: PanelTotp | null }
   | { error: string }
   /** The steps to type, or why there are none. */
   | { steps: unknown }
@@ -91,6 +105,11 @@ export function sanitizePanelRequest(raw: unknown): PanelRequest | null {
       const action = PANEL_ACTIONS.find((a) => a === r.action && a !== 'autotype')
       return doc && id && action ? { type: 'action', doc, id, action: action as Exclude<PanelAction, 'autotype'> } : null
     }
+    case 'totp': {
+      const doc = str(r.doc, 64)
+      const id = str(r.id, 64)
+      return doc && id ? { type: 'totp', doc, id } : null
+    }
     case 'unlock': {
       const doc = str(r.doc, 64)
       const password = str(r.password, 65536)
@@ -107,6 +126,16 @@ export function sanitizePanelRequest(raw: unknown): PanelRequest | null {
     default:
       return null
   }
+}
+
+/** What the main window's page answered for a one-time code, keeping only the code, its end and its kind. */
+export function sanitizeTotp(raw: unknown, now = Date.now()): PanelTotp | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.code !== 'string' || !/^[0-9A-Z]{1,10}$/.test(r.code)) return null
+  // A period is at most a day: an end further away than that is not a real one.
+  if (typeof r.ends !== 'number' || !Number.isFinite(r.ends) || r.ends <= now || r.ends > now + 86_400_000) return null
+  return { code: r.code, ends: r.ends, steam: r.steam === true }
 }
 
 /** An auto-type asked from the panel. */

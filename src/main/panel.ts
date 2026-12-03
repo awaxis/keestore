@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { Settings } from '../shared/api'
 import { sanitizeSteps, type TypeResult, type TypeStep } from '../shared/autotype'
 import { t } from '../shared/i18n'
-import { defaultPanelShortcut, sanitizePanelRequest, sanitizeShortcut, sanitizeTypeRequest, type PanelReply, type PanelRequest, type PanelState, type ShortcutStatus } from '../shared/panel'
+import { defaultPanelShortcut, sanitizePanelRequest, sanitizeShortcut, sanitizeTotp, sanitizeTypeRequest, type PanelReply, type PanelRequest, type PanelState, type ShortcutStatus } from '../shared/panel'
 import type { Leaving } from './native/typist'
 
 export const PANEL_WIDTH = 640
@@ -110,6 +110,10 @@ export class SearchPanel {
     w.setAlwaysOnTop(true, 'pop-up-menu')
     w.on('blur', () => {
       if (this.holding === 0) w.hide()
+    })
+    // The page drops the one-time code it showed.
+    w.on('hide', () => {
+      if (!w.isDestroyed()) w.webContents.send('panel:hidden')
     })
     w.webContents.on('will-navigate', (e) => e.preventDefault())
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -331,6 +335,16 @@ export class SearchPanel {
           this.hide()
         }
         return error
+      })
+    )
+    ipcMain.handle(
+      'panel:totp',
+      fromPanel(null, async (doc: unknown, id: unknown) => {
+        // Only while the panel is up, and only the code and its end reach it.
+        if (!this.visible || !this.host.settings().panelTotp) return null
+        const request = sanitizePanelRequest({ type: 'totp', doc, id })
+        const reply = request && (await this.ask(request))
+        return reply && 'totp' in reply ? sanitizeTotp(reply.totp) : null
       })
     )
     ipcMain.handle('panel:autotype', fromPanel({ message: '' }, (request: unknown) => this.autoType(request)))

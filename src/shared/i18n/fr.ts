@@ -497,6 +497,7 @@ export const fr: Dictionary = {
   'prefs.bottom': 'En bas',
   'prefs.buttons': 'Boutons de la barre d’outils',
   'prefs.reopen': 'Rouvrir la dernière base de données au lancement',
+  'prefs.panelTotp': 'Afficher les codes à usage unique dans le panneau de recherche',
   'prefs.autoSave': 'Enregistrer automatiquement',
   'prefs.autoSaveOff': 'Non',
   'prefs.autoSaveChange': 'Après chaque modification',
