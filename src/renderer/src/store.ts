@@ -2,11 +2,12 @@ import type { ClipboardClear } from '@shared/clipboardClear'
 import { currentLanguage, setLanguage, t } from '@shared/i18n'
 import { create } from 'zustand'
 import type { TypeResult } from '@shared/autotype'
-import { defaultSettings, type ContextMenuItem, type Settings } from '@shared/api'
+import { DEFAULT_PRESET_ID, defaultSettings, type ContextMenuItem, type GeneratorPreset, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
 import * as Q from './kdbx/search'
 import * as Tpl from './kdbx/templates'
 import * as T from './kdbx/treeState'
+import { readPresets, writePresets } from './kdbx/generatorPresets'
 import * as S from './kdbx/ssh'
 import { autoTypeEnabled, autoTypeSteps } from './kdbx/autotype'
 import { totpCode } from './kdbx/totp'
@@ -518,6 +519,42 @@ export async function updateSettings(patch: Partial<Settings>): Promise<void> {
   set({ settings: await api.setSettings(patch) })
   if (!before && get().settings.sshAgent) for (const { id, db } of openDocs()) void addSshKeys(id, db)
   if (!touchId && get().settings.touchId) for (const { id, db } of openDocs()) void keepKey(id, db)
+}
+
+// ---------------------------------------------------------------- generator presets (CR-026)
+
+/** Whose presets the generator shows: a database's, or this computer's (`doc` null). */
+export interface PresetOwner {
+  doc: string | null
+  name: string | null
+}
+
+/**
+ * The presets the generator opens with: those of the active database, or of the first unlocked
+ * one (the one the browser uses), else this computer's. A database without presets yet shows
+ * this computer's, and gets them at the first change.
+ */
+export function generatorPresets(): { owner: PresetOwner; presets: GeneratorPreset[]; start: string } {
+  const { settings } = get()
+  const doc = openDocs()[0]
+  const local = { presets: settings.generatorPresets, start: settings.generatorStartPreset }
+  const stored = doc ? readPresets(doc.db) : null
+  const list = stored ?? local
+  return {
+    owner: doc ? { doc: doc.id, name: fileName(doc.filePath) } : { doc: null, name: null },
+    presets: list.presets,
+    start: list.presets.some((p) => p.id === list.start) ? list.start : DEFAULT_PRESET_ID
+  }
+}
+
+/** Keeps the generator's presets where they came from. A database's change marks it as edited. */
+export function storeGeneratorPresets(owner: PresetOwner, presets: GeneratorPreset[], start: string): void {
+  const db = owner.doc ? docOf(owner.doc)?.db : null
+  if (owner.doc && db) {
+    writePresets(db, { presets, start })
+    touchDoc(owner.doc)
+  } else if (!owner.doc) void updateSettings({ generatorPresets: presets, generatorStartPreset: start })
+  // A database locked or closed meanwhile: the change has nowhere to go.
 }
 
 /** Keeps answers to browser access requests on this computer. */

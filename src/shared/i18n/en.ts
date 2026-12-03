@@ -470,6 +470,8 @@ export const en = {
   'gen.title': 'Password Generator',
   'gen.browserTitle': 'Generate a Password for the Browser',
   'gen.default': 'Default',
+  'gen.ownerDatabase': 'Presets of {name}',
+  'gen.ownerComputer': 'Presets of this computer',
   'gen.presets': 'Presets',
   'gen.start': 'Selected when the generator opens',
   'gen.addTip': 'Add a preset (a copy of the selected one)',

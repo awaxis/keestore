@@ -471,6 +471,8 @@ export const fr: Dictionary = {
   'gen.title': 'Générateur de mots de passe',
   'gen.browserTitle': 'Générer un mot de passe pour le navigateur',
   'gen.default': 'Par défaut',
+  'gen.ownerDatabase': 'Préréglages de {name}',
+  'gen.ownerComputer': 'Préréglages de cet ordinateur',
   'gen.presets': 'Préréglages',
   'gen.start': 'Sélectionné à l’ouverture du générateur',
   'gen.addTip': 'Ajouter un préréglage (copie de celui sélectionné)',

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type FormEvent, type HTMLAttributes, type 
 import { HOME, limitOffset, type Offset } from '../dialogPosition'
 import * as K from '../kdbx/database'
 import {
+  generatorPresets,
+  storeGeneratorPresets,
   addCustomIcon,
   cancelEdit,
   commitDraft,
@@ -465,12 +467,11 @@ function uniqueName(base: string, list: GeneratorPreset[]): string {
  */
 export function Generator({ onUse, onClose, title }: { onUse?: (pw: string) => void; onClose?: () => void; title?: string }): ReactNode {
   const done = onClose ?? close
+  // Whose presets they are is decided once, when the generator opens (CR-026).
+  const [initial] = useState(generatorPresets)
   // A local copy, so typing a name doesn't wait for the settings round trip.
-  const [presets, setPresets] = useState<GeneratorPreset[]>(() => useStore.getState().settings.generatorPresets)
-  const [startId, setStartId] = useState(() => {
-    const id = useStore.getState().settings.generatorStartPreset
-    return presets.some((p) => p.id === id) ? id : DEFAULT_PRESET_ID
-  })
+  const [presets, setPresets] = useState<GeneratorPreset[]>(initial.presets)
+  const [startId, setStartId] = useState(initial.start)
   const [selectedId, setSelectedId] = useState(startId)
   const preset = presets.find((p) => p.id === selectedId) ?? presets[0]
   const [pw, setPw] = useState(() => K.generatePassword(preset))
@@ -487,7 +488,7 @@ export function Generator({ onUse, onClose, title }: { onUse?: (pw: string) => v
   const store = (list: GeneratorPreset[], start = startId): void => {
     setPresets(list)
     setStartId(start)
-    void updateSettings({ generatorPresets: list, generatorStartPreset: start })
+    storeGeneratorPresets(initial.owner, list, start)
   }
   const select = (p: GeneratorPreset): void => {
     setSelectedId(p.id)
@@ -557,6 +558,9 @@ export function Generator({ onUse, onClose, title }: { onUse?: (pw: string) => v
             >
               <Glyph name="minus" size={13} />
             </button>
+          </div>
+          <div className="preset-owner" title={initial.owner.name ?? undefined}>
+            {initial.owner.name ? t('gen.ownerDatabase', { name: initial.owner.name }) : t('gen.ownerComputer')}
           </div>
         </div>
         <div className="preset-details">
