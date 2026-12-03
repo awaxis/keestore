@@ -16,6 +16,7 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `toolbarStyle` | `icons-text` \| `icons` \| `hidden` | `icons-text` | |
 | `showInspector` | boolean | `true` | |
 | `reopenLast` | boolean | `false` | see 4 |
+| `autoSave` | `off` \| `change` | `off` | see 8.5; an invalid value counts as `off` |
 | `clipboardClearSeconds` | integer | 30 | 0–600; 0 = never |
 | `clipboardClearOnQuit` | boolean | `true` | see 3.3 |
 | `clipboardThisMacOnly` | boolean | `true` | macOS, see 3.3 |
@@ -28,11 +29,12 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `rememberKeyFiles` | boolean | `false` | default of the unlock screen's checkbox |
 | `keyFiles` | database path → key file path | `{}` | managed by main |
 | `recentSearches` | database path → queries | `{}` | 100 databases, 20 queries each, 1000 characters per query, 4096 per path |
-| `generatorPresets` | presets | Default only | see 15 |
+| `generatorPresets` | presets | Default only | this computer's presets, see 15.2 |
 | `generatorStartPreset` | preset id | `default` | 64 characters at most |
 | `browserDecisions` | SHA-256 hex → boolean | `{}` | newest 5000 kept, see 18.6 |
 | `windowState` | `{ x, y, width, height, maximized }` or null | `null` | managed by main, see 4; an invalid value counts as null |
 | `panelShortcut` | accelerator, `''` or null | `null` | the search panel's global shortcut (14.6); null: the system's default, `''`: none. At least one modifier other than Shift, modifiers in the order Command, Control, Alt, Shift, Super; an invalid value counts as null |
+| `panelTotp` | boolean | `true` | one-time codes in the search panel (14.6) |
 
 Writes are serialized, one at a time. Each goes to `settings.json.tmp`, is flushed to disk, then renamed over the file, so the file is always complete. A change rebuilds the menu, applies the theme and language, registers the search panel's shortcut, and starts or stops the browser server. Changes made by the main process (menu, recent files) are sent to the window.
 
@@ -54,7 +56,7 @@ In `sessionStorage`: `keestore.prefTab`, the last Settings tab.
 
 ### 5.3 Stored in the database
 
-Database custom data: pinned searches (`KeeStore.PinnedSearches`) and browser connections (18.5). Entry and group custom data: `KeeStore_NotesMonospace` = `true` when the notes are in monospace (12.1), removed when not; KDBX 4 only. Nothing else is specific to KeeStore.
+Database custom data: pinned searches (`KeeStore.PinnedSearches`), generator presets (`KeeStore.GeneratorPresets`, 15.2) and browser connections (18.5). Entry and group custom data: `KeeStore_NotesMonospace` = `true` when the notes are in monospace (12.1), removed when not; KDBX 4 only. Nothing else is specific to KeeStore.
 
 ## 6. Database format and operations
 
@@ -161,7 +163,7 @@ Saves and merges run in one queue and never overlap. To save a database:
 4. Set the `IsExpanded` value of each group from the tree of its tab, whatever the kind of save. The root and groups without subgroups keep theirs. Dates do not change and nothing joins the history. Encrypt, write to `<path>.keestore-tmp`, and rename over the file. On failure, delete the temporary file.
 5. Remember the new hash and mark local edits as saved. In memory, modification and location times of groups, entries and history versions drop their milliseconds, as files store times to the second: otherwise an entry would look newer than itself in the file, and each merge would add it to its own history. The same happens after a merge that leaves nothing to save. The database stays "edited" if it changed while being encrypted.
 
-A failure leaves the database edited and shows the reason. If the file now has another master key, saving refuses to overwrite it and suggests Save As.
+A failure leaves the database edited and shows the reason, in a toast and in the unsaved changes stripe (9.5), until a save succeeds. If the file now has another master key, saving refuses to overwrite it and suggests Save As.
 
 ### 8.2 Watching
 
@@ -181,7 +183,7 @@ The file is decrypted with the open database's credentials and merged by UUID:
 - deletions on either side apply;
 - database name, description, default username, bin and templates group follow the most recent change;
 - history limits follow the file unless changed locally since the last save;
-- database custom data is merged three ways, against the file as last read or successfully written: a change or removal on one side wins over no change; a new value wins over a removal; if both sides have new values, the most recent dated one wins, else the local one. Pinned searches are merged one by one, where a removal always wins and, if both sides changed the options, the local ones are kept. Changes made while a file is being written are not part of it, and a failed write does not count;
+- database custom data is merged three ways, against the file as last read or successfully written: a change or removal on one side wins over no change; a new value wins over a removal; if both sides have new values, the most recent dated one wins, else the local one. Pinned searches are merged one by one, where a removal always wins and, if both sides changed the options, the local ones are kept. Generator presets are merged the same way, preset by preset by id, when both sides have some; the preset selected on opening follows the same three-way rule, the local one winning if both changed it, and gives way to Default if it is gone. A merged value equal to one side keeps that side's text. Changes made while a file is being written are not part of it, and a failed write does not count;
 - custom icons are combined, the most recent winning;
 - custom data of entries and groups, the tags of groups and the quality check setting of entries come from the side whose version won, and each history version keeps its own. kdbxweb leaves them out of a merge, so they must be put back after it;
 - unused custom icons and attachments are removed, and history limits applied.
@@ -206,3 +208,12 @@ After a merge, the result holds something the file lacks if any of these is true
 - The browser permissions stored in entries differ, whatever their order.
 
 Other custom data of groups and entries is not compared: it follows the version that won.
+
+### 8.5 Auto-save
+
+With **Save automatically: After each change** (`autoSave` = `change`, off by default), a database is saved 2 s after the last change applied to it: Done, add, delete, move, paste, restore, settings, a browser change, a merge that leaves something the file lacks. Each change starts the delay again.
+
+- The save goes through the queue of 8.1, so a changed file is merged first. It never applies an edit in progress: with a draft open, it waits for Done or Cancel.
+- It shows no "Saved" toast and does not set the busy state. A change made while the file is being encrypted keeps the database edited and starts the delay again.
+- After a failure, auto-save stops for that database and the stripe (9.5) shows the reason, without a toast, until a save succeeds (Retry, Save or Save As).
+- Turning the setting on schedules the edited databases; turning it off cancels what was pending. Locking or closing a tab cancels its delay. Closing, locking and quitting still ask if something is unsaved.

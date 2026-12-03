@@ -65,7 +65,7 @@ macOS, within a session, if the option is on and Touch ID is available. The unlo
 
 ## 9. Main window layout
 
-From top to bottom: tab bar (if any), toolbar (if at the top), panes, toolbar (if at the bottom). Panes from left to right: sidebar, entry list, inspector.
+From top to bottom: tab bar (if any), toolbar (if at the top), unsaved changes stripe (9.5, when shown), panes, toolbar (if at the bottom). Panes from left to right: sidebar, entry list, inspector.
 
 - Dividers are 1 px with a 9 px grab area and follow the pointer exactly. Minimum widths: sidebar 150, list 260, inspector 260. The sidebar and inspector may take any width that leaves the list its minimum, and are limited again when the window shrinks, without losing the preferred widths.
 - The **inspector** can be hidden.
@@ -101,6 +101,21 @@ The interface is in English or French. The setting is **System** (default), **En
 - Electron's prefix ("Error invoking remote method…") is removed from error messages.
 - French puts a no-break space before `? ! : ;` and inside « ». Its toolbar labels are shortened: "Nouvelle entrée", "Nouveau groupe", "Générateur".
 - The layout must fit both languages at the minimum window size.
+
+### 9.5 Unsaved changes stripe
+
+A stripe above the panes, wherever the toolbar is, for the active tab: 28 px high, amber background, text and bottom border from the colors `stripe-bg`, `stripe-text` and `stripe-border` (19). It shows a warning icon, the text, a button and a close button ×. Its buttons do not take the keyboard focus; screen readers announce it once (`role="status"`).
+
+| Shown when | Text | Button |
+|---|---|---|
+| A save failed (8.1), until one succeeds | *file* could not be saved: *reason* | **Retry** |
+| A merge left something the file lacks (8.2, 8.4) and nothing else changed since | *file* on disk lacks changes you have here. | **Save** |
+| A change was applied and is not saved | This database has unsaved changes. | **Save** |
+
+- The first that applies is shown. With auto-save on (8.5), only the failure.
+- Not shown on a locked database, nor for a draft alone (the tinted inspector shows it). Expanding or collapsing groups is not a change.
+- **Save** and **Retry** save as ⌘/Ctrl+S does, applying a draft first.
+- × hides it for that tab. It comes back at the next applied change, or 10 minutes later if the database is still unsaved, and after a failure. Each tab keeps its own state. A save, by any means, hides it.
 
 ## 10. Sidebar
 
@@ -323,6 +338,7 @@ A small window to find an entry and use it without the main window. It holds no 
 - **Search box:** "Search KeeStore", 20 px, the query language of 14.3 with the main window's options, never "Selected group only". Results update 60 ms after typing. The field is disabled while no database is unlocked.
 - **Chips**, in two rows under the box, 20 px high with 11 px text. First row: the pinned searches of every unlocked database, once each, then the predefined searches that find entries, with their counts, unless the sidebar hides them (10.1). Second row: the tags, with their counts across databases, tags that differ only by case merged, in alphabetical order. A chip replaces the query and the chip of the current query is filled with the accent. A pinned search runs with its own options. Each row scrolls sideways with the mouse wheel and by dragging; a drag starts after 4 px and the click that ends it picks nothing.
 - **Results** from every unlocked database, best first: titles starting with the first word, then titles holding every word, then the others, each group in tree order; with a prefix or a quote in the query, tree order only. 50 at most, in a list 300 px high at most, rows of 42 px: icon, title (with the passkey mark), username and group, the group preceded by "*file* ›" when several databases are unlocked. The first is selected; ↑ ↓ move by one, Page Up and Page Down by 8. A click selects, a double click auto-types, a right click opens the context menu. "No entries found", or the error of an invalid query.
+- **One-time codes:** a result whose entry has one shows its code and the seconds left at the right of its row, before the Enter key of the selected row: the code in monospace, 15 px, in two groups (a Steam code in one), the seconds in red for the last 5 (bold on the selected row). A click on a code copies that result's code, as ⌘/Ctrl+T does, without selecting it. The main window computes the codes and sends only the code, its end time and whether it is a Steam code, never the secret; the main process answers only while the panel is shown and "Show one-time codes in the search panel" is on, and keeps only those three values. The panel asks again when a code ends, and drops it when its result leaves the list, the panel hides or the database locks. One clock, every 250 ms, drives the countdowns while codes can be shown.
 - **Action bar** under the results, for the selected entry: only the actions it can do, 22 px high with 11 px text, each with its key. **Auto-Type** Enter (accent; not when auto-type is off for the entry), **Username** ⌘/Ctrl+B, **Password** ⌘/Ctrl+Shift+C, **One-time code** ⌘/Ctrl+T, **URL** ⌘/Ctrl+U, **Open URL** ⌘/Ctrl+O (http and https only), **Edit** ⌘/Ctrl+E, **Show in KeeStore** ⌘/Ctrl+Enter. The copies follow 3.3, with the toast and countdown of the main window. Edit and Show bring up the main window, switch to the entry's tab and select it in its group, Edit in edit mode. If that window has something open: "Finish what is open in the KeeStore window first."
 - **Context menu** on a result: the same actions with the names of the main window's menu, and **Auto-Type Variants** (12.3).
 - **Auto-type** (12.3, 3.7) types into the application that was in front when the panel opened. The panel hides first, and KeeStore's windows never receive the typing. On failure the panel comes back with the message and, on macOS without the permission, **Open System Settings**.
@@ -353,12 +369,13 @@ The length is at least the number of checked sets and at most 256. With no chara
 `{ id, name, length, upper, lower, digits, symbols, excludeAmbiguous, include }`
 
 - Length 4–64, name up to 60 characters, additional characters up to 100, 50 presets at most.
+- **Where they are kept:** in the database custom data (`KeeStore.GeneratorPresets`, JSON `{ start, presets }`, same checks), so they follow the database to every computer; with no database unlocked, in the settings of this computer (5.1). The generator takes, when it opens, the presets of the active database, or of the first unlocked one when the active tab is locked (the one the browser uses), else this computer's. A database without presets shows this computer's and stores the whole list at the first change; opening never writes anything. A change to a database's presets marks it as edited (9.5, 8.5). Merging: 8.3.
 - **Default** (id `default`): length 20, all four sets, no look-alike filter, no additional characters. It is always first, can be edited but not renamed or removed, and is recreated if missing.
 - Invalid values take Default's; duplicate ids and presets without an id are dropped.
 
 ### 15.3 Dialog
 
-A 620 px dialog. Left: the list of presets with **+** and **−** below. Right: the password with a "Generate another" button, the strength meter, Name, Length (slider), the four sets, "Avoid look-alike characters (I l 1 O 0 o |)", "Additional characters to include", and "Select when the generator opens".
+A 620 px dialog. Left: the list of presets with **+** and **−** below, then whose presets they are, in 11 px dimmed text: "Presets of *file*" or "Presets of this computer". Right: the password with a "Generate another" button, the strength meter, Name, Length (slider), the four sets, "Avoid look-alike characters (I l 1 O 0 o |)", "Additional characters to include", and "Select when the generator opens".
 
 - **+** copies the selected preset as "New Preset" ("New Preset 2"…) and focuses its name. **−** removes it and selects its neighbor; it is disabled for Default.
 - Changes are saved immediately. Any change but the name generates a new password.
@@ -375,7 +392,7 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 
 **Settings**, four tabs with icons, applied immediately, **Done**:
 
-- *General:* Language (System, English, Français); Theme (System, Light, Dark); Toolbar position (Top, Bottom); Toolbar buttons (Icon and Text, Icon Only, Hide Toolbar), all as dropdown lists; Reopen the last database on launch; *Search panel* (14.6): "Shortcut, from any application", a button showing the shortcut that records the next one pressed ("Type the shortcut…"; Esc or Tab stop), **Default** and **None**. The key is read from its place on the keyboard, so that ⌥ does not change it. Refused: a key without ⌘/Ctrl or Alt ("Use a key with ⌘, ⌃ or Alt.", Ctrl on Windows and Linux) and shortcuts the systems keep, such as ⌘Space, Alt+Space, Alt+Tab or Alt+F4 ("The system uses this shortcut. Choose another one.").
+- *General:* Language (System, English, Français); Theme (System, Light, Dark); Toolbar position (Top, Bottom); Toolbar buttons (Icon and Text, Icon Only, Hide Toolbar), all as dropdown lists; Reopen the last database on launch; Save automatically (Off, After each change; 8.5), a dropdown list; *Search panel* (14.6): "Shortcut, from any application", a button showing the shortcut that records the next one pressed ("Type the shortcut…"; Esc or Tab stop), **Default** and **None**. The key is read from its place on the keyboard, so that ⌥ does not change it. Refused: a key without ⌘/Ctrl or Alt ("Use a key with ⌘, ⌃ or Alt.", Ctrl on Windows and Linux) and shortcuts the systems keep, such as ⌘Space, Alt+Space, Alt+Tab or Alt+F4 ("The system uses this shortcut. Choose another one."); Show one-time codes in the search panel (on by default).
 - *Security:* Clear copied passwords after (10, 20, 30, 60, 120 seconds, Never); Clear the clipboard on quit; on macOS, Keep copied passwords on this Mac, and Unlock with Touch ID where available; Lock after the computer is idle for (1, 5, 10, 15, 30, 60 minutes, Never); Lock when the computer sleeps or the screen locks; Remember the key file of each database; **Forget All Key File Locations** with the number stored.
 - *Browser:* Fill logins in the browser with the KeePassXC-Browser extension; when on, a checkbox per installed browser, with a note if KeePassXC, or another copy of KeeStore with another data folder (18.1), is registered for it; **Forget All Decisions** with the number remembered, and "Your answers are remembered on this computer only. They are never written to the database."; a note on several open databases.
 - *SSH Agent:* Give the SSH keys of entries to the SSH agent; when on, the state of the connection.
@@ -443,6 +460,7 @@ System fonts, 13 px. Monospace for passwords and UUIDs. Text is not selectable e
 | button-bg / button-border | `#ffffff` / `#c5c5c8` | `#3a3a3c` / `#4a4a4e` |
 | danger | `#d0322c` | `#ff5a52` |
 | warning | `#c26a00` | `#f0a030` |
+| stripe-bg / stripe-text / stripe-border (9.5) | `#fff3d6` / `#6b4100` / `#ecc770` | `#3d2f12` / `#f5d38c` / `#6b521c` |
 | badge | `#8e8e93` | `#6e6e73` |
 | hover / pressed | black 7% / 12% | white 9% / 16% |
 | shadow | `0 10px 40px` black 25% | `0 10px 40px` black 60% |
@@ -491,7 +509,7 @@ An unknown index shows icon 0.
 | Merged from disk | *file* was updated with changes made elsewhere · *file* on disk lacks changes you have here. Save to keep them. (nothing was unsaved, 8.4) |
 | Cannot merge | *file* changed elsewhere and can’t be merged: *reason* |
 | Master key differs | The file on disk now uses a different master key. |
-| Save failed | *file* was not saved: *reason* (+ " Use Save As to keep your changes." for a master key) |
+| Save failed | *file* was not saved: *reason* (+ " Use Save As to keep your changes." for a master key). Not shown for an auto-save (8.5) |
 | Auto-lock failed | Auto-lock skipped for *file*: it could not be saved. |
 | Copied | Password copied — clears in *n*s · Password copied · One-time code copied — clears in *n*s · One-time code copied · Username copied · URL copied · *label* copied |
 | Empty field | Nothing to copy |

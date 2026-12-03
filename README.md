@@ -31,11 +31,12 @@ Preserve your existing databases and workflow, but with a better experience.
 - Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin, templates group and history limits
 - Browser integration with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) extension (see below)
 - Passkeys: create and use passkeys on websites through the browser extension. They are stored in your database the way KeePassXC stores them, so other KeePass apps can use them too
-- Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most
+- Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most. Presets are kept in the database, so they follow it to every computer where KeeStore opens it
 - One-time codes (TOTP, including Steam): set up from a secret key or an `otpauth://` address, shown with a countdown and copied with one click. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
 - Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default). A countdown shows the time left, and a click on it clears the clipboard at once. On macOS, they stay on this Mac
 - Auto-type: types the username and password into the application behind KeeStore, on macOS, Windows and Linux (X11), with sequences per entry or group
-- Search panel: a shortcut from any application (⌥⌘K on macOS, Ctrl+Alt+K on Windows and Linux) brings up a small search box over the application you are in. Type a few letters, press Enter to auto-type the entry into that application, or copy its fields with the buttons under the results
+- Search panel: a shortcut from any application (⌥⌘K on macOS, Ctrl+Alt+K on Windows and Linux) brings up a small search box over the application you are in. Type a few letters, press Enter to auto-type the entry into that application, or copy its fields with the buttons under the results. Entries with a one-time code show it on their row, with its countdown: click it to copy
+- A stripe under the toolbar reminds you when a database has unsaved changes, with a Save button. Or let KeeStore save on its own after each change (Settings > General > Save automatically)
 - SSH keys kept in entries and given to the system's SSH agent while the database is unlocked (macOS and Linux), with the settings of KeePassXC and KeeAgent
 - Unlock again with Touch ID on macOS, during a session
 - Searches for expired entries, weak passwords, one-time codes, SSH keys and passkeys, with a warning when entries have expired
@@ -49,10 +50,10 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.7.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.7.0-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.7.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.7.0_amd64.deb` | `sudo apt install ./keestore_1.7.0_amd64.deb` |
-| Linux (any) | `KeeStore-1.7.0.AppImage` | `chmod +x KeeStore-1.7.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.8.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.8.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.8.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.8.0_amd64.deb` | `sudo apt install ./keestore_1.8.0_amd64.deb` |
+| Linux (any) | `KeeStore-1.8.0.AppImage` | `chmod +x KeeStore-1.8.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 
@@ -132,13 +133,19 @@ Press ⌥⌘K (macOS) or Ctrl+Alt+K (Windows, Linux) in any application, or choo
 | ⌘E / ⌘Return | Edit the entry, or show it, in the KeeStore window |
 | Esc | Close the panel |
 
-Right-click a result for the auto-type variants. The shortcut can be changed or turned off in Settings > General. Under Wayland, where applications cannot set a global shortcut, add one in the desktop's keyboard settings that runs `keestore --search-panel`. KeeStore must be running for the panel to open.
+Entries with a one-time code show the code and the seconds left on their row; click the code to copy it. To keep codes off the screen, turn off "Show one-time codes in the search panel" in Settings > General. Right-click a result for the auto-type variants. The shortcut can be changed or turned off in Settings > General. Under Wayland, where applications cannot set a global shortcut, add one in the desktop's keyboard settings that runs `keestore --search-panel`. KeeStore must be running for the panel to open.
 
 ## Databases in a synced folder
 
-KeeStore checks every open database file for changes made by another app or computer, every couple of seconds. When the file changes, KeeStore merges it into what you have open, entry by entry, the way KeePass does: the most recently modified version of each entry wins, earlier versions stay in its history, and deletions are applied. Your unsaved edits stay unsaved, and nothing is written back until you save. When you save, KeeStore reads the file once more and merges any changes it hasn't seen yet before writing.
+KeeStore checks every open database file for changes made by another app or computer, every couple of seconds. When the file changes, KeeStore merges it into what you have open, entry by entry, the way KeePass does: the most recently modified version of each entry wins, earlier versions stay in its history, and deletions are applied. Your unsaved edits stay unsaved, and nothing is written back until you save (or until auto-save does, if you turned it on). When you save, KeeStore reads the file once more and merges any changes it hasn't seen yet before writing.
 
 If the file on disk now has a different master key, KeeStore can't merge it. It tells you once, and Save refuses to overwrite that file: use **Save As** to keep your changes in another file.
+
+## Saving
+
+A database with unsaved changes shows a dot on its tab, "Edited" in the window title, and an amber stripe under the toolbar with a **Save** button. Close the stripe with ×: it comes back at your next change, or ten minutes later if the database is still unsaved. When a save fails, the stripe says why, with **Retry**.
+
+To save without thinking about it, choose **Settings > General > Save automatically: After each change**. KeeStore then saves two seconds after your last change, merging changes made elsewhere first, and never in the middle of an edit: it waits for **Done**. It is off by default, because each save rewrites the whole file, and a synced folder keeps every version.
 
 ## Browser integration
 

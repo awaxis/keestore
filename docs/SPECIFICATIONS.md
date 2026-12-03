@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.7.0** (tag `v1.7.0`).
+Reference version: **1.8.0** (tag `v1.8.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.7.0 |
+| Role | Component | Version in 1.8.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -67,9 +67,9 @@ src/main/ssh/              SSH keys and the client of the SSH agent
 src/preload/               the API exposed to the window (index.ts) and to the search panel (panel.ts)
 src/shared/api.ts          types, default settings and sanitizers used by both sides; panel.ts: the search panel's
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
-src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, itemData, diskDiff, panel
+src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, generatorPresets, itemData, diskDiff, panel
 src/renderer/src/store.ts  application state and every user action
-src/renderer/src/selection.ts  rules of the multiple selection
+src/renderer/src/selection.ts  rules of the multiple selection; unsaved.ts: the unsaved changes stripe and auto-save
 src/renderer/src/browserBridge.ts  answers the browser extension; panelBridge.ts: answers the search panel
 src/renderer/src/panel/    the search panel's page (panel.html)
 src/renderer/src/components, views

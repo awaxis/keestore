@@ -55,7 +55,9 @@ The database layer is tested without the interface, using a small key derivation
 - **Native library:** missing or modified, when loading and when packaging. Dialog position: inside the window.
 - **Passkeys:** base64url, CBOR, `clientDataJSON`, DER signatures, origins and relying parties with public suffixes, algorithms, challenge and user ID, registration and sign-in for ES256, EdDSA and RS256 checked with Web Crypto as a site does, authenticator data layout, credential lists and transports, excluded credentials, the recycle bin and expiry, existing entries and their history, Strongbox fields, keys in other line endings.
 - **Relay launches (macOS):** the application folder, the arguments of `open`, reopens ignored while starting and when repeated, files passed on at once and never to Electron, nothing on other systems or in development.
-- **Search panel:** ranking, every database, no secret in the results, invalid queries, pinned searches with their options, the limit, actions and variants per entry, chips merged across databases, keys, shortcut labels, cleaning and refusing shortcuts, what the panel's page may ask.
+- **Search panel:** ranking, every database, no secret in the results, invalid queries, pinned searches with their options, the limit, actions and variants per entry, chips merged across databases, keys, shortcut labels, cleaning and refusing shortcuts, what the panel's page may ask, one-time codes (the code and its end only, never the secret, and what the main process lets through).
+- **Unsaved changes and auto-save:** what the stripe shows and when, the auto-save conditions, the timers of a tab.
+- **Generator presets in the database:** stored and read with the checks of the settings, nothing written on opening, three-way merge preset by preset and of the start preset.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
 
@@ -128,10 +130,12 @@ A rebuild conforms when:
 | `getState()` | `panel:state` | invoke | `none` with the last file, `locked` with the locked tabs, or `open` with the chips |
 | `search(query)` | `panel:search` | invoke | `{ results, error }`, 1000 characters at most |
 | `act(doc, id, action)` | `panel:act` | invoke | null when done, otherwise the message; never `autotype` |
+| `totp(doc, id)` | `panel:totp` | invoke | `{ code, ends, steam }` or null; only while the panel is shown and `panelTotp` is on (14.6) |
 | `autoType({ doc, id, sequence })` | `panel:autotype` | invoke | null or `{ message, permission? }`; sequence null or one of the variants |
 | `unlock(doc, password)` / `touchId(doc)` / `openLast(path)` | `panel:unlock` / `panel:touch-id` / `panel:open-last` | invoke | `openLast` only for the most recent file |
 | `language()` / `showContextMenu(items)` | `panel:language` / `menu:context` | invoke | |
 | `autoTypePermission()`, `resize(height)`, `hide()`, `showMain()` | `panel:autotype-permission`, `panel:resize`, `panel:hide`, `panel:show-main` | send | height kept within 64–560 |
+| `onHidden(cb)` | `panel:hidden` | event | the panel was hidden: it drops its one-time codes |
 | `onShown` / `onChanged` | `panel:shown` / `panel:changed` | event | |
 
 The main window's page answers `state`, `search`, `action`, `unlock`, `touch-id`, `open-last` and, for the main process only, `steps`.
