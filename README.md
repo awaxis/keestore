@@ -30,6 +30,7 @@ Preserve your existing databases and workflow, but with a better experience.
 - Settings in four tabs: General, Security, Browser, SSH Agent
 - Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin, templates group and history limits
 - Browser integration with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) extension (see below)
+- Passkeys: create and use passkeys on websites through the browser extension. They are stored in your database the way KeePassXC stores them, so other KeePass apps can use them too
 - Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most
 - One-time codes (TOTP, including Steam): set up from a secret key or an `otpauth://` address, shown with a countdown and copied with one click. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
 - Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default). A countdown shows the time left, and a click on it clears the clipboard at once. On macOS, they stay on this Mac
@@ -37,7 +38,7 @@ Preserve your existing databases and workflow, but with a better experience.
 - Search panel: a shortcut from any application (⌥⌘K on macOS, Ctrl+Alt+K on Windows and Linux) brings up a small search box over the application you are in. Type a few letters, press Enter to auto-type the entry into that application, or copy its fields with the buttons under the results
 - SSH keys kept in entries and given to the system's SSH agent while the database is unlocked (macOS and Linux), with the settings of KeePassXC and KeeAgent
 - Unlock again with Touch ID on macOS, during a session
-- Searches for expired entries, weak passwords, one-time codes and SSH keys, with a warning when entries have expired
+- Searches for expired entries, weak passwords, one-time codes, SSH keys and passkeys, with a warning when entries have expired
 - Load an entry's icon from its site, only when you ask
 - Can reopen the last database on launch
 - Auto-lock after idle time, on sleep and when the screen locks
@@ -48,10 +49,10 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.6.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.6.0-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.6.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.6.0_amd64.deb` | `sudo apt install ./keestore_1.6.0_amd64.deb` |
-| Linux (any) | `KeeStore-1.6.0.AppImage` | `chmod +x KeeStore-1.6.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.7.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.7.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.7.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.7.0_amd64.deb` | `sudo apt install ./keestore_1.7.0_amd64.deb` |
+| Linux (any) | `KeeStore-1.7.0.AppImage` | `chmod +x KeeStore-1.7.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 
@@ -112,7 +113,7 @@ Type words to find entries containing all of them. Click the magnifier for the s
 | `tag:work` | entries tagged exactly "work" (`tag:"two words"` for tags with spaces) |
 | `title:bank` `user:alice` `url:github` `notes:pin` | the word in that field only |
 | `title:=Gmail` `title:="My Bank"` | a field that is exactly the text (`user:=""` for an empty one) |
-| `is:expired` `is:weak` `has:totp` `has:ssh` | expired entries, weak passwords, entries with a one-time code or an SSH key |
+| `is:expired` `is:weak` `has:totp` `has:ssh` `has:passkey` | expired entries, weak passwords, entries with a one-time code, an SSH key or a passkey |
 | `"API key":abc` | a custom field, by its name |
 | `pass:abc` | the password (only with "Passwords and protected fields" checked) |
 
@@ -149,11 +150,20 @@ KeeStore works with the official KeePassXC-Browser extension for Chrome, Chromiu
 
 With several databases open, the extension finds logins in every unlocked database it is connected to, and saves new logins in the database of the active tab. Connecting, groups and locking apply to the active tab.
 
-What the extension can do once connected: fill logins, save new logins (into the "KeePassXC-Browser Passwords" group, or a group you pick), update a password (KeeStore asks first and keeps the old one in the entry history), fill one-time codes (TOTP), only for logins you allowed it to fill, generate passwords, and lock the database. Passkeys are not supported yet.
+What the extension can do once connected: fill logins, save new logins (into the "KeePassXC-Browser Passwords" group, or a group you pick), update a password (KeeStore asks first and keeps the old one in the entry history), fill one-time codes (TOTP), only for logins you allowed it to fill, generate passwords, lock the database, and create and use passkeys (see below).
 
 KeeStore stores connections in the database, so a database works with both apps. Your answers to access requests are remembered on each computer instead, so allowing a site never changes the database; clear them in **Settings → Browser**. Permissions KeePassXC stored in the database still apply, unless you decided otherwise on this computer. Only one app can be the extension's host at a time: when KeePassXC is registered for a browser, KeeStore backs up its registration and puts it back when you uncheck that browser.
 
 How it works: the browser starts KeeStore's program as a small relay with no window (on Windows, a script that KeeStore writes in its data folder, run by Windows PowerShell). The relay forwards the extension's messages over a local socket (a named pipe on Windows) that only your user account can open, to the KeeStore window you already have open. Messages are encrypted end to end between the extension and that window with NaCl (X25519, XSalsa20-Poly1305). Browsers installed as Snap or Flatpak packages on Linux cannot start outside programs, so the integration does not work with them.
+
+### Passkeys
+
+KeeStore creates and uses passkeys for websites, as KeePassXC does. First turn on passkeys in the extension's settings: they are off there by default.
+
+- When a site offers to create a passkey, KeeStore asks **Create a Passkey?** with the site and your username. Save it as a new entry in the "KeePassXC-Browser Passkeys" group, or add it to the site's existing entry.
+- When a site asks you to sign in with a passkey, KeeStore asks **Sign In with a Passkey?** every time, and lists the site's passkeys to choose from.
+- Passkeys are kept in the entry's fields, under the names KeePassXC uses, so the same database works in KeePassXC, Strongbox and KeePassDX. The entry shows the passkey's site and username, never its private key. To remove a passkey, edit the entry: the site will then refuse it.
+- A site's own two-step check, such as Google's "approve" step, asks for security keys or phones the site already knows. KeeStore has none of those, so the browser takes over there.
 
 ## Development
 
@@ -192,7 +202,6 @@ tests/          Vitest tests
 ## Roadmap
 
 - A global auto-type shortcut that finds the entry by window title. Under Wayland, Linux restricts typing into other apps, so support there will be limited.
-- Passkeys in the browser integration
 - Signed and notarized releases, and auto-update
 
 ## Credits and licence

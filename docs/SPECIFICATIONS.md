@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.6.0** (tag `v1.6.0`).
+Reference version: **1.7.0** (tag `v1.7.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.6.0 |
+| Role | Component | Version in 1.7.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -46,6 +46,7 @@ The interface is in English and French (9.4).
 | KDBX | kdbxweb | 2.1.1 |
 | Argon2 | hash-wasm (WebAssembly) | 4.13.0 |
 | Browser cryptography | tweetnacl | 1.0.3 |
+| Public Suffix List, for passkeys (18.10) | tldts | 7.5.4 |
 | System calls | koffi, prebuilt library only (3.6) | 3.3.8 |
 | SSH key passphrases | bcrypt-pbkdf | 1.0.2 |
 | Icons | Font Awesome Free, solid and brands, SVG data only | 7.3.1 |
@@ -55,7 +56,7 @@ Node.js 22 or later is required to build. All packages are development dependenc
 
 ```
 src/main/index.ts          windows, menus, dialogs, file access, clipboard, settings, auto-lock
-src/main/browser/host.ts       native messaging relay (no window)
+src/main/browser/host.ts       native messaging relay (no window); relayLaunch.ts: hands launches over to KeeStore (macOS)
 src/main/browser/transport.ts  socket location and message framing
 src/main/browser/server.ts     encrypted protocol server
 src/main/browser/install.ts    registration with the browsers
@@ -66,7 +67,7 @@ src/main/ssh/              SSH keys and the client of the SSH agent
 src/preload/               the API exposed to the window (index.ts) and to the search panel (panel.ts)
 src/shared/api.ts          types, default settings and sanitizers used by both sides; panel.ts: the search panel's
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
-src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, customData, itemData, diskDiff, panel
+src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, itemData, diskDiff, panel
 src/renderer/src/store.ts  application state and every user action
 src/renderer/src/selection.ts  rules of the multiple selection
 src/renderer/src/browserBridge.ts  answers the browser extension; panelBridge.ts: answers the search panel
@@ -114,6 +115,7 @@ Everything the window sends (settings, context menus, browser replies, watch lis
 - Locking drops the decrypted database. JavaScript memory cannot be wiped, so traces may remain until garbage collection. This limit is documented to users.
 - On macOS, copied secrets are marked `org.nspasteboard.ConcealedType`, for clipboard managers. With "Keep copied passwords on this Mac" (default), they are also limited to this Mac, away from Universal Clipboard; if that fails, nothing is copied. With it off, a failure falls back to an ordinary copy. Selected text that includes a secret shown on screen is copied as a secret.
 - **Touch ID** (macOS, off by default): a Secure Enclave key of the session, usable only with a currently enrolled fingerprint, encrypts the hashes of the password and key file. The result stays in the memory of the main process and is never written to disk. See 7.5.
+- **Passkeys:** private keys are decrypted, made and used only in the window, with Web Crypto. The main process and the relay carry only the encrypted messages (18.10).
 - **SSH keys** are decrypted in memory and never written to disk. The window can only ask to add, remove and list keys, and cannot choose the socket.
 
 ### 3.4 Packaged program
@@ -160,13 +162,13 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - The state of the group tree is shared by every computer that uses the file and is not merged: the last one to save wins. A change of state alone is lost when the database is closed.
 - On Windows, the browser relay is a PowerShell script: a computer whose policies forbid unsigned scripts (execution policy set by group policy, AppLocker, WDAC) can block it, without a message. Removing the registration leaves the script in place.
 - The entry templates and the state of the group tree have not been checked in MacPass, in KeePass with the KPEntryTemplates plugin, or on Windows and Linux.
+- Passkeys: the extension's own Passkeys setting must be on. The signature counter is always 0 and the attestation is "none", as in KeePassXC: a site that requires attestation or accepts only listed authenticators refuses them. Confirming a passkey with Touch ID is not available.
 - Search panel: it needs KeeStore running with its window. Most Wayland desktops give no global shortcut to applications: a desktop shortcut that runs `keestore --search-panel` is needed. It has not been checked on Linux, on full-screen Spaces of macOS, or with several screens.
 
 ## 22. Out of scope
 
-Not included. The first three are on the roadmap:
+Not included. The first two are on the roadmap:
 
 - a global auto-type shortcut that finds the entry by window title (the search panel, 14.6, finds it by search), and auto-type under Wayland;
-- passkeys in the browser;
 - signed and notarized releases, automatic updates;
-- KDB (KeePass 1) files, a tray or menu bar icon keeping KeeStore running without its window, editing in the search panel, plugins, synchronization services, hardware keys, Windows Hello and Linux fingerprint readers, sharing, importing other formats, ready-made templates, templates from another database, Apple Silicon and universal macOS builds, languages other than English and French.
+- KDB (KeePass 1) files, a tray or menu bar icon keeping KeeStore running without its window, editing in the search panel, plugins, synchronization services, hardware keys, passkeys for desktop applications, Windows Hello and Linux fingerprint readers, sharing, importing other formats, ready-made templates, templates from another database, Apple Silicon and universal macOS builds, languages other than English and French.
