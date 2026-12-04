@@ -22,6 +22,9 @@ Preserve your existing databases and workflow, but with a better experience.
 - Custom icons: shows the icons other apps store in the database (KeePassXC's website icons, for example), and lets you add your own from an image file
 - Entry history: view any earlier version of an entry, restore it (the current version is kept in the history), or delete it
 - Several URLs per entry: the browser extension and searches look at all of them
+- The inspector shows the full path of an entry's group (General › Business › IT); click a group to go to it
+- Tags as chips: type a comma or Enter to add one, pick from the tags the database already has, click a tag to change it
+- Attachments: preview text, images, audio and video inside KeeStore, open a file in its usual application (it is deleted when you lock or close the database), or save it. A paper clip in the entry list shows which entries have attachments
 - Links in notes open in your browser, and notes can be shown in a fixed-width font
 - Select several entries or groups to move or delete them, or several entries to copy them
 - Entry templates: choose a group of templates, and create entries from them in the selected group. Templates made with KeePass's KPEntryTemplates plugin keep their field order, labels and dividers
@@ -34,7 +37,7 @@ Preserve your existing databases and workflow, but with a better experience.
 - Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most. Presets are kept in the database, so they follow it to every computer where KeeStore opens it
 - One-time codes (TOTP, including Steam): set up from a secret key or an `otpauth://` address, shown with a countdown and copied with one click. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
 - Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default). A countdown shows the time left, and a click on it clears the clipboard at once. On macOS, they stay on this Mac
-- Auto-type: types the username and password into the application behind KeeStore, on macOS, Windows and Linux (X11), with sequences per entry or group
+- Auto-type: types the username and password into the application behind KeeStore, on macOS, Windows and Linux (X11), with sequences per entry or group, and windows per entry: give a window title (`*` for any text) and the search panel finds the entry as soon as you open it over that window
 - Search panel: a shortcut from any application (⌥⌘K on macOS, Ctrl+Alt+K on Windows and Linux) brings up a small search box over the application you are in. Type a few letters, press Enter to auto-type the entry into that application, or copy its fields with the buttons under the results. Entries with a one-time code show it on their row, with its countdown: click it to copy
 - A stripe under the toolbar reminds you when a database has unsaved changes, with a Save button. Or let KeeStore save on its own after each change (Settings > General > Save automatically)
 - SSH keys kept in entries and given to the system's SSH agent while the database is unlocked (macOS and Linux), with the settings of KeePassXC and KeeAgent
@@ -50,10 +53,10 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.8.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.8.0-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.8.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.8.0_amd64.deb` | `sudo apt install ./keestore_1.8.0_amd64.deb` |
-| Linux (any) | `KeeStore-1.8.0.AppImage` | `chmod +x KeeStore-1.8.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.9.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.9.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.9.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.9.0_amd64.deb` | `sudo apt install ./keestore_1.9.0_amd64.deb` |
+| Linux (any) | `KeeStore-1.9.0.AppImage` | `chmod +x KeeStore-1.9.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 
@@ -132,6 +135,8 @@ Press ⌥⌘K (macOS) or Ctrl+Alt+K (Windows, Linux) in any application, or choo
 | ⌘O | Open the URL in the browser |
 | ⌘E / ⌘Return | Edit the entry, or show it, in the KeeStore window |
 | Esc | Close the panel |
+
+Opened over a window that one of your entries names in its Windows list (Edit, General tab, under Autotype), the panel lists those entries at once under "For this window": press Enter to type the first one, with that window's sequence if it has one. A title pattern matches the whole title, case ignored, `*` standing for any text; `//…//` is a regular expression. To also find entries whose title or website appears in the window's title, turn on "Match window titles with entry titles" in Settings > General. On macOS this needs the permission to type that auto-type already uses; under Wayland it is not available.
 
 Entries with a one-time code show the code and the seconds left on their row; click the code to copy it. To keep codes off the screen, turn off "Show one-time codes in the search panel" in Settings > General. Right-click a result for the auto-type variants. The shortcut can be changed or turned off in Settings > General. Under Wayland, where applications cannot set a global shortcut, add one in the desktop's keyboard settings that runs `keestore --search-panel`. KeeStore must be running for the panel to open.
 

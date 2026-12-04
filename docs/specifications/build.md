@@ -58,6 +58,10 @@ The database layer is tested without the interface, using a small key derivation
 - **Search panel:** ranking, every database, no secret in the results, invalid queries, pinned searches with their options, the limit, actions and variants per entry, chips merged across databases, keys, shortcut labels, cleaning and refusing shortcuts, what the panel's page may ask, one-time codes (the code and its end only, never the secret, and what the main process lets through).
 - **Unsaved changes and auto-save:** what the stripe shows and when, the auto-save conditions, the timers of a tab.
 - **Generator presets in the database:** stored and read with the checks of the settings, nothing written on opening, three-way merge preset by preset and of the start preset.
+- **Group path:** from the root's child, the root alone, collapsing, the text in the search panel.
+- **Tags:** splitting, duplicates whatever the case, inserting where the text is, editing a chip, suggestions.
+- **Attachments:** text decoding and its limit, control characters, binary files, media by extension, programs refused whatever their spelling, safe file names, private folders and files, deletion per database, at quit and after a crash.
+- **Window associations:** wildcard and regular expression patterns, invalid and too long ones, a time limit, the KDBX round trip with and without a sequence, history and merge, the entries offered and the sequence typed, the setting, and the window title never in what the panel gets.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
 
@@ -93,6 +97,8 @@ A rebuild conforms when:
 | `readDatabase(path)` | `fs:read-database` | invoke | bytes; adds to recent |
 | `writeDatabase(path, data)` | `fs:write-database` | invoke | atomic; adds to recent |
 | `saveAttachment(name, data)` | `dialog:save-attachment` | invoke | boolean |
+| `openAttachment(owner, name, data)` | `attachment:open` | invoke | `ok`, `refused` (a program) or `failed`; 3.8 |
+| `forgetOpenedFiles(owner)` | `attachment:forget` | invoke | deletes the files of a database, on lock and close |
 | `openAttachmentDialog()` | `dialog:open-attachment` | invoke | `{ name, data }` or null |
 | `openImageDialog()` | `dialog:open-image` | invoke | 2 MB at most |
 | `showContextMenu(items)` | `menu:context` | invoke | chosen id or null |
@@ -128,7 +134,7 @@ A rebuild conforms when:
 | Method | Channel | Kind | Notes |
 |---|---|---|---|
 | `getState()` | `panel:state` | invoke | `none` with the last file, `locked` with the locked tabs, or `open` with the chips |
-| `search(query)` | `panel:search` | invoke | `{ results, error }`, 1000 characters at most |
+| `search(query)` | `panel:search` | invoke | `{ results, error, forWindow }`, 1000 characters at most; with an empty query, the entries for the window in front (14.6) |
 | `act(doc, id, action)` | `panel:act` | invoke | null when done, otherwise the message; never `autotype` |
 | `totp(doc, id)` | `panel:totp` | invoke | `{ code, ends, steam }` or null; only while the panel is shown and `panelTotp` is on (14.6) |
 | `autoType({ doc, id, sequence })` | `panel:autotype` | invoke | null or `{ message, permission? }`; sequence null or one of the variants |
@@ -138,6 +144,6 @@ A rebuild conforms when:
 | `onHidden(cb)` | `panel:hidden` | event | the panel was hidden: it drops its one-time codes |
 | `onShown` / `onChanged` | `panel:shown` / `panel:changed` | event | |
 
-The main window's page answers `state`, `search`, `action`, `unlock`, `touch-id`, `open-last` and, for the main process only, `steps`.
+The main window's page answers `state`, `search`, `action`, `unlock`, `touch-id`, `open-last` and, for the main process only, `steps`. The main process adds the window title (`window`) to an empty `search` and to `steps` without a variant; the panel's page cannot set it, and gets back only `results`, `error` and `forWindow`.
 
 Menu commands: `about`, `new-database`, `open-database`, `save`, `save-as`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-totp`, `copy-url`, `auto-type`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `previous-tab`.

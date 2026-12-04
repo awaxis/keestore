@@ -35,6 +35,8 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `windowState` | `{ x, y, width, height, maximized }` or null | `null` | managed by main, see 4; an invalid value counts as null |
 | `panelShortcut` | accelerator, `''` or null | `null` | the search panel's global shortcut (14.6); null: the system's default, `''`: none. At least one modifier other than Shift, modifiers in the order Command, Control, Alt, Shift, Super; an invalid value counts as null |
 | `panelTotp` | boolean | `true` | one-time codes in the search panel (14.6) |
+| `confirmOpenFile` | boolean | `true` | ask before opening an attachment in another application (12.1, 3.8) |
+| `matchWindowTitles` | boolean | `false` | the search panel also matches window titles with entry titles and hosts (14.6) |
 
 Writes are serialized, one at a time. Each goes to `settings.json.tmp`, is flushed to disk, then renamed over the file, so the file is always complete. A change rebuilds the menu, applies the theme and language, registers the search panel's shortcut, and starts or stops the browser server. Changes made by the main process (menu, recent files) are sent to the window.
 
@@ -82,13 +84,13 @@ Defaults: 30 seconds, 6 digits, SHA-1. Periods go from 1 to 86400 seconds and di
 
 A new secret goes to a protected `otp` field, as an `otpauth://` address. Changing one rewrites the conventions the entry already uses, with a Base32 secret, unless they cannot hold the settings (`TimeOtp`: no Steam, 8 digits at most; `TOTP Seed`: SHA-1 only), and keeps the address's label, issuer and unknown parameters. Removing it removes the fields that could be read. Fields that cannot be read, such as a counter-based `otp`, are ordinary custom fields; only a new secret with nowhere else to go replaces an unreadable `otp`.
 
-Entries also have an icon (0–68), an optional custom icon, tags, an optional expiry date, attachments and history. Unknown data (window associations of autotype, colors, custom data) must be preserved. Autotype on or off and the sequence of an entry are the standard KDBX fields. SSH settings are the attachment `KeeAgent.settings` (XML), as KeeAgent and KeePassXC write it: use of the key, add at opening, remove at closing, confirmation, lifetime in seconds, location of the key. Its unknown elements are kept.
+Entries also have an icon (0–68), an optional custom icon, tags, an optional expiry date, attachments and history. Unknown data (colors, custom data, the obfuscation option of autotype) must be preserved. Autotype on or off, the sequence of an entry and its window associations (12.3) are the standard KDBX fields; an association is read when it has a window, even without a sequence (KeePass writes it so, kdbxweb alone drops it). SSH settings are the attachment `KeeAgent.settings` (XML), as KeeAgent and KeePassXC write it: use of the key, add at opening, remove at closing, confirmation, lifetime in seconds, location of the key. Its unknown elements are kept.
 
 A new entry has the title "New Entry" (in the interface language, as the names below), icon 0, the database's default username and an empty password.
 
 **Additional URLs** are the fields `KP2A_URL`, `KP2A_URL_1`, `KP2A_URL_2`…, as in KeePassXC. A new one takes the first free name and is not protected. Existing ones keep their name and their protection; empty ones are removed when an edit is applied. If a custom field typed in the same edit takes the name of one, that URL is renamed. They are not part of the list's URL column nor of Copy URL.
 
-Applying an edit, in order: push the current version to the history, write all fields, remove custom fields and attachments that are gone, add new attachments, trim tags and drop empty ones, set the expiry, update the modification time, trim the history. Replacing an attachment by another of the same name must store the new content.
+Applying an edit, in order: push the current version to the history, write all fields, remove custom fields and attachments that are gone, add new attachments, trim tags and drop empty ones, set the expiry and autotype (the window associations without a pattern dropped), update the modification time, trim the history. Replacing an attachment by another of the same name must store the new content.
 
 **Templates.** The templates are the entries of the templates group (6.8) and of its subgroups. The group counts as unset if it is missing, the root, the bin or inside the bin. The fields of a template are described in custom fields of its own, in the format of the KPEntryTemplates plugin of KeePass, where X is the name of a field:
 

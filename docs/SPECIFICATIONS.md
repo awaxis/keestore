@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.8.0** (tag `v1.8.0`).
+Reference version: **1.9.0** (tag `v1.9.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.8.0 |
+| Role | Component | Version in 1.9.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -60,14 +60,14 @@ src/main/browser/host.ts       native messaging relay (no window); relayLaunch.t
 src/main/browser/transport.ts  socket location and message framing
 src/main/browser/server.ts     encrypted protocol server
 src/main/browser/install.ts    registration with the browsers
-src/main/autotype.ts       runs an auto-type; quickUnlock.ts: Touch ID; siteIcon.ts, siteIconNet.ts: icon from the URL
+src/main/autotype.ts       runs an auto-type; quickUnlock.ts: Touch ID; siteIcon.ts, siteIconNet.ts: icon from the URL; openedFiles.ts: attachments opened elsewhere
 src/main/panel.ts          the search panel's window, global shortcut and relay to the main window
-src/main/native/           calls to the system through koffi: typing, pasteboard, Touch ID
+src/main/native/           calls to the system through koffi: typing, pasteboard, Touch ID, the title of the window in front
 src/main/ssh/              SSH keys and the client of the SSH agent
 src/preload/               the API exposed to the window (index.ts) and to the search panel (panel.ts)
-src/shared/api.ts          types, default settings and sanitizers used by both sides; panel.ts: the search panel's
+src/shared/api.ts          types, default settings and sanitizers used by both sides; panel.ts: the search panel's; attachments.ts: what is shown and opened
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
-src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, generatorPresets, itemData, diskDiff, panel
+src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, generatorPresets, itemData, diskDiff, panel, groupPath, tags, windowMatch (with regexRunner and regexWorker)
 src/renderer/src/store.ts  application state and every user action
 src/renderer/src/selection.ts  rules of the multiple selection; unsaved.ts: the unsaved changes stripe and auto-save
 src/renderer/src/browserBridge.ts  answers the browser extension; panelBridge.ts: answers the search panel
@@ -91,7 +91,7 @@ kdbxweb databases are mutated in place. The store keeps a `rev` counter that is 
 
   ```
   default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline';
-  img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'
+  img-src 'self' data: blob:; media-src blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'
   ```
 
   Development builds add `'unsafe-inline'` to scripts and `ws://localhost:* http://localhost:*` to connections. Production must not.
@@ -138,6 +138,12 @@ Calls to the system go through koffi's prebuilt library, without its JavaScript 
 
 Secrets are never passed on a command line or through the clipboard. The sequence is worked out in the window before anything is typed, and the main process validates the steps. The application in front must be checked before every character and key, and during delays; typing stops if it changes. Nothing is typed while the screen is locked, into KeeStore (the main window or the search panel), or, on Windows, into an administrator's application. From the search panel, the main process asks for the steps itself, and types only while the panel is visible and in front: the panel's page cannot ask for steps or start typing an entry it did not choose from its results. See 12.3 and 14.6.
 
+**Window titles** (12.3, 14.6): the title of the window in front is read only when the search panel comes up, and only where the system allows it without asking: on macOS, only if KeeStore already has the Accessibility permission, which is never requested for this. It stays in the memory of the main process until the panel comes up again, and is given to the main window's page only, to find the entries for it. It is never written to disk, logged or sent to the panel. The regular expressions of window associations run in a worker, at most 500 characters each and stopped after 100 ms.
+
+### 3.8 Attachments opened elsewhere
+
+Opening an attachment in another application (12.1) writes it to a temporary file: in a folder of the system's temporary folder named after a hash of the user data folder, one subfolder per file, readable only by the user (folders 700, files 600), with a name made safe for every system. The files of a database are deleted when it is locked or closed, all of them when KeeStore quits, and what a crash left at the next start. Programs and scripts (by their extension, also after trailing dots or spaces and with a stream name) are never written or opened, on any system. By default KeeStore asks first. The built-in preview writes nothing: the content stays in memory, text is shown as plain text, and media are played from `blob:` addresses.
+
 ## 21. Limits
 
 To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux), used as menu shortcuts for Delete, interfere with editing text.
@@ -163,6 +169,8 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - On Windows, the browser relay is a PowerShell script: a computer whose policies forbid unsigned scripts (execution policy set by group policy, AppLocker, WDAC) can block it, without a message. Removing the registration leaves the script in place.
 - The entry templates and the state of the group tree have not been checked in MacPass, in KeePass with the KPEntryTemplates plugin, or on Windows and Linux.
 - Passkeys: the extension's own Passkeys setting must be on. The signature counter is always 0 and the attestation is "none", as in KeePassXC: a site that requires attestation or accepts only listed authenticators refuses them. Confirming a passkey with Touch ID is not available.
+- Attachments opened elsewhere: while open there, they are on disk in plain form, and the other application may keep copies (recent files, autosave). A file still in use on Windows is deleted at quit or at the next start.
+- Window associations: the title is not read under Wayland, nor on macOS without the Accessibility permission. They have not been checked on Windows and Linux. The obfuscation option of KDBX is kept but not used.
 - Search panel: it needs KeeStore running with its window. Most Wayland desktops give no global shortcut to applications: a desktop shortcut that runs `keestore --search-panel` is needed. It has not been checked on Linux, on full-screen Spaces of macOS, or with several screens.
 
 ## 22. Out of scope
