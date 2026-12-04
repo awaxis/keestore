@@ -72,10 +72,11 @@ From top to bottom: tab bar (if any), toolbar (if at the top), unsaved changes s
 
 ### 9.1 Toolbar
 
-Left: **Add Entry**, **Add Group**, **Delete**, **Save**. Center: search field. Right: **Password Generator**, **Settings**, **Lock**, **Inspector** (a toggle, filled when on).
+Left: **Add Entry**, **Add Group**, **Delete**, **Save**, **Actions**. Center: search field. Right: **Password Generator**, **Settings**, **Database**, **Lock**, **Inspector** (a toggle, filled when on).
 
 - Icons over labels, icons only, or hidden; at the top or bottom. Right-clicking the toolbar (outside the search field) offers **Icon and Text**, **Icon Only**, **Hide Toolbar**, **Toolbar at Top**, **Toolbar at Bottom**.
 - Delete is disabled with no entry selected (entry focus), on the root group (group focus), or while editing. It acts on a multiple selection (10.3). Save is disabled with neither unsaved changes nor an edit in progress.
+- **Actions** (tooltip "Actions on the selected entry or group") opens, under the button, the context menu (13) of what is selected: the group or groups when the sidebar has the focus, else the entry or entries, else the menu of the list's empty part. **Database** opens Database Settings (16), as the File menu does. Both are disabled with no database open.
 - Buttons do not take the keyboard focus.
 - The search field is centered on the window, with width `max(140px, min(420px, 100% − 540px))`, reduced down to 140 px when the buttons need the room.
 - With the toolbar hidden, the search field moves above the entry list.
@@ -119,9 +120,11 @@ A stripe above the panes, wherever the toolbar is, for the active tab: 28 px hig
 
 ## 10. Sidebar
 
+Two panes, each with a fixed title and scrolling on its own under it: Searches & Tags on top, the group tree below, with a horizontal splitter between them (1 px, a 9 px grab area, the row-resize pointer). The splitter sets the most the top pane may take, as a share of the sidebar's height, remembered on this computer (5.2): the top pane never takes more than its content needs, and the tree has the rest. Each pane keeps its title and two rows of 24 px; on a sidebar too short for both, the tree keeps its minimum and the top pane shrinks down to its title. Double-click on the splitter: back to a third. The splitter takes the keyboard focus (shown in the accent color); ↑ and ↓ move it by a row. Its tooltip: "Drag to share the height between Searches & Tags and the groups".
+
 ### 10.1 Searches & Tags
 
-A collapsible section above the groups, with two collapsible parts:
+The top pane, titled "Searches & Tags" (not collapsible), with two collapsible parts:
 
 - **Searches**: the predefined searches (14.5) first, then pinned searches (pin icon), then the last 10 recent searches that are not pinned (clock icon). Empty: "Searches you run appear here".
 - **Tags**: every tag outside the recycle bin, with its number of entries, sorted by name, compared without case. Empty: "No tags".
@@ -135,7 +138,7 @@ Clicking a row runs the search; the row of the current search is highlighted. A 
 
 ### 10.2 Group tree
 
-Headed by the database name ("Database" if empty).
+The bottom pane, titled with the database name ("Database" if empty). Selecting a group with the keyboard or elsewhere scrolls this pane only; dragging near its top or bottom edge scrolls it.
 
 - Each row: disclosure triangle, icon, name ("Untitled" if empty), and the number of entries directly in the group, if any. Indentation 16 px per level. The bin always comes last among its siblings and shows icon 43. Expired groups are struck through.
 - One click selects the group alone, shows its entries and shows its details in the inspector. It also clears the search, except with "Selected group only".
@@ -175,6 +178,7 @@ Shows the entries directly in the selected group, or the search results.
 - Right-clicking the header lists the columns with checkmarks (Title cannot be hidden), **Fit Columns to Width** and **Reset Column Widths**. Hiding the sorted column sorts by Title.
 - Normally columns keep their width and the list scrolls sideways. With Fit, they share the width in proportion to their widths, each at least 60 px.
 - An entry with a passkey has the passkey mark after its title. An entry with attachments has a paper clip in the first column, with the tooltip "*n* attachments"; sorting by that column sorts by their number. Its header shows the paper clip, and the header's menu names it Attachments.
+- An entry with colors (12.1) draws its row with its background color and its text color; with only a background color, the text is black or white, whichever contrasts more (WCAG luminance). A selected row keeps the selection's colors.
 - Rows are 24 px with a striped background that continues below the last row. The header stays visible while scrolling. Expired entries' titles are struck through. The selected row is accented, or gray when the list does not have focus. Several rows can be selected (10.3).
 - Up and Down move the selection and scroll to it. Rows can be dragged to a group, with the rest of the selection if the row is part of it (10.2).
 - Empty: "No entries in this group" or "No matching entries". With several groups selected, no entry is listed: "Several groups are selected".
@@ -202,8 +206,8 @@ Shows the selected entry (entry focus), else the selected group when not searchi
 - **Files:** name and size; **Preview**, **Open** and **Save to disk** when reading (a double click previews); remove and **Add File…** when editing. An added file whose name is taken becomes "*name* (2)" and so on. Empty: "No attachments".
   **Preview** shows the file in a wide dialog with its name and size: text as plain text whatever its extension (UTF-8 with or without a byte order mark, UTF-16 with one, otherwise Western text without control characters), the first 1 MB at most ("Only the first 1 MB is shown."), control characters shown as �, never interpreted; images (PNG, JPEG, GIF, WebP, BMP, ICO, SVG) fitted, a click toggles the actual size; audio (MP3, M4A, Ogg, Opus, WAV, FLAC) and video (MP4, M4V, WebM, OGV) with the player's controls. Anything else, or a file that cannot be decoded: "KeeStore can’t show this file." Buttons: **Open**, **Save to disk**, **Close**.
   **Open** opens the file in its default application (3.8), after "Open in another application?": "*name* will be written to a temporary file to open it in another application. KeeStore deletes it when the database is locked or closed, or when KeeStore quits.", "Don’t ask again", **Cancel**, **Open**. Programs and scripts cannot be opened: the button is disabled, with "KeeStore doesn’t run programs from a database. Save it to disk instead." If the system cannot open it: "*name* could not be opened."
-- **Custom:** name and value, hidden if protected. Editing: name, value, **Hidden**, remove, **Add Field**. The fields of a one-time password that can be read, the additional URLs and the passkey's fields are left to General and not counted. A field typed here with the name of an additional URL stays here until **Done**. Empty: "No custom fields".
-- **History:** newest first, with icon, date and what the following edit changed: "Changed: title, username, password, URL, additional URLs, notes, one-time password, passkey, autotype, files" (those that differ; autotype covers Autotype, the sequence and the windows) or "Other changes". A version opens read-only with **‹ All Versions**, **Restore This Version** and **Delete** (confirmed in place: "Delete this version for good?"). A version shows its additional URLs and its notes as General does, and its passkey's site, never its fields. Both are disabled while editing. Empty: "No previous versions".
+- **Custom:** first, **Colors**: when reading, shown only if the entry has a color: Text color and Background color, each with a swatch and its `#RRGGBB` code, or "Default", then a **Fields** title. When editing, each color has a swatch that opens the system's color picker, its code (or "Default"), × ("No color") and eight quick colors in a row: text `#D93025` `#E8710A` `#B58900` `#2E9E44` `#00897B` `#1A73E8` `#8E44AD` `#808080`, background `#F4A6A6` `#F8C99A` `#F5E08A` `#A8DCA8` `#9ED9D4` `#A9C8F0` `#CDB4EE` `#C8C8C8`; below them a sample row, "How the entry looks in the list", drawn with the chosen colors. Colors are not counted in the tab's count. Then the custom fields: name and value, hidden if protected. Editing: name, value, **Hidden**, remove, **Add Field**. The fields of a one-time password that can be read, the additional URLs and the passkey's fields are left to General and not counted. A field typed here with the name of an additional URL stays here until **Done**. Empty: "No custom fields".
+- **History:** newest first, with icon, date and what the following edit changed: "Changed: title, username, password, URL, additional URLs, notes, one-time password, passkey, autotype, files, colors" (those that differ; autotype covers Autotype, the sequence and the windows) or "Other changes". A version opens read-only with **‹ All Versions**, **Restore This Version** and **Delete** (confirmed in place: "Delete this version for good?"). A version shows its additional URLs and its notes as General does, and its passkey's site, never its fields. Both are disabled while editing. Empty: "No previous versions".
 
 **Group, reading:** three figures (entries here, subgroups, entries in total), Expires, Autotype, Default autotype sequence (if set), Include in search, Notes, Created, Modified, UUID. **Editing:** Name, Expires, Autotype, Default autotype sequence (placeholder `{USERNAME}{TAB}{PASSWORD}{ENTER}`), Include in search, Notes.
 
@@ -267,7 +271,7 @@ With a templates group (6.2, 6.8), **Add from Template** is a submenu of the Ent
 - **Empty Recycle Bin** states the number of entries and groups and asks for confirmation.
 - **Copy Entry or Group** takes a snapshot in an internal clipboard. **Paste** inserts it in the selected group, or in the root if the selection is in the bin, and selects it. It can be pasted several times and into other open databases. The root and the bin cannot be copied or duplicated. Several entries can be copied at once; the copies are selected when pasted. Several groups cannot.
 
-Native context menus, with shortcuts shown as hints only. A right-click selects the item first (after the guard), unless it is part of a multiple selection, which is kept.
+Native context menus, with shortcuts shown as hints only, at the pointer, or under the toolbar's **Actions** button (9.1). A right-click selects the item first (after the guard), unless it is part of a multiple selection, which is kept.
 
 | On | Items |
 |---|---|
@@ -392,20 +396,20 @@ A 620 px dialog. Left: the list of presets with **+** and **−** below, then wh
 
 ## 16. Dialogs
 
-Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the top. Esc closes or cancels. A dialog can be dragged by its title, stays inside the window, and returns to its place with a double click on the title; the backdrop is lighter once it has moved. Menu commands are ignored while a dialog is open, except Settings.
+Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the top, at most the window's height less 100 px. The title row stays at the top, with a close button × ("Close") at its right that does what Esc does; the buttons row stays at the bottom, outside the scrolling area; only the content between them scrolls. Esc closes or cancels. A dialog can be dragged by its title row (not by its ×), stays inside the window, and returns to its place with a double click on the title; the backdrop is lighter once it has moved. Menu commands are ignored while a dialog is open, except Settings.
 
 **New Database:** Name ("Passwords"), Master password with strength meter, Repeat password, Key file (**Choose…**, **Create…**, **Remove**), and "The database uses KDBX 4 with Argon2id. If you forget the master password, nobody can recover your data." **Create…** asks where to save, writes the file and opens it in a tab. Errors: "Set a password, a key file, or both.", "The passwords do not match."
 
 **Export:** same master key fields, a description with the number of entries, and "Open the new database in a tab" (checked). The source does not change. Writing over a file open in a tab shows the new database there.
 
-**Settings**, four tabs with icons, applied immediately, **Done**:
+**Settings**, 720 px wide and 620 high (less on a smaller window), the same size in every category: the four categories in a sidebar on the left, each an icon with its name under it (icons only below 640 px of width, the names as tooltips), and the page on the right, scrolling on its own and opened at its top; applied immediately, **Done**:
 
-- *General:* Language (System, English, Français); Theme (System, Light, Dark); Toolbar position (Top, Bottom); Toolbar buttons (Icon and Text, Icon Only, Hide Toolbar), all as dropdown lists; Reopen the last database on launch; Save automatically (Off, After each change; 8.5), a dropdown list; *Search panel* (14.6): "Shortcut, from any application", a button showing the shortcut that records the next one pressed ("Type the shortcut…"; Esc or Tab stop), **Default** and **None**. The key is read from its place on the keyboard, so that ⌥ does not change it. Refused: a key without ⌘/Ctrl or Alt ("Use a key with ⌘, ⌃ or Alt.", Ctrl on Windows and Linux) and shortcuts the systems keep, such as ⌘Space, Alt+Space, Alt+Tab or Alt+F4 ("The system uses this shortcut. Choose another one."); Show one-time codes in the search panel (on by default); Match window titles with entry titles (off by default; 14.6); Ask before opening an attachment in another application (on by default; 12.1).
+- *General:* Language (System, English, Français); Theme (System, Light, Dark), as dropdown lists (the toolbar's position and buttons are in the View menu and the toolbar's context menu, 9.1); Reopen the last database on launch; Save automatically (Off, After each change; 8.5), a dropdown list; *Search panel* (14.6): "Shortcut, from any application", a button showing the shortcut that records the next one pressed ("Type the shortcut…"; Esc or Tab stop), **Default** and **None**. The key is read from its place on the keyboard, so that ⌥ does not change it. Refused: a key without ⌘/Ctrl or Alt ("Use a key with ⌘, ⌃ or Alt.", Ctrl on Windows and Linux) and shortcuts the systems keep, such as ⌘Space, Alt+Space, Alt+Tab or Alt+F4 ("The system uses this shortcut. Choose another one."); Show one-time codes in the search panel (on by default); Match window titles with entry titles (off by default; 14.6); Ask before opening an attachment in another application (on by default; 12.1).
 - *Security:* Clear copied passwords after (10, 20, 30, 60, 120 seconds, Never); Clear the clipboard on quit; on macOS, Keep copied passwords on this Mac, and Unlock with Touch ID where available; Lock after the computer is idle for (1, 5, 10, 15, 30, 60 minutes, Never); Lock when the computer sleeps or the screen locks; Remember the key file of each database; **Forget All Key File Locations** with the number stored.
 - *Browser:* Fill logins in the browser with the KeePassXC-Browser extension; when on, a checkbox per installed browser, with a note if KeePassXC, or another copy of KeeStore with another data folder (18.1), is registered for it; **Forget All Decisions** with the number remembered, and "Your answers are remembered on this computer only. They are never written to the database."; a note on several open databases.
 - *SSH Agent:* Give the SSH keys of entries to the SSH agent; when on, the state of the connection.
 
-**Database Settings**, wide, four tabs, **Cancel** and **OK** (nothing changes before OK, which marks the database as edited):
+**Database Settings**, wide, 600 px high (less on a smaller window), four tabs with icons fixed under the title (General, Security, Groups & History, Browser), the page below scrolling on its own, **Cancel** and **OK** (nothing changes before OK, which marks the database as edited):
 
 - *General:* Database name, Description, Default username for new entries.
 - *Security:* **Change Master Key…**, File format with **Upgrade to KDBX 4**, Encryption, Key derivation and its parameters, **Test Unlock Time**.
@@ -475,7 +479,7 @@ System fonts, 13 px. Monospace for passwords and UUIDs. Text is not selectable e
 
 Strength colors: danger, warning, `#7cb342`, `#2e9d4b`.
 
-Sizes: buttons 24 px high (large 30) with radius 6; fields at least 24 px with radius 5 and a 3 px accent focus ring at 30%; dialogs radius 12, with button rows that wrap and tabs that keep their height when the dialog scrolls; tree rows 24 px with radius 5; tabs 26 px, 260 wide at most; toolbar buttons at least 56 wide with a 36 × 24 icon area. The backdrop is black at 25%. Segmented controls fill the chosen segment with the accent. Editing tints the inspector with 5% accent.
+Sizes: buttons 24 px high (large 30) with radius 6; fields at least 24 px with radius 5 and a 3 px accent focus ring at 30%; dialogs radius 12, with button rows that wrap; tree rows 24 px with radius 5; tabs 26 px, 260 wide at most; toolbar buttons at least 56 wide with a 36 × 24 icon area. The backdrop is black at 25%. Segmented controls fill the chosen segment with the accent. Editing tints the inspector with 5% accent.
 
 Entry and group icons are drawn in the text color at 75% opacity, so they work in both themes. Interface glyphs are line icons on a 24 × 24 grid, stroke 1.6, round caps and joins: add entry (key and plus), delete (bin), add group (folder and plus), save (disk), lock, inspector (circled i), search, eye, eye off, copy, dice, link, plus, minus, check, chevron, close, globe, sliders, warning, pin, tag, recent (clock), download.
 

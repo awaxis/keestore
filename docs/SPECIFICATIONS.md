@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.9.0** (tag `v1.9.0`).
+Reference version: **1.10.0** (tag `v1.10.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.9.0 |
+| Role | Component | Version in 1.10.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -69,7 +69,7 @@ src/shared/api.ts          types, default settings and sanitizers used by both s
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
 src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, generatorPresets, itemData, diskDiff, panel, groupPath, tags, windowMatch (with regexRunner and regexWorker)
 src/renderer/src/store.ts  application state and every user action
-src/renderer/src/selection.ts  rules of the multiple selection; unsaved.ts: the unsaved changes stripe and auto-save
+src/renderer/src/selection.ts  rules of the multiple selection; unsaved.ts: the unsaved changes stripe and auto-save; sidebarSplit.ts: the sidebar's two panes
 src/renderer/src/browserBridge.ts  answers the browser extension; panelBridge.ts: answers the search panel
 src/renderer/src/panel/    the search panel's page (panel.html)
 src/renderer/src/components, views
@@ -171,6 +171,7 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - Passkeys: the extension's own Passkeys setting must be on. The signature counter is always 0 and the attestation is "none", as in KeePassXC: a site that requires attestation or accepts only listed authenticators refuses them. Confirming a passkey with Touch ID is not available.
 - Attachments opened elsewhere: while open there, they are on disk in plain form, and the other application may keep copies (recent files, autosave). A file still in use on Windows is deleted at quit or at the next start.
 - Window associations: the title is not read under Wayland, nor on macOS without the Accessibility permission. They have not been checked on Windows and Linux. The obfuscation option of KDBX is kept but not used.
+- Entry colors are shown in the entry list only, not in the search panel or the browser extension. The Actions menu opens downward from its button even with the toolbar at the bottom; the system keeps it inside the window.
 - Search panel: it needs KeeStore running with its window. Most Wayland desktops give no global shortcut to applications: a desktop shortcut that runs `keestore --search-panel` is needed. It has not been checked on Linux, on full-screen Spaces of macOS, or with several screens.
 
 ## 22. Out of scope

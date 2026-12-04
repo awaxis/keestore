@@ -24,13 +24,16 @@ Preserve your existing databases and workflow, but with a better experience.
 - Several URLs per entry: the browser extension and searches look at all of them
 - The inspector shows the full path of an entry's group (General › Business › IT); click a group to go to it
 - Tags as chips: type a comma or Enter to add one, pick from the tags the database already has, click a tag to change it
+- Entry colors: give an entry a text color and a background color (Custom tab) to make it stand out in the list. They are the colors KeePass and KeePassXC use, so they show there too
 - Attachments: preview text, images, audio and video inside KeeStore, open a file in its usual application (it is deleted when you lock or close the database), or save it. A paper clip in the entry list shows which entries have attachments
 - Links in notes open in your browser, and notes can be shown in a fixed-width font
 - Select several entries or groups to move or delete them, or several entries to copy them
+- The sidebar has two parts that scroll on their own, Searches & Tags and the groups, with a divider you can drag between them
+- An **Actions** button on the toolbar opens the menu of the selected entry or group, the same as a right-click, and a **Database** button opens the database settings
 - Entry templates: choose a group of templates, and create entries from them in the selected group. Templates made with KeePass's KPEntryTemplates plugin keep their field order, labels and dividers
 - The groups you expand or collapse are saved with the next change to the database
 - In English and French, following the system's language or your choice. The language changes at once, without a restart
-- Settings in four tabs: General, Security, Browser, SSH Agent
+- Settings in four categories: General, Security, Browser, SSH Agent. In every dialog, the title and the buttons stay in sight while the content scrolls, and × closes it
 - Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin, templates group and history limits
 - Browser integration with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) extension (see below)
 - Passkeys: create and use passkeys on websites through the browser extension. They are stored in your database the way KeePassXC stores them, so other KeePass apps can use them too
@@ -53,10 +56,10 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.9.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.9.0-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.9.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.9.0_amd64.deb` | `sudo apt install ./keestore_1.9.0_amd64.deb` |
-| Linux (any) | `KeeStore-1.9.0.AppImage` | `chmod +x KeeStore-1.9.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.10.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.10.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.10.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.10.0_amd64.deb` | `sudo apt install ./keestore_1.10.0_amd64.deb` |
+| Linux (any) | `KeeStore-1.10.0.AppImage` | `chmod +x KeeStore-1.10.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 

@@ -62,6 +62,8 @@ The database layer is tested without the interface, using a small key derivation
 - **Tags:** splitting, duplicates whatever the case, inserting where the text is, editing a chip, suggestions.
 - **Attachments:** text decoding and its limit, control characters, binary files, media by extension, programs refused whatever their spelling, safe file names, private folders and files, deletion per database, at quit and after a crash.
 - **Window associations:** wildcard and regular expression patterns, invalid and too long ones, a time limit, the KDBX round trip with and without a sequence, history and merge, the entries offered and the sequence typed, the setting, and the window title never in what the panel gets.
+- **Entry colors:** saved and read back as `#RRGGBB`, cleared, an unreadable value kept and ignored, history and merge, black or white text on a background.
+- **Sidebar panes:** the top pane's share, its content, the minimums of both panes on a short sidebar, the share from a drag.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
 
@@ -101,7 +103,7 @@ A rebuild conforms when:
 | `forgetOpenedFiles(owner)` | `attachment:forget` | invoke | deletes the files of a database, on lock and close |
 | `openAttachmentDialog()` | `dialog:open-attachment` | invoke | `{ name, data }` or null |
 | `openImageDialog()` | `dialog:open-image` | invoke | 2 MB at most |
-| `showContextMenu(items)` | `menu:context` | invoke | chosen id or null |
+| `showContextMenu(items, at?)` | `menu:context` | invoke | chosen id or null; at the pointer, or at `at` (`{ x, y }` in the window, rounded; the Actions button, 9.1) |
 | `getSettings()` / `setSettings(patch)` | `settings:get` / `settings:set` | invoke | settings |
 | `copySecret(text)` / `copyText(text)` | `clipboard:copy-secret` / `clipboard:copy-text` | invoke | |
 | `clearSecret()` / `getClipboardClear()` | `clipboard:clear-secret` / `clipboard:get-clear-at` | invoke | boolean / `{ until, total }` or null |
