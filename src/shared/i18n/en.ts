@@ -48,6 +48,7 @@ export const en = {
   edited: '{name} — Edited',
   'count.entries': { one: '{n} entry', other: '{n} entries' },
   'count.groups': { one: '{n} group', other: '{n} groups' },
+  'count.files': { one: '{n} attachment', other: '{n} attachments' },
 
   // Names given to new items, then stored as ordinary data
   'new.entry': 'New Entry',
@@ -257,6 +258,19 @@ export const en = {
   'inspector.custom': 'Custom',
   'inspector.noFiles': 'No attachments',
   'inspector.saveFile': 'Save to disk',
+  'file.preview': 'Preview',
+  'file.open': 'Open',
+  'file.openTip': 'Open in its default application',
+  'file.refused': 'KeeStore doesn’t run programs from a database. Save it to disk instead.',
+  'file.openFailed': '{name} could not be opened.',
+  'file.cantShow': 'KeeStore can’t show this file.',
+  'file.cut': 'Only the first {size} is shown.',
+  'file.actualSize': 'Click for actual size',
+  'file.fit': 'Click to fit',
+  'file.openTitle': 'Open in another application?',
+  'file.openText': '{name} will be written to a temporary file to open it in another application. KeeStore deletes it when the database is locked or closed, or when KeeStore quits.',
+  'file.dontAsk': 'Don’t ask again',
+  'prefs.confirmOpenFile': 'Ask before opening an attachment in another application',
   'inspector.addFile': 'Add File…',
   'inspector.noCustom': 'No custom fields',
   'inspector.value': 'Value',
@@ -387,6 +401,7 @@ export const en = {
 
   // Entry list
   'list.groupColumn': 'Group (in search results)',
+  'list.filesColumn': 'Attachments',
   'list.fit': 'Fit Columns to Width',
   'list.reset': 'Reset Column Widths',
   'list.resize': 'Drag to resize, double-click for the default width',

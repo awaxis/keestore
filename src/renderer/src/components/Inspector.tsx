@@ -1,8 +1,9 @@
+import { isExecutable } from '@shared/attachments'
 import { formatDate, formatDecimal, t } from '@shared/i18n'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DEFAULT_SEQUENCE, inheritedSequence } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
-import { beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
+import { beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { collapsePath, groupPath, PATH_SEPARATOR } from '../kdbx/groupPath'
 import { arrangeFields, hidesMeta, templateLayout, templateOf } from '../kdbx/templates'
 import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
@@ -26,7 +27,7 @@ function toLocalInput(d: Date | null): string {
   return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}T${pad(v.getHours())}:${pad(v.getMinutes())}`
 }
 
-function formatSize(bytes: number): string {
+export function formatSize(bytes: number): string {
   if (bytes < 1024) return t('size.bytes', { n: bytes })
   if (bytes < 1024 * 1024) return t('size.kilo', { n: formatDecimal(bytes / 1024) })
   return t('size.mega', { n: formatDecimal(bytes / 1024 / 1024) })
@@ -407,13 +408,23 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
           <div className="list">
             {d.attachments.length === 0 && <div className="empty-note">{t('inspector.noFiles')}</div>}
             {d.attachments.map((a) => (
-              <div key={a.name} className="list-row">
+              <div key={a.name} className="list-row" onDoubleClick={editing ? undefined : () => previewAttachment(a.name, a.data)}>
                 <span className="list-main">{a.name}</span>
                 <span className="list-dim">{formatSize(a.data.byteLength)}</span>
                 {editing ? (
                   <IconButton glyph="minus" title={t('remove')} onClick={() => set({ attachments: d.attachments.filter((x) => x !== a) })} />
                 ) : (
-                  <IconButton glyph="download" title={t('inspector.saveFile')} onClick={() => void api.saveAttachment(a.name, a.data).then((ok) => ok && showToast(t('toast.attachment')))} />
+                  <>
+                    <IconButton glyph="eye" title={t('file.preview')} onClick={() => previewAttachment(a.name, a.data)} />
+                    {isExecutable(a.name) ? (
+                      <button className="icon-button" disabled title={t('file.refused')} aria-label={t('file.refused')}>
+                        <Glyph name="export" size={14} />
+                      </button>
+                    ) : (
+                      <IconButton glyph="export" title={t('file.openTip')} onClick={() => openAttachment(a.name, a.data)} />
+                    )}
+                    <IconButton glyph="download" title={t('inspector.saveFile')} onClick={() => void api.saveAttachment(a.name, a.data).then((ok) => ok && showToast(t('toast.attachment')))} />
+                  </>
                 )}
               </div>
             ))}

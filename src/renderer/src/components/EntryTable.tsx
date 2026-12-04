@@ -13,19 +13,23 @@ import { SearchBox } from './SearchBox'
 import * as Q from '../kdbx/search'
 import { hasPasskey } from '../kdbx/passkey'
 
-type ColumnId = 'title' | 'username' | 'password' | 'url' | 'group' | 'modified'
+type ColumnId = 'files' | 'title' | 'username' | 'password' | 'url' | 'group' | 'modified'
 
 interface Column {
   id: ColumnId
-  label: 'title' | 'username' | 'password' | 'url' | 'group' | 'modified'
+  label: 'files' | 'title' | 'username' | 'password' | 'url' | 'group' | 'modified'
   /** Default width in pixels. */
   width: number
   value: (e: K.Entry) => string
   /** Field copied when the cell is double-clicked. */
   copy?: 'UserName' | 'Password' | 'URL'
+  /** A narrow column of icons: its width can't be changed, and its header is an icon. */
+  icon?: 'files'
 }
 
 const columns: Column[] = [
+  // A paper clip on entries with attachments (CR-029), to find them at a glance.
+  { id: 'files', label: 'files', width: 26, value: (e) => (e.binaries.size ? String(e.binaries.size) : ''), icon: 'files' },
   { id: 'title', label: 'title', width: 200, value: (e) => K.fieldText(e, 'Title') },
   { id: 'username', label: 'username', width: 150, value: (e) => K.fieldText(e, 'UserName'), copy: 'UserName' },
   { id: 'password', label: 'password', width: 100, value: (e) => (K.fieldText(e, 'Password') ? '••••••••' : ''), copy: 'Password' },
@@ -72,6 +76,7 @@ function storeLayout(layout: ColumnLayout): void {
 function sortValue(e: K.Entry, col: ColumnId): string | number {
   if (col === 'modified') return e.times.lastModTime?.getTime() ?? 0
   if (col === 'password') return 0
+  if (col === 'files') return e.binaries.size
   return columns.find((c) => c.id === col)!.value(e).toLowerCase()
 }
 
@@ -108,13 +113,13 @@ export function EntryTable(): ReactNode {
 
   // The Group column only makes sense in search results, which span several groups.
   const visible = columns.filter((c) => !hidden.includes(c.id) && (c.id !== 'group' || searching))
-  const widthOf = (c: Column): number => widths[c.id] ?? c.width
+  const widthOf = (c: Column): number => (c.icon ? c.width : (widths[c.id] ?? c.width))
   // Fixed: every column keeps its width and the list scrolls sideways; a filler pads the rows.
   // Fit: columns share the list's width in proportion to their widths, down to a minimum.
   const template = fit
-    ? `${visible.map((c) => `minmax(${MIN_COLUMN_WIDTH + 20}px, ${widthOf(c)}fr)`).join(' ')} 0px`
+    ? `${visible.map((c) => (c.icon ? `${c.width}px` : `minmax(${MIN_COLUMN_WIDTH + 20}px, ${widthOf(c)}fr)`)).join(' ')} 0px`
     : `${visible.map((c) => `${widthOf(c)}px`).join(' ')} minmax(0, 1fr)`
-  const rowWidth = `max(100%, ${visible.reduce((sum, c) => sum + (fit ? MIN_COLUMN_WIDTH + 20 : widthOf(c)), 0)}px)`
+  const rowWidth = `max(100%, ${visible.reduce((sum, c) => sum + (c.icon ? c.width : fit ? MIN_COLUMN_WIDTH + 20 : widthOf(c)), 0)}px)`
   const index = entries.findIndex((e) => e.uuid.id === selectedEntryId)
 
   const startResize = (e: ReactPointerEvent, col: Column): void => {
@@ -129,7 +134,7 @@ export function EntryTable(): ReactNode {
       // Weights become the widths on screen, so the dragged column follows the pointer.
       const cells = [...handle.closest('.table-header')!.querySelectorAll<HTMLElement>('.th[data-col]')]
       latest = { ...widths }
-      for (const cell of cells) latest[cell.dataset.col as ColumnId] = Math.round(cell.getBoundingClientRect().width)
+      for (const cell of cells) if (!columns.find((c) => c.id === cell.dataset.col)?.icon) latest[cell.dataset.col as ColumnId] = Math.round(cell.getBoundingClientRect().width)
     }
     const move = (ev: PointerEvent): void => {
       latest = { ...latest, [col.id]: Math.max(MIN_COLUMN_WIDTH, Math.round(startWidth + ev.clientX - startX)) }
@@ -154,7 +159,7 @@ export function EntryTable(): ReactNode {
     const items: ContextMenuItem[] = [
       ...columns.map((c) => ({
         id: `col:${c.id}`,
-        label: c.id === 'group' ? t('list.groupColumn') : t(c.label),
+        label: c.id === 'group' ? t('list.groupColumn') : c.icon ? t('list.filesColumn') : t(c.label),
         checked: !hidden.includes(c.id),
         enabled: c.id !== 'title'
       })),
@@ -219,12 +224,18 @@ export function EntryTable(): ReactNode {
           }}
         >
           {visible.map((c) => (
-            <div key={c.id} data-col={c.id} className={`th${sort.col === c.id ? ' sorted' : ''}`}>
-              <button className="th-label" onClick={() => setSort((s) => ({ col: c.id, asc: s.col === c.id ? !s.asc : true }))}>
-                <span className="cell-text">{t(c.label)}</span>
-                {sort.col === c.id && <span className="sort-arrow">{sort.asc ? '▲' : '▼'}</span>}
+            <div key={c.id} data-col={c.id} className={`th${sort.col === c.id ? ' sorted' : ''}${c.icon ? ' th-icon' : ''}`}>
+              <button
+                className="th-label"
+                title={c.icon ? t('list.filesColumn') : undefined}
+                aria-label={c.icon ? t('list.filesColumn') : undefined}
+                // Entries with attachments come first on the first click.
+                onClick={() => setSort((s) => ({ col: c.id, asc: s.col === c.id ? !s.asc : !c.icon }))}
+              >
+                {c.icon ? <Glyph name="paperclip" size={13} /> : <span className="cell-text">{t(c.label)}</span>}
+                {sort.col === c.id && !c.icon && <span className="sort-arrow">{sort.asc ? '▲' : '▼'}</span>}
               </button>
-              <span className="col-resize" title={t('list.resize')} onPointerDown={(e) => startResize(e, c)} onDoubleClick={() => resetWidth(c)} />
+              {!c.icon && <span className="col-resize" title={t('list.resize')} onPointerDown={(e) => startResize(e, c)} onDoubleClick={() => resetWidth(c)} />}
             </div>
           ))}
           <div className="th th-filler" />
@@ -257,7 +268,15 @@ export function EntryTable(): ReactNode {
                   }}
                 >
                   {c.id === 'title' && <ItemIcon db={db} n={e.icon ?? 0} custom={e.customIcon?.id} />}
-                  <span className="cell-text">{c.value(e)}</span>
+                  {c.icon ? (
+                    e.binaries.size > 0 && (
+                      <span className="files-mark" title={t('count.files', { n: e.binaries.size })} aria-label={t('count.files', { n: e.binaries.size })}>
+                        <Glyph name="paperclip" size={13} />
+                      </span>
+                    )
+                  ) : (
+                    <span className="cell-text">{c.value(e)}</span>
+                  )}
                   {c.id === 'title' && hasPasskey(e) && (
                     <span className="passkey-mark" title={t('passkey.title')}>
                       <Glyph name="passkey" size={13} />

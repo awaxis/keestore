@@ -27,6 +27,7 @@ import { hostProblem, parseUrl } from '../kdbx/urls'
 import { customIconUrl, Glyph, KP_ICON_COUNT, KpIcon, toIconPng, type GlyphName } from './Icons'
 import { StrengthMeter } from './Inspector'
 import { DatabaseSettings } from './DatabaseSettings'
+import { AttachmentOpen, AttachmentPreview } from './AttachmentDialogs'
 import { Logo } from '../views/StartViews'
 import {
   DEFAULT_PRESET_ID,
@@ -868,6 +869,10 @@ function Preferences(): ReactNode {
             <input type="checkbox" checked={settings.panelTotp} onChange={(e) => void updateSettings({ panelTotp: e.target.checked })} />
             {t('prefs.panelTotp')}
           </label>
+          <label className="checkbox">
+            <input type="checkbox" checked={settings.confirmOpenFile} onChange={(e) => void updateSettings({ confirmOpenFile: e.target.checked })} />
+            {t('prefs.confirmOpenFile')}
+          </label>
         </div>
       )}
       {tab === 'security' && (
@@ -1204,6 +1209,10 @@ export function Modals(): ReactNode {
       return <EmptyBin />
     case 'export-group':
       return <ExportGroup groupId={modal.groupId} />
+    case 'attachment-preview':
+      return <AttachmentPreview name={modal.name} data={modal.data} />
+    case 'attachment-open':
+      return <AttachmentOpen name={modal.name} data={modal.data} />
     case 'icon-picker':
       return <IconPicker current={modal.current} currentCustom={modal.currentCustom} url={modal.url} onPick={modal.onPick} />
   }

@@ -147,6 +147,8 @@ export interface Settings {
   panelShortcut: string | null
   /** The search panel shows the selected result's one-time code (CR-024). */
   panelTotp: boolean
+  /** Ask before writing an attachment to a temporary file to open it elsewhere (CR-029). */
+  confirmOpenFile: boolean
 }
 
 export const defaultSettings: Settings = {
@@ -174,7 +176,8 @@ export const defaultSettings: Settings = {
   browserDecisions: {},
   windowState: null,
   panelShortcut: null,
-  panelTotp: true
+  panelTotp: true,
+  confirmOpenFile: true
 }
 
 /** The project's page, shown in About. */
@@ -269,6 +272,10 @@ export interface KeeStoreApi {
   writeDatabase(path: string, data: ArrayBuffer): Promise<void>
   saveAttachment(name: string, data: ArrayBuffer): Promise<boolean>
   openAttachmentDialog(): Promise<{ name: string; data: ArrayBuffer } | null>
+  /** Opens an attachment in its default application, through a temporary file owned by a database (CR-029). */
+  openAttachment(owner: string, name: string, data: ArrayBuffer): Promise<'ok' | 'refused' | 'failed'>
+  /** Deletes the temporary files of a database. */
+  forgetOpenedFiles(owner: string): void
   /** Lets the user pick an image (PNG, JPEG, GIF, WebP, ICO, SVG) of at most 2 MB. */
   openImageDialog(): Promise<{ name: string; data: ArrayBuffer } | null>
   /** Downloads the icon of the site an entry's URL belongs to. Null if there is none, or if it was cancelled. */

@@ -245,6 +245,7 @@ const paths: Record<string, ReactNode> = {
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   chevron: <path d="M9 6l6 6-6 6" />,
   close: <path d="M7 7l10 10M17 7 7 17" />,
+  paperclip: <path d="M19.5 11.5l-7.8 7.8a4.6 4.6 0 0 1-6.5-6.5l8.5-8.5a3 3 0 0 1 4.3 4.3l-8.4 8.4a1.5 1.5 0 0 1-2.1-2.1l7.6-7.6" />,
   export: (
     <>
       <path d="M12 15V4M8 8l4-4 4 4" />

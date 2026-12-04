@@ -23,12 +23,21 @@ import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/ins
 import { SearchPanel } from './panel'
 import { onWayland } from './native/typingX11'
 import { PANEL_ARG, sanitizeShortcut } from '../shared/panel'
+import { OpenedFiles } from './openedFiles'
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
 
 // Keep settings in a "KeeStore" folder even when Electron is started on a bare script path.
 app.setName('KeeStore')
 // Unpackaged builds can use a separate profile (settings, single-instance lock) for automated tests.
 const testProfile = !app.isPackaged ? process.env.KEESTORE_USER_DATA : undefined
 app.setPath('userData', testProfile || join(app.getPath('appData'), 'KeeStore'))
+
+/** Attachments opened in another application (CR-029): a private temporary folder for this profile, never synced. */
+const openedFiles = new OpenedFiles(
+  join(tmpdir(), `keestore-open-${createHash('sha256').update(app.getPath('userData')).digest('hex').slice(0, 12)}`),
+  (path) => shell.openPath(path)
+)
 
 /** Started by a browser as the KeePassXC-Browser native messaging host: relay only, no window. */
 const nativeHost = isNativeMessagingHost(process.argv)
@@ -96,6 +105,7 @@ async function loadSettings(): Promise<void> {
     if (!isLanguageSetting(settings.language)) settings.language = defaultSettings.language
     settings.reopenLast = settings.reopenLast === true
     settings.panelTotp = settings.panelTotp !== false
+    settings.confirmOpenFile = settings.confirmOpenFile !== false
     if (settings.autoSave !== 'change') settings.autoSave = 'off'
     settings.sshAgent = settings.sshAgent === true
     settings.touchId = settings.touchId === true
@@ -138,6 +148,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.showInspector === 'boolean') out.showInspector = patch.showInspector
   if (typeof patch.reopenLast === 'boolean') out.reopenLast = patch.reopenLast
   if (typeof patch.panelTotp === 'boolean') out.panelTotp = patch.panelTotp
+  if (typeof patch.confirmOpenFile === 'boolean') out.confirmOpenFile = patch.confirmOpenFile
   if (patch.autoSave === 'off' || patch.autoSave === 'change') out.autoSave = patch.autoSave
   if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep
   if (Number.isFinite(patch.clipboardClearSeconds)) out.clipboardClearSeconds = Math.max(0, Math.min(600, Math.round(patch.clipboardClearSeconds!)))
@@ -738,6 +749,16 @@ function registerIpc(): void {
     return true
   })
 
+  ipcMain.handle('attachment:open', async (_e, owner: unknown, name: unknown, data: unknown) => {
+    try {
+      return await openedFiles.open(owner as string, name as string, data as ArrayBuffer)
+    } catch {
+      return 'failed'
+    }
+  })
+
+  ipcMain.handle('attachment:forget', (_e, owner: unknown) => (typeof owner === 'string' ? openedFiles.forget(owner) : undefined))
+
   ipcMain.handle('dialog:open-attachment', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, { title: t('main.attachFile'), properties: ['openFile'] })
     if (r.canceled || !r.filePaths[0]) return null
@@ -1065,6 +1086,7 @@ if (nativeHost) {
     // A password manager never needs camera, notifications, geolocation…
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
     await loadSettings()
+    openedFiles.cleanLeftovers()
     const argFile = fileFromArgv(process.argv)
     if (argFile) {
       allowedPaths.add(argFile)
@@ -1126,6 +1148,7 @@ if (nativeHost) {
   // The windows are closed: take the keys out of the SSH agent before leaving.
   let sshDone = false
   app.on('will-quit', (e) => {
+    openedFiles.forgetAll()
     browserServer.stop()
     globalShortcut.unregisterAll()
     if (sshDone || !settings.sshAgent) return

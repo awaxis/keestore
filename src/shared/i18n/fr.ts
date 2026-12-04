@@ -49,6 +49,7 @@ export const fr: Dictionary = {
   edited: '{name} — Modifié',
   'count.entries': { one: '{n} entrée', other: '{n} entrées' },
   'count.groups': { one: '{n} groupe', other: '{n} groupes' },
+  'count.files': { one: '{n} pièce jointe', other: '{n} pièces jointes' },
 
   // Names given to new items, then stored as ordinary data
   'new.entry': 'Nouvelle entrée',
@@ -258,6 +259,19 @@ export const fr: Dictionary = {
   'inspector.custom': 'Champs',
   'inspector.noFiles': 'Aucune pièce jointe',
   'inspector.saveFile': 'Enregistrer sur le disque',
+  'file.preview': 'Aperçu',
+  'file.open': 'Ouvrir',
+  'file.openTip': 'Ouvrir dans son application par défaut',
+  'file.refused': 'KeeStore n’exécute pas de programme venant d’une base. Enregistrez-le sur le disque.',
+  'file.openFailed': 'Impossible d’ouvrir {name}.',
+  'file.cantShow': 'KeeStore ne peut pas afficher ce fichier.',
+  'file.cut': 'Seuls les premiers {size} sont affichés.',
+  'file.actualSize': 'Cliquer pour la taille réelle',
+  'file.fit': 'Cliquer pour ajuster',
+  'file.openTitle': 'Ouvrir dans une autre application\u00a0?',
+  'file.openText': '{name} sera écrit dans un fichier temporaire pour l’ouvrir dans une autre application. KeeStore le supprime quand la base est verrouillée ou fermée, ou quand KeeStore quitte.',
+  'file.dontAsk': 'Ne plus demander',
+  'prefs.confirmOpenFile': 'Demander avant d’ouvrir une pièce jointe dans une autre application',
   'inspector.addFile': 'Ajouter un fichier…',
   'inspector.noCustom': 'Aucun champ personnalisé',
   'inspector.value': 'Valeur',
@@ -388,6 +402,7 @@ export const fr: Dictionary = {
 
   // Entry list
   'list.groupColumn': 'Groupe (dans les résultats de recherche)',
+  'list.filesColumn': 'Pièces jointes',
   'list.fit': 'Ajuster les colonnes à la largeur',
   'list.reset': 'Réinitialiser la largeur des colonnes',
   'list.resize': 'Glisser pour redimensionner, double-cliquer pour la largeur par défaut',

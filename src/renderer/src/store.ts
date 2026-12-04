@@ -4,6 +4,7 @@ import { create } from 'zustand'
 import type { TypeResult } from '@shared/autotype'
 import { DEFAULT_PRESET_ID, defaultSettings, type ContextMenuItem, type GeneratorPreset, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
+import { isExecutable } from '@shared/attachments'
 import * as Q from './kdbx/search'
 import * as Tpl from './kdbx/templates'
 import * as T from './kdbx/treeState'
@@ -29,6 +30,8 @@ export type Modal =
   | { type: 'export-group'; groupId: string }
   | { type: 'template'; entryId: string; keep: boolean }
   | { type: 'empty-bin' }
+  | { type: 'attachment-preview'; name: string; data: ArrayBuffer }
+  | { type: 'attachment-open'; name: string; data: ArrayBuffer }
   | { type: 'icon-picker'; current: number; currentCustom: string | null; url?: string; onPick: (icon: number, customIcon: string | null) => void }
 
 /** A question from the browser extension. Kept apart from `modal`, so it never replaces the user's own dialog. */
@@ -323,6 +326,7 @@ function closeActiveTab(): void {
   docMeta.delete(docId)
   forgetTimers(docId)
   api.sshRelease(docId)
+  api.forgetOpenedFiles(docId)
   api.touchIdForget(docId)
   if (itemClipboard && itemClipboard.source === get().db) itemClipboard = null
   const nextId = tabOrder[Math.min(i, tabOrder.length - 1)]
@@ -934,6 +938,7 @@ function lockDoc(id: string): void {
   if (!d) return
   if (itemClipboard && itemClipboard.source === d.db) itemClipboard = null
   api.sshRelease(id)
+  api.forgetOpenedFiles(id)
   if (d.db) metaOf(id).tree = T.treeState(d.db, d.expanded)
   forgetTimers(id)
   patchDoc(id, { db: null, multi: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, diskLacks: false, saveError: null, stripeDismissed: false, search: '' })
@@ -1057,6 +1062,24 @@ export function showInGroup(entryId: string): void {
       for (const row of document.querySelectorAll('.tree-row.selected, .table-body .tr.selected')) row.scrollIntoView({ block: 'nearest' })
     })
   })
+}
+
+// ---------------------------------------------------------------- attachments (CR-029)
+
+/** Opens an attachment of the active database in its default application, asking first unless told not to. */
+export function openAttachment(name: string, data: ArrayBuffer, confirmed = false): void {
+  if (isExecutable(name)) return showToast(t('file.refused'))
+  if (!confirmed && get().settings.confirmOpenFile) return set({ modal: { type: 'attachment-open', name, data } })
+  const owner = get().docId
+  if (!owner) return
+  void api.openAttachment(owner, name, data).then((r) => {
+    if (r === 'refused') showToast(t('file.refused'))
+    else if (r === 'failed') showToast(t('file.openFailed', { name }))
+  })
+}
+
+export function previewAttachment(name: string, data: ArrayBuffer): void {
+  set({ modal: { type: 'attachment-preview', name, data } })
 }
 
 /** Leaves the search and selects a group, opening the tree down to it (the inspector's group path, CR-027). */
