@@ -447,6 +447,39 @@ body.resizing * {
   min-height: 0;
   overflow-y: auto;
 }
+/* Two panes, each with a fixed title and scrolling on its own (CR-033). */
+.sidebar-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.sidebar-top {
+  flex: none;
+}
+.sidebar-bottom {
+  flex: 1;
+}
+.sidebar-pane > .sidebar-header {
+  flex: none;
+}
+.splitter.horizontal {
+  width: auto;
+  height: 1px;
+  cursor: row-resize;
+  outline: none;
+}
+.splitter.horizontal::after {
+  inset: -4px 0;
+}
+.splitter.horizontal:focus-visible {
+  background: var(--accent);
+  height: 2px;
+}
+body.resizing-rows,
+body.resizing-rows * {
+  cursor: row-resize !important;
+  user-select: none;
+}
 .tree {
   outline: none;
   padding-bottom: 8px;
@@ -1696,7 +1729,6 @@ body.resizing * {
 .sidebar-section {
   padding-bottom: 4px;
 }
-.sidebar-section-header,
 .sidebar-subheader {
   display: flex;
   align-items: center;
@@ -1709,16 +1741,10 @@ body.resizing * {
   cursor: pointer;
   color: var(--text-dim);
 }
-.sidebar-section-header {
-  padding: 10px 8px 4px;
-  font-size: 11px;
-  font-weight: 600;
-}
 .sidebar-subheader {
   padding: 3px 8px 3px 20px;
   font-size: 11px;
 }
-.sidebar-section-header:hover,
 .sidebar-subheader:hover {
   color: var(--text);
 }

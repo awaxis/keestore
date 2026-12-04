@@ -1,10 +1,11 @@
 import { t } from '@shared/i18n'
-import { useEffect, useMemo, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import * as K from '../kdbx/database'
 import { groupContextMenu, moveItems, pruneSelection, select, selectGroup, selectionOf, setFocus, toggleExpanded, useStore } from '../store'
 import { extendBy, extendTo, selectAll, toggle, type Rows } from '../selection'
 import { Glyph, ItemIcon } from './Icons'
 import { SearchesAndTags } from './SearchesAndTags'
+import { DEFAULT_SHARE, ROW, shareFor, topHeight, type Space } from '../sidebarSplit'
 
 interface Row {
   group: K.Group
@@ -49,6 +50,64 @@ function flatten(root: K.Group, expanded: Set<string>, bin: K.Group | undefined)
   return rows
 }
 
+const SPLIT_KEY = 'keestore.sidebarSplit'
+
+function loadShare(): number {
+  try {
+    const v = Number(localStorage.getItem(SPLIT_KEY))
+    return v > 0 && v < 1 ? v : DEFAULT_SHARE
+  } catch {
+    return DEFAULT_SHARE
+  }
+}
+
+function saveShare(v: number): void {
+  try {
+    localStorage.setItem(SPLIT_KEY, String(v))
+  } catch {
+    /* layout preference only */
+  }
+}
+
+/**
+ * The sidebar's two panes (CR-033), each with a fixed title and scrolling on its own: Searches & Tags,
+ * then the group tree. Measures what the top pane's content needs, so it never takes more.
+ */
+function useSplit(db: unknown): {
+  refs: { sidebar: RefObject<HTMLDivElement | null>; title: RefObject<HTMLDivElement | null>; body: RefObject<HTMLDivElement | null>; splitter: RefObject<HTMLDivElement | null> }
+  top: number | undefined
+  space: Space
+  share: number
+  setShare: (v: number, keep?: boolean) => void
+} {
+  const sidebar = useRef<HTMLDivElement>(null)
+  const title = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const splitter = useRef<HTMLDivElement>(null)
+  const [space, setSpace] = useState<Space>({ total: 0, title: 0, content: 0 })
+  const [share, setShareState] = useState(loadShare)
+  useLayoutEffect(() => {
+    const measure = (): void => {
+      if (!sidebar.current || !title.current || !body.current) return
+      const next = {
+        total: sidebar.current.clientHeight - (splitter.current?.offsetHeight ?? 0),
+        title: title.current.offsetHeight,
+        content: title.current.offsetHeight + body.current.offsetHeight
+      }
+      setSpace((s) => (s.total === next.total && s.title === next.title && s.content === next.content ? s : next))
+    }
+    const watch = new ResizeObserver(measure)
+    for (const el of [sidebar.current, title.current, body.current]) if (el) watch.observe(el)
+    measure()
+    return () => watch.disconnect()
+  }, [db])
+  const setShare = (v: number, keep = true): void => {
+    setShareState(v)
+    if (keep) saveShare(v)
+  }
+  return { refs: { sidebar, title, body, splitter }, top: space.total > 0 ? topHeight(share, space) : undefined, space, share, setShare }
+}
+
 export function GroupTree(): ReactNode {
   const { db, rev, expanded, selectedGroupId, multi, focus, search, searchOptions } = useStore()
   const listRef = useRef<HTMLDivElement>(null)
@@ -60,6 +119,7 @@ export function GroupTree(): ReactNode {
     return { all: rows.map((r) => r.group.uuid.id), allowed: (id) => !special.has(id) }
   }, [rows, db, bin])
   useEffect(() => pruneSelection('group', shown), [shown, multi])
+  const split = useSplit(db)
   if (!db) return null
   const selectedIndex = rows.findIndex((r) => r.group.uuid.id === selectedGroupId)
   // Search results span the whole database, unless they are limited to the selected group.
@@ -113,56 +173,109 @@ export function GroupTree(): ReactNode {
     moveItems(kind, ids, target.uuid.id)
   }
 
+  const { refs, top, space } = split
+  /** Drags the splitter: the top pane follows the pointer. */
+  const onSplitterDown = (e: ReactPointerEvent): void => {
+    if (e.button !== 0 || top === undefined) return
+    e.preventDefault()
+    const startY = e.clientY
+    const target = e.currentTarget as HTMLElement
+    target.setPointerCapture(e.pointerId)
+    document.body.classList.add('resizing-rows')
+    let last = split.share
+    const move = (ev: PointerEvent): void => {
+      last = shareFor(top + ev.clientY - startY, space)
+      split.setShare(last, false)
+    }
+    const up = (): void => {
+      document.body.classList.remove('resizing-rows')
+      split.setShare(last)
+      target.removeEventListener('pointermove', move)
+      target.removeEventListener('pointerup', up)
+    }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('pointerup', up)
+  }
+  const onSplitterKey = (e: KeyboardEvent): void => {
+    if (top === undefined || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+    e.preventDefault()
+    split.setShare(shareFor(top + (e.key === 'ArrowDown' ? ROW : -ROW), space))
+  }
+
   return (
-    <div className={`sidebar${focus === 'group' ? ' has-focus' : ''}`}>
-      <div className="sidebar-scroll">
-        <SearchesAndTags />
+    <div className={`sidebar${focus === 'group' ? ' has-focus' : ''}`} ref={refs.sidebar}>
+      <div className="sidebar-pane sidebar-top" style={top === undefined ? undefined : { height: top }}>
+        <div className="sidebar-header" ref={refs.title}>
+          {t('sidebar.title')}
+        </div>
+        <div className="sidebar-scroll">
+          <div ref={refs.body}>
+            <SearchesAndTags />
+          </div>
+        </div>
+      </div>
+      <div
+        className="splitter horizontal"
+        ref={refs.splitter}
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label={t('sidebar.splitter')}
+        aria-valuenow={top === undefined || !space.total ? undefined : Math.round((top / space.total) * 100)}
+        tabIndex={0}
+        title={t('sidebar.splitter')}
+        onPointerDown={onSplitterDown}
+        onDoubleClick={() => split.setShare(DEFAULT_SHARE)}
+        onKeyDown={onSplitterKey}
+      />
+      <div className="sidebar-pane sidebar-bottom">
         <div className="sidebar-header">{db.meta.name || t('database')}</div>
-        <div className="tree" role="tree" aria-multiselectable tabIndex={0} ref={listRef} onKeyDown={onKeyDown} onFocus={() => setFocus('group')}>
-          {rows.map(({ group, depth, hasChildren, open }) => {
-            const id = group.uuid.id
-            const selected = highlightSelection && selectedIds.has(id)
-            const isRoot = depth === 0
-            const expired = K.isExpired(group)
-            return (
-              <div
-                key={id}
-                role="treeitem"
-                aria-selected={selected}
-                aria-expanded={hasChildren ? open : undefined}
-                className={`tree-row${selected ? ' selected' : ''}${group === bin ? ' recycle-bin' : ''}${expired ? ' expired' : ''}`}
-                style={{ paddingLeft: 6 + depth * 16 }}
-                draggable={!isRoot && group !== bin}
-                onDragStart={(e) => startDrag(e, 'group', id)}
-                onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()}
-                onDrop={(e) => onDrop(e, group)}
-                onClick={(e) => {
-                  if (highlightSelection && e.shiftKey) select('group', extendTo(selectionOf('group'), id, shown))
-                  else if (highlightSelection && modKey(e)) select('group', toggle(selectionOf('group'), id, shown))
-                  else selectGroup(id)
-                  listRef.current?.focus()
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  listRef.current?.focus()
-                  groupContextMenu(id)
-                }}
-              >
-                <span
-                  className={`disclosure${hasChildren ? '' : ' empty'}${open ? ' open' : ''}`}
+        <div className="sidebar-scroll">
+          <div className="tree" role="tree" aria-multiselectable tabIndex={0} ref={listRef} onKeyDown={onKeyDown} onFocus={() => setFocus('group')}>
+            {rows.map(({ group, depth, hasChildren, open }) => {
+              const id = group.uuid.id
+              const selected = highlightSelection && selectedIds.has(id)
+              const isRoot = depth === 0
+              const expired = K.isExpired(group)
+              return (
+                <div
+                  key={id}
+                  role="treeitem"
+                  aria-selected={selected}
+                  aria-expanded={hasChildren ? open : undefined}
+                  className={`tree-row${selected ? ' selected' : ''}${group === bin ? ' recycle-bin' : ''}${expired ? ' expired' : ''}`}
+                  style={{ paddingLeft: 6 + depth * 16 }}
+                  draggable={!isRoot && group !== bin}
+                  onDragStart={(e) => startDrag(e, 'group', id)}
+                  onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()}
+                  onDrop={(e) => onDrop(e, group)}
                   onClick={(e) => {
-                    e.stopPropagation()
-                    if (hasChildren) toggleExpanded(id)
+                    if (highlightSelection && e.shiftKey) select('group', extendTo(selectionOf('group'), id, shown))
+                    else if (highlightSelection && modKey(e)) select('group', toggle(selectionOf('group'), id, shown))
+                    else selectGroup(id)
+                    listRef.current?.focus()
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    listRef.current?.focus()
+                    groupContextMenu(id)
                   }}
                 >
-                  {hasChildren && <Glyph name="chevron" size={11} />}
-                </span>
-                <ItemIcon db={db} n={group === bin ? 43 : (group.icon ?? 48)} custom={group.customIcon?.id} />
-                <span className="tree-label">{group.name || t('untitled')}</span>
-                {group.entries.length > 0 && <span className="badge">{group.entries.length}</span>}
-              </div>
-            )
-          })}
+                  <span
+                    className={`disclosure${hasChildren ? '' : ' empty'}${open ? ' open' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      if (hasChildren) toggleExpanded(id)
+                    }}
+                  >
+                    {hasChildren && <Glyph name="chevron" size={11} />}
+                  </span>
+                  <ItemIcon db={db} n={group === bin ? 43 : (group.icon ?? 48)} custom={group.customIcon?.id} />
+                  <span className="tree-label">{group.name || t('untitled')}</span>
+                  {group.entries.length > 0 && <span className="badge">{group.entries.length}</span>}
+                </div>
+              )
+            })}
+          </div>
         </div>
       </div>
     </div>

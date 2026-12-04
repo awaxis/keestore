@@ -451,6 +451,7 @@ export const en = {
   'search.conditions': 'Or by what entries are: {list}',
   'search.reset': 'Reset',
   'sidebar.title': 'Searches & Tags',
+  'sidebar.splitter': 'Drag to share the height between Searches & Tags and the groups',
   'sidebar.searches': 'Searches',
   'sidebar.expired': 'Expired',
   'sidebar.weak': 'Weak passwords',

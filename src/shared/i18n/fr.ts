@@ -452,6 +452,7 @@ export const fr: Dictionary = {
   'search.conditions': 'Ou selon ce que sont les entrées\u00a0: {list}',
   'search.reset': 'Réinitialiser',
   'sidebar.title': 'Recherches et étiquettes',
+  'sidebar.splitter': 'Glisser pour partager la hauteur entre Recherches et étiquettes et les groupes',
   'sidebar.searches': 'Recherches',
   'sidebar.expired': 'Expirées',
   'sidebar.weak': 'Mots de passe faibles',
