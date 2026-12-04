@@ -102,3 +102,58 @@ export function frontProcess(): number | null {
     a.pop(pool)
   }
 }
+
+// ---------------------------------------------------------------- window title (CR-030)
+
+/** kCFStringEncodingUTF8 */
+const UTF8 = 0x08000100
+/** How long an application has to answer, in seconds: one that hangs must not hold KeeStore. */
+const AX_TIMEOUT = 0.25
+
+type Ax = ReturnType<typeof loadAx>
+let ax: Ax | null = null
+
+function loadAx() {
+  const k = koffi()
+  const AS = k.load('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
+  const CF = k.load('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+  const name = CF.func('void *CFStringCreateWithCString(void *alloc, const char *s, uint32_t encoding)')
+  return {
+    application: AS.func('void *AXUIElementCreateApplication(int pid)'),
+    timeout: AS.func('int AXUIElementSetMessagingTimeout(void *element, float seconds)'),
+    attribute: AS.func('int AXUIElementCopyAttributeValue(void *element, void *attribute, _Out_ void **value)'),
+    typeOf: CF.func('unsigned long CFGetTypeID(void *o)'),
+    stringType: CF.func('unsigned long CFStringGetTypeID()'),
+    release: CF.func('void CFRelease(void *o)'),
+    focusedWindow: name(null, 'AXFocusedWindow', UTF8),
+    title: name(null, 'AXTitle', UTF8)
+  }
+}
+
+/**
+ * The title of the focused window of an application, through the Accessibility API. Only called once
+ * KeeStore may use it: asking for it here would not show the system's prompt, and it is never asked for.
+ */
+export function windowTitle(pid: number): string | null {
+  const x = (ax ??= loadAx())
+  const a = ready()
+  const app = x.application(pid)
+  if (!app) return null
+  const pool = a.push()
+  const window: [unknown] = [null]
+  const title: [unknown] = [null]
+  try {
+    x.timeout(app, AX_TIMEOUT)
+    if (Number(x.attribute(app, x.focusedWindow, window)) !== 0 || !window[0]) return null
+    if (Number(x.attribute(window[0], x.title, title)) !== 0 || !title[0]) return null
+    if (x.typeOf(title[0]) !== x.stringType()) return null
+    // A CFString is an NSString.
+    const text = a.string(title[0], 'UTF8String')
+    return typeof text === 'string' ? text : null
+  } finally {
+    if (title[0]) x.release(title[0])
+    if (window[0]) x.release(window[0])
+    x.release(app)
+    a.pop(pool)
+  }
+}

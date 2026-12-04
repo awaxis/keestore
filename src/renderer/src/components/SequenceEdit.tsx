@@ -43,8 +43,8 @@ function placeholders(custom: CustomField[]): ContextMenuItem[] {
   ]
 }
 
-/** The sequence of an entry or a group. The button lists what can be put in it, and adds it where the caret is. */
-export function SequenceEdit(props: { label: string; value: string; inherited: string; custom?: CustomField[]; onChange: (v: string) => void }): ReactNode {
+/** A sequence input, with a button that lists what can be put in it and adds it where the caret is. */
+export function SequenceInput(props: { label: string; value: string; placeholder: string; custom?: CustomField[]; onChange: (v: string) => void }): ReactNode {
   const input = useRef<HTMLInputElement>(null)
   const insert = async (): Promise<void> => {
     const chosen = await window.keestore.showContextMenu(placeholders(props.custom ?? []))
@@ -59,14 +59,21 @@ export function SequenceEdit(props: { label: string; value: string; inherited: s
     })
   }
   return (
+    <div className="input-row">
+      <input ref={input} type="text" value={props.value} placeholder={props.placeholder} onChange={(e) => props.onChange(e.target.value)} spellCheck={false} aria-label={props.label} />
+      <button className="icon-button" title={t('autotype.insert')} aria-label={t('autotype.insert')} onClick={() => void insert()}>
+        <Glyph name="options" size={14} />
+      </button>
+    </div>
+  )
+}
+
+/** The sequence of an entry or a group. */
+export function SequenceEdit(props: { label: string; value: string; inherited: string; custom?: CustomField[]; onChange: (v: string) => void }): ReactNode {
+  return (
     <div className="field">
       <div className="field-label">{props.label}</div>
-      <div className="input-row">
-        <input ref={input} type="text" value={props.value} placeholder={props.inherited} onChange={(e) => props.onChange(e.target.value)} spellCheck={false} aria-label={props.label} />
-        <button className="icon-button" title={t('autotype.insert')} aria-label={t('autotype.insert')} onClick={() => void insert()}>
-          <Glyph name="options" size={14} />
-        </button>
-      </div>
+      <SequenceInput label={props.label} value={props.value} placeholder={props.inherited} custom={props.custom} onChange={props.onChange} />
     </div>
   )
 }

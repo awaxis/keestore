@@ -19,7 +19,8 @@ export interface Library {
 export interface Koffi {
   version: string
   load(path: string): Library
-  decode(pointer: Pointer, type: string): Pointer
+  /** With a length: that many values, as an array. */
+  decode(pointer: Pointer, type: string, length?: number): Pointer
 }
 
 /**

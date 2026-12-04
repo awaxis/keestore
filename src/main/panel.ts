@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { Settings } from '../shared/api'
 import { sanitizeSteps, type TypeResult, type TypeStep } from '../shared/autotype'
 import { t } from '../shared/i18n'
-import { defaultPanelShortcut, sanitizePanelRequest, sanitizeShortcut, sanitizeTotp, sanitizeTypeRequest, type PanelReply, type PanelRequest, type PanelState, type ShortcutStatus } from '../shared/panel'
+import { defaultPanelShortcut, sanitizePanelRequest, sanitizeShortcut, sanitizeTotp, sanitizeTypeRequest, searchReply, type PanelReply, type PanelRequest, type PanelState, type ShortcutStatus } from '../shared/panel'
 import type { Leaving } from './native/typist'
 
 export const PANEL_WIDTH = 640
@@ -31,6 +31,8 @@ export interface PanelHost {
   type(window: BrowserWindow, leaving: Leaving, steps: TypeStep[]): Promise<TypeResult | 'library'>
   /** macOS: shows where KeeStore may be allowed to type. */
   autoTypePermission(): void
+  /** The title of the window in front (CR-030), null when it can't be read. */
+  windowTitle(): string | null
 }
 
 /** Why auto-type did nothing, as the main window says it. */
@@ -72,6 +74,11 @@ export class SearchPanel {
   private holding = 0
   private shortcut: string | null = null
   private status: ShortcutStatus = 'off'
+  /**
+   * The title of the window that was in front when the panel came up (CR-030). Kept in memory until the
+   * panel comes up again; given to the main window's page only, never to the panel, never stored or logged.
+   */
+  private title: string | null = null
 
   constructor(private readonly host: PanelHost) {}
 
@@ -146,6 +153,8 @@ export class SearchPanel {
   }
 
   show(): void {
+    // Read before the panel is in front: the window it types into is the one in front now.
+    if (!this.visible) this.title = this.readTitle()
     let w = this.window
     if (!w || w.isDestroyed()) w = this.window = this.create()
     const shown = w
@@ -158,6 +167,15 @@ export class SearchPanel {
     }
     if (shown.webContents.isLoading()) shown.webContents.once('did-finish-load', reveal)
     else reveal()
+  }
+
+  private readTitle(): string | null {
+    try {
+      return this.host.windowTitle()
+    } catch {
+      // A library that can't be loaded, or an application that doesn't answer: no title.
+      return null
+    }
   }
 
   toggle(): void {
@@ -279,7 +297,8 @@ export class SearchPanel {
     const request = sanitizeTypeRequest(raw)
     const w = this.window
     if (!request || !w || !w.isVisible()) return { message: t('autotype.failed') }
-    const reply = await this.ask({ type: 'steps', ...request })
+    // Enter: the sequence of the entry's window association, if one matches the window (CR-030).
+    const reply = await this.ask({ type: 'steps', ...request, window: request.sequence === null ? this.title : null })
     if (!reply) return { message: t('panel.noAnswer') }
     if ('error' in reply && typeof reply.error === 'string') return { message: reply.error }
     const steps = 'steps' in reply ? sanitizeSteps(reply.steps) : null
@@ -319,10 +338,11 @@ export class SearchPanel {
     ipcMain.handle('panel:state', fromPanel(null, () => this.state()))
     ipcMain.handle(
       'panel:search',
-      fromPanel({ results: [], error: null }, async (query: unknown) => {
+      fromPanel(searchReply(null), async (query: unknown) => {
         const request = sanitizePanelRequest({ type: 'search', query })
-        const reply = request && (await this.ask(request))
-        return reply && 'results' in reply ? reply : { results: [], error: null }
+        // Without a query: the entries for the window in front (CR-030). Its title goes to the main window's page only.
+        if (request?.type === 'search' && !request.query.trim() && this.title) request.window = this.title
+        return searchReply(request && (await this.ask(request)))
       })
     )
     ipcMain.handle(

@@ -290,6 +290,8 @@ export function PanelApp(): ReactNode {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<PanelResult[]>([])
   const [searchError, setSearchError] = useState<string | null>(null)
+  /** The results are the entries for the window in front (CR-030). */
+  const [forWindow, setForWindow] = useState(false)
   const [selected, setSelected] = useState(0)
   const [message, setMessage] = useState<Message>(null)
   /** False once the panel hides: what it showed, such as a one-time code, is dropped. */
@@ -314,6 +316,7 @@ export function PanelApp(): ReactNode {
     if (id !== searchId.current) return
     setResults(r.results)
     setSearchError(r.error)
+    setForWindow(r.forWindow)
     setSelected(0)
   }, [])
 
@@ -324,6 +327,7 @@ export function PanelApp(): ReactNode {
       setQuery('')
       setResults([])
       setSearchError(null)
+      setForWindow(false)
       setMessage(null)
       searchId.current++
       void refreshState()
@@ -452,8 +456,9 @@ export function PanelApp(): ReactNode {
           <Chips chips={state.tags} query={query} onPick={pick} label={t('tags')} />
           {searchError && <div className="panel-note error">{searchError}</div>}
           {!!query.trim() && !searchError && results.length === 0 && <div className="panel-note">{t('panel.noResults')}</div>}
+          {forWindow && results.length > 0 && <div className="panel-caption">{t('panel.forWindow')}</div>}
           {results.length > 0 && (
-            <div className="panel-results" role="listbox" aria-label={t('panel.results')}>
+            <div className="panel-results" role="listbox" aria-label={forWindow ? t('panel.forWindow') : t('panel.results')}>
               {results.map((r, i) => (
                 <Result
                   key={`${r.doc}:${r.id}`}

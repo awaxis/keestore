@@ -236,3 +236,49 @@ export class X11Typing {
     this.press({ code: Number(this.a.keycode(this.d, KEYSYMS[key])), mods: 0 })
   }
 }
+
+// ---------------------------------------------------------------- window title (CR-030)
+
+const XA_STRING = 31
+const XA_WM_NAME = 39
+
+/** A text property of a window, as bytes. At most `max` bytes are read. */
+function textProperty(a: Api, d: Pointer, window: unknown, property: unknown, type: unknown, max: number): Uint8Array | null {
+  const format = [0]
+  const items = [0]
+  const data: [Pointer] = [null]
+  // The length is in 32-bit units.
+  if (a.property(d, window, property, 0, Math.ceil(max / 4), 0, type, [0], format, items, [0], data) !== 0 || !data[0]) return null
+  try {
+    const n = Math.min(Number(items[0]), max)
+    return format[0] === 8 && n > 0 ? Uint8Array.from(a.decode(data[0], 'uint8_t', n) as ArrayLike<number>) : null
+  } finally {
+    a.free(data[0])
+  }
+}
+
+/**
+ * The title of the active window, as the window manager tells it: _NET_WM_NAME in UTF-8, else WM_NAME
+ * in Latin-1. Null for KeeStore's own windows. A connection of its own, closed at once.
+ */
+export function activeWindowTitle(own: number[], max: number): string | null {
+  const a = ready()
+  const d = a.open(null)
+  if (!d) return null
+  try {
+    const root = a.root(d)
+    const items = [0]
+    const data: [Pointer] = [null]
+    if (a.property(d, root, a.atom(d, '_NET_ACTIVE_WINDOW', 0), 0, 1, 0, XA_WINDOW, [0], [0], items, [0], data) !== 0 || !data[0]) return null
+    const window = Number(items[0]) ? Number(a.decode(data[0], 'unsigned long')) : 0
+    a.free(data[0])
+    if (!window || own.includes(window)) return null
+    // UTF-8 takes up to 4 bytes a character.
+    const utf8 = textProperty(a, d, window, a.atom(d, '_NET_WM_NAME', 0), a.atom(d, 'UTF8_STRING', 0), max * 4)
+    if (utf8) return new TextDecoder().decode(utf8)
+    const latin1 = textProperty(a, d, window, XA_WM_NAME, XA_STRING, max)
+    return latin1 ? String.fromCharCode(...latin1) : null
+  } finally {
+    a.closeDisplay(d)
+  }
+}

@@ -12,6 +12,7 @@ import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon } from './Icons'
 import { NotesEdit, NotesText } from './Notes'
 import { SequenceEdit } from './SequenceEdit'
+import { ReadWindows, WindowsEdit, windowsBlocked } from './WindowsEdit'
 import { SshTab } from './SshKey'
 import { TagsEdit } from './TagsEdit'
 import { TotpEdit, TotpField } from './TotpFields'
@@ -285,7 +286,12 @@ function Tabs<T extends string>(props: { tabs: { id: T; label: string; count?: n
 /** Only what differs from the usual. */
 function ReadAutoType({ draft }: { draft: K.EntryDraft }): ReactNode {
   if (!draft.autoType) return <ReadField label={t('group.autotype')} value={t('group.disabled')} copy={false} />
-  return draft.autoTypeSeq ? <ReadField label={t('autotype.sequence')} value={draft.autoTypeSeq} copy={false} /> : null
+  return (
+    <>
+      {draft.autoTypeSeq && <ReadField label={t('autotype.sequence')} value={draft.autoTypeSeq} copy={false} />}
+      <ReadWindows windows={draft.windows} />
+    </>
+  )
 }
 
 type EntryTab = 'general' | 'custom' | 'ssh' | 'files' | 'history'
@@ -325,7 +331,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
         editing={editing}
         iconUrl={d.url}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
-        blocked={K.invalidTotp(d) ? t('inspector.totpInvalid') : undefined}
+        blocked={K.invalidTotp(d) ? t('inspector.totpInvalid') : windowsBlocked(d.windows)}
       />
       <Tabs<EntryTab>
         value={tab}
@@ -362,6 +368,9 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                 </label>
               </div>
               {d.autoType && <SequenceEdit label={t('autotype.sequence')} value={d.autoTypeSeq} inherited={inheritedSequence(entry)} custom={d.custom.filter((f) => !isMeta(f))} onChange={(autoTypeSeq) => set({ autoTypeSeq })} />}
+              {d.autoType && (
+                <WindowsEdit windows={d.windows} sequence={d.autoTypeSeq || inheritedSequence(entry)} custom={d.custom.filter((f) => !isMeta(f))} onChange={(windows) => set({ windows })} />
+              )}
               <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
               <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
             </>
@@ -506,7 +515,7 @@ function changedFields(version: K.Entry, next: K.Entry): string {
   if (totpOf(version) !== totpOf(next)) changed.push(t('history.totp'))
   const passkeyOf = (e: K.Entry): string => JSON.stringify(K.customFields(e).filter((f) => isPasskeyField(f.key)))
   if (passkeyOf(version) !== passkeyOf(next)) changed.push(t('history.passkey'))
-  const autoTypeOf = (e: K.Entry): string => JSON.stringify([e.autoType.enabled, e.autoType.defaultSequence || ''])
+  const autoTypeOf = (e: K.Entry): string => JSON.stringify([e.autoType.enabled, e.autoType.defaultSequence || '', K.associations(e)])
   if (autoTypeOf(version) !== autoTypeOf(next)) changed.push(t('history.autotype'))
   if (version.binaries.size !== next.binaries.size) changed.push(t('history.files'))
   return changed.length ? t('history.changed', { list: changed.join(', ') }) : t('history.other')

@@ -68,19 +68,24 @@ export type PanelState =
 
 export type PanelRequest =
   | { type: 'state' }
-  | { type: 'search'; query: string }
+  /**
+   * `window`: the title of the window in front when the panel came up (CR-030), added by the main process
+   * for an empty query only. It reaches the main window's page, never the panel.
+   */
+  | { type: 'search'; query: string; window?: string }
   | { type: 'action'; doc: string; id: string; action: Exclude<PanelAction, 'autotype'> }
   /** The one-time code of the selected result, asked only while the panel is shown. */
   | { type: 'totp'; doc: string; id: string }
   /** Asked by the main process only, for an auto-type it is about to run. */
-  | { type: 'steps'; doc: string; id: string; sequence: TypedVariant | null }
+  | { type: 'steps'; doc: string; id: string; sequence: TypedVariant | null; window?: string | null }
   | { type: 'unlock'; doc: string; password: string }
   | { type: 'touch-id'; doc: string }
   | { type: 'open-last'; path: string }
 
 export type PanelReply =
   | { state: PanelState }
-  | { results: PanelResult[]; error: string | null }
+  /** `forWindow`: the entries for the window in front, found without a query (CR-030). */
+  | { results: PanelResult[]; error: string | null; forWindow?: boolean }
   | { ok: true }
   | { totp: PanelTotp | null }
   | { error: string }
@@ -126,6 +131,12 @@ export function sanitizePanelRequest(raw: unknown): PanelRequest | null {
     default:
       return null
   }
+}
+
+/** What the panel gets of a search's answer: the results, the error, and whether they are for the window in front. */
+export function searchReply(reply: PanelReply | null): { results: PanelResult[]; error: string | null; forWindow: boolean } {
+  if (!reply || !('results' in reply) || !Array.isArray(reply.results)) return { results: [], error: null, forWindow: false }
+  return { results: reply.results, error: typeof reply.error === 'string' ? reply.error : null, forWindow: reply.forWindow === true }
 }
 
 /** What the main window's page answered for a one-time code, keeping only the code, its end and its kind. */

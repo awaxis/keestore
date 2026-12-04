@@ -10,6 +10,7 @@ import * as K from './database'
 import { hasPasskey } from './passkey'
 import * as Q from './search'
 import { totpCode, totpRemaining } from './totp'
+import { entriesForWindow, type RegexTest } from './windowMatch'
 
 export interface PanelDoc {
   id: string
@@ -112,23 +113,39 @@ export function searchAll(docs: PanelDoc[], query: string, options: Q.SearchOpti
   for (const doc of docs) for (const e of Q.searchEntries(doc.db, query, o)) found.push({ doc, e, rank: rank(e, words), order: order++ })
   found.sort((a, b) => a.rank - b.rank || a.order - b.order)
   const several = docs.length > 1
+  return { error: null, results: found.slice(0, MAX_RESULTS).map(({ doc, e }) => resultOf(doc, e, several, iconUrl)) }
+}
+
+/** What the panel shows of an entry. */
+function resultOf(doc: PanelDoc, e: K.Entry, several: boolean, iconUrl: (data: ArrayBuffer) => string): PanelResult {
+  const icon = e.customIcon ? doc.db.meta.customIcons.get(e.customIcon.id) : undefined
   return {
-    error: null,
-    results: found.slice(0, MAX_RESULTS).map(({ doc, e }) => {
-      const icon = e.customIcon ? doc.db.meta.customIcons.get(e.customIcon.id) : undefined
-      return {
-        doc: doc.id,
-        id: e.uuid.id,
-        title: K.fieldText(e, 'Title'),
-        user: K.fieldText(e, 'UserName'),
-        group: e.parentGroup ? pathText(e.parentGroup) : '',
-        database: several ? doc.name : '',
-        icon: e.icon ?? 0,
-        customIcon: icon ? iconUrl(icon.data) : null,
-        actions: entryActions(e),
-        variants: variants(e),
-        passkey: hasPasskey(e)
-      }
-    })
+    doc: doc.id,
+    id: e.uuid.id,
+    title: K.fieldText(e, 'Title'),
+    user: K.fieldText(e, 'UserName'),
+    group: e.parentGroup ? pathText(e.parentGroup) : '',
+    database: several ? doc.name : '',
+    icon: e.icon ?? 0,
+    customIcon: icon ? iconUrl(icon.data) : null,
+    actions: entryActions(e),
+    variants: variants(e),
+    passkey: hasPasskey(e)
   }
+}
+
+/**
+ * Without a query: the entries for the window in front (CR-030), those with a matching window association
+ * first, then, if `byTitle`, those whose title or host the window's title holds. The title is not in the results.
+ */
+export async function windowResults(
+  docs: PanelDoc[],
+  title: string,
+  byTitle: boolean,
+  iconUrl: (data: ArrayBuffer) => string,
+  test: RegexTest
+): Promise<{ results: PanelResult[]; error: null; forWindow: true }> {
+  const found = await entriesForWindow(docs, title, byTitle, test)
+  const several = docs.length > 1
+  return { error: null, forWindow: true, results: found.slice(0, MAX_RESULTS).map(({ doc, entry }) => resultOf(doc, entry, several, iconUrl)) }
 }

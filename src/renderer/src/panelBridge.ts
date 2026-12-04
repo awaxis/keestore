@@ -5,9 +5,11 @@
 import { t } from '@shared/i18n'
 import type { LockedDatabase, PanelAction, PanelReply, PanelRequest, PanelState, PanelTotp } from '@shared/panel'
 import * as K from './kdbx/database'
-import { entryTotpCode, panelChips, searchAll } from './kdbx/panel'
+import { entryTotpCode, panelChips, searchAll, windowResults } from './kdbx/panel'
 import { autoTypeEnabled, autoTypeSteps } from './kdbx/autotype'
 import { totpCode } from './kdbx/totp'
+import { workerRegexTest } from './kdbx/regexRunner'
+import { sequenceForWindow } from './kdbx/windowMatch'
 import { customIconUrl } from './components/Icons'
 import { beginEdit, errorMessage, fileName, openDocs, showInGroup, showOpenFile, showToast, switchTab, unlock, unlockWithTouchId, useStore } from './store'
 
@@ -103,13 +105,17 @@ export async function handlePanel(request: PanelRequest): Promise<PanelReply> {
     switch (request.type) {
       case 'state':
         return { state: await state() }
-      case 'search':
+      case 'search': {
+        const docs = openDocs().map((d) => ({ id: d.id, db: d.db, name: fileName(d.filePath) }))
+        // Without a query, the entries for the window in front (CR-030). Its title is used here, and kept nowhere.
+        if (!request.query.trim() && request.window) return await windowResults(docs, request.window, useStore.getState().settings.matchWindowTitles, customIconUrl, workerRegexTest)
         return searchAll(
-          openDocs().map((d) => ({ id: d.id, db: d.db, name: fileName(d.filePath) })),
+          docs,
           request.query,
           useStore.getState().searchOptions,
           customIconUrl
         )
+      }
       case 'action':
         return await act(request.doc, request.id, request.action)
       case 'totp':
@@ -118,7 +124,9 @@ export async function handlePanel(request: PanelRequest): Promise<PanelReply> {
         const found = entryOf(request.doc, request.id)
         if (!found) return { error: t('panel.gone') }
         if (!autoTypeEnabled(found.entry)) return { error: t('autotype.off') }
-        return { steps: await autoTypeSteps(found.entry, request.sequence ?? undefined) }
+        // Enter: the sequence of the association that matches the window, else the entry's (CR-030).
+        const forWindow = !request.sequence && request.window ? await sequenceForWindow(found.entry, request.window, workerRegexTest) : null
+        return { steps: await autoTypeSteps(found.entry, request.sequence ?? forWindow ?? undefined) }
       }
       case 'unlock': {
         if (!unlockScreen(request.doc)) return { error: t('panel.busy') }

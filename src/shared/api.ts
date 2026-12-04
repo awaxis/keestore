@@ -149,6 +149,8 @@ export interface Settings {
   panelTotp: boolean
   /** Ask before writing an attachment to a temporary file to open it elsewhere (CR-029). */
   confirmOpenFile: boolean
+  /** The search panel also finds entries whose title or URL host the window's title holds (CR-030). */
+  matchWindowTitles: boolean
 }
 
 export const defaultSettings: Settings = {
@@ -177,7 +179,8 @@ export const defaultSettings: Settings = {
   windowState: null,
   panelShortcut: null,
   panelTotp: true,
-  confirmOpenFile: true
+  confirmOpenFile: true,
+  matchWindowTitles: false
 }
 
 /** The project's page, shown in About. */
@@ -352,7 +355,8 @@ export interface PanelApi {
   platform: KeeStoreApi['platform']
   systemLocale: string
   getState(): Promise<PanelState | null>
-  search(query: string): Promise<{ results: PanelResult[]; error: string | null }>
+  /** `forWindow`: the entries for the window in front, without a query (CR-030). */
+  search(query: string): Promise<{ results: PanelResult[]; error: string | null; forWindow: boolean }>
   /** Copies, opens or shows an entry. Null when done, else why not ('' when there is nothing to say). */
   act(doc: string, id: string, action: string): Promise<string | null>
   /** The entry's current one-time code, while the panel is shown and the setting allows it. */

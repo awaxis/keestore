@@ -15,6 +15,7 @@ import * as ssh from './ssh/keeper'
 import type { ClipboardClear } from '../shared/clipboardClear'
 import { clearSecret, unchangedSince, writeSecret } from './native/pasteboard'
 import { typist } from './native/typist'
+import { frontWindowTitle } from './native/windowTitle'
 import { NativeLibraryError } from './native/koffi'
 import { touchId, touchIdAvailable } from './native/touchId'
 import { MAX_SECRET, QuickUnlock } from './quickUnlock'
@@ -69,7 +70,8 @@ const panel = new SearchPanel({
   showMain: () => (mainWindow ? focusWindow() : createWindow()),
   openRecent: (path) => openRecent(path),
   type: (window, leaving, steps) => autoType.run(() => typist(window, leaving), steps).catch((e) => (e instanceof NativeLibraryError ? 'library' : Promise.reject(e))),
-  autoTypePermission: () => void askAutoTypePermission()
+  autoTypePermission: () => void askAutoTypePermission(),
+  windowTitle: () => frontWindowTitle(() => BrowserWindow.getAllWindows().map((w) => w.getNativeWindowHandle().readUInt32LE()))
 })
 
 /**
@@ -106,6 +108,7 @@ async function loadSettings(): Promise<void> {
     settings.reopenLast = settings.reopenLast === true
     settings.panelTotp = settings.panelTotp !== false
     settings.confirmOpenFile = settings.confirmOpenFile !== false
+    settings.matchWindowTitles = settings.matchWindowTitles === true
     if (settings.autoSave !== 'change') settings.autoSave = 'off'
     settings.sshAgent = settings.sshAgent === true
     settings.touchId = settings.touchId === true
@@ -149,6 +152,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.reopenLast === 'boolean') out.reopenLast = patch.reopenLast
   if (typeof patch.panelTotp === 'boolean') out.panelTotp = patch.panelTotp
   if (typeof patch.confirmOpenFile === 'boolean') out.confirmOpenFile = patch.confirmOpenFile
+  if (typeof patch.matchWindowTitles === 'boolean') out.matchWindowTitles = patch.matchWindowTitles
   if (patch.autoSave === 'off' || patch.autoSave === 'change') out.autoSave = patch.autoSave
   if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep
   if (Number.isFinite(patch.clipboardClearSeconds)) out.clipboardClearSeconds = Math.max(0, Math.min(600, Math.round(patch.clipboardClearSeconds!)))

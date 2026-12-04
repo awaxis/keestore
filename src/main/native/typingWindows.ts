@@ -33,6 +33,7 @@ function load() {
     scanCode: user.func('uint32_t MapVirtualKeyW(uint32_t code, uint32_t type)'),
     foreground: user.func('intptr_t GetForegroundWindow()'),
     className: user.func('int GetClassNameW(intptr_t window, _Out_ uint16_t *name, int max)'),
+    windowText: user.func('int GetWindowTextW(intptr_t window, _Out_ uint16_t *text, int max)'),
     processOf: user.func('uint32_t GetWindowThreadProcessId(intptr_t window, _Out_ uint32_t *process)'),
     openProcess: kernel.func('intptr_t OpenProcess(uint32_t access, int inherit, uint32_t process)'),
     thisProcess: kernel.func('intptr_t GetCurrentProcess()'),
@@ -103,6 +104,13 @@ export function frontWindow(): number | null {
   const name = new Uint16Array(64)
   const length = Number(a.className(window, name, name.length))
   return SHELL.includes(String.fromCharCode(...name.subarray(0, length))) ? null : window
+}
+
+/** A window's title (CR-030). For another application's window, Windows answers without asking it. */
+export function windowTitle(window: number, max: number): string | null {
+  const text = new Uint16Array(max + 1)
+  const length = Number(ready().windowText(window, text, text.length))
+  return length > 0 ? String.fromCharCode(...text.subarray(0, length)) : null
 }
 
 /** The integrity level of a process. Null if it can't be told, 'denied' if Windows refuses to. */

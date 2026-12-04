@@ -14,6 +14,21 @@ export type Kdbx = kdbxweb.Kdbx
 export type Group = kdbxweb.KdbxGroup
 export type Entry = kdbxweb.KdbxEntry
 
+/**
+ * kdbxweb drops a window association without a sequence when it reads a file. KeePass writes them so: in that
+ * window, the entry's own sequence is typed. They are read as KeePass reads them, a window being enough (CR-030),
+ * so that saving keeps them.
+ */
+;(kdbxweb.KdbxEntry.prototype as unknown as { readAutoTypeItem(this: Entry, node: Element): void }).readAutoTypeItem = function (node) {
+  let window = ''
+  let keystrokeSequence = ''
+  for (const child of Array.from(node.childNodes) as Element[]) {
+    if (child.tagName === 'Window') window = child.textContent ?? ''
+    else if (child.tagName === 'KeystrokeSequence') keystrokeSequence = child.textContent ?? ''
+  }
+  if (window) this.autoType.items.push({ window, keystrokeSequence })
+}
+
 /** The file changed elsewhere, and so did its master key: it can't be read to merge it. */
 export class OtherMasterKeyError extends Error {}
 
@@ -390,6 +405,15 @@ export function attachmentData(entry: Entry, name: string): ArrayBuffer | null {
 
 // ---------------------------------------------------------------- editing
 
+/** A window association of an entry (CR-030): a title pattern, and the sequence to type there. Empty: the entry's. */
+export interface WindowAssociation {
+  window: string
+  sequence: string
+}
+
+/** The standard KDBX AutoType/Association elements of an entry. */
+export const associations = (entry: Entry): WindowAssociation[] => entry.autoType.items.map((i) => ({ window: i.window ?? '', sequence: i.keystrokeSequence ?? '' }))
+
 export interface EntryDraft {
   icon: number
   /** Id of a custom icon from the database; when set it is shown instead of `icon`. */
@@ -406,6 +430,8 @@ export interface EntryDraft {
   autoType: boolean
   /** The entry's own sequence. Empty: that of its groups. */
   autoTypeSeq: string
+  /** Its window associations (CR-030), as edited: those without a pattern are left out when saved. */
+  windows: WindowAssociation[]
   custom: CustomField[]
   attachments: { name: string; data: ArrayBuffer }[]
   /** The one-time password secret as typed. What can be read of it is already in `custom`. */
@@ -433,6 +459,7 @@ export function entryDraft(entry: Entry): EntryDraft {
     expiryTime: entry.times.expiryTime ?? null,
     autoType: entry.autoType.enabled,
     autoTypeSeq: entry.autoType.defaultSequence ?? '',
+    windows: associations(entry),
     custom: customFields(entry).map((f) => (isUrlField(f.key) ? { ...f, url: true } : f)),
     attachments: [...entry.binaries.keys()].map((name) => ({ name, data: attachmentData(entry, name)! }))
   }
@@ -465,7 +492,12 @@ export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Pr
   entry.tags = d.tags.map((t) => t.trim()).filter(Boolean)
   entry.times.expires = d.expires
   if (d.expires && d.expiryTime) entry.times.expiryTime = d.expiryTime
-  entry.autoType = { ...entry.autoType, enabled: d.autoType, defaultSequence: d.autoTypeSeq.trim() ? d.autoTypeSeq : undefined }
+  entry.autoType = {
+    ...entry.autoType,
+    enabled: d.autoType,
+    defaultSequence: d.autoTypeSeq.trim() ? d.autoTypeSeq : undefined,
+    items: d.windows.filter((w) => w.window.trim()).map((w) => ({ window: w.window.trim(), keystrokeSequence: w.sequence.trim() ? w.sequence : '' }))
+  }
   const keep = new Set(d.attachments.map((a) => a.name))
   for (const name of [...entry.binaries.keys()]) if (!keep.has(name)) entry.binaries.delete(name)
   for (const a of d.attachments) {

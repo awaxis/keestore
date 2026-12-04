@@ -799,6 +799,20 @@ body.resizing * {
   flex-direction: column;
   gap: 3px;
 }
+/* A window association (CR-030): its pattern, then its sequence, set in a little. */
+.window-edit {
+  padding-bottom: 6px;
+}
+.window-edit > .input-row + .input-row {
+  padding-left: 14px;
+}
+.window-edit .hint.error-text {
+  color: var(--danger);
+}
+.window-read {
+  flex-direction: column;
+  gap: 1px;
+}
 /* Another value under the same label: no gap. */
 .field.follows {
   margin-top: -8px;
