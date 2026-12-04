@@ -12,6 +12,7 @@ import { Glyph, ItemIcon } from './Icons'
 import { NotesEdit, NotesText } from './Notes'
 import { SequenceEdit } from './SequenceEdit'
 import { SshTab } from './SshKey'
+import { TagsEdit } from './TagsEdit'
 import { TotpEdit, TotpField } from './TotpFields'
 import { UrlsEdit } from './UrlFields'
 
@@ -352,7 +353,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                   onRemove={() => set({ custom: d.custom.filter((f) => !isPasskeyField(f.key)), tags: d.tags.filter((x) => x !== PASSKEY_TAG) })}
                 />
               )}
-              <EditField label={t('tags')} value={d.tags.join(', ')} onChange={(v) => set({ tags: v.split(',') })} placeholder={t('field.commaSeparated')} />
+              <TagsEdit tags={d.tags} onChange={(tags) => set({ tags })} />
               <div className="field">
                 <label className="checkbox">
                   <input type="checkbox" checked={d.autoType} onChange={(e) => set({ autoType: e.target.checked })} />
