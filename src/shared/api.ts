@@ -214,6 +214,12 @@ export type MenuCommand =
   | 'next-tab'
   | 'previous-tab'
 
+/** Where a menu opens in the window, in CSS pixels from its top left corner (CR-034). */
+export interface MenuAt {
+  x: number
+  y: number
+}
+
 /** An item of a native context menu. `id` comes back from showContextMenu when it is chosen. */
 export type ContextMenuItem =
   | { type: 'separator' }
@@ -301,8 +307,8 @@ export interface KeeStoreApi {
   /** Asks for the finger. `left`: attempts left before the master key is needed. */
   touchIdOpen(doc: string): Promise<{ secret: ArrayBuffer } | { cancelled: true } | { refused: true; left: number }>
   touchIdForget(doc: string): void
-  /** Shows a native context menu at the mouse and resolves with the chosen item's id. */
-  showContextMenu(items: ContextMenuItem[]): Promise<string | null>
+  /** Shows a native context menu at the mouse, or at `at` in the window, and resolves with the chosen item's id. */
+  showContextMenu(items: ContextMenuItem[], at?: MenuAt): Promise<string | null>
   getSettings(): Promise<Settings>
   setSettings(patch: Partial<Settings>): Promise<Settings>
   copySecret(text: string): Promise<void>

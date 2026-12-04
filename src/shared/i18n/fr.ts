@@ -173,6 +173,8 @@ export const fr: Dictionary = {
   'toolbar.generator': 'Générateur',
   'toolbar.generatorTip': 'Générateur de mots de passe',
   'toolbar.database': 'Base',
+  'toolbar.actions': 'Actions',
+  'toolbar.actionsTip': 'Actions sur l’entrée ou le groupe sélectionné',
   'toolbar.lock': 'Verrouiller',
   'toolbar.inspector': 'Inspecteur',
   'tab.locked': 'Verrouillée',

@@ -194,6 +194,15 @@ const paths: Record<string, ReactNode> = {
       <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
     </>
   ),
+  /** Three dots in a circle: more actions (CR-034). */
+  more: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="8" cy="12" r="0.9" fill="currentColor" />
+      <circle cx="12" cy="12" r="0.9" fill="currentColor" />
+      <circle cx="16" cy="12" r="0.9" fill="currentColor" />
+    </>
+  ),
   /** A cylinder: the database (its settings). */
   database: (
     <>

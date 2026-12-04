@@ -172,6 +172,8 @@ export const en = {
   'toolbar.generator': 'Password Generator',
   'toolbar.generatorTip': 'Password Generator',
   'toolbar.database': 'Database',
+  'toolbar.actions': 'Actions',
+  'toolbar.actionsTip': 'Actions on the selected entry or group',
   'toolbar.lock': 'Lock',
   'toolbar.inspector': 'Inspector',
   'tab.locked': 'Locked',

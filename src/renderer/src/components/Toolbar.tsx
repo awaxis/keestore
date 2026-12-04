@@ -1,10 +1,10 @@
 import { t } from '@shared/i18n'
-import type { ReactNode } from 'react'
-import { addEntry, addGroup, guard, lock, requestDelete, save, toolbarContextMenu, updateSettings, useStore } from '../store'
+import type { MouseEvent, ReactNode } from 'react'
+import { actionsMenu, addEntry, addGroup, guard, lock, requestDelete, save, toolbarContextMenu, updateSettings, useStore } from '../store'
 import { Glyph, type GlyphName } from './Icons'
 import { SearchBox } from './SearchBox'
 
-function ToolButton(props: { icon: GlyphName; label: string; title: string; onClick: () => void; disabled?: boolean; active?: boolean }): ReactNode {
+function ToolButton(props: { icon: GlyphName; label: string; title: string; onClick: (e: MouseEvent<HTMLButtonElement>) => void; disabled?: boolean; active?: boolean; menu?: boolean }): ReactNode {
   return (
     <button
       className={`tool-button${props.active ? ' active' : ''}`}
@@ -12,6 +12,7 @@ function ToolButton(props: { icon: GlyphName; label: string; title: string; onCl
       aria-label={props.label}
       onClick={props.onClick}
       disabled={props.disabled}
+      aria-haspopup={props.menu ? 'menu' : undefined}
       onMouseDown={(e) => e.preventDefault() /* keep keyboard focus where it was */}
     >
       <span className="tool-icon">
@@ -46,6 +47,18 @@ export function Toolbar(): ReactNode {
         <ToolButton icon="add-group" label={t('toolbar.addGroup')} title={t('menu.addGroup')} onClick={addGroup} />
         <ToolButton icon="delete" label={t('delete')} title={t('delete')} onClick={requestDelete} disabled={!canDelete || !!draft} />
         <ToolButton icon="save" label={t('save')} title={`${t('save')} (${mod}S)`} onClick={() => void save()} disabled={!dirty && !draft} />
+        <ToolButton
+          icon="more"
+          label={t('toolbar.actions')}
+          title={t('toolbar.actionsTip')}
+          menu
+          disabled={!db}
+          onClick={(e) => {
+            // Under the button, as a drop-down menu.
+            const r = e.currentTarget.getBoundingClientRect()
+            actionsMenu({ x: r.left, y: r.bottom + 2 })
+          }}
+        />
       </div>
       <SearchBox inToolbar />
       <div className="toolbar-group">

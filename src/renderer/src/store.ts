@@ -2,7 +2,7 @@ import type { ClipboardClear } from '@shared/clipboardClear'
 import { currentLanguage, setLanguage, t } from '@shared/i18n'
 import { create } from 'zustand'
 import type { TypeResult } from '@shared/autotype'
-import { DEFAULT_PRESET_ID, defaultSettings, type ContextMenuItem, type GeneratorPreset, type Settings } from '@shared/api'
+import { DEFAULT_PRESET_ID, defaultSettings, type ContextMenuItem, type GeneratorPreset, type MenuAt, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
 import { isExecutable } from '@shared/attachments'
 import * as Q from './kdbx/search'
@@ -1685,8 +1685,11 @@ const accel = {
   delete: api.platform === 'darwin' ? 'Cmd+Backspace' : t('delete')
 }
 
+/** Where the next menu opens: under the toolbar's Actions button while it asks for one (CR-034). */
+let popupAt: MenuAt | undefined
+
 async function popup(items: ContextMenuItem[], actions: Record<string, () => void>): Promise<void> {
-  const id = await api.showContextMenu(items)
+  const id = await api.showContextMenu(items, popupAt)
   if (id) actions[id]?.()
 }
 
@@ -1782,6 +1785,23 @@ export function entryContextMenu(id: string | null): void {
       }
     )
   })
+}
+
+/**
+ * The toolbar's Actions button (CR-034): the right-click menu of what is selected, opened at `at`.
+ * The sidebar's group when it has the focus, else the list's entry or entries, else the list's empty area.
+ */
+export function actionsMenu(at: MenuAt): void {
+  const { db, focus, selectedGroupId, selectedEntryId, multi } = get()
+  if (!db) return
+  popupAt = at
+  try {
+    if (focus === 'group' && selectedGroupId) return groupContextMenu(multi?.kind === 'group' ? (multi.anchor && multi.ids.includes(multi.anchor) ? multi.anchor : multi.ids[0]) : selectedGroupId)
+    const entryId = multi?.kind === 'entry' ? (multi.anchor && multi.ids.includes(multi.anchor) ? multi.anchor : multi.ids[0]) : selectedEntryId
+    entryContextMenu(entryId ?? null)
+  } finally {
+    popupAt = undefined
+  }
 }
 
 export function groupContextMenu(id: string): void {

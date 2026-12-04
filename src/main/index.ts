@@ -876,8 +876,8 @@ function registerIpc(): void {
   })
   ipcMain.on('touch:forget', (_e, doc: unknown) => quickUnlock.forget(String(doc)))
 
-  ipcMain.handle('menu:context', (e, items: unknown) => {
-    const menu = showContextMenu(BrowserWindow.fromWebContents(e.sender), items)
+  ipcMain.handle('menu:context', (e, items: unknown, at: unknown) => {
+    const menu = showContextMenu(BrowserWindow.fromWebContents(e.sender), items, at)
     // The panel hides when it loses the focus: not for its own menu.
     return panel.isPanel(e.sender) ? panel.hold(menu) : menu
   })
@@ -1023,13 +1023,16 @@ function contextTemplate(items: unknown, choose: (id: string) => void, depth = 0
   })
 }
 
-function showContextMenu(window: BrowserWindow | null, items: unknown): Promise<string | null> {
+function showContextMenu(window: BrowserWindow | null, items: unknown, at?: unknown): Promise<string | null> {
+  // At a place in the window (the toolbar's Actions button, CR-034), else at the mouse.
+  const p = at as { x?: unknown; y?: unknown } | undefined
+  const place = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: Math.round(p.x as number), y: Math.round(p.y as number) } : {}
   return new Promise((resolve) => {
     let chosen: string | null = null
     const menu = Menu.buildFromTemplate(contextTemplate(items, (id) => (chosen = id)))
     if (!window || menu.items.length === 0) return resolve(null)
     // On some platforms the close callback runs before the click handler, so wait a tick.
-    menu.popup({ window, callback: () => setTimeout(() => resolve(chosen), 0) })
+    menu.popup({ window, ...place, callback: () => setTimeout(() => resolve(chosen), 0) })
   })
 }
 
