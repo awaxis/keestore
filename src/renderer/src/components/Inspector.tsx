@@ -10,6 +10,7 @@ import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
 import { draftPasskey, isPasskeyField, PASSKEY_TAG, type PasskeyInfo } from '../kdbx/passkey'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon } from './Icons'
+import { ColorsEdit, ReadColors } from './EntryColors'
 import { NotesEdit, NotesText } from './Notes'
 import { SequenceEdit } from './SequenceEdit'
 import { ReadWindows, WindowsEdit, windowsBlocked } from './WindowsEdit'
@@ -456,6 +457,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
 
         {tab === 'custom' && (
           <div className="list">
+            {editing ? <ColorsEdit fgColor={d.fgColor} bgColor={d.bgColor} onChange={set} /> : <ReadColors fgColor={d.fgColor} bgColor={d.bgColor} />}
             {!d.custom.some(shownHere) && !editing && <div className="empty-note">{t('inspector.noCustom')}</div>}
             {arranged.map((item) => {
               if ('divider' in item) return <div key={`divider-${item.divider}`} className="custom-divider">{item.divider}</div>
@@ -518,6 +520,7 @@ function changedFields(version: K.Entry, next: K.Entry): string {
   const autoTypeOf = (e: K.Entry): string => JSON.stringify([e.autoType.enabled, e.autoType.defaultSequence || '', K.associations(e)])
   if (autoTypeOf(version) !== autoTypeOf(next)) changed.push(t('history.autotype'))
   if (version.binaries.size !== next.binaries.size) changed.push(t('history.files'))
+  if ((version.fgColor ?? '') !== (next.fgColor ?? '') || (version.bgColor ?? '') !== (next.bgColor ?? '')) changed.push(t('history.colors'))
   return changed.length ? t('history.changed', { list: changed.join(', ') }) : t('history.other')
 }
 

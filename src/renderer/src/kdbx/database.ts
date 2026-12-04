@@ -434,6 +434,9 @@ export interface EntryDraft {
   windows: WindowAssociation[]
   custom: CustomField[]
   attachments: { name: string; data: ArrayBuffer }[]
+  /** The entry's text and background colors (CR-031), as stored: `#RRGGBB`, '' for none. */
+  fgColor: string
+  bgColor: string
   /** The one-time password secret as typed. What can be read of it is already in `custom`. */
   totpText?: string
 }
@@ -461,8 +464,42 @@ export function entryDraft(entry: Entry): EntryDraft {
     autoTypeSeq: entry.autoType.defaultSequence ?? '',
     windows: associations(entry),
     custom: customFields(entry).map((f) => (isUrlField(f.key) ? { ...f, url: true } : f)),
-    attachments: [...entry.binaries.keys()].map((name) => ({ name, data: attachmentData(entry, name)! }))
+    attachments: [...entry.binaries.keys()].map((name) => ({ name, data: attachmentData(entry, name)! })),
+    fgColor: entry.fgColor ?? '',
+    bgColor: entry.bgColor ?? ''
   }
+}
+
+// ---------------------------------------------------------------- colors (CR-031)
+
+/** A color as KeePass writes it, `#RRGGBB` in capitals, or null when it can't be read. */
+export function entryColor(value: string | undefined | null): string | null {
+  const v = (value ?? '').trim()
+  return /^#[0-9a-f]{6}$/i.test(v) ? v.toUpperCase() : null
+}
+
+/** Black or white, whichever reads better on a background. */
+export function textOn(background: string): '#000000' | '#FFFFFF' {
+  const c = entryColor(background)
+  if (!c) return '#000000'
+  const lin = (i: number): number => {
+    const v = parseInt(c.slice(i, i + 2), 16) / 255
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  }
+  const l = 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5)
+  // Contrast with black (l + 0.05) / 0.05 against white 1.05 / (l + 0.05).
+  return (l + 0.05) * (l + 0.05) > 0.0525 ? '#000000' : '#FFFFFF'
+}
+
+/** The colors an entry's row is drawn with, or null for the usual ones. */
+export const rowColors = (entry: Entry): { color?: string; background?: string } | null => rowColorsOf(entry.fgColor, entry.bgColor)
+
+/** The same, from the stored values. */
+export function rowColorsOf(fgColor: string | undefined, bgColor: string | undefined): { color?: string; background?: string } | null {
+  const fg = entryColor(fgColor)
+  const bg = entryColor(bgColor)
+  if (!fg && !bg) return null
+  return { ...(bg ? { background: bg } : {}), ...(fg ? { color: fg } : bg ? { color: textOn(bg) } : {}) }
 }
 
 function sameBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
@@ -483,6 +520,9 @@ export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Pr
   entry.fields.set(StdField.URL, d.url)
   entry.fields.set(StdField.Notes, d.notes)
   setNotesMonospace(entry, d.notesMonospace)
+  // A value that can't be read is left as it was, unless changed.
+  entry.fgColor = d.fgColor.trim() ? (entryColor(d.fgColor) ?? d.fgColor) : undefined
+  entry.bgColor = d.bgColor.trim() ? (entryColor(d.bgColor) ?? d.bgColor) : undefined
   for (const key of [...entry.fields.keys()]) if (!stdFieldNames.has(key)) entry.fields.delete(key)
   for (const f of storedFields(d.custom)) {
     const key = f.key.trim()

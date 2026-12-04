@@ -242,12 +242,13 @@ export function EntryTable(): ReactNode {
         </div>
         {entries.map((e) => {
           const id = e.uuid.id
+          const colors = K.rowColors(e)
           return (
             <div
               key={id}
               data-id={id}
-              className={`tr${selectedIds.has(id) ? (focus === 'entry' ? ' selected' : ' selected-inactive') : ''}${K.isExpired(e) ? ' expired' : ''}`}
-              style={{ gridTemplateColumns: template, width: rowWidth }}
+              className={`tr${selectedIds.has(id) ? (focus === 'entry' ? ' selected' : ' selected-inactive') : colors ? ' colored' : ''}${K.isExpired(e) ? ' expired' : ''}`}
+              style={{ gridTemplateColumns: template, width: rowWidth, ...(colors && !selectedIds.has(id) ? colors : {}) }}
               draggable
               onDragStart={(ev) => startDrag(ev, 'entry', id)}
               onClick={(ev) => {
