@@ -228,7 +228,7 @@ textarea:focus {
   color: var(--accent-text);
 }
 /* Not squeezed when the dialog is taller than the window. */
-.modal > .segmented {
+.modal-body > .segmented {
   flex: none;
   align-self: flex-start;
 }
@@ -1220,15 +1220,34 @@ body.resizing * {
   width: 400px;
   max-width: calc(100% - 32px);
   max-height: calc(100% - 100px);
-  overflow-y: auto;
+  overflow: hidden;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: var(--shadow);
-  padding: 18px 20px 16px;
+  display: flex;
+  flex-direction: column;
+}
+/* The content between the title and the buttons row scrolls (CR-032). */
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 20px 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+/* The buttons row, below the scrolling content: always in sight. */
+.modal-body:has(+ .modal-foot) {
+  padding-bottom: 4px;
+}
+.modal-foot {
+  flex: none;
+  padding: 12px 20px 16px;
+}
+.modal-foot .modal-buttons {
+  margin: 0;
 }
 .modal.wide {
   width: 520px;
@@ -1237,17 +1256,29 @@ body.resizing * {
 .modal-backdrop.moved {
   background: rgba(0, 0, 0, 0.08);
 }
-/* Up to the dialog's edges and the content below: the dialog is dragged by it. */
-.modal h2 {
-  margin: -18px -20px -12px;
-  padding: 18px 20px 12px;
-  font-size: 14px;
+/* The title row, up to the dialog's edges: the dialog is dragged by it. */
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   flex: none;
+  padding: 16px 12px 12px 20px;
   cursor: grab;
   touch-action: none;
 }
-.modal h2:active {
+.modal-head:active {
   cursor: grabbing;
+}
+.modal h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 2px 0 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.modal-close {
+  flex: none;
+  cursor: default;
 }
 .modal p {
   margin: 0;
@@ -1822,22 +1853,91 @@ body.resizing * {
   background: var(--pressed);
 }
 
-/* ---------------------------------------------------------------- settings tabs */
+/* ---------------------------------------------------------------- settings: categories in a sidebar (CR-032) */
 
+/* The same size whatever the category, so it doesn't jump when switching. */
+.modal.settings-dialog {
+  width: 720px;
+  height: min(620px, calc(100% - 100px));
+}
+.settings-dialog .modal-body {
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+}
+.pref-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
 .pref-tabs {
   display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 4px;
+  width: 112px;
+  padding: 10px 8px;
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+.pref-page {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+}
+/* Database settings: icon tabs fixed on top, the page below scrolls. */
+.tabbed-dialog .modal-body {
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+}
+.modal.tabbed-dialog {
+  height: min(600px, calc(100% - 100px));
+}
+.dialog-tabs {
+  display: flex;
+  flex: none;
   justify-content: center;
   gap: 4px;
-  padding-bottom: 10px;
+  padding: 0 20px 10px;
   border-bottom: 1px solid var(--border);
+}
+.dialog-tabs .pref-tab {
+  min-width: 84px;
+}
+.dialog-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-dialog .modal-body:has(+ .modal-foot),
+.tabbed-dialog .modal-body:has(+ .modal-foot) {
+  padding-bottom: 0;
+}
+/* A narrow window: icons only, the names in tooltips. */
+@media (max-width: 640px) {
+  .pref-tabs {
+    width: auto;
+  }
+  .pref-tab span {
+    display: none;
+  }
 }
 .pref-tab {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  min-width: 76px;
-  padding: 6px 10px 5px;
+  padding: 8px 6px 6px;
+  text-align: center;
   border: 0;
   border-radius: 7px;
   background: none;
@@ -2111,10 +2211,9 @@ body.resizing * {
 /* ---------------------------------------------------------------- attachment preview (CR-029) */
 
 .modal.preview-dialog {
-  display: flex;
-  flex-direction: column;
   width: min(760px, calc(100% - 32px));
-  max-height: calc(100% - 100px);
+}
+.preview-dialog .modal-body {
   overflow: hidden;
 }
 .preview-size {

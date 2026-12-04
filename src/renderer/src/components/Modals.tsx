@@ -1,6 +1,6 @@
 import { LANGUAGES, t } from '@shared/i18n'
 import { acceleratorOf, defaultPanelShortcut, isReservedShortcut, PANEL_ARG, shortcutLabel, type ShortcutStatus } from '@shared/panel'
-import { useEffect, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
+import { Children, isValidElement, useEffect, useId, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
 import { HOME, limitOffset, type Offset } from '../dialogPosition'
 import * as K from '../kdbx/database'
 import {
@@ -49,7 +49,7 @@ function useMovable(): { offset: Offset; dialog: RefObject<HTMLDivElement | null
 
   const limit = (want: Offset): Offset => {
     const el = dialog.current
-    const heading = el?.querySelector('h2')
+    const heading = el?.querySelector<HTMLElement>('.modal-head')
     if (!el || !heading) return HOME
     // The layout position: the offset doesn't change it.
     const home = { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, title: heading.offsetHeight }
@@ -107,6 +107,11 @@ export function Dialog(props: { title: string; children: ReactNode; onClose?: ()
     return () => window.removeEventListener('keydown', onKey, true)
   }, [props.onClose])
   const { offset, dialog, title } = useMovable()
+  // The buttons row, a direct child, goes below the scrolling content.
+  const children = Children.toArray(props.children)
+  const isButtons = (c: ReactNode): boolean => isValidElement<{ className?: string }>(c) && c.type === 'div' && !!c.props.className?.split(' ').includes('modal-buttons')
+  const buttons = children.filter(isButtons)
+  const content = children.filter((c) => !isButtons(c))
   const moved = offset.x !== 0 || offset.y !== 0
   return (
     <div className={`modal-backdrop${moved ? ' moved' : ''}`}>
@@ -118,8 +123,23 @@ export function Dialog(props: { title: string; children: ReactNode; onClose?: ()
         aria-modal
         aria-label={props.title}
       >
-        <h2 {...title}>{props.title}</h2>
-        {props.children}
+        <div className="modal-head" {...title}>
+          <h2>{props.title}</h2>
+          {/* Does what Esc does. Its own hit area: pressing it doesn't start a drag. */}
+          <button
+            className="icon-button modal-close"
+            title={t('close')}
+            aria-label={t('close')}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => (props.onClose ?? close)()}
+          >
+            <Glyph name="close" size={14} />
+          </button>
+        </div>
+        {/* Only the content scrolls: the title above and the buttons row below stay in sight. */}
+        <div className="modal-body">{content}</div>
+        {buttons.length > 0 && <div className="modal-foot">{buttons}</div>}
       </div>
     </div>
   )
@@ -331,6 +351,7 @@ function ExportGroup({ groupId }: { groupId: string }): ReactNode {
   })
   const [open, setOpen] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const formId = useId()
   const group = db && K.findGroup(db, groupId)
   if (!db || !group) return null
   const entries = [...group.allEntries()].length
@@ -349,7 +370,7 @@ function ExportGroup({ groupId }: { groupId: string }): ReactNode {
 
   return (
     <Dialog title={t('export.title', { name: group.name || t('untitled') })}>
-      <form onSubmit={submit} className="form">
+      <form id={formId} onSubmit={submit} className="form">
         <p className="hint">
           {t('export.text', { entries: t('count.entries', { n: entries }) })}
         </p>
@@ -359,16 +380,16 @@ function ExportGroup({ groupId }: { groupId: string }): ReactNode {
           {t('export.open')}
         </label>
         {error && <div className="error">{error}</div>}
-        <div className="modal-buttons">
-          <span className="spacer" />
-          <button type="button" className="button" onClick={close}>
-            {t('cancel')}
-          </button>
-          <button type="submit" className="button primary" disabled={!!busy}>
-            {busy ?? t('export.button')}
-          </button>
-        </div>
       </form>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button type="button" className="button" onClick={close}>
+          {t('cancel')}
+        </button>
+        <button type="submit" form={formId} className="button primary" disabled={!!busy}>
+          {busy ?? t('export.button')}
+        </button>
+      </div>
     </Dialog>
   )
 }
@@ -380,6 +401,7 @@ function NewDatabase(): ReactNode {
   const [keyFile, setKeyFile] = useState<{ name: string; data: ArrayBuffer } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const busy = useStore((s) => s.busy)
+  const formId = useId()
 
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
@@ -401,7 +423,7 @@ function NewDatabase(): ReactNode {
 
   return (
     <Dialog title={t('newdb.title')}>
-      <form onSubmit={submit} className="form">
+      <form id={formId} onSubmit={submit} className="form">
         <label className="field">
           <div className="field-label">{t('name')}</div>
           <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
@@ -437,16 +459,16 @@ function NewDatabase(): ReactNode {
         </div>
         <p className="hint">{t('newdb.text')}</p>
         {error && <div className="error">{error}</div>}
-        <div className="modal-buttons">
-          <span className="spacer" />
-          <button type="button" className="button" onClick={close}>
-            {t('cancel')}
-          </button>
-          <button type="submit" className="button primary" disabled={!!busy}>
-            {busy ?? t('createMore')}
-          </button>
-        </div>
       </form>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button type="button" className="button" onClick={close}>
+          {t('cancel')}
+        </button>
+        <button type="submit" form={formId} className="button primary" disabled={!!busy}>
+          {busy ?? t('createMore')}
+        </button>
+      </div>
     </Dialog>
   )
 }
@@ -805,178 +827,164 @@ function Preferences(): ReactNode {
   const [touchId, setTouchId] = useState(false)
   useEffect(() => void window.keestore.touchIdAvailable().then(setTouchId), [])
   return (
-    <Dialog title={t('settings')}>
-      <div className="pref-tabs" role="tablist">
-        {PREF_TABS.map(([id, icon]) => (
-          <button key={id} role="tab" aria-selected={tab === id} className={`pref-tab${tab === id ? ' on' : ''}`} onClick={() => choose(id)}>
-            <Glyph name={icon} size={20} />
-            <span>{t(id === 'ssh' ? 'ssh.title' : id)}</span>
-          </button>
-        ))}
-      </div>
-      {tab === 'general' && (
-        <div className="form">
-          <Choice
-            label={t('prefs.language')}
-            value={settings.language}
-            options={[['system', t('prefs.system')], ...LANGUAGES]}
-            onChange={(language) => void updateSettings({ language })}
-          />
-          <Choice
-            label={t('prefs.theme')}
-            value={settings.theme}
-            options={[
-              ['system', t('prefs.system')],
-              ['light', t('prefs.light')],
-              ['dark', t('prefs.dark')]
-            ]}
-            onChange={(theme) => void updateSettings({ theme })}
-          />
-          <Choice
-            label={t('prefs.position')}
-            value={settings.toolbarPosition}
-            options={[
-              ['top', t('prefs.top')],
-              ['bottom', t('prefs.bottom')]
-            ]}
-            onChange={(toolbarPosition) => void updateSettings({ toolbarPosition })}
-          />
-          <Choice
-            label={t('prefs.buttons')}
-            value={settings.toolbarStyle}
-            options={[
-              ['icons-text', t('menu.iconText')],
-              ['icons', t('menu.iconOnly')],
-              ['hidden', t('menu.hideToolbar')]
-            ]}
-            onChange={(toolbarStyle) => void updateSettings({ toolbarStyle })}
-          />
-          <label className="checkbox">
-            <input type="checkbox" checked={settings.reopenLast} onChange={(e) => void updateSettings({ reopenLast: e.target.checked })} />
-            {t('prefs.reopen')}
-          </label>
-          <Choice
-            label={t('prefs.autoSave')}
-            value={settings.autoSave}
-            options={[
-              ['off', t('prefs.autoSaveOff')],
-              ['change', t('prefs.autoSaveChange')]
-            ]}
-            onChange={(autoSave) => void updateSettings({ autoSave })}
-          />
-          <PanelShortcut />
-          <label className="checkbox">
-            <input type="checkbox" checked={settings.panelTotp} onChange={(e) => void updateSettings({ panelTotp: e.target.checked })} />
-            {t('prefs.panelTotp')}
-          </label>
-          <label className="checkbox" title={t('prefs.matchWindowTitlesTip')}>
-            <input type="checkbox" checked={settings.matchWindowTitles} onChange={(e) => void updateSettings({ matchWindowTitles: e.target.checked })} />
-            {t('prefs.matchWindowTitles')}
-          </label>
-          <label className="checkbox">
-            <input type="checkbox" checked={settings.confirmOpenFile} onChange={(e) => void updateSettings({ confirmOpenFile: e.target.checked })} />
-            {t('prefs.confirmOpenFile')}
-          </label>
-        </div>
-      )}
-      {tab === 'security' && (
-        <div className="form">
-          <label className="field">
-            <div className="field-label">{t('prefs.clear')}</div>
-            <select value={settings.clipboardClearSeconds} onChange={(e) => void updateSettings({ clipboardClearSeconds: Number(e.target.value) })}>
-              {[10, 20, 30, 60, 120, 0].map((s) => (
-                <option key={s} value={s}>
-                  {s ? t('prefs.seconds', { n: s }) : t('never')}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="checkbox">
-            <input type="checkbox" checked={settings.clipboardClearOnQuit} onChange={(e) => void updateSettings({ clipboardClearOnQuit: e.target.checked })} />
-            {t('prefs.clearOnQuit')}
-          </label>
-          {window.keestore.platform === 'darwin' && (
-            <>
-              <label className="checkbox">
-                <input type="checkbox" checked={settings.clipboardThisMacOnly} onChange={(e) => void updateSettings({ clipboardThisMacOnly: e.target.checked })} />
-                {t('prefs.thisMac')}
-              </label>
-              <p className="hint">{t('prefs.thisMacText')}</p>
-            </>
-          )}
-          <label className="field">
-            <div className="field-label">{t('prefs.idle')}</div>
-            <select value={settings.lockAfterIdleMinutes} onChange={(e) => void updateSettings({ lockAfterIdleMinutes: Number(e.target.value) })}>
-              {[1, 5, 10, 15, 30, 60, 0].map((m) => (
-                <option key={m} value={m}>
-                  {m ? t('prefs.minutes', { n: m }) : t('never')}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="checkbox">
-            <input type="checkbox" checked={settings.lockOnSleep} onChange={(e) => void updateSettings({ lockOnSleep: e.target.checked })} />
-            {t('prefs.sleep')}
-          </label>
-          {(touchId || settings.touchId) && (
-            <>
-              <label className="checkbox">
-                <input type="checkbox" checked={settings.touchId} onChange={(e) => void updateSettings({ touchId: e.target.checked })} />
-                {t('prefs.touchId')}
-              </label>
-              <p className="hint">{t('prefs.touchIdText')}</p>
-            </>
-          )}
-          <div className="section-title">{t('prefs.keyFiles')}</div>
-          <label className="checkbox">
-            <input type="checkbox" checked={settings.rememberKeyFiles} onChange={(e) => void updateSettings({ rememberKeyFiles: e.target.checked })} />
-            {t('prefs.remember')}
-          </label>
-          <p className="hint">{t('prefs.rememberText')}</p>
-          <div className="input-row">
-            <button
-              className="button"
-              disabled={keyFileCount === 0}
-              onClick={() => void window.keestore.forgetAllKeyFiles().then((s) => useStore.setState({ settings: s }))}
-            >
-              {t('prefs.forgetKeyFiles')}
+    <Dialog title={t('settings')} className="settings-dialog">
+      <div className="pref-layout">
+        <div className="pref-tabs" role="tablist" aria-orientation="vertical">
+          {PREF_TABS.map(([id, icon]) => (
+            <button key={id} role="tab" aria-selected={tab === id} title={t(id === 'ssh' ? 'ssh.title' : id)} className={`pref-tab${tab === id ? ' on' : ''}`} onClick={() => choose(id)}>
+              <Glyph name={icon} size={20} />
+              <span>{t(id === 'ssh' ? 'ssh.title' : id)}</span>
             </button>
-            <span className="hint">{keyFileCount === 0 ? t('prefs.noneStored') : t('prefs.stored', { n: keyFileCount })}</span>
-          </div>
+          ))}
         </div>
-      )}
-      {tab === 'browser' && (
-        <div className="form">
-          <label className="checkbox">
-            <input type="checkbox" checked={settings.browserIntegration} onChange={(e) => void updateSettings({ browserIntegration: e.target.checked })} />
-            {t('prefs.integration')}
-          </label>
-          {settings.browserIntegration && <BrowserHosts />}
-          <div className="field">
-            <div className="field-label">{t('prefs.access')}</div>
-            <div className="input-row">
-              <button className="button" disabled={decisionCount === 0} onClick={() => void updateSettings({ browserDecisions: {} })}>
-                {t('prefs.forgetDecisions')}
-              </button>
-              <span className="hint">{decisionCount === 0 ? t('prefs.noneRemembered') : t('prefs.remembered', { n: decisionCount })}</span>
+        {/* Keyed by category: each page opens scrolled to its top. */}
+        <div className="pref-page" role="tabpanel" key={tab}>
+          {tab === 'general' && (
+            <div className="form">
+              <Choice
+                label={t('prefs.language')}
+                value={settings.language}
+                options={[['system', t('prefs.system')], ...LANGUAGES]}
+                onChange={(language) => void updateSettings({ language })}
+              />
+              <Choice
+                label={t('prefs.theme')}
+                value={settings.theme}
+                options={[
+                  ['system', t('prefs.system')],
+                  ['light', t('prefs.light')],
+                  ['dark', t('prefs.dark')]
+                ]}
+                onChange={(theme) => void updateSettings({ theme })}
+              />
+              <label className="checkbox">
+                <input type="checkbox" checked={settings.reopenLast} onChange={(e) => void updateSettings({ reopenLast: e.target.checked })} />
+                {t('prefs.reopen')}
+              </label>
+              <Choice
+                label={t('prefs.autoSave')}
+                value={settings.autoSave}
+                options={[
+                  ['off', t('prefs.autoSaveOff')],
+                  ['change', t('prefs.autoSaveChange')]
+                ]}
+                onChange={(autoSave) => void updateSettings({ autoSave })}
+              />
+              <PanelShortcut />
+              <label className="checkbox">
+                <input type="checkbox" checked={settings.panelTotp} onChange={(e) => void updateSettings({ panelTotp: e.target.checked })} />
+                {t('prefs.panelTotp')}
+              </label>
+              <label className="checkbox" title={t('prefs.matchWindowTitlesTip')}>
+                <input type="checkbox" checked={settings.matchWindowTitles} onChange={(e) => void updateSettings({ matchWindowTitles: e.target.checked })} />
+                {t('prefs.matchWindowTitles')}
+              </label>
+              <label className="checkbox">
+                <input type="checkbox" checked={settings.confirmOpenFile} onChange={(e) => void updateSettings({ confirmOpenFile: e.target.checked })} />
+                {t('prefs.confirmOpenFile')}
+              </label>
             </div>
-            <p className="hint">{t('prefs.decisionsText')}</p>
-          </div>
-          <p className="hint">
-            {t('prefs.browserText')}
-          </p>
+          )}
+          {tab === 'security' && (
+            <div className="form">
+              <label className="field">
+                <div className="field-label">{t('prefs.clear')}</div>
+                <select value={settings.clipboardClearSeconds} onChange={(e) => void updateSettings({ clipboardClearSeconds: Number(e.target.value) })}>
+                  {[10, 20, 30, 60, 120, 0].map((s) => (
+                    <option key={s} value={s}>
+                      {s ? t('prefs.seconds', { n: s }) : t('never')}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="checkbox">
+                <input type="checkbox" checked={settings.clipboardClearOnQuit} onChange={(e) => void updateSettings({ clipboardClearOnQuit: e.target.checked })} />
+                {t('prefs.clearOnQuit')}
+              </label>
+              {window.keestore.platform === 'darwin' && (
+                <>
+                  <label className="checkbox">
+                    <input type="checkbox" checked={settings.clipboardThisMacOnly} onChange={(e) => void updateSettings({ clipboardThisMacOnly: e.target.checked })} />
+                    {t('prefs.thisMac')}
+                  </label>
+                  <p className="hint">{t('prefs.thisMacText')}</p>
+                </>
+              )}
+              <label className="field">
+                <div className="field-label">{t('prefs.idle')}</div>
+                <select value={settings.lockAfterIdleMinutes} onChange={(e) => void updateSettings({ lockAfterIdleMinutes: Number(e.target.value) })}>
+                  {[1, 5, 10, 15, 30, 60, 0].map((m) => (
+                    <option key={m} value={m}>
+                      {m ? t('prefs.minutes', { n: m }) : t('never')}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="checkbox">
+                <input type="checkbox" checked={settings.lockOnSleep} onChange={(e) => void updateSettings({ lockOnSleep: e.target.checked })} />
+                {t('prefs.sleep')}
+              </label>
+              {(touchId || settings.touchId) && (
+                <>
+                  <label className="checkbox">
+                    <input type="checkbox" checked={settings.touchId} onChange={(e) => void updateSettings({ touchId: e.target.checked })} />
+                    {t('prefs.touchId')}
+                  </label>
+                  <p className="hint">{t('prefs.touchIdText')}</p>
+                </>
+              )}
+              <div className="section-title">{t('prefs.keyFiles')}</div>
+              <label className="checkbox">
+                <input type="checkbox" checked={settings.rememberKeyFiles} onChange={(e) => void updateSettings({ rememberKeyFiles: e.target.checked })} />
+                {t('prefs.remember')}
+              </label>
+              <p className="hint">{t('prefs.rememberText')}</p>
+              <div className="input-row">
+                <button
+                  className="button"
+                  disabled={keyFileCount === 0}
+                  onClick={() => void window.keestore.forgetAllKeyFiles().then((s) => useStore.setState({ settings: s }))}
+                >
+                  {t('prefs.forgetKeyFiles')}
+                </button>
+                <span className="hint">{keyFileCount === 0 ? t('prefs.noneStored') : t('prefs.stored', { n: keyFileCount })}</span>
+              </div>
+            </div>
+          )}
+          {tab === 'browser' && (
+            <div className="form">
+              <label className="checkbox">
+                <input type="checkbox" checked={settings.browserIntegration} onChange={(e) => void updateSettings({ browserIntegration: e.target.checked })} />
+                {t('prefs.integration')}
+              </label>
+              {settings.browserIntegration && <BrowserHosts />}
+              <div className="field">
+                <div className="field-label">{t('prefs.access')}</div>
+                <div className="input-row">
+                  <button className="button" disabled={decisionCount === 0} onClick={() => void updateSettings({ browserDecisions: {} })}>
+                    {t('prefs.forgetDecisions')}
+                  </button>
+                  <span className="hint">{decisionCount === 0 ? t('prefs.noneRemembered') : t('prefs.remembered', { n: decisionCount })}</span>
+                </div>
+                <p className="hint">{t('prefs.decisionsText')}</p>
+              </div>
+              <p className="hint">
+                {t('prefs.browserText')}
+              </p>
+            </div>
+          )}
+          {tab === 'ssh' && (
+            <div className="form">
+              <label className="checkbox">
+                <input type="checkbox" checked={settings.sshAgent} onChange={(e) => void updateSettings({ sshAgent: e.target.checked })} />
+                {t('ssh.enable')}
+              </label>
+              {settings.sshAgent && <SshState />}
+              <p className="hint">{t('ssh.enableText')}</p>
+            </div>
+          )}
         </div>
-      )}
-      {tab === 'ssh' && (
-        <div className="form">
-          <label className="checkbox">
-            <input type="checkbox" checked={settings.sshAgent} onChange={(e) => void updateSettings({ sshAgent: e.target.checked })} />
-            {t('ssh.enable')}
-          </label>
-          {settings.sshAgent && <SshState />}
-          <p className="hint">{t('ssh.enableText')}</p>
-        </div>
-      )}
+      </div>
       <div className="modal-buttons">
         <span className="spacer" />
         <button className="button primary" onClick={close} autoFocus>

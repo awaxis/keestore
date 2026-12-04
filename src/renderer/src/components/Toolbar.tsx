@@ -1,6 +1,6 @@
 import { t } from '@shared/i18n'
 import type { ReactNode } from 'react'
-import { addEntry, addGroup, lock, requestDelete, save, toolbarContextMenu, updateSettings, useStore } from '../store'
+import { addEntry, addGroup, guard, lock, requestDelete, save, toolbarContextMenu, updateSettings, useStore } from '../store'
 import { Glyph, type GlyphName } from './Icons'
 import { SearchBox } from './SearchBox'
 
@@ -23,6 +23,7 @@ function ToolButton(props: { icon: GlyphName; label: string; title: string; onCl
 }
 
 const mod = window.keestore.platform === 'darwin' ? '⌘' : 'Ctrl+'
+const shiftComma = window.keestore.platform === 'darwin' ? '⇧⌘,' : 'Ctrl+Shift+,'
 
 export function Toolbar(): ReactNode {
   const { focus, multi, selectedEntryId, selectedGroupId, db, dirty, settings, draft } = useStore()
@@ -50,6 +51,13 @@ export function Toolbar(): ReactNode {
       <div className="toolbar-group">
         <ToolButton icon="dice" label={t('toolbar.generator')} title={`${t('toolbar.generatorTip')} (${mod}G)`} onClick={() => useStore.setState({ modal: { type: 'generator' } })} />
         <ToolButton icon="options" label={t('settings')} title={`${t('settings')} (${mod},)`} onClick={() => useStore.setState({ modal: { type: 'preferences' } })} />
+        <ToolButton
+          icon="database"
+          label={t('toolbar.database')}
+          title={`${t('db.title')} (${shiftComma})`}
+          onClick={() => guard(() => useStore.setState({ modal: { type: 'database-settings' } }))}
+          disabled={!db}
+        />
         <ToolButton icon="lock" label={t('toolbar.lock')} title={`${t('toolbar.lock')} (${mod}L)`} onClick={lock} />
         <ToolButton
           icon="inspector"

@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import * as B from '../kdbx/browser'
 import * as K from '../kdbx/database'
 import { errorMessage, markChanged, masterKeyChanged, useStore } from '../store'
+import { Glyph, type GlyphName } from './Icons'
 import { Dialog } from './Modals'
 import { StrengthMeter } from './Inspector'
 
@@ -145,242 +146,246 @@ export function DatabaseSettings(): ReactNode {
     }
   }
 
-  const tabs: [Tab, string][] = [
-    ['general', t('general')],
-    ['security', t('security')],
-    ['history', t('db.historyTab')],
-    ['browser', t('browser')]
+  const tabs: [Tab, string, GlyphName][] = [
+    ['general', t('general'), 'sliders'],
+    ['security', t('security'), 'lock'],
+    ['history', t('db.historyTab'), 'recent'],
+    ['browser', t('browser'), 'globe']
   ]
 
   return (
-    <Dialog title={t('db.title')} wide>
-      <div className="segmented">
-        {tabs.map(([id, label]) => (
-          <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
-            {label}
+    <Dialog title={t('db.title')} wide className="tabbed-dialog">
+      {/* Tabs fixed on top, only the page below scrolls (CR-032). */}
+      <div className="dialog-tabs" role="tablist">
+        {tabs.map(([id, label, icon]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={`pref-tab${tab === id ? ' on' : ''}`} onClick={() => setTab(id)}>
+            <Glyph name={icon} size={20} />
+            <span>{label}</span>
           </button>
         ))}
       </div>
+      <div className="dialog-page" role="tabpanel" key={tab}>
 
-      {tab === 'general' && (
-        <div className="form">
-          <label className="field">
-            <div className="field-label">{t('db.name')}</div>
-            <input value={s.name} onChange={(e) => update({ name: e.target.value })} autoFocus />
-          </label>
-          <label className="field">
-            <div className="field-label">{t('db.description')}</div>
-            <textarea rows={3} value={s.description} onChange={(e) => update({ description: e.target.value })} />
-          </label>
-          <label className="field">
-            <div className="field-label">{t('db.defaultUser')}</div>
-            <input value={s.defaultUser} onChange={(e) => update({ defaultUser: e.target.value })} />
-          </label>
-        </div>
-      )}
-
-      {tab === 'security' && (
-        <div className="form">
-          <div className="field">
-            <div className="field-label">{t('db.masterKey')}</div>
-            {!changeKey ? (
-              <div className="input-row">
-                <span className="hint">{hadKeyFile ? t('db.passwordAndFile') : t('password')}</span>
-                <span className="spacer" />
-                <button className="button" onClick={() => setChangeKey(true)}>
-                  {t('db.changeKey')}
-                </button>
-              </div>
-            ) : (
-              <div className="form nested">
-                <label className="field">
-                  <div className="field-label">{t('key.new')}</div>
-                  <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" autoFocus />
-                  <StrengthMeter password={password} />
-                </label>
-                <label className="field">
-                  <div className="field-label">{t('key.repeat')}</div>
-                  <input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
-                </label>
-                <div className="field">
-                  <div className="field-label">{t('key.file')}</div>
-                  <div className="input-row">
-                    <span className="keyfile-name">
-                      {keyFile.kind === 'new' ? keyFile.name : keyFile.kind === 'none' || !hadKeyFile ? t('none') : t('db.keepFile')}
-                    </span>
-                    {keyFile.kind !== 'keep' && (hadKeyFile || keyFile.kind === 'new') && (
-                      <button className="button" onClick={() => setKeyFile(hadKeyFile ? { kind: 'keep' } : { kind: 'none' })}>
-                        {hadKeyFile ? t('db.keepCurrent') : t('remove')}
-                      </button>
-                    )}
-                    {hadKeyFile && keyFile.kind === 'keep' && (
-                      <button className="button" onClick={() => setKeyFile({ kind: 'none' })}>
-                        {t('remove')}
-                      </button>
-                    )}
-                    <button className="button" onClick={() => void window.keestore.openKeyFileDialog().then((f) => f && setKeyFile({ kind: 'new', ...f }))}>
-                      {t('choose')}
-                    </button>
-                    <button className="button" onClick={() => void newKeyFile()}>
-                      {t('createMore')}
-                    </button>
-                  </div>
-                </div>
-                <p className="hint">{t('db.emptyPassword')}</p>
-              </div>
-            )}
+        {tab === 'general' && (
+          <div className="form">
+            <label className="field">
+              <div className="field-label">{t('db.name')}</div>
+              <input value={s.name} onChange={(e) => update({ name: e.target.value })} autoFocus />
+            </label>
+            <label className="field">
+              <div className="field-label">{t('db.description')}</div>
+              <textarea rows={3} value={s.description} onChange={(e) => update({ description: e.target.value })} />
+            </label>
+            <label className="field">
+              <div className="field-label">{t('db.defaultUser')}</div>
+              <input value={s.defaultUser} onChange={(e) => update({ defaultUser: e.target.value })} />
+            </label>
           </div>
+        )}
 
-          <div className="field">
-            <div className="field-label">{t('db.format')}</div>
-            <div className="input-row">
-              <span className="hint">{upgrade ? t('db.kdbx4AfterSave') : K.formatVersion(db)}</span>
-              <span className="spacer" />
-              {db.header.versionMajor < 4 && !upgrade && (
-                <button
-                  className="button"
-                  onClick={() => {
-                    setUpgrade(true)
-                    update({ kdf: 'argon2id', argonMemoryMiB: 64, argonIterations: 2, argonParallelism: 2 })
-                  }}
-                >
-                  {t('db.upgrade')}
-                </button>
+        {tab === 'security' && (
+          <div className="form">
+            <div className="field">
+              <div className="field-label">{t('db.masterKey')}</div>
+              {!changeKey ? (
+                <div className="input-row">
+                  <span className="hint">{hadKeyFile ? t('db.passwordAndFile') : t('password')}</span>
+                  <span className="spacer" />
+                  <button className="button" onClick={() => setChangeKey(true)}>
+                    {t('db.changeKey')}
+                  </button>
+                </div>
+              ) : (
+                <div className="form nested">
+                  <label className="field">
+                    <div className="field-label">{t('key.new')}</div>
+                    <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" autoFocus />
+                    <StrengthMeter password={password} />
+                  </label>
+                  <label className="field">
+                    <div className="field-label">{t('key.repeat')}</div>
+                    <input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
+                  </label>
+                  <div className="field">
+                    <div className="field-label">{t('key.file')}</div>
+                    <div className="input-row">
+                      <span className="keyfile-name">
+                        {keyFile.kind === 'new' ? keyFile.name : keyFile.kind === 'none' || !hadKeyFile ? t('none') : t('db.keepFile')}
+                      </span>
+                      {keyFile.kind !== 'keep' && (hadKeyFile || keyFile.kind === 'new') && (
+                        <button className="button" onClick={() => setKeyFile(hadKeyFile ? { kind: 'keep' } : { kind: 'none' })}>
+                          {hadKeyFile ? t('db.keepCurrent') : t('remove')}
+                        </button>
+                      )}
+                      {hadKeyFile && keyFile.kind === 'keep' && (
+                        <button className="button" onClick={() => setKeyFile({ kind: 'none' })}>
+                          {t('remove')}
+                        </button>
+                      )}
+                      <button className="button" onClick={() => void window.keestore.openKeyFileDialog().then((f) => f && setKeyFile({ kind: 'new', ...f }))}>
+                        {t('choose')}
+                      </button>
+                      <button className="button" onClick={() => void newKeyFile()}>
+                        {t('createMore')}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="hint">{t('db.emptyPassword')}</p>
+                </div>
               )}
             </div>
-            {db.header.versionMajor < 4 && !upgrade && (
-              <p className="hint">{t('db.upgradeText')}</p>
-            )}
-          </div>
 
-          {isKdbx4 && (
-            <>
-              <label className="field">
-                <div className="field-label">{t('db.encryption')}</div>
-                <select value={s.cipher} onChange={(e) => update({ cipher: e.target.value as K.CipherName })}>
-                  <option value="aes">AES-256</option>
-                  <option value="chacha20">ChaCha20</option>
-                </select>
-              </label>
-              <label className="field">
-                <div className="field-label">{t('db.kdf')}</div>
-                <select value={s.kdf} onChange={(e) => update({ kdf: e.target.value as K.KdfName })}>
-                  <option value="argon2id">{t('db.recommended', { name: 'Argon2id' })}</option>
-                  <option value="argon2d">Argon2d</option>
-                  <option value="aes">AES-KDF</option>
-                </select>
-              </label>
-            </>
-          )}
-          {isKdbx4 && s.kdf !== 'aes' ? (
-            <>
-              <div className="field-grid">
-                <NumberField label={t('db.memory')} suffix={t('db.mib')} value={s.argonMemoryMiB} min={1} max={4096} onChange={(n) => update({ argonMemoryMiB: n })} />
-                <NumberField label={t('db.iterations')} value={s.argonIterations} min={1} max={1000} onChange={(n) => update({ argonIterations: n })} />
-                <NumberField label={t('db.parallelism')} value={s.argonParallelism} min={1} max={64} onChange={(n) => update({ argonParallelism: n })} />
-              </div>
+            <div className="field">
+              <div className="field-label">{t('db.format')}</div>
               <div className="input-row">
-                <button className="button" onClick={() => void runBenchmark()} disabled={benchmark === 'measuring'}>
-                  {t('db.measure')}
-                </button>
-                {benchmark && <span className="hint">{benchmark === 'measuring' ? t('db.measuring') : benchmark}</span>}
-              </div>
-            </>
-          ) : (
-            <NumberField label={t('db.rounds')} value={s.aesRounds} min={1000} max={1e9} onChange={(n) => update({ aesRounds: n })} />
-          )}
-          <p className="hint">{t('db.securityText')}</p>
-        </div>
-      )}
-
-      {tab === 'history' && (
-        <div className="form">
-          <label className="checkbox">
-            <input type="checkbox" checked={s.recycleBinEnabled} onChange={(e) => update({ recycleBinEnabled: e.target.checked })} />
-            {t('db.useBin')}
-          </label>
-          <label className="field">
-            <div className="field-label">{t('db.binGroup')}</div>
-            <select
-              disabled={!s.recycleBinEnabled}
-              value={s.recycleBinGroup ?? ''}
-              onChange={(e) => setBin(e.target.value || null)}
-            >
-              <option value="">{t('db.binAuto')}</option>
-              {groupPaths(db).map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.path}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <div className="field-label">{t('db.templatesGroup')}</div>
-            <select value={s.templatesGroup ?? ''} onChange={(e) => update({ templatesGroup: e.target.value || null })}>
-              <option value="">{t('none')}</option>
-              {templateGroups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.path}
-                </option>
-              ))}
-            </select>
-          </label>
-          <LimitField
-            label={t('db.keepAtMost')}
-            suffix={t('db.versions')}
-            value={s.historyMaxItems}
-            max={10000}
-            fallback={10}
-            onChange={(n) => update({ historyMaxItems: n })}
-          />
-          <LimitField
-            label={t('db.keepAtMost')}
-            suffix={t('db.historySize')}
-            value={s.historyMaxSizeMiB}
-            max={1024}
-            fallback={6}
-            onChange={(n) => update({ historyMaxSizeMiB: n })}
-          />
-          <p className="hint">{t('db.historyText')}</p>
-        </div>
-      )}
-
-      {tab === 'browser' && (
-        <div className="form">
-          <div className="field-label">{t('db.connected')}</div>
-          {connections.length === 0 ? (
-            <p className="hint">{t('db.noConnection')}</p>
-          ) : (
-            <div className="connection-list">
-              {connections.map((c) => (
-                <div key={c.id} className={`connection${removed.has(c.id) ? ' removed' : ''}`}>
-                  <div>
-                    <div className="connection-name">{c.id}</div>
-                    {c.created && <div className="hint">{t('db.connectedOn', { date: c.created })}</div>}
-                  </div>
-                  <span className="spacer" />
+                <span className="hint">{upgrade ? t('db.kdbx4AfterSave') : K.formatVersion(db)}</span>
+                <span className="spacer" />
+                {db.header.versionMajor < 4 && !upgrade && (
                   <button
                     className="button"
                     onClick={() => {
-                      const next = new Set(removed)
-                      if (next.has(c.id)) next.delete(c.id)
-                      else next.add(c.id)
-                      setRemoved(next)
+                      setUpgrade(true)
+                      update({ kdf: 'argon2id', argonMemoryMiB: 64, argonIterations: 2, argonParallelism: 2 })
                     }}
                   >
-                    {removed.has(c.id) ? t('db.keep') : t('remove')}
+                    {t('db.upgrade')}
                   </button>
-                </div>
-              ))}
+                )}
+              </div>
+              {db.header.versionMajor < 4 && !upgrade && (
+                <p className="hint">{t('db.upgradeText')}</p>
+              )}
             </div>
-          )}
-          <p className="hint">
-            {t('db.browserText')}
-          </p>
-        </div>
-      )}
 
-      {error && <div className="error">{error}</div>}
+            {isKdbx4 && (
+              <>
+                <label className="field">
+                  <div className="field-label">{t('db.encryption')}</div>
+                  <select value={s.cipher} onChange={(e) => update({ cipher: e.target.value as K.CipherName })}>
+                    <option value="aes">AES-256</option>
+                    <option value="chacha20">ChaCha20</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <div className="field-label">{t('db.kdf')}</div>
+                  <select value={s.kdf} onChange={(e) => update({ kdf: e.target.value as K.KdfName })}>
+                    <option value="argon2id">{t('db.recommended', { name: 'Argon2id' })}</option>
+                    <option value="argon2d">Argon2d</option>
+                    <option value="aes">AES-KDF</option>
+                  </select>
+                </label>
+              </>
+            )}
+            {isKdbx4 && s.kdf !== 'aes' ? (
+              <>
+                <div className="field-grid">
+                  <NumberField label={t('db.memory')} suffix={t('db.mib')} value={s.argonMemoryMiB} min={1} max={4096} onChange={(n) => update({ argonMemoryMiB: n })} />
+                  <NumberField label={t('db.iterations')} value={s.argonIterations} min={1} max={1000} onChange={(n) => update({ argonIterations: n })} />
+                  <NumberField label={t('db.parallelism')} value={s.argonParallelism} min={1} max={64} onChange={(n) => update({ argonParallelism: n })} />
+                </div>
+                <div className="input-row">
+                  <button className="button" onClick={() => void runBenchmark()} disabled={benchmark === 'measuring'}>
+                    {t('db.measure')}
+                  </button>
+                  {benchmark && <span className="hint">{benchmark === 'measuring' ? t('db.measuring') : benchmark}</span>}
+                </div>
+              </>
+            ) : (
+              <NumberField label={t('db.rounds')} value={s.aesRounds} min={1000} max={1e9} onChange={(n) => update({ aesRounds: n })} />
+            )}
+            <p className="hint">{t('db.securityText')}</p>
+          </div>
+        )}
+
+        {tab === 'history' && (
+          <div className="form">
+            <label className="checkbox">
+              <input type="checkbox" checked={s.recycleBinEnabled} onChange={(e) => update({ recycleBinEnabled: e.target.checked })} />
+              {t('db.useBin')}
+            </label>
+            <label className="field">
+              <div className="field-label">{t('db.binGroup')}</div>
+              <select
+                disabled={!s.recycleBinEnabled}
+                value={s.recycleBinGroup ?? ''}
+                onChange={(e) => setBin(e.target.value || null)}
+              >
+                <option value="">{t('db.binAuto')}</option>
+                {groupPaths(db).map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.path}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <div className="field-label">{t('db.templatesGroup')}</div>
+              <select value={s.templatesGroup ?? ''} onChange={(e) => update({ templatesGroup: e.target.value || null })}>
+                <option value="">{t('none')}</option>
+                {templateGroups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.path}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <LimitField
+              label={t('db.keepAtMost')}
+              suffix={t('db.versions')}
+              value={s.historyMaxItems}
+              max={10000}
+              fallback={10}
+              onChange={(n) => update({ historyMaxItems: n })}
+            />
+            <LimitField
+              label={t('db.keepAtMost')}
+              suffix={t('db.historySize')}
+              value={s.historyMaxSizeMiB}
+              max={1024}
+              fallback={6}
+              onChange={(n) => update({ historyMaxSizeMiB: n })}
+            />
+            <p className="hint">{t('db.historyText')}</p>
+          </div>
+        )}
+
+        {tab === 'browser' && (
+          <div className="form">
+            <div className="field-label">{t('db.connected')}</div>
+            {connections.length === 0 ? (
+              <p className="hint">{t('db.noConnection')}</p>
+            ) : (
+              <div className="connection-list">
+                {connections.map((c) => (
+                  <div key={c.id} className={`connection${removed.has(c.id) ? ' removed' : ''}`}>
+                    <div>
+                      <div className="connection-name">{c.id}</div>
+                      {c.created && <div className="hint">{t('db.connectedOn', { date: c.created })}</div>}
+                    </div>
+                    <span className="spacer" />
+                    <button
+                      className="button"
+                      onClick={() => {
+                        const next = new Set(removed)
+                        if (next.has(c.id)) next.delete(c.id)
+                        else next.add(c.id)
+                        setRemoved(next)
+                      }}
+                    >
+                      {removed.has(c.id) ? t('db.keep') : t('remove')}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="hint">
+              {t('db.browserText')}
+            </p>
+          </div>
+        )}
+
+        {error && <div className="error">{error}</div>}
+      </div>
       <div className="modal-buttons">
         <span className="spacer" />
         <button className="button" onClick={close}>

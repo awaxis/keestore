@@ -1,6 +1,6 @@
 import { t } from '@shared/i18n'
 import { T } from '../i18n'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import * as B from '../kdbx/browser'
 import { useStore, type BrowserPrompt } from '../store'
 import { Glyph } from './Icons'
@@ -9,6 +9,7 @@ import { Dialog, Generator } from './Modals'
 function Associate({ resolve }: { resolve: (name: string | null) => void }): ReactNode {
   const db = useStore((s) => s.db)
   const [name, setName] = useState('')
+  const formId = useId()
   const taken = !!db && B.browserConnections(db).some((c) => c.id === name.trim())
   const submit = (e: FormEvent): void => {
     e.preventDefault()
@@ -19,22 +20,22 @@ function Associate({ resolve }: { resolve: (name: string | null) => void }): Rea
       <p>
         <T k="ext.connectText" v={{ name: <b>{db?.meta.name || t('ext.thisDatabase')}</b> }} />
       </p>
-      <form className="form" onSubmit={submit}>
+      <form id={formId} className="form" onSubmit={submit}>
         <label className="field">
           <div className="field-label">{t('ext.connectName')}</div>
           <input autoFocus value={name} placeholder={t('ext.connectExample')} onChange={(e) => setName(e.target.value)} />
         </label>
         {taken && <p className="hint">{t('ext.connectTaken')}</p>}
-        <div className="modal-buttons">
-          <span className="spacer" />
-          <button type="button" className="button" onClick={() => resolve(null)}>
-            {t('ext.deny')}
-          </button>
-          <button type="submit" className="button primary" disabled={!name.trim()}>
-            {t('ext.connect')}
-          </button>
-        </div>
       </form>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button type="button" className="button" onClick={() => resolve(null)}>
+          {t('ext.deny')}
+        </button>
+        <button type="submit" form={formId} className="button primary" disabled={!name.trim()}>
+          {t('ext.connect')}
+        </button>
+      </div>
     </Dialog>
   )
 }
