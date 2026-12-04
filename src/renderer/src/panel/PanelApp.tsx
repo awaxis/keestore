@@ -146,7 +146,9 @@ function Result(props: { r: PanelResult; selected: boolean; now: number | null; 
         </span>
         <span className="panel-result-sub">
           {r.user && <span>{r.user}</span>}
-          <span className="panel-result-group">{r.database ? `${r.database} › ${r.group}` : r.group}</span>
+          <span className="panel-result-group" title={r.group}>
+            {r.database ? `${r.database} › ${r.group}` : r.group}
+          </span>
         </span>
       </span>
       {props.now !== null && r.actions.includes('totp') && <RowTotp doc={r.doc} id={r.id} now={props.now} onCopy={props.onCopyTotp} />}

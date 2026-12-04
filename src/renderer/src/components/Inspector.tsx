@@ -1,8 +1,9 @@
 import { formatDate, formatDecimal, t } from '@shared/i18n'
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DEFAULT_SEQUENCE, inheritedSequence } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
-import { beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, setFocus, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
+import { beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
+import { collapsePath, groupPath, PATH_SEPARATOR } from '../kdbx/groupPath'
 import { arrangeFields, hidesMeta, templateLayout, templateOf } from '../kdbx/templates'
 import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
 import { draftPasskey, isPasskeyField, PASSKEY_TAG, type PasskeyInfo } from '../kdbx/passkey'
@@ -156,11 +157,72 @@ function ExpiryEdit(props: { expires: boolean; expiryTime: Date | null; onChange
   )
 }
 
+/**
+ * Where an item is: its groups from the root's child down, separated by PATH_SEPARATOR (CR-027). When it does not fit,
+ * the middle groups give way to "…"; the whole path is the tooltip. Each group selects it, unless editing.
+ */
+function GroupPath({ groups, clickable }: { groups: K.Group[]; clickable: boolean }): ReactNode {
+  const ref = useRef<HTMLDivElement>(null)
+  const [collapsed, setCollapsed] = useState(false)
+  const down = useRef<{ x: number; y: number } | null>(null)
+  const key = groups.map((g) => g.uuid.id).join('/')
+  const full = groups.map((g) => g.name ?? '').join(PATH_SEPARATOR)
+  // A new path, or a new width, is first shown whole, then collapsed if it overflows.
+  useLayoutEffect(() => setCollapsed(false), [key, full])
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (!collapsed && el.scrollWidth > el.clientWidth) setCollapsed(true)
+  })
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let width = el.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      setCollapsed(false)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const shown = collapsed ? collapsePath(groups) : groups
+  return (
+    <div className="header-subtitle group-path" ref={ref} title={full}>
+      {shown.map((g, i) => (
+        <span key={g ? g.uuid.id : 'more'} className="group-path-part">
+          {i > 0 && <span className="group-path-sep">{PATH_SEPARATOR}</span>}
+          {!g ? (
+            <span className="group-path-more">…</span>
+          ) : clickable ? (
+            <button
+              className="group-path-link"
+              onMouseDown={(e) => (down.current = { x: e.clientX, y: e.clientY })}
+              onClick={(e) => {
+                // A click only if the mouse barely moved, so selecting the text does not leave the item.
+                const d = down.current
+                down.current = null
+                if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 4) return
+                showGroup(g.uuid.id)
+              }}
+            >
+              {g.name ?? ''}
+            </button>
+          ) : (
+            <span>{g.name ?? ''}</span>
+          )}
+        </span>
+      ))}
+    </div>
+  )
+}
+
 function Header(props: {
   icon: number
   customIcon: string | null
   title: string
-  subtitle: string
+  /** Text, or the groups of a path (CR-027). */
+  subtitle: string | K.Group[]
   editing: boolean
   onIcon?: (n: number, customIcon: string | null) => void
   /** Where Load from URL finds the icon. Entries only. */
@@ -181,7 +243,7 @@ function Header(props: {
       </button>
       <div className="header-text">
         <div className="header-title">{props.title || t('untitled')}</div>
-        <div className="header-subtitle">{props.subtitle}</div>
+        {typeof props.subtitle === 'string' ? <div className="header-subtitle">{props.subtitle}</div> : <GroupPath groups={props.subtitle} clickable={!props.editing} />}
       </div>
       <div className="header-actions">
         {props.editing ? (
@@ -224,7 +286,7 @@ function ReadAutoType({ draft }: { draft: K.EntryDraft }): ReactNode {
   return draft.autoTypeSeq ? <ReadField label={t('autotype.sequence')} value={draft.autoTypeSeq} copy={false} /> : null
 }
 
-type EntryTab = 'general' | 'files' | 'custom' | 'ssh' | 'history'
+type EntryTab = 'general' | 'custom' | 'ssh' | 'files' | 'history'
 
 function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft | null }): ReactNode {
   const [chosen, setTab] = useState<EntryTab>('general')
@@ -257,7 +319,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
         icon={d.icon}
         customIcon={d.customIcon}
         title={d.title}
-        subtitle={group?.name ?? ''}
+        subtitle={group ? groupPath(group) : ''}
         editing={editing}
         iconUrl={d.url}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
@@ -268,9 +330,9 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
         onChange={setTab}
         tabs={[
           { id: 'general', label: t('general') },
-          { id: 'files', label: t('files'), count: d.attachments.length },
           { id: 'custom', label: t('inspector.custom'), count: d.custom.filter(shownHere).length },
           ...(ssh ? [{ id: 'ssh' as const, label: t('ssh.tab') }] : []),
+          { id: 'files', label: t('files'), count: d.attachments.length },
           { id: 'history', label: t('history'), count: entry.history.length }
         ]}
       />
@@ -290,7 +352,6 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                   onRemove={() => set({ custom: d.custom.filter((f) => !isPasskeyField(f.key)), tags: d.tags.filter((x) => x !== PASSKEY_TAG) })}
                 />
               )}
-              <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
               <EditField label={t('tags')} value={d.tags.join(', ')} onChange={(v) => set({ tags: v.split(',') })} placeholder={t('field.commaSeparated')} />
               <div className="field">
                 <label className="checkbox">
@@ -299,6 +360,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                 </label>
               </div>
               {d.autoType && <SequenceEdit label={t('autotype.sequence')} value={d.autoTypeSeq} inherited={inheritedSequence(entry)} custom={d.custom.filter((f) => !isMeta(f))} onChange={(autoTypeSeq) => set({ autoTypeSeq })} />}
+              <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
               <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
             </>
           ) : (
@@ -306,15 +368,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               <ReadField label={t('username')} value={d.username} />
               <ReadField label={t('password')} value={d.password} secret />
               {totp && <TotpField entry={entry} totp={totp} />}
-              <ReadField label={t('history.url')} value={d.url} link />
-              <ReadUrls fields={d.custom} link />
               {passkey && <PasskeyFields info={passkey} />}
-              {d.expires && (
-                <div className="field">
-                  <div className="field-label">{t('expires')}</div>
-                  <div className={`field-value${K.isExpired(entry) ? ' expired-text' : ''}`}>{fmt(d.expiryTime)}</div>
-                </div>
-              )}
               {d.tags.length > 0 && (
                 <div className="field">
                   <div className="field-label">{t('tags')}</div>
@@ -327,7 +381,15 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                   </div>
                 </div>
               )}
+              <ReadField label={t('history.url')} value={d.url} link />
+              <ReadUrls fields={d.custom} link />
               <ReadAutoType draft={d} />
+              {d.expires && (
+                <div className="field">
+                  <div className="field-label">{t('expires')}</div>
+                  <div className={`field-value${K.isExpired(entry) ? ' expired-text' : ''}`}>{fmt(d.expiryTime)}</div>
+                </div>
+              )}
               <ReadField label={t('notes')} value={d.notes} monospace={d.notesMonospace} multiline />
               <div className="meta-grid">
                 <span>{t('created')}</span>
@@ -563,7 +625,7 @@ function GroupInspector({ db, group, draft }: { db: K.Kdbx; group: K.Group; draf
         icon={isBin ? 43 : d.icon}
         customIcon={d.customIcon}
         title={d.name}
-        subtitle={group.parentGroup ? t('group.in', { name: group.parentGroup.name ?? '' }) : t('group.root')}
+        subtitle={group.parentGroup ? groupPath(group.parentGroup) : t('group.root')}
         editing={editing}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
       />

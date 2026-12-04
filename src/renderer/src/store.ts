@@ -1059,6 +1059,22 @@ export function showInGroup(entryId: string): void {
   })
 }
 
+/** Leaves the search and selects a group, opening the tree down to it (the inspector's group path, CR-027). */
+export function showGroup(groupId: string): void {
+  guard(() => {
+    const { db } = get()
+    const group = db && K.findGroup(db, groupId)
+    if (!group) return
+    const expanded = new Set(get().expanded)
+    for (let g = group.parentGroup; g; g = g.parentGroup) expanded.add(g.uuid.id)
+    if (get().search) recordSearch()
+    set({ selectedGroupId: groupId, selectedEntryId: null, multi: null, focus: 'group', search: '', expanded })
+    requestAnimationFrame(() => {
+      for (const row of document.querySelectorAll('.tree-row.selected')) row.scrollIntoView({ block: 'nearest' })
+    })
+  })
+}
+
 /**
  * Tracks which pane has keyboard focus (it decides what the inspector shows).
  * While editing, focus changes are ignored: the inspector keeps showing the item

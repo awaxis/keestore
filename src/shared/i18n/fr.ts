@@ -293,7 +293,6 @@ export const fr: Dictionary = {
   'group.inherit': 'Hériter du parent',
   'group.enabled': 'Activé',
   'group.disabled': 'Désactivé',
-  'group.in': 'dans {name}',
   'group.root': 'Groupe racine',
   'group.autotype': 'Saisie automatique',
   'group.sequence': 'Séquence de saisie automatique par défaut',

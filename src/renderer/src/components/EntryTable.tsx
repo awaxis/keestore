@@ -5,6 +5,7 @@ import { copyField, entryContextMenu, pruneSelection, select, selectEntry, runCo
 import type { ContextMenuItem } from '@shared/api'
 import { extendBy, extendTo, selectAll, toggle, type Rows } from '../selection'
 import { modKey, startDrag } from './GroupTree'
+import { pathText } from '../kdbx/groupPath'
 import { useExpired } from '../useExpired'
 import { ClipboardCountdown } from './ClipboardCountdown'
 import { Glyph, ItemIcon } from './Icons'
@@ -29,7 +30,7 @@ const columns: Column[] = [
   { id: 'username', label: 'username', width: 150, value: (e) => K.fieldText(e, 'UserName'), copy: 'UserName' },
   { id: 'password', label: 'password', width: 100, value: (e) => (K.fieldText(e, 'Password') ? '••••••••' : ''), copy: 'Password' },
   { id: 'url', label: 'url', width: 180, value: (e) => K.fieldText(e, 'URL'), copy: 'URL' },
-  { id: 'group', label: 'group', width: 120, value: (e) => e.parentGroup?.name ?? '' },
+  { id: 'group', label: 'group', width: 120, value: (e) => (e.parentGroup ? pathText(e.parentGroup) : '') },
   { id: 'modified', label: 'modified', width: 150, value: (e) => (e.times.lastModTime ? formatDate(e.times.lastModTime) : '') }
 ]
 
@@ -249,7 +250,7 @@ export function EntryTable(): ReactNode {
                 <div
                   key={c.id}
                   className={`td td-${c.id}`}
-                  title={c.copy ? t('list.copyTip') : c.id === 'group' ? t('list.groupTip') : undefined}
+                  title={c.copy ? t('list.copyTip') : c.id === 'group' ? `${c.value(e)}\n${t('list.groupTip')}` : undefined}
                   onDoubleClick={() => {
                     if (c.copy) void copyField(c.copy, id)
                     else if (c.id === 'group') showInGroup(id)

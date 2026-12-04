@@ -3,6 +3,7 @@
  * without any secret. The main window's page runs this; the panel never sees the databases.
  */
 import { t } from '../../../shared/i18n'
+import { pathText } from './groupPath'
 import { TYPED_VARIANTS, type PanelAction, type PanelChip, type PanelResult, type PanelTotp, type TypedVariant } from '../../../shared/panel'
 import { autoTypeEnabled } from './autotype'
 import * as K from './database'
@@ -120,7 +121,7 @@ export function searchAll(docs: PanelDoc[], query: string, options: Q.SearchOpti
         id: e.uuid.id,
         title: K.fieldText(e, 'Title'),
         user: K.fieldText(e, 'UserName'),
-        group: e.parentGroup?.name ?? '',
+        group: e.parentGroup ? pathText(e.parentGroup) : '',
         database: several ? doc.name : '',
         icon: e.icon ?? 0,
         customIcon: icon ? iconUrl(icon.data) : null,

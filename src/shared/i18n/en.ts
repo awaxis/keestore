@@ -292,7 +292,6 @@ export const en = {
   'group.inherit': 'Inherit from parent',
   'group.enabled': 'Enabled',
   'group.disabled': 'Disabled',
-  'group.in': 'in {name}',
   'group.root': 'Root group',
   'group.autotype': 'Autotype',
   'group.sequence': 'Default autotype sequence',

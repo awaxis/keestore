@@ -65,6 +65,14 @@ describe('panel search', () => {
     expect(JSON.stringify(results)).not.toContain('secret')
   })
 
+  it('gives the whole group path of a result (CR-027)', () => {
+    const db = createDatabase('Deep', 'pw', null, fastKdf)
+    const servers = db.createGroup(db.createGroup(db.getDefaultGroup(), 'IT'), 'Servers')
+    addEntry(db, servers).fields.set('Title', 'Router')
+    const { results } = searchAll([{ ...work(), db }], 'router', defaultSearchOptions, iconUrl)
+    expect(results[0].group).toBe('IT \u203A Servers')
+  })
+
   it('searches every unlocked database and names them', () => {
     const { results } = searchAll([work(), home()], 'alice', defaultSearchOptions, iconUrl)
     expect(results.map((r) => [r.title, r.database])).toEqual([
