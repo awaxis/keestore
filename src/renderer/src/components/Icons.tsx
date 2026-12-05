@@ -198,6 +198,8 @@ const paths: Record<string, ReactNode> = {
       <path d="M8 4v5h7V4M8 20v-6h8v6" />
     </>
   ),
+  /** Two arrows to the corners: show larger (CR-039). */
+  expand: <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />,
   /** The Save button's states with auto-save (CR-041): a smaller disk and a mark at the bottom right. */
   saved: (
     <>
@@ -225,6 +227,13 @@ const paths: Record<string, ReactNode> = {
     <>
       <rect x="5" y="10.5" width="14" height="9.5" rx="1.5" />
       <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+    </>
+  ),
+  /** Open padlock: a custom field that is not protected. */
+  'lock-open': (
+    <>
+      <rect x="5" y="10.5" width="14" height="9.5" rx="1.5" />
+      <path d="M8 10.5V7.5a4 4 0 0 1 7.7-1.5" />
     </>
   ),
   /** Three dots in a circle: more actions (CR-034). */

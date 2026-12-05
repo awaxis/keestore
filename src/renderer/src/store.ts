@@ -31,6 +31,8 @@ export type Modal =
   | { type: 'template'; entryId: string; keep: boolean }
   | { type: 'empty-bin' }
   | { type: 'attachment-preview'; name: string; data: ArrayBuffer }
+  /** A long note, larger (CR-039). Closed with the other dialogs when the database locks. */
+  | { type: 'notes-preview'; title: string; notes: string; monospace: boolean }
   | { type: 'attachment-open'; name: string; data: ArrayBuffer }
   | { type: 'icon-picker'; current: number; currentCustom: string | null; url?: string; onPick: (icon: number, customIcon: string | null) => void }
 
@@ -1085,6 +1087,10 @@ export function openAttachment(name: string, data: ArrayBuffer, confirmed = fals
     if (r === 'refused') showToast(t('file.refused'))
     else if (r === 'failed') showToast(t('file.openFailed', { name }))
   })
+}
+
+export function previewNotes(title: string, notes: string, monospace: boolean): void {
+  set({ modal: { type: 'notes-preview', title, notes, monospace } })
 }
 
 export function previewAttachment(name: string, data: ArrayBuffer): void {

@@ -28,6 +28,7 @@ import { customIconUrl, Glyph, KP_ICON_COUNT, KpIcon, toIconPng, type GlyphName 
 import { StrengthMeter } from './Inspector'
 import { DatabaseSettings } from './DatabaseSettings'
 import { AttachmentOpen, AttachmentPreview } from './AttachmentDialogs'
+import { NotesPreview } from './Notes'
 import { Logo } from '../views/StartViews'
 import {
   DEFAULT_PRESET_ID,
@@ -1232,6 +1233,8 @@ export function Modals(): ReactNode {
       return <EmptyBin />
     case 'export-group':
       return <ExportGroup groupId={modal.groupId} />
+    case 'notes-preview':
+      return <NotesPreview title={modal.title} notes={modal.notes} monospace={modal.monospace} />
     case 'attachment-preview':
       return <AttachmentPreview name={modal.name} data={modal.data} />
     case 'attachment-open':

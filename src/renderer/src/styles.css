@@ -2378,3 +2378,62 @@ body.resizing-rows * {
     animation: none;
   }
 }
+
+/* Notes in a larger view (CR-039): the button by the label, and the dialog, which can be resized. */
+.field-label.with-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.field-label-actions {
+  display: flex;
+  gap: 2px;
+  margin: -4px 0;
+}
+.modal.notes-preview {
+  height: min(560px, calc(100% - 32px));
+  min-width: 360px;
+  min-height: 240px;
+  max-width: calc(100% - 32px);
+  max-height: calc(100% - 32px);
+  resize: both;
+  overflow: hidden;
+}
+.notes-preview .modal-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.notes-preview-text {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.notes-preview-text.monospace {
+  font: 12px/1.45 var(--mono);
+  white-space: pre;
+  overflow-wrap: normal;
+  tab-size: 4;
+}
+.notes-preview-text:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* An icon button that stays pressed while on: the lock of a custom field. */
+.icon-button.toggle {
+  padding: 0;
+}
+.icon-button.toggle.on {
+  color: var(--accent);
+  background: var(--pressed);
+}

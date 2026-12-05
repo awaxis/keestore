@@ -3,7 +3,7 @@ import { formatDate, formatDecimal, t } from '@shared/i18n'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DEFAULT_SEQUENCE, inheritedSequence } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
-import { beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
+import { beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { collapsePath, groupPath, PATH_SEPARATOR } from '../kdbx/groupPath'
 import { arrangeFields, hidesMeta, templateLayout, templateOf } from '../kdbx/templates'
 import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
@@ -11,7 +11,7 @@ import { draftPasskey, isPasskeyField, PASSKEY_TAG, type PasskeyInfo } from '../
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon } from './Icons'
 import { ColorsEdit, ReadColors } from './EntryColors'
-import { NotesEdit, NotesText } from './Notes'
+import { NotesEdit, NotesPreviewButton, NotesText } from './Notes'
 import { SequenceEdit } from './SequenceEdit'
 import { ReadWindows, WindowsEdit, windowsBlocked } from './WindowsEdit'
 import { SshTab } from './SshKey'
@@ -46,16 +46,27 @@ function IconButton(props: { glyph: Parameters<typeof Glyph>[0]['name']; title: 
 }
 
 /** A read-only value with an optional copy button. */
-function ReadField(props: { label: string; value: string; secret?: boolean; copy?: boolean; link?: boolean; multiline?: boolean; monospace?: boolean; hideLabel?: boolean }): ReactNode {
+function ReadField(props: { label: string; value: string; secret?: boolean; copy?: boolean; link?: boolean; multiline?: boolean; monospace?: boolean; hideLabel?: boolean; onPreview?: () => void }): ReactNode {
   const [revealed, setRevealed] = useState(false)
   const { label, value, secret, copy = true, link, multiline } = props
   const shown = secret && !revealed ? (value ? '••••••••••••' : '') : value
   return (
     <div className={`field${props.hideLabel ? ' follows' : ''}`}>
-      {!props.hideLabel && <div className="field-label">{label}</div>}
+      {!props.hideLabel && (
+        <div className={`field-label${props.onPreview && value ? ' with-button' : ''}`}>
+          {label}
+          {/* Notes: the buttons go by the label, so the text takes the whole width (CR-039). */}
+          {props.onPreview && value && (
+            <span className="field-label-actions">
+              <NotesPreviewButton onClick={props.onPreview} />
+              {copy && <IconButton glyph="copy" title={t('field.copy', { label })} onClick={() => void copyValue(value, !!secret, t('field.copied', { label }))} />}
+            </span>
+          )}
+        </div>
+      )}
       <div className={`field-value${multiline ? ' multiline' : ''}${props.monospace ? ' code' : ''}${secret && revealed ? ' monospace' : ''}`}>
         <span className={`field-text${value ? '' : ' placeholder'}`} data-secret={secret && revealed ? true : undefined}>{multiline && shown ? <NotesText text={shown} /> : shown || t('none')}</span>
-        {value && (
+        {value && !props.onPreview && (
           <span className="field-actions">
             {secret && <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)} />}
             {link && /^https?:\/\//i.test(value) && <IconButton glyph="link" title={t('field.open')} onClick={() => window.open(value)} />}
@@ -297,8 +308,15 @@ function ReadAutoType({ draft }: { draft: K.EntryDraft }): ReactNode {
 
 type EntryTab = 'general' | 'custom' | 'ssh' | 'files' | 'history'
 
+/** The tab last chosen: another entry opens on it too, for the session. */
+let lastEntryTab: EntryTab = 'general'
+
 function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft | null }): ReactNode {
-  const [chosen, setTab] = useState<EntryTab>('general')
+  const [chosen, setChosen] = useState<EntryTab>(() => lastEntryTab)
+  const setTab = (tab: EntryTab): void => {
+    lastEntryTab = tab
+    setChosen(tab)
+  }
   const ssh = useStore((s) => s.settings.sshAgent)
   const tab = chosen === 'ssh' && !ssh ? 'general' : chosen
   const editing = !!draft
@@ -402,7 +420,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                   <div className={`field-value${K.isExpired(entry) ? ' expired-text' : ''}`}>{fmt(d.expiryTime)}</div>
                 </div>
               )}
-              <ReadField label={t('notes')} value={d.notes} monospace={d.notesMonospace} multiline />
+              <ReadField label={t('notes')} value={d.notes} monospace={d.notesMonospace} multiline onPreview={() => previewNotes(d.title, d.notes, d.notesMonospace)} />
               <div className="meta-grid">
                 <span>{t('created')}</span>
                 <span>{fmt(entry.times.creationTime)}</span>
@@ -475,10 +493,16 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                     </span>
                   )}
                   <input type={f.protected ? 'password' : 'text'} placeholder={t('inspector.value')} aria-label={label} value={f.value} onChange={(e) => change({ value: e.target.value })} />
-                  <label className="checkbox small" title={t('inspector.protect')}>
-                    <input type="checkbox" checked={f.protected} onChange={(e) => change({ protected: e.target.checked })} />
-                    {t('inspector.hidden')}
-                  </label>
+                  {/* A toggle: locked, the value is protected in memory and hidden. */}
+                  <button
+                    className={`icon-button toggle${f.protected ? ' on' : ''}`}
+                    aria-pressed={f.protected}
+                    title={f.protected ? t('inspector.protectedTip') : t('inspector.protect')}
+                    aria-label={t('inspector.protect')}
+                    onClick={() => change({ protected: !f.protected })}
+                  >
+                    <Glyph name={f.protected ? 'lock' : 'lock-open'} size={16} />
+                  </button>
                   <IconButton glyph="minus" title={t('inspector.removeField')} onClick={() => set({ custom: d.custom.filter((_, j) => j !== i) })} />
                 </div>
               )
@@ -694,7 +718,7 @@ function GroupInspector({ db, group, draft }: { db: K.Kdbx; group: K.Group; draf
               <div className="field-label">{t('group.search')}</div>
               <div className="field-value">{triLabel(d.enableSearching)}</div>
             </div>
-            <ReadField label={t('notes')} value={d.notes} monospace={d.notesMonospace} multiline copy={false} />
+            <ReadField label={t('notes')} value={d.notes} monospace={d.notesMonospace} multiline copy={false} onPreview={() => previewNotes(d.name, d.notes, d.notesMonospace)} />
             <div className="meta-grid">
               <span>{t('created')}</span>
               <span>{fmt(group.times.creationTime)}</span>

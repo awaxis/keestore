@@ -291,7 +291,7 @@ export const fr: Dictionary = {
   'inspector.noCustom': 'Aucun champ personnalisé',
   'inspector.value': 'Valeur',
   'inspector.protect': 'Protéger en mémoire et masquer par défaut',
-  'inspector.hidden': 'Masqué',
+  'inspector.protectedTip': 'Protégé en mémoire et masqué par défaut. Cliquez pour ne plus le protéger.',
   'inspector.removeField': 'Retirer le champ',
   'inspector.addField': 'Ajouter un champ',
   'size.bytes': '{n} o',
@@ -401,6 +401,9 @@ export const fr: Dictionary = {
   // Notes
   'notes.monospace': 'Chasse fixe',
   'notes.monospaceTip': 'Police à chasse fixe, sans retour à la ligne automatique',
+  'notes.preview': 'Aperçu',
+  'notes.previewTip': 'Afficher les notes dans une fenêtre plus grande',
+  'notes.previewTitle': '{title} — Notes',
   'notes.kdbx4': 'Nécessite le format KDBX 4. Voir les réglages de la base.',
 
   // Additional URLs

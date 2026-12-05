@@ -1,7 +1,9 @@
 import { t } from '@shared/i18n'
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { noteParts } from '../kdbx/notes'
 import { useStore } from '../store'
+import { Glyph } from './Icons'
+import { Dialog } from './Modals'
 
 /** Read-only notes: the text as stored, with its links. */
 export function NotesText({ text }: { text: string }): ReactNode {
@@ -53,5 +55,38 @@ export function NotesEdit(props: { value: string; monospace: boolean; onChange: 
         rows={5}
       />
     </div>
+  )
+}
+
+/** The button at the right of the Notes label that opens the larger view (CR-039). */
+export function NotesPreviewButton({ onClick }: { onClick: () => void }): ReactNode {
+  return (
+    <button className="icon-button notes-preview-button" title={t('notes.previewTip')} aria-label={t('notes.preview')} onClick={onClick}>
+      <Glyph name="expand" size={13} />
+    </button>
+  )
+}
+
+/** The notes in a large dialog, as the inspector shows them, read-only (CR-039). */
+export function NotesPreview(props: { title: string; notes: string; monospace: boolean }): ReactNode {
+  // For this view only: the entry keeps its setting.
+  const [monospace, setMonospace] = useState(props.monospace)
+  const close = (): void => useStore.setState({ modal: null })
+  return (
+    <Dialog title={props.title ? t('notes.previewTitle', { title: props.title }) : t('notes')} className="preview-dialog notes-preview">
+      <div className={`notes-preview-text selectable${monospace ? ' monospace' : ''}`} tabIndex={0}>
+        <NotesText text={props.notes} />
+      </div>
+      <div className="modal-buttons">
+        <label className="checkbox">
+          <input type="checkbox" checked={monospace} onChange={(e) => setMonospace(e.target.checked)} />
+          {t('notes.monospace')}
+        </label>
+        <span className="spacer" />
+        <button className="button primary" onClick={close} autoFocus>
+          {t('close')}
+        </button>
+      </div>
+    </Dialog>
   )
 }

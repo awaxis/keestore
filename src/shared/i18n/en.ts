@@ -290,7 +290,7 @@ export const en = {
   'inspector.noCustom': 'No custom fields',
   'inspector.value': 'Value',
   'inspector.protect': 'Protect in memory and hide by default',
-  'inspector.hidden': 'Hidden',
+  'inspector.protectedTip': 'Protected in memory and hidden by default. Click to stop protecting it.',
   'inspector.removeField': 'Remove field',
   'inspector.addField': 'Add Field',
   'size.bytes': '{n} B',
@@ -400,6 +400,9 @@ export const en = {
   // Notes
   'notes.monospace': 'Monospace',
   'notes.monospaceTip': 'Fixed-width font, without line wrapping',
+  'notes.preview': 'Preview',
+  'notes.previewTip': 'Show the notes in a larger window',
+  'notes.previewTitle': '{title} — Notes',
   'notes.kdbx4': 'Needs the KDBX 4 format. See Database Settings.',
 
   // Additional URLs
