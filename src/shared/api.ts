@@ -88,6 +88,8 @@ export interface SshKeyInfo {
   fingerprint: string
   publicKey: string
   encrypted: boolean
+  /** A PEM key encrypted the old OpenSSL way: the SSH tab suggests converting it (CR-042). */
+  oldEncryption: boolean
   /** Null when it can't be read without the passphrase. */
   comment: string | null
   /** Where the key is: in the agent because KeeStore added it, or someone else, or not in it. */
@@ -294,11 +296,12 @@ export interface KeeStoreApi {
   cancelSiteIcon(): void
   sshStatus(): Promise<SshStatus>
   /** Reads a private key's public part. Rejects if it isn't one KeeStore handles. */
-  sshKeyInfo(file: ArrayBuffer): Promise<SshKeyInfo>
+  /** `passphrase`: the entry's password, needed only for an encrypted PEM key (CR-042). */
+  sshKeyInfo(file: ArrayBuffer, passphrase?: string): Promise<SshKeyInfo>
   /** Adds a key for an open database. False if the agent has it from elsewhere, and it was left alone. */
   sshAdd(doc: string, file: ArrayBuffer, passphrase: string, options: SshAddOptions): Promise<boolean>
   /** Removes a key, even if KeeStore did not add it. */
-  sshRemove(file: ArrayBuffer): Promise<void>
+  sshRemove(file: ArrayBuffer, passphrase?: string): Promise<void>
   /** The database was locked or closed: removes the keys it added, if they are set to be removed. */
   sshRelease(doc: string): void
   /** Whether this computer has Touch ID, with a fingerprint enrolled. */

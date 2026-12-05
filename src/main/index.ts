@@ -843,18 +843,18 @@ function registerIpc(): void {
     sshOn()
     return ssh.status()
   })
-  ipcMain.handle('ssh:info', (_e, file: unknown) => {
+  ipcMain.handle('ssh:info', (_e, file: unknown, passphrase: unknown) => {
     sshOn()
-    return ssh.info(keyBytes(file))
+    return ssh.info(keyBytes(file), typeof passphrase === 'string' ? passphrase : '')
   })
   ipcMain.handle('ssh:add', (_e, doc: unknown, file: unknown, passphrase: unknown, o: Partial<SshAddOptions> | undefined) => {
     sshOn()
     const lifetime = Number.isInteger(o?.lifetime) ? Math.max(0, Math.min(0xffffffff, o!.lifetime!)) : 0
     return ssh.add(String(doc), keyBytes(file), String(passphrase), { confirm: !!o?.confirm, lifetime, removeAtClose: !!o?.removeAtClose, again: !!o?.again })
   })
-  ipcMain.handle('ssh:remove', (_e, file: unknown) => {
+  ipcMain.handle('ssh:remove', (_e, file: unknown, passphrase: unknown) => {
     sshOn()
-    return ssh.remove(keyBytes(file))
+    return ssh.remove(keyBytes(file), typeof passphrase === 'string' ? passphrase : '')
   })
   ipcMain.on('ssh:release', (_e, doc: unknown) => void ssh.release(String(doc)))
 

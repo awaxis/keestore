@@ -2,6 +2,7 @@
 import { createDecipheriv, createHash, timingSafeEqual } from 'node:crypto'
 import { t } from '../../shared/i18n'
 import { bcryptPbkdf } from './bcrypt'
+import { findPem, readPem } from './pem'
 import { Reader, string } from './wire'
 
 export const KEY_LIMIT = 64 * 1024
@@ -31,6 +32,8 @@ export interface PublicInfo {
   /** The line of an authorized_keys file. */
   publicKey: string
   encrypted: boolean
+  /** A PEM key encrypted the old OpenSSL way (MD5): worth converting (CR-042). */
+  oldEncryption: boolean
   /** Known only when the key isn't encrypted. */
   comment: string | null
   /** The public key as the agent knows it. */
@@ -112,7 +115,24 @@ function guarded<T>(f: () => T): T {
   }
 }
 
-export function publicInfo(file: Uint8Array): PublicInfo {
+/** What a PEM key gives: no comment. An encrypted one shows nothing without its passphrase. */
+function pemInfo(file: Uint8Array, passphrase: string): PublicInfo | null {
+  if (file.length > KEY_LIMIT) return null
+  const pem = findPem(file)
+  if (!pem) return null
+  const { blob, fields } = readPem(pem, passphrase)
+  fields.fill(0)
+  const { type, bits } = guarded(() => describe(blob))
+  return { type, bits, fingerprint: fingerprintOf(blob), publicKey: `${type} ${blob.toString('base64')}`, encrypted: pem.encrypted, oldEncryption: pem.oldEncryption, comment: null, blob }
+}
+
+/**
+ * The public side of a key file. `passphrase` is needed only for an encrypted PEM key, whose
+ * public key is encrypted too (CR-042).
+ */
+export function publicInfo(file: Uint8Array, passphrase = ''): PublicInfo {
+  const pem = pemInfo(file, passphrase)
+  if (pem) return pem
   return guarded(() => {
     const e = envelope(file)
     const { type, bits } = describe(e.blob)
@@ -124,7 +144,7 @@ export function publicInfo(file: Uint8Array): PublicInfo {
       key.fields.fill(0)
     }
     const line = `${type} ${e.blob.toString('base64')}`
-    return { type, bits, fingerprint: fingerprintOf(e.blob), publicKey: comment ? `${line} ${comment.replace(/[\r\n]+/g, ' ')}` : line, encrypted, comment, blob: e.blob }
+    return { type, bits, fingerprint: fingerprintOf(e.blob), publicKey: comment ? `${line} ${comment.replace(/[\r\n]+/g, ' ')}` : line, encrypted, oldEncryption: false, comment, blob: e.blob }
   })
 }
 
@@ -159,6 +179,12 @@ function readPrivate(secret: Buffer, blob: Buffer): PrivateKey {
 }
 
 export async function privateKey(file: Uint8Array, passphrase: string, stop?: () => boolean): Promise<PrivateKey> {
+  const pem = file.length <= KEY_LIMIT ? findPem(file) : null
+  if (pem) {
+    const { blob, fields } = readPem(pem, passphrase)
+    guarded(() => describe(blob))
+    return { blob, comment: '', fields }
+  }
   const e = envelope(file)
   guarded(() => describe(e.blob))
   if (e.cipher === 'none') return guarded(() => readPrivate(e.secret, e.blob))

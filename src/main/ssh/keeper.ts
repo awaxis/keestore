@@ -40,8 +40,9 @@ export async function status(): Promise<SshStatus> {
   }
 }
 
-export async function info(file: Uint8Array): Promise<SshKeyInfo> {
-  const { blob: _blob, ...key } = publicInfo(file)
+/** `passphrase`: the entry's password, needed only to read an encrypted PEM key (CR-042). */
+export async function info(file: Uint8Array, passphrase = ''): Promise<SshKeyInfo> {
+  const { blob: _blob, ...key } = publicInfo(file, passphrase)
   const present = await inAgent().catch(() => null)
   return { ...key, state: !present ? 'unknown' : !present.has(key.fingerprint) ? 'absent' : added.has(key.fingerprint) ? 'ours' : 'other' }
 }
@@ -51,7 +52,7 @@ export function add(owner: string, file: Uint8Array, passphrase: string, o: SshA
   const before = `${allClosings}/${closings.get(owner) ?? 0}`
   const closed = (): boolean => before !== `${allClosings}/${closings.get(owner) ?? 0}`
   return inTurn(async () => {
-    const { blob, fingerprint } = publicInfo(file)
+    const { blob, fingerprint } = publicInfo(file, passphrase)
     const present = (await inAgent()).has(fingerprint)
     const known = added.get(fingerprint)
     if (present && !known) return false
@@ -83,8 +84,8 @@ export function add(owner: string, file: Uint8Array, passphrase: string, o: SshA
  * Removes an entry's key because the user asks for it, even if KeeStore doesn't know it added it:
  * it may have been left there by a crash.
  */
-export function remove(file: Uint8Array): Promise<void> {
-  const { blob, fingerprint } = publicInfo(file)
+export function remove(file: Uint8Array, passphrase = ''): Promise<void> {
+  const { blob, fingerprint } = publicInfo(file, passphrase)
   return inTurn(async () => {
     if ((await inAgent()).has(fingerprint)) await agent.removeKey(Buffer.from(blob))
     added.delete(fingerprint)

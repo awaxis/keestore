@@ -7,14 +7,14 @@ import { addSshKey, copyValue, errorMessage, removeSshKey, updateDraft, useStore
 import { Glyph } from './Icons'
 
 /** What the key file of an entry is, and whether the agent has it. */
-function useKey(file: ArrayBuffer | null, seen: unknown): { info: SshKeyInfo | null; error: string | null } {
+function useKey(file: ArrayBuffer | null, passphrase: string, seen: unknown): { info: SshKeyInfo | null; error: string | null } {
   const [state, setState] = useState<{ info: SshKeyInfo | null; error: string | null }>({ info: null, error: null })
   const rev = useStore((s) => s.sshRev)
   useEffect(() => {
     let current = true
     if (!file) setState({ info: null, error: null })
     else {
-      window.keestore.sshKeyInfo(file).then(
+      window.keestore.sshKeyInfo(file, passphrase).then(
         (info) => current && setState({ info, error: null }),
         (err: unknown) => current && setState({ info: null, error: errorMessage(err) })
       )
@@ -23,7 +23,7 @@ function useKey(file: ArrayBuffer | null, seen: unknown): { info: SshKeyInfo | n
       current = false
     }
     // The bytes are read again at every render; `seen` says when they may have changed.
-  }, [seen, rev])
+  }, [seen, rev, passphrase])
   return state
 }
 
@@ -74,7 +74,7 @@ function SshRead({ entry, draft: d }: { entry: K.Entry; draft: K.EntryDraft }): 
   const docRev = useStore((s) => s.rev)
   const settings = S.readSettings(d.attachments)
   const file = S.keyFile(d.attachments, settings)
-  const { info, error } = useKey(file, `${entry.uuid.id} ${docRev}`)
+  const { info, error } = useKey(file, d.password, `${entry.uuid.id} ${docRev}`)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   useEffect(() => setFailed(null), [entry.uuid.id, docRev])
@@ -100,9 +100,10 @@ function SshRead({ entry, draft: d }: { entry: K.Entry; draft: K.EntryDraft }): 
         </Row>
       )}
       {settings.destinations && <p className="hint">{t('ssh.destinations')}</p>}
+      {info.oldEncryption && <p className="hint">{t('ssh.oldEncryption')}</p>}
       <div className="history-actions">
         {info.state === 'ours' || info.state === 'other' ? (
-          <button className="button" disabled={busy} onClick={() => run(removeSshKey(file))}>
+          <button className="button" disabled={busy} onClick={() => run(removeSshKey(file, d.password))}>
             {t('ssh.remove')}
           </button>
         ) : (
@@ -124,7 +125,7 @@ function SshEdit({ draft: d }: { draft: K.EntryDraft }): ReactNode {
   const names = S.candidates(d.attachments)
   const s = settings ?? { ...S.newSettings(names.length === 1 ? names[0] : ''), use: false }
   const file = S.keyFile(d.attachments, s)
-  const { info, error } = useKey(file, file)
+  const { info, error } = useKey(file, d.password, file)
   const set = (p: Partial<S.SshSettings>): void => updateDraft<K.EntryDraft>({ attachments: S.writeSettings(d.attachments, { ...s, ...p }) })
   const check = (key: 'use' | 'addAtOpen' | 'removeAtClose' | 'confirm' | 'useLifetime', label: string): ReactNode => (
     <label className="checkbox">
@@ -157,6 +158,7 @@ function SshEdit({ draft: d }: { draft: K.EntryDraft }): ReactNode {
           {error && <p className="hint">{error}</p>}
           {info && <KeyInfo info={info} />}
           {info?.encrypted && <p className="hint">{t('ssh.passphrase')}</p>}
+          {info?.oldEncryption && <p className="hint">{t('ssh.oldEncryption')}</p>}
           {check('addAtOpen', t('ssh.addAtOpen'))}
           {check('removeAtClose', t('ssh.removeAtClose'))}
           {check('confirm', t('ssh.confirm'))}

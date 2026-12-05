@@ -1672,9 +1672,9 @@ export async function addSshKey(entry: K.Entry): Promise<void> {
   }
 }
 
-export async function removeSshKey(file: ArrayBuffer): Promise<void> {
+export async function removeSshKey(file: ArrayBuffer, passphrase: string): Promise<void> {
   try {
-    await api.sshRemove(file)
+    await api.sshRemove(file, passphrase)
   } finally {
     set((s) => ({ sshRev: s.sshRev + 1 }))
   }

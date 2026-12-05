@@ -1,5 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { generateKeyPairSync } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,6 +36,19 @@ const KINDS: [string, string[]][] = [
   ['rsa', ['-t', 'rsa', '-b', '2048']],
   ['rsa3', ['-t', 'rsa', '-b', '3072']]
 ]
+/** PEM keys (CR-042): name, ssh-keygen arguments, encrypted. */
+const PEM_KINDS: [string, string[], boolean][] = [
+  ['pem', ['-t', 'rsa', '-b', '2048', '-m', 'PEM'], false],
+  ['pem-enc', ['-t', 'rsa', '-b', '2048', '-m', 'PEM'], true],
+  ['p8-rsa', ['-t', 'rsa', '-b', '3072', '-m', 'PKCS8'], false],
+  ['p8-rsa-enc', ['-t', 'rsa', '-b', '2048', '-m', 'PKCS8'], true],
+  ['sec1', ['-t', 'ecdsa', '-b', '256', '-m', 'PEM'], false],
+  ['sec1-384', ['-t', 'ecdsa', '-b', '384', '-m', 'PEM'], false],
+  ['sec1-enc', ['-t', 'ecdsa', '-b', '521', '-m', 'PEM'], true],
+  ['p8-ec', ['-t', 'ecdsa', '-b', '384', '-m', 'PKCS8'], false],
+  ['p8-ec-enc', ['-t', 'ecdsa', '-b', '256', '-m', 'PKCS8'], true]
+]
+const PEM_ALL: [string, boolean][] = [...PEM_KINDS.map(([n, , e]): [string, boolean] => [n, e]), ['p8-ed', false], ['p8-ed-enc', true]]
 const CIPHERS = ['aes128-ctr', 'aes192-ctr', 'aes256-ctr', 'aes128-cbc', 'aes192-cbc', 'aes256-cbc', 'aes128-gcm@openssh.com', 'aes256-gcm@openssh.com']
 
 let agent: ChildProcess | undefined
@@ -55,8 +69,15 @@ beforeAll(async () => {
   for (const c of CIPHERS) gen(`c-${c}`, ['-t', 'ed25519', '-a', '2', '-Z', c], PASS)
   gen('default', ['-t', 'ed25519'], PASS)
   gen('chacha', ['-t', 'ed25519', '-a', '2', '-Z', 'chacha20-poly1305@openssh.com'], PASS)
-  gen('pem', ['-t', 'rsa', '-b', '2048', '-m', 'PEM'])
   gen('slow', ['-t', 'ed25519', '-a', '400'], PASS)
+  for (const [name, args, pass] of PEM_KINDS) gen(name, args, pass ? PASS : '')
+  // ssh-keygen writes no Ed25519 key in PKCS#8: OpenSSL does.
+  const ed = generateKeyPairSync('ed25519')
+  writeFileSync(join(dir, 'p8-ed'), ed.privateKey.export({ type: 'pkcs8', format: 'pem' }))
+  writeFileSync(join(dir, 'p8-ed-enc'), ed.privateKey.export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: PASS }))
+  const raw = ed.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32)
+  const blob = Buffer.concat([Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'), Buffer.from([0, 0, 0, 32]), raw])
+  for (const n of ['p8-ed', 'p8-ed-enc']) writeFileSync(join(dir, `${n}.pub`), `ssh-ed25519 ${blob.toString('base64')}\n`)
   process.env.SSH_AUTH_SOCK = sock
   agent = spawn('ssh-agent', ['-D', '-a', sock], { stdio: 'ignore' })
   for (let i = 0; i < 100 && !existsSync(sock); i++) await new Promise((r) => setTimeout(r, 50))
@@ -106,9 +127,8 @@ describe.skipIf(!openssh)('key files', () => {
   it('says what it does not handle', async () => {
     expect(publicInfo(file('chacha')).encrypted).toBe(true)
     await expect(privateKey(file('chacha'), PASS)).rejects.toThrow('chacha20')
-    expect(() => publicInfo(file('pem'))).toThrow('OpenSSH format')
-    expect(() => publicInfo(file('ed.pub'))).toThrow('OpenSSH format')
-    expect(() => publicInfo(new Uint8Array(70_000))).toThrow('OpenSSH format')
+    expect(() => publicInfo(file('ed.pub'))).toThrow('format is not supported')
+    expect(() => publicInfo(new Uint8Array(70_000))).toThrow('format is not supported')
   })
   it('survives damaged files', async () => {
     for (const name of ['ed', 'rsa', 'ec521', 'c-aes256-ctr', 'c-aes256-gcm@openssh.com']) {
@@ -121,7 +141,7 @@ describe.skipIf(!openssh)('key files', () => {
             () => null,
             (e: Error) => e.message
           )
-          if (err !== null) expect(err).toMatch(/OpenSSH format|passphrase|type|encryption|rounds/)
+          if (err !== null) expect(err).toMatch(/format is not supported|passphrase|type|encryption|rounds/)
         }
       }
     }
@@ -136,7 +156,61 @@ describe.skipIf(!openssh)('key files', () => {
   })
 })
 
+describe.skipIf(!openssh)('PEM key files (CR-042)', () => {
+  const head = (name: string): string => pub(name).split(' ').slice(0, 2).join(' ')
+  for (const [name, enc] of PEM_ALL) {
+    it(`reads ${name}`, async () => {
+      const pass = enc ? PASS : ''
+      const i = publicInfo(file(name), pass)
+      expect(i.publicKey).toBe(head(name))
+      const line = execFileSync('ssh-keygen', ['-lf', join(dir, `${name}.pub`)]).toString()
+      expect(line).toContain(i.fingerprint)
+      expect(line.startsWith(`${i.bits} `)).toBe(true)
+      expect(i).toMatchObject({ encrypted: enc, comment: null, oldEncryption: enc && !name.startsWith('p8') })
+      expect((await privateKey(file(name), pass)).blob.equals(i.blob)).toBe(true)
+      if (!enc) return
+      expect(() => publicInfo(file(name))).toThrow('has a passphrase')
+      expect(() => publicInfo(file(name), 'wrong')).toThrow('not the passphrase')
+      await expect(privateKey(file(name), 'wrong')).rejects.toThrow('not the passphrase')
+    })
+  }
+  it('refuses a DSA key, and survives damaged files', async () => {
+    const dsa = generateKeyPairSync('dsa', { modulusLength: 1024, divisorLength: 160 }).privateKey.export({ type: 'pkcs8', format: 'pem' })
+    expect(() => publicInfo(Buffer.from(dsa))).toThrow('type DSA')
+    for (const name of ['pem', 'sec1', 'p8-ed', 'pem-enc']) {
+      const lines = Buffer.from(file(name)).toString().trim().split('\n')
+      const body = lines.filter((l) => !l.startsWith('-----') && !l.includes(':') && l.trim())
+      const raw = Buffer.from(body.join(''), 'base64')
+      const keep = lines.filter((l) => l.startsWith('-----') || l.includes(':') || !l.trim())
+      for (let i = 0; i < raw.length; i += 11) {
+        const bad = Buffer.concat([raw.subarray(0, i), Buffer.from([raw[i] ^ 0xff]), raw.subarray(i + 1)])
+        const text = Buffer.from([...keep.slice(0, -1), bad.toString('base64'), keep.at(-1)].join('\n'))
+        const err = await privateKey(text, PASS).then(
+          () => null,
+          (e: Error) => e.message
+        )
+        if (err !== null) expect(err).toMatch(/format is not supported|passphrase|type/)
+      }
+    }
+  })
+})
+
 describe.skipIf(!openssh)('the agent', () => {
+  it('gets PEM keys, which can sign, and leaves the file as it was (CR-042)', async () => {
+    for (const [name, enc] of PEM_ALL) {
+      const bytes = file(name)
+      const before = Buffer.from(bytes)
+      expect(await keeper.add('d', bytes, enc ? PASS : '', opts)).toBe(true)
+      expect(Buffer.from(bytes).equals(before)).toBe(true)
+      execFileSync('ssh-add', ['-T', join(dir, `${name}.pub`)], { env: { ...process.env, SSH_AUTH_SOCK: sock }, stdio: 'ignore' })
+      expect((await keeper.info(bytes, enc ? PASS : '')).state).toBe('ours')
+    }
+    await keeper.remove(file('pem-enc'), PASS)
+    expect((await keeper.info(file('pem-enc'), PASS)).state).toBe('absent')
+    await keeper.release('d')
+    expect(listed()).toContain('no identities')
+  })
+
   it('is the one of the test', () => expect(agentSocket()).toBe(sock))
 
   it('gets every kind of key, and can sign with it', async () => {
