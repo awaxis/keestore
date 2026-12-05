@@ -199,6 +199,8 @@ export type MenuCommand =
   | 'delete'
   | 'edit'
   | 'duplicate'
+  | 'group-up'
+  | 'group-down'
   | 'copy-item'
   | 'paste-item'
   | 'find'

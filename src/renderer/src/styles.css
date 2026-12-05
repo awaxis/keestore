@@ -2322,3 +2322,28 @@ body.resizing-rows * {
 .tr.colored .files-mark {
   color: inherit;
 }
+
+/* Where a drag over the group tree drops (CR-038): into a row, or on a line before or after it. */
+.tree-row {
+  position: relative;
+}
+.tree-row.drop-into {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.tree-row.drop-before::after,
+.tree-row.drop-after::after {
+  content: '';
+  position: absolute;
+  left: var(--indent, 6px);
+  right: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.tree-row.drop-before::after {
+  top: -1px;
+}
+.tree-row.drop-after::after {
+  bottom: -1px;
+}

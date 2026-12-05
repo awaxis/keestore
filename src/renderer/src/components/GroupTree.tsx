@@ -6,6 +6,7 @@ import { extendBy, extendTo, selectAll, toggle, type Rows } from '../selection'
 import { Glyph, ItemIcon } from './Icons'
 import { SearchesAndTags } from './SearchesAndTags'
 import { DEFAULT_SHARE, ROW, shareFor, topHeight, type Space } from '../sidebarSplit'
+import { dropPlace } from '../dropPlace'
 
 interface Row {
   group: K.Group
@@ -15,6 +16,8 @@ interface Row {
 }
 
 export const DRAG_TYPE = 'application/x-keestore-item'
+/** Also set when groups are dragged: a drag over a row can't read the data, only its types. */
+const GROUPS_TYPE = 'application/x-keestore-groups'
 
 const isMac = window.keestore.platform === 'darwin'
 
@@ -26,6 +29,7 @@ export function startDrag(e: DragEvent, kind: 'entry' | 'group', id: string): vo
   const { ids } = selectionOf(kind)
   const dragged = ids.includes(id) ? ids : [id]
   e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind, ids: dragged }))
+  if (kind === 'group') e.dataTransfer.setData(GROUPS_TYPE, '1')
   if (dragged.length < 2) return
   const label = document.createElement('div')
   label.className = 'drag-count'
@@ -120,6 +124,20 @@ export function GroupTree(): ReactNode {
   }, [rows, db, bin])
   useEffect(() => pruneSelection('group', shown), [shown, multi])
   const split = useSplit(db)
+  /** The row a drag is over and where it would drop (CR-038). */
+  const [drop, setDrop] = useState<{ id: string; place: K.Place } | null>(null)
+
+  // A drag that ends anywhere, dropped or not, leaves no mark.
+  useEffect(() => {
+    if (!drop) return
+    const clear = (): void => setDrop(null)
+    window.addEventListener('dragend', clear)
+    window.addEventListener('drop', clear)
+    return () => {
+      window.removeEventListener('dragend', clear)
+      window.removeEventListener('drop', clear)
+    }
+  }, [drop])
   if (!db) return null
   const selectedIndex = rows.findIndex((r) => r.group.uuid.id === selectedGroupId)
   // Search results span the whole database, unless they are limited to the selected group.
@@ -165,13 +183,32 @@ export function GroupTree(): ReactNode {
     e.preventDefault()
   }
 
+  const placeOf = (e: DragEvent, target: K.Group): K.Place => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    return dropPlace(e.clientY - rect.top, rect.height, {
+      groups: e.dataTransfer.types.includes(GROUPS_TYPE),
+      root: target === db.getDefaultGroup(),
+      bin: target === bin
+    })
+  }
+
+  const onDragOver = (e: DragEvent, target: K.Group): void => {
+    if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
+    e.preventDefault()
+    const place = placeOf(e, target)
+    const id = target.uuid.id
+    if (drop?.id !== id || drop.place !== place) setDrop({ id, place })
+  }
+
   const onDrop = (e: DragEvent, target: K.Group): void => {
+    setDrop(null)
     const raw = e.dataTransfer.getData(DRAG_TYPE)
     if (!raw) return
     e.preventDefault()
     const { kind, ids } = JSON.parse(raw) as { kind: 'entry' | 'group'; ids: string[] }
-    moveItems(kind, ids, target.uuid.id)
+    moveItems(kind, ids, target.uuid.id, kind === 'group' ? placeOf(e, target) : 'into')
   }
+
 
   const { refs, top, space } = split
   /** Drags the splitter: the top pane follows the pointer. */
@@ -230,23 +267,35 @@ export function GroupTree(): ReactNode {
       <div className="sidebar-pane sidebar-bottom">
         <div className="sidebar-header">{db.meta.name || t('database')}</div>
         <div className="sidebar-scroll">
-          <div className="tree" role="tree" aria-multiselectable tabIndex={0} ref={listRef} onKeyDown={onKeyDown} onFocus={() => setFocus('group')}>
+          <div
+            className="tree"
+            role="tree"
+            aria-multiselectable
+            tabIndex={0}
+            ref={listRef}
+            onKeyDown={onKeyDown}
+            onFocus={() => setFocus('group')}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null)
+            }}
+          >
             {rows.map(({ group, depth, hasChildren, open }) => {
               const id = group.uuid.id
               const selected = highlightSelection && selectedIds.has(id)
               const isRoot = depth === 0
               const expired = K.isExpired(group)
+              const dropHere = drop?.id === id ? ` drop-${drop.place}` : ''
               return (
                 <div
                   key={id}
                   role="treeitem"
                   aria-selected={selected}
                   aria-expanded={hasChildren ? open : undefined}
-                  className={`tree-row${selected ? ' selected' : ''}${group === bin ? ' recycle-bin' : ''}${expired ? ' expired' : ''}`}
-                  style={{ paddingLeft: 6 + depth * 16 }}
+                  className={`tree-row${selected ? ' selected' : ''}${group === bin ? ' recycle-bin' : ''}${expired ? ' expired' : ''}${dropHere}`}
+                  style={{ paddingLeft: 6 + depth * 16, ['--indent' as string]: `${6 + depth * 16}px` }}
                   draggable={!isRoot && group !== bin}
                   onDragStart={(e) => startDrag(e, 'group', id)}
-                  onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()}
+                  onDragOver={(e) => onDragOver(e, group)}
                   onDrop={(e) => onDrop(e, group)}
                   onClick={(e) => {
                     if (highlightSelection && e.shiftKey) select('group', extendTo(selectionOf('group'), id, shown))

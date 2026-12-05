@@ -736,6 +736,57 @@ export function itemsOf(db: Kdbx, kind: 'entry' | 'group', ids: string[]): (Entr
   return groups.filter((g) => !groups.some((other) => other !== g && isInside(g, other)))
 }
 
+/** Where dropped groups go, next to a group or inside it (CR-038). */
+export type Place = 'before' | 'after' | 'into'
+
+/** A group's children as the tree shows them: the recycle bin last. */
+export function childGroups(db: Kdbx, parent: Group): Group[] {
+  const bin = recycleBin(db)
+  return [...parent.groups.filter((g) => g !== bin), ...parent.groups.filter((g) => g === bin)]
+}
+
+/**
+ * Puts groups before, after or into a group, in their tree order (CR-038). The recycle bin stays
+ * last among its siblings, and the root has no before or after. Into keeps the groups already
+ * there where they are. False, with nothing changed, if one can't go there or nothing moves.
+ */
+export function placeGroups(db: Kdbx, groups: Group[], target: Group, place: Place): boolean {
+  const root = db.getDefaultGroup()
+  const bin = recycleBin(db)
+  const parent = place === 'into' ? target : target.parentGroup
+  if (!parent || !groups.length) return false
+  if (groups.some((g) => g === root || g === bin || g === target || isInside(parent, g))) return false
+  const order = [...root.allGroups()]
+  const moving = [...groups].sort((a, b) => order.indexOf(a) - order.indexOf(b))
+  const children = childGroups(db, parent).filter((g) => g !== bin)
+  let placed = moving
+  let wanted: Group[]
+  if (place === 'into') {
+    placed = moving.filter((g) => g.parentGroup !== parent)
+    wanted = [...children, ...placed]
+  } else {
+    const stay = children.filter((g) => !moving.includes(g))
+    const at = target === bin ? stay.length : stay.indexOf(target) + (place === 'after' ? 1 : 0)
+    wanted = [...stay.slice(0, at), ...moving, ...stay.slice(at)]
+  }
+  if (!placed.length) return false
+  // Dropped where they already are.
+  if (placed.every((g) => g.parentGroup === parent) && wanted.every((g, i) => children[i] === g)) return false
+  const final = bin && parent.groups.includes(bin) ? [...wanted, bin] : wanted
+  for (const g of placed) db.move(g, parent)
+  parent.groups.splice(0, parent.groups.length, ...final)
+  return true
+}
+
+/** Moves a group one place up or down among its siblings, never past the recycle bin (CR-038). */
+export function moveGroupBy(db: Kdbx, group: Group, delta: -1 | 1): boolean {
+  const parent = group.parentGroup
+  if (!parent) return false
+  const siblings = childGroups(db, parent).filter((g) => g !== recycleBin(db))
+  const next = siblings[siblings.indexOf(group) + delta]
+  return !!next && placeGroups(db, [group], next, delta < 0 ? 'before' : 'after')
+}
+
 /** Moves to the recycle bin, or deletes permanently when already inside it. */
 export function removeItem(db: Kdbx, item: Entry | Group): void {
   if (!deletesPermanently(db, item)) {

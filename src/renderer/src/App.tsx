@@ -25,6 +25,7 @@ import {
   copyTotp,
   copyItem,
   duplicateItem,
+  moveGroupStep,
   fileChanged,
   guard,
   loadSettings,
@@ -190,6 +191,10 @@ function runMenuCommand(cmd: MenuCommand): void {
       return find()
     case 'duplicate':
       return duplicateItem()
+    case 'group-up':
+      return moveGroupStep(-1)
+    case 'group-down':
+      return moveGroupStep(1)
     case 'copy-item':
       return copyItem()
     case 'paste-item':

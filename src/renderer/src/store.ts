@@ -1388,19 +1388,46 @@ export function confirmEmptyBin(): void {
   showToast(t('toast.deleted', { n }))
 }
 
-export function moveItems(kind: 'entry' | 'group', ids: string[], targetGroupId: string): void {
+/** Moves entries into a group, or groups before, after or into one (CR-038). */
+export function moveItems(kind: 'entry' | 'group', ids: string[], targetGroupId: string, place: K.Place = 'into'): void {
   const { db } = get()
   const target = db && K.findGroup(db, targetGroupId)
   if (!db || !target) return
   const all = K.itemsOf(db, kind, ids)
-  // A group can't move into itself: then nothing moves.
-  if (kind === 'group' && all.some((g) => target === g || K.isInside(target, g as K.Group))) return
+  if (kind === 'group') {
+    if (!all.length) return
+    guard(() => {
+      if (K.placeGroups(db, all as K.Group[], target, place)) touch()
+    })
+    return
+  }
   const items = all.filter((item) => item.parentGroup !== target)
   if (!items.length) return
   guard(() => {
     for (const item of items) db.move(item, target)
     touch()
   })
+}
+
+/** Moves the selected group one place up or down among its siblings (CR-038). */
+export function moveGroupStep(delta: -1 | 1, id?: string): void {
+  const { db, selectedGroupId, multi, focus } = get()
+  if (!id && (focus !== 'group' || multi)) return
+  const group = db && K.findGroup(db, id ?? selectedGroupId)
+  if (!db || !group) return
+  guard(() => {
+    if (K.moveGroupBy(db, group, delta)) touch()
+  })
+}
+
+/** Whether a group can go up (-1) or down (1) among its siblings. */
+function canMoveGroup(db: K.Kdbx, group: K.Group, delta: -1 | 1): boolean {
+  const parent = group.parentGroup
+  const bin = K.recycleBin(db)
+  if (!parent || group === bin) return false
+  const siblings = K.childGroups(db, parent).filter((g) => g !== bin)
+  const i = siblings.indexOf(group)
+  return i >= 0 && !!siblings[i + delta]
 }
 
 // ---------------------------------------------------------------- clipboard
@@ -1682,6 +1709,8 @@ const accel = {
   paste: 'CmdOrCtrl+V',
   addEntry: 'CmdOrCtrl+N',
   addGroup: 'CmdOrCtrl+Alt+N',
+  groupUp: 'CmdOrCtrl+Alt+Up',
+  groupDown: 'CmdOrCtrl+Alt+Down',
   delete: api.platform === 'darwin' ? 'Cmd+Backspace' : t('delete')
 }
 
@@ -1833,6 +1862,9 @@ export function groupContextMenu(id: string): void {
         { id: 'duplicate', label: t('menu.duplicate'), accelerator: accel.duplicate, enabled: !special },
         ...(hasChildren ? [{ id: 'toggle', label: expanded.has(id) ? t('menu.collapse') : t('menu.expand') }] : []),
         sep,
+        { id: 'up', label: t('menu.moveUp'), accelerator: accel.groupUp, enabled: canMoveGroup(db, group, -1) },
+        { id: 'down', label: t('menu.moveDown'), accelerator: accel.groupDown, enabled: canMoveGroup(db, group, 1) },
+        sep,
         { id: 'copy', label: t('menu.copyGroup'), accelerator: accel.copyItem, enabled: !special },
         pasteMenuItem(),
         sep,
@@ -1849,6 +1881,8 @@ export function groupContextMenu(id: string): void {
         edit: beginEdit,
         duplicate: duplicateItem,
         toggle: () => toggleExpanded(id),
+        up: () => moveGroupStep(-1, id),
+        down: () => moveGroupStep(1, id),
         copy: copyItem,
         paste: pasteItem,
         export: () => set({ modal: { type: 'export-group', groupId: id } }),

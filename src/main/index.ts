@@ -480,6 +480,8 @@ function buildMenu(): void {
         cmd('add-group', t('menu.addGroup'), 'CmdOrCtrl+Alt+N'),
         cmd('edit', t('edit'), 'CmdOrCtrl+E'),
         cmd('duplicate', t('menu.duplicate'), 'CmdOrCtrl+D'),
+        cmd('group-up', t('menu.groupUp'), 'CmdOrCtrl+Alt+Up'),
+        cmd('group-down', t('menu.groupDown'), 'CmdOrCtrl+Alt+Down'),
         cmd('delete', t('delete'), isMac ? 'Cmd+Backspace' : t('delete')),
         { type: 'separator' },
         // ⌘C / Ctrl+C in the entry list copies the password (as in KeePass, KeePassXC and KeeWeb),
