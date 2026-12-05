@@ -44,7 +44,10 @@ The database layer is tested without the interface, using a small key derivation
 - **Browser:** URL scores, remembered and stored decisions, adding and updating logins, connections, hash, merging permissions, cleaning decisions.
 - **Auto-type:** sequences, inheritance, refusals, limits, the typing run with a simulated system, the Windows and X11 code with simulated system functions.
 - **Clipboard countdown:** rounding, ticks, clock moved.
-- **SSH:** key formats against keys made by ssh-keygen, the settings attachment, agent messages. Tests must use a separate ssh-agent, never the user's.
+- **SSH:** key formats against keys made by ssh-keygen and OpenSSL (OpenSSH, and PEM: PKCS#1 with and without the old encryption, PKCS#8 plain and encrypted for RSA, ECDSA and Ed25519, SEC1), wrong and missing passphrases, DSA and damaged files, the settings attachment, agent messages, the Windows agents (the Pageant pipe among names, the agents for each platform and setting, two agents at once with private ssh-agents, one that can't be reached, limits refused). Tests must use separate ssh-agents, never the user's.
+- **Group order:** before, after and into, both ends, the bin kept last, several groups, refused moves, the order after save and reopen, Move Up and Move Down, the drop place on a row.
+- **Save button:** its state from the settings, the draft, a write in progress and a failure.
+- **Search panel keyboard:** the zones in order with those hidden, steps in a row, the keys that type a character.
 - **Touch ID:** expiry, failures, change of master key, dropping.
 - **Icon from the URL:** finding and choosing icons, limits, redirects, local addresses.
 - **Predefined and exact searches:** each term alone and combined, quoting, empty values, history, regular expressions.
@@ -109,7 +112,7 @@ A rebuild conforms when:
 | `clearSecret()` / `getClipboardClear()` | `clipboard:clear-secret` / `clipboard:get-clear-at` | invoke | boolean / `{ until, total }` or null |
 | `checkClipboard()` | `clipboard:check` | send | after an ordinary copy |
 | `loadSiteIcon(url)` / `cancelSiteIcon()` | `icon:load` / `icon:cancel` | invoke / send | bytes or null |
-| `sshStatus()`, `sshKeyInfo(file)`, `sshAdd(doc, file, passphrase, options)`, `sshRemove(file)` | `ssh:status`, `ssh:info`, `ssh:add`, `ssh:remove` | invoke | |
+| `sshStatus()`, `sshKeyInfo(file, passphrase?)`, `sshAdd(doc, file, passphrase, options)`, `sshRemove(file, passphrase?)` | `ssh:status`, `ssh:info`, `ssh:add`, `ssh:remove` | invoke | the passphrase of info and remove is needed only for an encrypted PEM key (12.4) |
 | `sshRelease(doc)` | `ssh:release` | send | removes the keys added for a database |
 | `touchIdAvailable()`, `touchIdKeep(doc, secret, at)`, `touchIdReady(doc)`, `touchIdOpen(doc)` | `touch:available`, `touch:keep`, `touch:ready`, `touch:open` | invoke | |
 | `touchIdForget(doc)` | `touch:forget` | send | |

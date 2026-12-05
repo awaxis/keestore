@@ -26,8 +26,10 @@ Preserve your existing databases and workflow, but with a better experience.
 - Tags as chips: type a comma or Enter to add one, pick from the tags the database already has, click a tag to change it
 - Entry colors: give an entry a text color and a background color (Custom tab) to make it stand out in the list. They are the colors KeePass and KeePassXC use, so they show there too
 - Attachments: preview text, images, audio and video inside KeeStore, open a file in its usual application (it is deleted when you lock or close the database), or save it. A paper clip in the entry list shows which entries have attachments
-- Links in notes open in your browser, and notes can be shown in a fixed-width font
+- Links in notes open in your browser, and notes can be shown in a fixed-width font. **Preview** shows long notes in a larger window
 - Select several entries or groups to move or delete them, or several entries to copy them
+- Put groups in the order you want: drag a group above, below or into another one, or use Move Up and Move Down (⌘/Ctrl+Alt+↑ and ↓). Other KeePass apps show the same order
+- The inspector stays on the tab you chose (General, Custom, Files…) as you go from entry to entry
 - The sidebar has two parts that scroll on their own, Searches & Tags and the groups, with a divider you can drag between them
 - An **Actions** button on the toolbar opens the menu of the selected entry or group, the same as a right-click, and a **Database** button opens the database settings
 - Entry templates: choose a group of templates, and create entries from them in the selected group. Templates made with KeePass's KPEntryTemplates plugin keep their field order, labels and dividers
@@ -41,9 +43,9 @@ Preserve your existing databases and workflow, but with a better experience.
 - One-time codes (TOTP, including Steam): set up from a secret key or an `otpauth://` address, shown with a countdown and copied with one click. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
 - Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default). A countdown shows the time left, and a click on it clears the clipboard at once. On macOS, they stay on this Mac
 - Auto-type: types the username and password into the application behind KeeStore, on macOS, Windows and Linux (X11), with sequences per entry or group, and windows per entry: give a window title (`*` for any text) and the search panel finds the entry as soon as you open it over that window
-- Search panel: a shortcut from any application (⌥⌘K on macOS, Ctrl+Alt+K on Windows and Linux) brings up a small search box over the application you are in. Type a few letters, press Enter to auto-type the entry into that application, or copy its fields with the buttons under the results. Entries with a one-time code show it on their row, with its countdown: click it to copy
-- A stripe under the toolbar reminds you when a database has unsaved changes, with a Save button. Or let KeeStore save on its own after each change (Settings > General > Save automatically)
-- SSH keys kept in entries and given to the system's SSH agent while the database is unlocked (macOS and Linux), with the settings of KeePassXC and KeeAgent
+- Search panel: a shortcut from any application (⌥⌘K on macOS, Ctrl+Alt+K on Windows and Linux) brings up a small search box over the application you are in. Type a few letters, press Enter to auto-type the entry into that application, or copy its fields with the buttons under the results. Entries with a one-time code show it on their row, with its countdown: click it to copy. It works from the keyboard alone: Tab goes from the searches to the tags, the results and the actions, ← → choose in a row, Enter uses it
+- A stripe under the toolbar reminds you when a database has unsaved changes, with a Save button. Or let KeeStore save on its own after each change (Settings > General > Save automatically): the Save button then shows Saved, Saving… or Not Saved
+- SSH keys kept in entries and given to the system's SSH agent while the database is unlocked, with the settings of KeePassXC and KeeAgent: on macOS and Linux the agent of `SSH_AUTH_SOCK`, on Windows the OpenSSH agent, Pageant (PuTTY), or both. Keys in the OpenSSH format or in PEM (`BEGIN RSA PRIVATE KEY`, PKCS#8, `BEGIN EC PRIVATE KEY`)
 - Unlock again with Touch ID on macOS, during a session
 - Searches for expired entries, weak passwords, one-time codes, SSH keys and passkeys, with a warning when entries have expired
 - Load an entry's icon from its site, only when you ask
@@ -56,10 +58,10 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.10.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.10.0-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.10.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.10.0_amd64.deb` | `sudo apt install ./keestore_1.10.0_amd64.deb` |
-| Linux (any) | `KeeStore-1.10.0.AppImage` | `chmod +x KeeStore-1.10.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.11.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.11.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.11.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.11.0_amd64.deb` | `sudo apt install ./keestore_1.11.0_amd64.deb` |
+| Linux (any) | `KeeStore-1.11.0.AppImage` | `chmod +x KeeStore-1.11.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 

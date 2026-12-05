@@ -24,6 +24,7 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `lockOnSleep` | boolean | `true` | sleep and screen lock |
 | `touchId` | boolean | `false` | macOS, see 7.5 |
 | `sshAgent` | boolean | `false` | see 12.4 |
+| `sshWindowsAgent` | `openssh` \| `pageant` \| `both` | `openssh` | Windows, see 12.4; an invalid value counts as `openssh` |
 | `browserIntegration` | boolean | `false` | |
 | `recentFiles` | paths | `[]` | newest first, 10 at most; managed by main |
 | `rememberKeyFiles` | boolean | `false` | default of the unlock screen's checkbox |
@@ -104,6 +105,8 @@ An entry that has `_etm_template_uuid` and is not a template itself is *linked*.
 ### 6.3 Groups
 
 Fields: name, notes, icon, custom icon, expiry, autotype (inherit / enabled / disabled), default autotype sequence, include in search (inherit / enabled / disabled). New groups are named "New Group" with icon 48.
+
+The order of groups among their siblings is the order of the file (10.2). The tree shows the bin last among its siblings, wherever it is in the file; a reorder of its level writes it last. A move or reorder sets the group's location time, as a move does.
 
 Autotype values are inherited by entries when auto-typing (12.3). "Include in search" must be honored by search and the tag list, with inheritance. "Selected group only" includes the selected group whatever its setting.
 

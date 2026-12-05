@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.10.0** (tag `v1.10.0`).
+Reference version: **1.11.0** (tag `v1.11.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.10.0 |
+| Role | Component | Version in 1.11.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -63,15 +63,15 @@ src/main/browser/install.ts    registration with the browsers
 src/main/autotype.ts       runs an auto-type; quickUnlock.ts: Touch ID; siteIcon.ts, siteIconNet.ts: icon from the URL; openedFiles.ts: attachments opened elsewhere
 src/main/panel.ts          the search panel's window, global shortcut and relay to the main window
 src/main/native/           calls to the system through koffi: typing, pasteboard, Touch ID, the title of the window in front
-src/main/ssh/              SSH keys and the client of the SSH agent
+src/main/ssh/              SSH keys (OpenSSH and PEM) and the client of the SSH agents
 src/preload/               the API exposed to the window (index.ts) and to the search panel (panel.ts)
 src/shared/api.ts          types, default settings and sanitizers used by both sides; panel.ts: the search panel's; attachments.ts: what is shown and opened
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
 src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, generatorPresets, itemData, diskDiff, panel, groupPath, tags, windowMatch (with regexRunner and regexWorker)
 src/renderer/src/store.ts  application state and every user action
-src/renderer/src/selection.ts  rules of the multiple selection; unsaved.ts: the unsaved changes stripe and auto-save; sidebarSplit.ts: the sidebar's two panes
+src/renderer/src/selection.ts  rules of the multiple selection; unsaved.ts: the unsaved changes stripe, auto-save and the Save button's state; sidebarSplit.ts: the sidebar's two panes; dropPlace.ts: where a drag over a group row drops
 src/renderer/src/browserBridge.ts  answers the browser extension; panelBridge.ts: answers the search panel
-src/renderer/src/panel/    the search panel's page (panel.html)
+src/renderer/src/panel/    the search panel's page (panel.html); zones.ts: its keyboard zones
 src/renderer/src/components, views
 tests/
 ```
@@ -160,7 +160,7 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - The macOS View menu offers no Fn F for full screen.
 - Custom data of entries and groups lost in a merge by a version before 1.3.0 cannot be recovered.
 - Auto-type: a move to another field of the same window is not noticed. Under Wayland nothing is typed. Under X11, other programs of the session can read the keys, a screen locked while typing may not be noticed, and characters that the layout lacks may be lost. It has not been checked on a real Linux computer. A remote desktop may not accept the characters.
-- SSH agent: not on Windows. If KeeStore crashes, the keys stay in the agent until it restarts, their lifetime ends, or they are removed by hand.
+- SSH agent: on Windows, Pageant before 0.75 is not supported, nor PuTTY `.ppk` keys; the Windows agents have been checked by hand only. If KeeStore crashes, the keys stay in the agent until it restarts, their lifetime ends, or they are removed by hand.
 - Touch ID works within a session only: after a restart, it needs signed releases.
 - The macOS permission to type may have to be given again after an update, as KeeStore is not signed.
 - The countdown of the clipboard notices a copy made in another application only when KeeStore's window becomes active.
