@@ -27,8 +27,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -78,8 +78,8 @@ jobs:
     name: package (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -87,7 +87,7 @@ jobs:
       - run: npm ci
       - run: npx electron-vite build
       - run: npx electron-builder ${{ matrix.args }} --publish never
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: keestore-${{ matrix.name }}
           path: ${{ matrix.files }}
@@ -101,7 +101,7 @@ jobs:
       contents: write
     steps:
       # For the release notes, written with each release in docs/release-notes/<tag>.md.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check that the release notes exist
         env:
           TAG: ${{ github.ref_name }}
@@ -110,12 +110,12 @@ jobs:
             echo "docs/release-notes/$TAG.md is missing or empty."
             exit 1
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist/release
           merge-multiple: true
       # A draft: check it on GitHub, then publish it.
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           draft: true
           name: KeeStore ${{ github.ref_name }}
