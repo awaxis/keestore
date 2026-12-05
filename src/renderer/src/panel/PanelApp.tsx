@@ -3,6 +3,7 @@ import type { ContextMenuItem } from '@shared/api'
 import { ACTION_KEYS, keyCommand, shortcutLabel, type PanelAction, type PanelChip, type PanelResult, type PanelState, type PanelTotp, type TypedVariant } from '@shared/panel'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Glyph, KpIcon } from '../components/Icons'
+import { isRowZone, nextZone, stepInRow, typesCharacter, ZONES, type RowZone, type Zone } from './zones'
 
 const api = window.keestorePanel
 const mac = api.platform === 'darwin'
@@ -90,19 +91,20 @@ function useSideScroll(): { ref: RefObject<HTMLDivElement | null>; dragging: boo
   }
 }
 
-function Chips(props: { chips: PanelChip[]; query: string; onPick: (query: string) => void; label: string }): ReactNode {
+function Chips(props: { zone: 'searches' | 'tags'; chips: PanelChip[]; query: string; onPick: (query: string, index: number) => void; label: string }): ReactNode {
   const { ref, dragging, handlers } = useSideScroll()
   if (!props.chips.length) return null
   return (
-    <div ref={ref} className={`panel-chips${dragging ? ' dragging' : ''}`} role="toolbar" aria-label={props.label} {...handlers}>
-      {props.chips.map((c) => (
+    <div ref={ref} className={`panel-chips${dragging ? ' dragging' : ''}`} role="toolbar" aria-label={props.label} data-zone={props.zone} {...handlers}>
+      {props.chips.map((c, i) => (
         <button
           key={`${c.kind}:${c.query}`}
           className={`panel-chip ${c.kind}${props.query.trim() === c.query ? ' on' : ''}`}
           tabIndex={-1}
+          data-index={i}
           title={c.query}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => props.onPick(c.query)}
+          onClick={() => props.onPick(c.query, i)}
         >
           {c.kind !== 'condition' && <Glyph name={c.kind === 'tag' ? 'tag' : 'pin'} size={10} />}
           <span>{c.label}</span>
@@ -113,7 +115,7 @@ function Chips(props: { chips: PanelChip[]; query: string; onPick: (query: strin
   )
 }
 
-function Result(props: { r: PanelResult; selected: boolean; now: number | null; onSelect: () => void; onRun: () => void; onMenu: () => void; onCopyTotp: () => void }): ReactNode {
+function Result(props: { id: string; r: PanelResult; selected: boolean; enterTypes: boolean; now: number | null; onSelect: () => void; onRun: () => void; onMenu: () => void; onCopyTotp: () => void }): ReactNode {
   const { r } = props
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -122,6 +124,7 @@ function Result(props: { r: PanelResult; selected: boolean; now: number | null; 
   return (
     <div
       ref={ref}
+      id={props.id}
       role="option"
       aria-selected={props.selected}
       className={`panel-result${props.selected ? ' selected' : ''}`}
@@ -152,7 +155,7 @@ function Result(props: { r: PanelResult; selected: boolean; now: number | null; 
         </span>
       </span>
       {props.now !== null && r.actions.includes('totp') && <RowTotp doc={r.doc} id={r.id} now={props.now} onCopy={props.onCopyTotp} />}
-      {props.selected && r.actions.includes('autotype') && <kbd className="panel-key">{keyHint('autotype')}</kbd>}
+      {props.selected && props.enterTypes && r.actions.includes('autotype') && <kbd className="panel-key">{keyHint('autotype')}</kbd>}
     </div>
   )
 }
@@ -210,9 +213,9 @@ function RowTotp(props: { doc: string; id: string; now: number; onCopy: () => vo
 
 function ActionBar(props: { result: PanelResult; onRun: (action: PanelAction) => void }): ReactNode {
   return (
-    <div className="panel-actions" role="toolbar" aria-label={t('panel.actions')}>
-      {props.result.actions.map((a) => (
-        <button key={a} className={`panel-action${a === 'autotype' ? ' primary' : ''}`} tabIndex={-1} title={t(MENU_LABELS[a])} onMouseDown={(e) => e.preventDefault()} onClick={() => props.onRun(a)}>
+    <div className="panel-actions" role="toolbar" aria-label={t('panel.actions')} data-zone="actions">
+      {props.result.actions.map((a, i) => (
+        <button key={a} className={`panel-action${a === 'autotype' ? ' primary' : ''}`} tabIndex={-1} data-index={i} title={t(MENU_LABELS[a])} onMouseDown={(e) => e.preventDefault()} onClick={() => props.onRun(a)}>
           {COPIES.includes(a) && <Glyph name="copy" size={11} />}
           <span>{t(ACTION_LABELS[a])}</span>
           <kbd className="panel-key">{keyHint(a)}</kbd>
@@ -302,6 +305,12 @@ export function PanelApp(): ReactNode {
   const searchId = useRef(0)
   const queryRef = useRef('')
   queryRef.current = query
+  /** The current item of each row (CR-037), kept while the panel is shown. */
+  const rowIndex = useRef<Record<RowZone, number>>({ searches: 0, tags: 0, actions: 0 })
+  /** Where the focus was last, to put it back when what had it goes away. */
+  const lastZone = useRef<Zone>('field')
+  /** Enter auto-types from the field and the results; on a chip or an action, it runs that. */
+  const [enterTypes, setEnterTypes] = useState(true)
 
   const refreshState = useCallback(async (): Promise<void> => {
     const language = await api.language()
@@ -329,6 +338,8 @@ export function PanelApp(): ReactNode {
       setSearchError(null)
       setForWindow(false)
       setMessage(null)
+      rowIndex.current = { searches: 0, tags: 0, actions: 0 }
+      lastZone.current = 'field'
       searchId.current++
       void refreshState()
       requestAnimationFrame(() => input.current?.focus())
@@ -370,6 +381,58 @@ export function PanelApp(): ReactNode {
   }, [])
 
   const current = results[Math.min(selected, results.length - 1)]
+  const currentIndex = current ? results.indexOf(current) : -1
+  const currentKey = current ? `${current.doc}:${current.id}` : ''
+
+  // The zones the keyboard goes through with Tab (CR-037): those that show something.
+  const shownZones = new Set<Zone>(
+    state?.status === 'open'
+      ? ZONES.filter(
+          (z) =>
+            z === 'field' ||
+            (z === 'searches' && state.chips.length > 0) ||
+            (z === 'tags' && state.tags.length > 0) ||
+            (z === 'results' && results.length > 0) ||
+            (z === 'actions' && !!current?.actions.length)
+        )
+      : []
+  )
+  const rowLength = (z: RowZone): number => {
+    if (state?.status !== 'open') return 0
+    if (z === 'actions') return current?.actions.length ?? 0
+    return (z === 'searches' ? state.chips : state.tags).length
+  }
+
+  const zoneOf = (el: Element | null): Zone => {
+    const z = el?.closest('[data-zone]')?.getAttribute('data-zone') ?? ''
+    return (ZONES as readonly string[]).includes(z) ? (z as Zone) : 'field'
+  }
+
+  const focusZone = (z: Zone): void => {
+    const el = root.current
+    if (!el) return
+    if (z === 'field') return void input.current?.focus()
+    if (z === 'results') return void el.querySelector<HTMLElement>('[data-zone="results"]')?.focus()
+    const items = el.querySelectorAll<HTMLElement>(`[data-zone="${z}"] [data-index]`)
+    if (!items.length) return void input.current?.focus()
+    const i = Math.min(rowIndex.current[z], items.length - 1)
+    rowIndex.current[z] = i
+    items[i].focus()
+    items[i].scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+
+  // Another entry has other actions: back to the first.
+  useEffect(() => {
+    rowIndex.current.actions = 0
+    if (lastZone.current === 'actions') focusZone('actions')
+  }, [currentKey])
+
+  // What had the focus went away (no more results, another entry): the focus goes to what is left.
+  useEffect(() => {
+    const a = document.activeElement
+    if (state?.status !== 'open' || lastZone.current === 'field' || (a && a !== document.body)) return
+    focusZone(shownZones.has(lastZone.current) ? lastZone.current : 'field')
+  })
 
   // One clock for every code's countdown, running only while codes can be shown.
   const showCodes = visible && results.some((r) => r.actions.includes('totp'))
@@ -415,7 +478,48 @@ export function PanelApp(): ReactNode {
     else void run(id as PanelAction, r)
   }
 
+  /** Tab between the zones, ← → in a row, Enter and Space on its item, typing back to the field. */
+  const moveByKeyboard = (e: KeyboardEvent): boolean => {
+    if (state?.status !== 'open') return false
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey
+    const zone = zoneOf(document.activeElement)
+    if (e.key === 'Tab' && plain) {
+      e.preventDefault()
+      focusZone(nextZone(zone, shownZones, e.shiftKey))
+      return true
+    }
+    if (isRowZone(zone) && plain && !e.shiftKey) {
+      const to = stepInRow(rowIndex.current[zone], rowLength(zone), e.key)
+      if (to !== null) {
+        e.preventDefault()
+        rowIndex.current[zone] = to
+        focusZone(zone)
+        return true
+      }
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        const i = rowIndex.current[zone]
+        if (zone === 'actions') {
+          const action = current?.actions[i]
+          if (action) void run(action)
+        } else {
+          const chip = (zone === 'searches' ? state.chips : state.tags)[i]
+          if (chip) setQuery(chip.query)
+        }
+        return true
+      }
+    }
+    if (zone !== 'field' && typesCharacter({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey })) {
+      e.preventDefault()
+      input.current?.focus()
+      setQuery(queryRef.current + e.key)
+      return true
+    }
+    return false
+  }
+
   const onKeyDown = (e: KeyboardEvent): void => {
+    if (moveByKeyboard(e)) return
     const command = keyCommand({ key: e.key, mod: mac ? e.metaKey : e.ctrlKey, shift: e.shiftKey, alt: e.altKey })
     if (!command) return
     if (command === 'close') {
@@ -430,14 +534,18 @@ export function PanelApp(): ReactNode {
     else void run(command.action)
   }
 
-  const pick = (q: string): void => {
+  const pick = (zone: 'searches' | 'tags', q: string, index: number): void => {
+    rowIndex.current[zone] = index
     setQuery(q)
     input.current?.focus()
   }
 
   return (
-    <div className="panel" ref={root} onKeyDown={onKeyDown}>
-      <div className="panel-search">
+    <div className="panel" ref={root} onKeyDown={onKeyDown} onFocus={(e) => {
+        lastZone.current = zoneOf(e.target)
+        setEnterTypes(lastZone.current === 'field' || lastZone.current === 'results')
+      }}>
+      <div className="panel-search" data-zone="field">
         <Glyph name="search" size={20} />
         <input
           ref={input}
@@ -452,18 +560,27 @@ export function PanelApp(): ReactNode {
       </div>
       {state?.status === 'open' && (
         <>
-          <Chips chips={state.chips} query={query} onPick={pick} label={t('sidebar.searches')} />
-          <Chips chips={state.tags} query={query} onPick={pick} label={t('tags')} />
+          <Chips zone="searches" chips={state.chips} query={query} onPick={(q, i) => pick('searches', q, i)} label={t('sidebar.searches')} />
+          <Chips zone="tags" chips={state.tags} query={query} onPick={(q, i) => pick('tags', q, i)} label={t('tags')} />
           {searchError && <div className="panel-note error">{searchError}</div>}
           {!!query.trim() && !searchError && results.length === 0 && <div className="panel-note">{t('panel.noResults')}</div>}
           {forWindow && results.length > 0 && <div className="panel-caption">{t('panel.forWindow')}</div>}
           {results.length > 0 && (
-            <div className="panel-results" role="listbox" aria-label={forWindow ? t('panel.forWindow') : t('panel.results')}>
+            <div
+              className="panel-results"
+              role="listbox"
+              tabIndex={-1}
+              data-zone="results"
+              aria-activedescendant={currentIndex >= 0 ? `panel-result-${currentIndex}` : undefined}
+              aria-label={forWindow ? t('panel.forWindow') : t('panel.results')}
+            >
               {results.map((r, i) => (
                 <Result
                   key={`${r.doc}:${r.id}`}
+                  id={`panel-result-${i}`}
                   r={r}
                   selected={r === current}
+                  enterTypes={enterTypes}
                   now={showCodes ? now : null}
                   onSelect={() => setSelected(i)}
                   onRun={() => void run('autotype', r)}

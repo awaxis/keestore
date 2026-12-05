@@ -49,6 +49,9 @@ body {
   gap: 5px;
   overflow-x: auto;
   scrollbar-width: none;
+  /* Room for a chip's focus ring, which the scrolling row would cut. */
+  margin: -3px;
+  padding: 3px;
 }
 .panel-chips::-webkit-scrollbar {
   display: none;
@@ -275,4 +278,20 @@ body {
   vertical-align: -2px;
   margin-left: 5px;
   opacity: 0.6;
+}
+
+/* ---------------------------------------------------- keyboard (CR-037) */
+
+.panel-chip:focus,
+.panel-action:focus,
+.panel-results:focus {
+  outline: none;
+}
+.panel-chip:focus-visible,
+.panel-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.panel-results:focus-visible .panel-result.selected {
+  box-shadow: inset 0 0 0 2px var(--accent-text);
 }
