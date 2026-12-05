@@ -2347,3 +2347,34 @@ body.resizing-rows * {
 .tree-row.drop-after::after {
   bottom: -1px;
 }
+
+/* The Save button's auto-save state (CR-041). */
+.save-labels {
+  display: grid;
+}
+.save-labels > span {
+  grid-area: 1 / 1;
+  text-align: center;
+  white-space: nowrap;
+}
+.save-labels > .save-label-hidden {
+  visibility: hidden;
+}
+.save-failed .tool-icon,
+.save-failed .tool-label {
+  color: var(--warning);
+}
+.saving-arrow {
+  transform-origin: 18.3px 18.6px;
+  animation: saving-turn 1s linear infinite;
+}
+@keyframes saving-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .saving-arrow {
+    animation: none;
+  }
+}

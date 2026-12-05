@@ -115,6 +115,8 @@ interface State {
   toast: string | null
   clipboardClear: ClipboardClear | null
   busy: string | null
+  /** The databases being written to disk now, by tab id (CR-041). */
+  writing: ReadonlySet<string>
 }
 
 const api = window.keestore
@@ -146,7 +148,8 @@ export const useStore = create<State>(() => ({
   browserPrompts: [],
   toast: null,
   clipboardClear: null,
-  busy: null
+  busy: null,
+  writing: new Set()
 }))
 
 const get = useStore.getState
@@ -831,6 +834,7 @@ async function saveDoc(id: string, chooseFile: boolean, auto = false): Promise<b
   }
   if (active && !auto) set({ busy: t('saving') })
   const meta = metaOf(id)
+  set((s) => ({ writing: new Set(s.writing).add(id) }))
   try {
     // Never overwrite changes made elsewhere (another computer, through a cloud drive): merge them first.
     if (!newFile && (await mergeIfChanged(id, db, path!)) === 'merged') {
@@ -864,6 +868,11 @@ async function saveDoc(id: string, chooseFile: boolean, auto = false): Promise<b
     if (!auto) showToast(t('toast.notSaved', { file: fileName(path), error: reason }))
     return false
   } finally {
+    set((s) => {
+      const writing = new Set(s.writing)
+      writing.delete(id)
+      return { writing }
+    })
     if (active && !auto) set({ busy: null })
   }
 }

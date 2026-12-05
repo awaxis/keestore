@@ -1,6 +1,7 @@
 import { t } from '@shared/i18n'
-import type { MouseEvent, ReactNode } from 'react'
-import { actionsMenu, addEntry, addGroup, guard, lock, requestDelete, save, toolbarContextMenu, updateSettings, useStore } from '../store'
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { actionsMenu, addEntry, addGroup, fileName, guard, lock, requestDelete, save, toolbarContextMenu, updateSettings, useStore } from '../store'
+import { SAVING_MIN_SHOWN, saveButtonState, type SaveButton } from '../unsaved'
 import { Glyph, type GlyphName } from './Icons'
 import { SearchBox } from './SearchBox'
 
@@ -24,10 +25,75 @@ function ToolButton(props: { icon: GlyphName; label: string; title: string; onCl
 }
 
 const mod = window.keestore.platform === 'darwin' ? '⌘' : 'Ctrl+'
+
+/** The state, holding "Saving…" long enough to be read when a save is quick (CR-041). */
+function useShownState(state: SaveButton): SaveButton {
+  const [shown, setShown] = useState(state)
+  const since = useRef(0)
+  useEffect(() => {
+    if (state === shown) return
+    const apply = (): void => {
+      if (state === 'saving') since.current = Date.now()
+      setShown(state)
+    }
+    const left = shown === 'saving' ? SAVING_MIN_SHOWN - (Date.now() - since.current) : 0
+    if (left <= 0) return apply()
+    const timer = setTimeout(apply, left)
+    return () => clearTimeout(timer)
+  }, [state, shown])
+  return shown
+}
+
+const SAVE_LOOK: Record<Exclude<SaveButton, 'plain'>, { icon: GlyphName; label: () => string }> = {
+  saved: { icon: 'saved', label: () => t('save.saved') },
+  saving: { icon: 'saving', label: () => t('save.saving') },
+  waiting: { icon: 'save', label: () => t('save') },
+  failed: { icon: 'save-failed', label: () => t('save.notSaved') }
+}
+
+/** Save, which shows the auto-save state when auto-save is on (CR-041). */
+function SaveToolButton(): ReactNode {
+  const { view, dirty, saveError, filePath, draft, draftChanged } = useStore()
+  const writing = useStore((s) => !!s.docId && s.writing.has(s.docId))
+  const autoSave = useStore((s) => s.settings.autoSave)
+  const state = useShownState(saveButtonState({ view, dirty, saveError, filePath, draft: !!draft, draftChanged, writing }, autoSave))
+  const keys = `(${mod}S)`
+  if (state === 'plain') return <ToolButton icon="save" label={t('save')} title={`${t('save')} ${keys}`} onClick={() => void save()} disabled={!dirty && !draft} />
+  const tip =
+    state === 'saved'
+      ? t('save.savedTip')
+      : state === 'saving'
+        ? t('save.savingTip')
+        : state === 'waiting'
+          ? t('save.waitingTip')
+          : t('save.failedTip', { file: fileName(filePath), error: saveError ?? '' })
+  const look = SAVE_LOOK[state]
+  return (
+    <button
+      className={`tool-button save-state save-${state}`}
+      title={`${tip} ${keys}`}
+      aria-label={look.label()}
+      onClick={() => void save()}
+      onMouseDown={(e) => e.preventDefault() /* keep keyboard focus where it was */}
+    >
+      <span className="tool-icon">
+        <Glyph name={look.icon} />
+      </span>
+      {/* Every label in one cell, only one seen: the button keeps the width of the longest. */}
+      <span className="tool-label save-labels">
+        {(Object.keys(SAVE_LOOK) as (keyof typeof SAVE_LOOK)[]).map((k) => (
+          <span key={k} aria-hidden={k !== state} className={k === state ? undefined : 'save-label-hidden'}>
+            {SAVE_LOOK[k].label()}
+          </span>
+        ))}
+      </span>
+    </button>
+  )
+}
 const shiftComma = window.keestore.platform === 'darwin' ? '⇧⌘,' : 'Ctrl+Shift+,'
 
 export function Toolbar(): ReactNode {
-  const { focus, multi, selectedEntryId, selectedGroupId, db, dirty, settings, draft } = useStore()
+  const { focus, multi, selectedEntryId, selectedGroupId, db, settings, draft } = useStore()
   if (settings.toolbarStyle === 'hidden') return null
 
   const isRoot = db && selectedGroupId === db.getDefaultGroup().uuid.id
@@ -46,7 +112,7 @@ export function Toolbar(): ReactNode {
         <ToolButton icon="add-entry" label={t('toolbar.addEntry')} title={`${t('menu.addEntry')} (${mod}N)`} onClick={addEntry} />
         <ToolButton icon="add-group" label={t('toolbar.addGroup')} title={t('menu.addGroup')} onClick={addGroup} />
         <ToolButton icon="delete" label={t('delete')} title={t('delete')} onClick={requestDelete} disabled={!canDelete || !!draft} />
-        <ToolButton icon="save" label={t('save')} title={`${t('save')} (${mod}S)`} onClick={() => void save()} disabled={!dirty && !draft} />
+        <SaveToolButton />
         <ToolButton
           icon="more"
           label={t('toolbar.actions')}

@@ -73,3 +73,25 @@ export class TabTimers {
     return this.timers.has(id)
   }
 }
+
+/**
+ * What the toolbar's Save button shows (CR-041). `plain`: as without auto-save. With auto-save:
+ * `saved` nothing to save, `saving` a change waits for its delay or is being written, `waiting`
+ * an edit in progress holds the save until Done, `failed` the last save failed.
+ */
+export type SaveButton = 'plain' | 'saved' | 'saving' | 'waiting' | 'failed'
+
+/** "Saving…" stays at least this long, so a fast save does not flicker. */
+export const SAVING_MIN_SHOWN = 500
+
+export function saveButtonState(
+  s: Pick<UnsavedState, 'view' | 'dirty' | 'saveError'> & { filePath: string | null; draft: boolean; draftChanged: boolean; writing: boolean },
+  autoSave: AutoSave
+): SaveButton {
+  // A database never saved needs Save As, which auto-save never does.
+  if (autoSave !== 'change' || s.view !== 'main' || !s.filePath) return 'plain'
+  if (s.saveError !== null) return 'failed'
+  if (s.writing) return 'saving'
+  if (s.draft && (s.draftChanged || s.dirty)) return 'waiting'
+  return s.dirty ? 'saving' : 'saved'
+}

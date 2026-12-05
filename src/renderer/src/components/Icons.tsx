@@ -161,6 +161,16 @@ export async function toIconPng(data: ArrayBuffer, max = 64): Promise<ArrayBuffe
   }
 }
 
+/** The Save disk, smaller and up to the left, to leave room for a state mark. */
+function SmallDisk(): ReactNode {
+  return (
+    <g transform="translate(1.5 1) scale(0.78)" strokeWidth={1.6 / 0.78}>
+      <path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z" />
+      <path d="M8 4v5h7V4M8 20v-6h8v6" />
+    </g>
+  )
+}
+
 /** Line icons for toolbar buttons (24×24, stroke = currentColor). */
 const paths: Record<string, ReactNode> = {
   'add-entry': (
@@ -186,6 +196,29 @@ const paths: Record<string, ReactNode> = {
     <>
       <path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z" />
       <path d="M8 4v5h7V4M8 20v-6h8v6" />
+    </>
+  ),
+  /** The Save button's states with auto-save (CR-041): a smaller disk and a mark at the bottom right. */
+  saved: (
+    <>
+      <SmallDisk />
+      <path d="M14.8 18.6l2.2 2.2 4.4-4.6" />
+    </>
+  ),
+  saving: (
+    <>
+      <SmallDisk />
+      <g className="saving-arrow">
+        <path d="M21.6 18.6a3.2 3.2 0 1 1-0.95-2.27" />
+        <path d="M20.9 14.4v2h-2" />
+      </g>
+    </>
+  ),
+  'save-failed': (
+    <>
+      <SmallDisk />
+      <path d="M18.3 14.2l-4 7.3h8z" />
+      <path d="M18.3 17v1.9" />
     </>
   ),
   lock: (
