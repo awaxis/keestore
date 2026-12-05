@@ -3,7 +3,7 @@ import type { MenuItemConstructorOptions } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir, unlink } from 'node:fs/promises'
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type SshAddOptions, type Theme } from '../shared/api'
+import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type SshAddOptions, type Theme, isWindowsAgent } from '../shared/api'
 import { sanitizeSteps, type TypeResult } from '../shared/autotype'
 import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
 import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState } from '../shared/windowState'
@@ -12,6 +12,7 @@ import { AutoType } from './autotype'
 import { BrowserServer, ERR } from './browser/server'
 import { KEY_LIMIT } from './ssh/key'
 import * as ssh from './ssh/keeper'
+import { setWindowsAgent } from './ssh/agent'
 import type { ClipboardClear } from '../shared/clipboardClear'
 import { clearSecret, unchangedSince, writeSecret } from './native/pasteboard'
 import { typist } from './native/typist'
@@ -111,6 +112,7 @@ async function loadSettings(): Promise<void> {
     settings.matchWindowTitles = settings.matchWindowTitles === true
     if (settings.autoSave !== 'change') settings.autoSave = 'off'
     settings.sshAgent = settings.sshAgent === true
+    if (!isWindowsAgent(settings.sshWindowsAgent)) settings.sshWindowsAgent = defaultSettings.sshWindowsAgent
     settings.touchId = settings.touchId === true
     settings.clipboardClearOnQuit = settings.clipboardClearOnQuit !== false
     settings.clipboardThisMacOnly = settings.clipboardThisMacOnly !== false
@@ -121,6 +123,7 @@ async function loadSettings(): Promise<void> {
   nativeTheme.themeSource = settings.theme
   setLanguage(settings.language, systemLocale())
   settings.recentFiles.forEach((p) => allowedPaths.add(p))
+  setWindowsAgent(settings.sshWindowsAgent)
 }
 
 let settingsWrite: Promise<void> = Promise.resolve()
@@ -161,6 +164,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.browserIntegration === 'boolean') out.browserIntegration = patch.browserIntegration
   if (typeof patch.touchId === 'boolean') out.touchId = patch.touchId
   if (typeof patch.sshAgent === 'boolean') out.sshAgent = patch.sshAgent
+  if (isWindowsAgent(patch.sshWindowsAgent)) out.sshWindowsAgent = patch.sshWindowsAgent
   if (typeof patch.rememberKeyFiles === 'boolean') out.rememberKeyFiles = patch.rememberKeyFiles
   if (patch.recentSearches && typeof patch.recentSearches === 'object' && !Array.isArray(patch.recentSearches)) {
     const clean: Record<string, string[]> = {}
@@ -185,9 +189,13 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
 
 /** Applies a settings change, saves it, and refreshes the menu checkmarks. */
 async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
+  const agentBefore = settings.sshWindowsAgent
   settings = { ...settings, ...sanitizeSettings(patch ?? {}) }
   // Also switches menus, dialogs and the title bar, and the window's prefers-color-scheme.
-  if (!settings.sshAgent) void ssh.releaseAll()
+  // Another agent on Windows: the keys leave the old one, as when the feature is turned off.
+  // Each key remembers the agents it was given to, so the new choice can apply at once.
+  if (!settings.sshAgent || settings.sshWindowsAgent !== agentBefore) void ssh.releaseAll()
+  setWindowsAgent(settings.sshWindowsAgent)
   if (!settings.touchId) quickUnlock.forgetAll()
   nativeTheme.themeSource = settings.theme
   setLanguage(settings.language, systemLocale())

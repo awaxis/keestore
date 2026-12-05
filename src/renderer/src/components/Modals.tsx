@@ -36,7 +36,8 @@ import {
   PROJECT_URL,
   type BrowserHostStatus,
   type GeneratorPreset,
-  type SshStatus
+  type SshStatus,
+  type WindowsAgent
 } from '@shared/api'
 
 const close = (): void => useStore.setState({ modal: null })
@@ -979,6 +980,16 @@ function Preferences(): ReactNode {
                 <input type="checkbox" checked={settings.sshAgent} onChange={(e) => void updateSettings({ sshAgent: e.target.checked })} />
                 {t('ssh.enable')}
               </label>
+              {window.keestore.platform === 'win32' && (
+                <label className="field">
+                  <div className="field-label">{t('ssh.windowsAgent')}</div>
+                  <select value={settings.sshWindowsAgent} onChange={(e) => void updateSettings({ sshWindowsAgent: e.target.value as WindowsAgent })}>
+                    <option value="openssh">{t('ssh.agentOpenSsh')}</option>
+                    <option value="pageant">{t('ssh.agentPageant')}</option>
+                    <option value="both">{t('ssh.agentBoth')}</option>
+                  </select>
+                </label>
+              )}
               {settings.sshAgent && <SshState />}
               <p className="hint">{t('ssh.enableText')}</p>
             </div>

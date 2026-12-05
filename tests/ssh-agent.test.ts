@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bcryptPbkdf } from '../src/main/ssh/bcrypt'
-import { agentSocket, listKeys } from '../src/main/ssh/agent'
+import { listKeys, targets } from '../src/main/ssh/agent'
 import { privateKey, publicInfo } from '../src/main/ssh/key'
 import * as keeper from '../src/main/ssh/keeper'
 import bcrypt from 'bcrypt-pbkdf'
@@ -211,7 +211,7 @@ describe.skipIf(!openssh)('the agent', () => {
     expect(listed()).toContain('no identities')
   })
 
-  it('is the one of the test', () => expect(agentSocket()).toBe(sock))
+  it('is the one of the test', () => expect(targets()).toEqual([{ kind: 'socket', path: sock }]))
 
   it('gets every kind of key, and can sign with it', async () => {
     for (const [name] of KINDS) {
@@ -302,15 +302,15 @@ describe.skipIf(!openssh)('the agent', () => {
     delete process.env.SSH_AUTH_SOCK
     expect(await keeper.status()).toMatchObject({ ok: false, message: 'No SSH agent was found.' })
     process.env.SSH_AUTH_SOCK = 'relative'
-    expect(agentSocket()).toBeNull()
+    expect(targets()[0].path).toBeNull()
     process.env.SSH_AUTH_SOCK = join(dir, 'nobody')
-    await expect(listKeys()).rejects.toThrow('does not answer')
+    await expect(listKeys(targets()[0])).rejects.toThrow('No SSH agent was found')
     expect((await keeper.info(file('ed'))).state).toBe('unknown')
     for (const answer of [[0, 0, 0, 1, 5], [0, 0, 0, 5, 12, 255, 255, 255, 255], [255, 255, 255, 255], [0, 0, 0, 0], [0, 0, 0, 1, 99]]) {
       const path = join(dir, `s${answer.join('')}`.slice(0, 12))
       const server = createServer((s) => s.on('error', () => undefined).end(Buffer.from(answer))).listen(path)
       process.env.SSH_AUTH_SOCK = path
-      await expect(listKeys()).rejects.toThrow(/refused|does not answer/)
+      await expect(listKeys(targets()[0])).rejects.toThrow(/refused|does not answer/)
       server.close()
     }
   })

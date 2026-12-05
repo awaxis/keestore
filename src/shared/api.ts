@@ -9,6 +9,9 @@ export type ToolbarPosition = 'top' | 'bottom'
 export type ToolbarStyle = 'icons-text' | 'icons' | 'hidden'
 /** When databases are saved without asking: never, or a moment after each applied change (CR-025). */
 export type AutoSave = 'off' | 'change'
+/** The SSH agent KeeStore gives keys to on Windows (CR-043). */
+export type WindowsAgent = 'openssh' | 'pageant' | 'both'
+export const isWindowsAgent = (v: unknown): v is WindowsAgent => v === 'openssh' || v === 'pageant' || v === 'both'
 
 /** A saved set of password generator options. */
 export interface GeneratorPreset {
@@ -130,6 +133,8 @@ export interface Settings {
   browserIntegration: boolean
   /** Give the SSH keys of entries to the system's SSH agent. */
   sshAgent: boolean
+  /** On Windows: OpenSSH's agent, Pageant, or both (CR-043). */
+  sshWindowsAgent: WindowsAgent
   recentFiles: string[]
   /** Default of the "Remember key file" checkbox on the unlock screen. */
   rememberKeyFiles: boolean
@@ -171,6 +176,7 @@ export const defaultSettings: Settings = {
   touchId: false,
   browserIntegration: false,
   sshAgent: false,
+  sshWindowsAgent: 'openssh',
   recentFiles: [],
   rememberKeyFiles: false,
   keyFiles: {},
