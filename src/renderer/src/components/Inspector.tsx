@@ -246,6 +246,7 @@ function Header(props: {
   blocked?: string
 }): ReactNode {
   const db = useStore((s) => s.db)
+  const readOnly = useStore((s) => s.readOnly)
   const pickIcon = (): void => {
     if (props.editing && props.onIcon) {
       useStore.setState({ modal: { type: 'icon-picker', current: props.icon, currentCustom: props.customIcon, url: props.iconUrl, onPick: props.onIcon } })
@@ -271,7 +272,12 @@ function Header(props: {
             </button>
           </>
         ) : (
-          <button className="button" onClick={beginEdit} title={`${t('edit')} (${api.platform === 'darwin' ? '⌘' : 'Ctrl+'}E)`}>
+          <button
+            className="button"
+            onClick={beginEdit}
+            disabled={readOnly}
+            title={readOnly ? t('db.readOnly') : `${t('edit')} (${api.platform === 'darwin' ? '⌘' : 'Ctrl+'}E)`}
+          >
             {t('edit')}
           </button>
         )}

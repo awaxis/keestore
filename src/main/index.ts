@@ -1,7 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell, systemPreferences } from 'electron'
 import type { MenuItemConstructorOptions } from 'electron'
-import { readFile, rename, stat, writeFile, mkdir, unlink } from 'node:fs/promises'
-import { unwatchFile, watchFile, type Stats } from 'node:fs'
+import { readFile, rename, stat, writeFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type SshAddOptions, type Theme, isWindowsAgent } from '../shared/api'
 import { sanitizeSteps, type TypeResult } from '../shared/autotype'
@@ -26,6 +25,7 @@ import { SearchPanel } from './panel'
 import { onWayland } from './native/typingX11'
 import { PANEL_ARG, sanitizeShortcut } from '../shared/panel'
 import { OpenedFiles } from './openedFiles'
+import { providerFor } from './storage'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 
@@ -83,8 +83,8 @@ const panel = new SearchPanel({
 const allowedPaths = new Set<string>()
 /** Key files the user picked in a dialog during this session: only these may be remembered. */
 const chosenKeyFiles = new Set<string>()
-/** Database files watched for changes made elsewhere. */
-const watchedFiles = new Set<string>()
+/** Databases watched for changes made elsewhere: location → stop watching. */
+const watched = new Map<string, () => void>()
 
 // ---------------------------------------------------------------- settings
 
@@ -779,43 +779,31 @@ function registerIpc(): void {
     return { name: basename(r.filePaths[0]), data: toArrayBuffer(await readFile(r.filePaths[0])) }
   })
 
-  ipcMain.handle('fs:read-database', async (_e, path: unknown) => {
-    const p = requireAllowed(path)
-    const data = toArrayBuffer(await readFile(p))
-    addRecent(p)
-    return data
+  // Databases are read, written and watched through their location's storage provider (CR-047).
+  ipcMain.handle('db:read', async (_e, location: unknown) => {
+    const l = requireAllowed(location)
+    const r = await providerFor(l).read(l)
+    addRecent(l)
+    return r
   })
 
-  ipcMain.handle('fs:write-database', async (_e, path: unknown, data: ArrayBuffer) => {
-    const p = requireAllowed(path)
-    // Write to a temporary file first, then rename, so a crash never leaves a half-written database.
-    const tmp = `${p}.keestore-tmp`
-    try {
-      await writeFile(tmp, Buffer.from(data))
-      await rename(tmp, p)
-    } catch (err) {
-      await unlink(tmp).catch(() => undefined)
-      throw err
-    }
-    addRecent(p)
+  ipcMain.handle('db:write', async (_e, location: unknown, data: ArrayBuffer, expected: unknown) => {
+    const l = requireAllowed(location)
+    const r = await providerFor(l).write(l, Buffer.from(data), typeof expected === 'string' ? expected : null)
+    if ('version' in r) addRecent(l)
+    return r
   })
 
-  // Polling, rather than native file events: it also works for files that cloud drives
-  // replace or update in the background, and for network folders.
-  ipcMain.on('fs:watch', (_e, paths: unknown) => {
-    const wanted = new Set(Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string' && allowedPaths.has(p)) : [])
-    for (const p of watchedFiles) {
-      if (!wanted.has(p)) {
-        unwatchFile(p)
-        watchedFiles.delete(p)
+  ipcMain.on('db:watch', (_e, locations: unknown) => {
+    const wanted = new Set(Array.isArray(locations) ? locations.filter((l): l is string => typeof l === 'string' && allowedPaths.has(l)) : [])
+    for (const [l, stop] of watched) {
+      if (!wanted.has(l)) {
+        stop()
+        watched.delete(l)
       }
     }
-    for (const p of wanted) {
-      if (watchedFiles.has(p)) continue
-      watchedFiles.add(p)
-      watchFile(p, { interval: 2000 }, (cur: Stats, prev: Stats) => {
-        if (cur.mtimeMs !== prev.mtimeMs || cur.size !== prev.size) send('fs:changed', p)
-      })
+    for (const l of wanted) {
+      if (!watched.has(l)) watched.set(l, providerFor(l).watch(l, () => send('db:changed', l)))
     }
   })
 

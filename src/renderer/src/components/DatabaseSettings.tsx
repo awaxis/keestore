@@ -74,6 +74,8 @@ function LimitField(props: { label: string; value: number; max: number; suffix: 
 
 export function DatabaseSettings(): ReactNode {
   const db = useStore((s) => s.db)!
+  // A read-only database's settings can be looked at, not changed (CR-047).
+  const readOnly = useStore((s) => s.readOnly)
   const [tab, setTab] = useState<Tab>('general')
   const [s, setS] = useState<K.DatabaseSettings>(() => K.databaseSettings(db))
   const [upgrade, setUpgrade] = useState(false)
@@ -387,11 +389,12 @@ export function DatabaseSettings(): ReactNode {
         {error && <div className="error">{error}</div>}
       </div>
       <div className="modal-buttons">
+        {readOnly && <span className="hint">{t('db.readOnly')}</span>}
         <span className="spacer" />
         <button className="button" onClick={close}>
           {t('cancel')}
         </button>
-        <button className="button primary" onClick={() => void apply()} disabled={saving}>
+        <button className="button primary" onClick={() => void apply()} disabled={saving || readOnly}>
           {t('ok')}
         </button>
       </div>

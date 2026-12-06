@@ -93,7 +93,7 @@ function SaveToolButton(): ReactNode {
 const shiftComma = window.keestore.platform === 'darwin' ? '⇧⌘,' : 'Ctrl+Shift+,'
 
 export function Toolbar(): ReactNode {
-  const { focus, multi, selectedEntryId, selectedGroupId, db, settings, draft } = useStore()
+  const { focus, multi, selectedEntryId, selectedGroupId, db, settings, draft, readOnly } = useStore()
   if (settings.toolbarStyle === 'hidden') return null
 
   const isRoot = db && selectedGroupId === db.getDefaultGroup().uuid.id
@@ -109,9 +109,9 @@ export function Toolbar(): ReactNode {
       }}
     >
       <div className="toolbar-group">
-        <ToolButton icon="add-entry" label={t('toolbar.addEntry')} title={`${t('menu.addEntry')} (${mod}N)`} onClick={addEntry} />
-        <ToolButton icon="add-group" label={t('toolbar.addGroup')} title={t('menu.addGroup')} onClick={addGroup} />
-        <ToolButton icon="delete" label={t('delete')} title={t('delete')} onClick={requestDelete} disabled={!canDelete || !!draft} />
+        <ToolButton icon="add-entry" label={t('toolbar.addEntry')} title={`${t('menu.addEntry')} (${mod}N)`} onClick={addEntry} disabled={readOnly} />
+        <ToolButton icon="add-group" label={t('toolbar.addGroup')} title={t('menu.addGroup')} onClick={addGroup} disabled={readOnly} />
+        <ToolButton icon="delete" label={t('delete')} title={t('delete')} onClick={requestDelete} disabled={!canDelete || !!draft || readOnly} />
         <SaveToolButton />
         <ToolButton
           icon="more"

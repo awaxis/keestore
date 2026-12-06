@@ -1850,6 +1850,15 @@ body.resizing-rows * {
   display: flex;
   flex: none;
 }
+.doc-tab-readonly {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--text-dim);
+}
 .doc-tab-dirty {
   flex: none;
   width: 6px;

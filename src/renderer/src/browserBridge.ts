@@ -36,7 +36,7 @@ function keyList(message: Record<string, unknown>): { id: string; key: string }[
     .filter((k) => k.id && k.key)
 }
 
-type Doc = { id: string; db: K.Kdbx }
+type Doc = { id: string; db: K.Kdbx; readOnly: boolean }
 
 /** False once the user locked or closed this database while we waited for an answer. */
 const stillOpen = (d: Doc): boolean => openDocs().some((o) => o.id === d.id && o.db === d.db)
@@ -61,6 +61,8 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
       return ok()
 
     case 'associate': {
+      // Connecting writes the connection into the database (CR-047: not into a read-only one).
+      if (active.readOnly) return fail(ACTION_CANCELLED_OR_DENIED)
       const name = await askBrowser<string | null>((resolve) => ({ type: 'associate', resolve }))
       if (!name || !stillOpen(active)) return fail(ACTION_CANCELLED_OR_DENIED)
       B.addConnection(active.db, name, str(m.idKey) || str(m.key))
@@ -134,8 +136,11 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
       const result = { count: null, entries: null }
       const uuid = str(m.uuid)
       if (!uuid) {
-        // New logins go to the active database when it is connected, else the first connected one.
-        const target = allowed.find((d) => d.id === active.id) ?? allowed[0]
+        // New logins go to the active database when it is connected, else the first connected one;
+        // never to a read-only one (CR-047).
+        const writable = allowed.filter((d) => !d.readOnly)
+        if (!writable.length) return fail(ACTION_CANCELLED_OR_DENIED)
+        const target = writable.find((d) => d.id === active.id) ?? writable[0]
         B.addLogin(target.db, { url, login, password, groupUuid: target === active ? str(m.groupUuid) || undefined : undefined })
         browserChanged(target.id)
         return ok({ ...result, error: 'success' }, target)
@@ -143,6 +148,7 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
       const owner = allowed.map((d) => ({ doc: d, entry: B.findEntryByHex(d.db, uuid) })).find((x) => x.entry)
       if (!owner?.entry) return fail(NO_VALID_UUID_PROVIDED)
       const { doc, entry } = owner
+      if (doc.readOnly) return fail(ACTION_CANCELLED_OR_DENIED)
       const confirmed = await askBrowser<boolean>((resolve) => ({
         type: 'update-login',
         title: K.fieldText(entry, K.StdField.Title),
@@ -175,6 +181,7 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
       if (!path) return fail(CANNOT_CREATE_NEW_GROUP)
       const existing = B.findGroupByPath(active.db, path)
       if (existing) return ok({ name: existing.name ?? '', uuid: B.uuidHex(existing.uuid) })
+      if (active.readOnly) return fail(CANNOT_CREATE_NEW_GROUP)
       const confirmed = await askBrowser<boolean>((resolve) => ({ type: 'create-group', path, resolve }))
       if (!stillOpen(active)) return fail(DATABASE_NOT_OPENED)
       if (!confirmed) return fail(ACTION_CANCELLED_OR_DENIED)
@@ -211,8 +218,11 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
         if (request.action === 'passkeys-register') {
           const req = P.readRegister(publicKey as Record<string, unknown>, m.origin)
           if (connected.some((d) => P.isExcluded(d.db, req))) return passkeyFail(P.PASSKEY_ERR.CREDENTIAL_IS_EXCLUDED)
-          // New passkeys go to the active database when it is connected, else the first connected one.
-          const target = connected.find((d) => d.id === active.id) ?? connected[0]
+          // New passkeys go to the active database when it is connected, else the first connected one;
+          // never to a read-only one (CR-047).
+          const writable = connected.filter((d) => !d.readOnly)
+          if (!writable.length) return passkeyFail(P.PASSKEY_ERR.REQUEST_CANCELED)
+          const target = writable.find((d) => d.id === active.id) ?? writable[0]
           const decisions = useStore.getState().settings.browserDecisions ?? {}
           const logins = await B.findLogins(target.db, req.origin, '', decisions)
           const candidates = P.registerCandidates(target.db, req, [...logins.allowed, ...logins.toConfirm])

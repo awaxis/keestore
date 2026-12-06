@@ -268,6 +268,18 @@ export interface BrowserHostStatus {
 
 export type LockReason = 'idle' | 'sleep' | 'screen-lock'
 
+/** A database as read from its location (CR-047). */
+export interface StoredDatabase {
+  data: ArrayBuffer
+  /** Changes whenever the stored database changes. */
+  version: string
+  /** The database can be read but not written there. */
+  readOnly: boolean
+}
+
+/** A write either succeeds, or is refused because the stored copy changed since it was read. */
+export type WriteResult = { version: string } | { conflict: true }
+
 export interface KeeStoreApi {
   platform: 'darwin' | 'win32' | 'linux' | (string & {})
   /** The system's preferred language, for example fr-FR. */
@@ -287,8 +299,13 @@ export interface KeeStoreApi {
   forgetAllKeyFiles(): Promise<Settings>
   /** Saves a newly generated key file through a save dialog. */
   saveKeyFileDialog(data: ArrayBuffer): Promise<string | null>
-  readDatabase(path: string): Promise<ArrayBuffer>
-  writeDatabase(path: string, data: ArrayBuffer): Promise<void>
+  /** Reads a database from its location (a file path, or another provider's address: CR-047). */
+  readDatabase(location: string): Promise<StoredDatabase>
+  /**
+   * Writes a database. `expected` is the version last read: if the stored copy changed since, nothing is
+   * written and the result is a conflict. null writes whatever is stored there (a new file).
+   */
+  writeDatabase(location: string, data: ArrayBuffer, expected: string | null): Promise<WriteResult>
   saveAttachment(name: string, data: ArrayBuffer): Promise<boolean>
   openAttachmentDialog(): Promise<{ name: string; data: ArrayBuffer } | null>
   /** Opens an attachment in its default application, through a temporary file owned by a database (CR-029). */

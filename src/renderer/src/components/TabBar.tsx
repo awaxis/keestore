@@ -57,6 +57,7 @@ export function TabBar(): ReactNode {
             </span>
           )}
           <span className="doc-tab-name">{fileName(tab.filePath)}</span>
+          {tab.readOnly && !tab.locked && <span className="doc-tab-readonly">{t('tab.readOnly')}</span>}
           {tab.dirty && <span className="doc-tab-dirty" title={t('tab.unsaved')} />}
         </div>
       ))}

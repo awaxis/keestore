@@ -14,6 +14,7 @@ import { autoTypeEnabled, autoTypeSteps } from './kdbx/autotype'
 import { totpCode } from './kdbx/totp'
 import { prune, type Rows, type Selection } from './selection'
 import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsaved'
+import { KeepsChangingError, writeChecked } from './saveFlow'
 
 export type Focus = 'group' | 'entry'
 
@@ -72,6 +73,8 @@ export interface Tab {
   filePath: string | null
   dirty: boolean
   locked: boolean
+  /** Its location can be read but not written (CR-047). */
+  readOnly: boolean
 }
 
 /** The items of a multiple selection, in the order shown. */
@@ -87,7 +90,10 @@ interface State {
   tabs: Tab[]
   docId: string | null
   view: 'welcome' | 'unlock' | 'main'
+  /** The database's location: a file path, or another storage provider's address (CR-047). */
   filePath: string | null
+  /** The location can be read but not written: nothing can be changed or saved there (CR-047). */
+  readOnly: boolean
   db: K.Kdbx | null
   /** Bumped after every in-place mutation of `db` so components re-render. */
   rev: number
@@ -129,6 +135,7 @@ export const useStore = create<State>(() => ({
   docId: null,
   view: 'welcome',
   filePath: null,
+  readOnly: false,
   db: null,
   rev: 0,
   dirty: false,
@@ -168,6 +175,13 @@ export function showToast(message: string, ms = 2500): void {
   toastTimer = setTimeout(() => set({ toast: null }), ms)
 }
 
+/** A read-only database can't be changed (CR-047): says so, and returns true. */
+function refusedReadOnly(): boolean {
+  const { readOnly, filePath, db } = get()
+  if (readOnly && db) showToast(t('toast.readOnly', { file: fileName(filePath) }))
+  return readOnly && !!db
+}
+
 function errorMessage(err: unknown): string {
   // Electron adds its own (English) words to an error from the main process.
   return (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
@@ -180,6 +194,7 @@ type DocFields = Pick<
   State,
   | 'view'
   | 'filePath'
+  | 'readOnly'
   | 'db'
   | 'dirty'
   | 'diskLacks'
@@ -199,6 +214,8 @@ type DocFields = Pick<
 interface DocMeta {
   /** SHA-256 of the file as last read or written, to notice changes made elsewhere. */
   diskHash: string | null
+  /** The stored copy's version as last read or written: a save over a newer copy is refused (CR-047). */
+  diskVersion: string | null
   /** Bumped on every change, so a save knows whether edits happened while it ran. */
   changes: number
   /** A version on disk that could not be merged; reported once. */
@@ -221,6 +238,7 @@ function snapshot(): DocFields {
   return {
     view: s.view,
     filePath: s.filePath,
+    readOnly: s.readOnly,
     db: s.db,
     dirty: s.dirty,
     diskLacks: s.diskLacks,
@@ -241,6 +259,7 @@ function blankDoc(filePath: string | null, view: DocFields['view'] = 'unlock'): 
   return {
     view,
     filePath,
+    readOnly: false,
     db: null,
     dirty: false,
     diskLacks: false,
@@ -272,17 +291,17 @@ function patchDoc(id: string, patch: Partial<DocFields>): void {
 
 const metaOf = (id: string): DocMeta => {
   let m = docMeta.get(id)
-  if (!m) docMeta.set(id, (m = { diskHash: null, changes: 0, failedHash: null, unlockedAt: null, keyChanged: false, tree: null }))
+  if (!m) docMeta.set(id, (m = { diskHash: null, diskVersion: null, changes: 0, failedHash: null, unlockedAt: null, keyChanged: false, tree: null }))
   return m
 }
 
 /** Unlocked databases, active one first. */
-export function openDocs(): { id: string; db: K.Kdbx; filePath: string | null }[] {
+export function openDocs(): { id: string; db: K.Kdbx; filePath: string | null; readOnly: boolean }[] {
   const active = get().docId
   const ids = active ? [active, ...tabOrder.filter((id) => id !== active)] : tabOrder
   return ids.flatMap((id) => {
     const d = docOf(id)
-    return d?.db ? [{ id, db: d.db, filePath: d.filePath }] : []
+    return d?.db ? [{ id, db: d.db, filePath: d.filePath, readOnly: d.readOnly }] : []
   })
 }
 
@@ -419,14 +438,16 @@ const editInProgress = (): boolean =>
   })
 
 export function syncDocumentState(): void {
-  const { filePath, dirty, view, docId } = get()
+  const { filePath, dirty, view, docId, readOnly, db } = get()
   const tabs: Tab[] = tabOrder.map((id) => {
     const d = docOf(id)!
-    return { id, filePath: d.filePath, dirty: d.dirty, locked: !d.db }
+    return { id, filePath: d.filePath, dirty: d.dirty, locked: !d.db, readOnly: d.readOnly }
   })
   const prev = get().tabs
   if (tabs.length !== prev.length || tabs.some((t, i) => JSON.stringify(t) !== JSON.stringify(prev[i]))) set({ tabs })
-  const name = view === 'welcome' || !docId ? 'KeeStore' : fileName(filePath)
+  const file = view === 'welcome' || !docId ? 'KeeStore' : fileName(filePath)
+  // The tab bar only shows with two databases open: the title says read only in every case.
+  const name = readOnly && db && view !== 'welcome' ? t('titleReadOnly', { name: file }) : file
   // An edit in progress is lost on closing too, so it counts.
   const anyDirty = tabs.some((t) => t.dirty) || editInProgress()
   api.setDocumentState({
@@ -484,6 +505,7 @@ export function markChanged(): void {
 
 /** Makes an old version of an entry current. The current one goes into the history. */
 export function restoreVersion(entry: K.Entry, index: number): void {
+  if (refusedReadOnly()) return
   const { db, draft } = get()
   if (!db || draft || !entry.history[index]) return
   K.restoreHistory(db, entry, index)
@@ -492,6 +514,7 @@ export function restoreVersion(entry: K.Entry, index: number): void {
 }
 
 export function deleteVersion(entry: K.Entry, index: number): void {
+  if (refusedReadOnly()) return
   if (get().draft || !entry.history[index]) return
   K.deleteHistory(entry, index)
   touch()
@@ -558,7 +581,9 @@ export function generatorPresets(): { owner: PresetOwner; presets: GeneratorPres
 
 /** Keeps the generator's presets where they came from. A database's change marks it as edited. */
 export function storeGeneratorPresets(owner: PresetOwner, presets: GeneratorPreset[], start: string): void {
-  const db = owner.doc ? docOf(owner.doc)?.db : null
+  const doc = owner.doc ? docOf(owner.doc) : undefined
+  if (doc?.readOnly) return showToast(t('toast.readOnly', { file: fileName(doc.filePath) }))
+  const db = doc?.db ?? null
   if (owner.doc && db) {
     writePresets(db, { presets, start })
     touchDoc(owner.doc)
@@ -682,15 +707,17 @@ async function openLocked(open: (data: ArrayBuffer) => Promise<K.Kdbx>): Promise
   if (!filePath || !docId) return
   set({ busy: t('unlock.unlocking') })
   try {
-    const data = await api.readDatabase(filePath)
+    const stored = await api.readDatabase(filePath)
+    const data = stored.data
     const db = await open(data)
     const meta = metaOf(docId)
     meta.diskHash = await K.fileHash(data)
+    meta.diskVersion = stored.version
     meta.failedHash = null
     if (get().docId === docId) {
       meta.unlockedAt = Date.now()
       meta.keyChanged = false
-      loadIntoView(db, filePath)
+      loadIntoView(db, filePath, false, stored.readOnly)
       void keepKey(docId, db)
       // Never waited for: the agent may be slow, or not there.
       void addSshKeys(docId, db)
@@ -700,7 +727,7 @@ async function openLocked(open: (data: ArrayBuffer) => Promise<K.Kdbx>): Promise
   }
 }
 
-function loadIntoView(db: K.Kdbx, filePath: string | null, dirty = false): void {
+function loadIntoView(db: K.Kdbx, filePath: string | null, dirty = false, readOnly = false): void {
   const root = db.getDefaultGroup()
   const meta = metaOf(get().docId!)
   forgetTimers(get().docId!)
@@ -709,6 +736,7 @@ function loadIntoView(db: K.Kdbx, filePath: string | null, dirty = false): void 
   set({
     db,
     filePath,
+    readOnly,
     view: 'main',
     dirty,
     diskLacks: false,
@@ -733,7 +761,9 @@ async function createAndOpen(db: K.Kdbx, suggestedName: string, open: boolean): 
   set({ busy: t('toast.creating') })
   try {
     const data = await K.saveDatabase(db)
-    await api.writeDatabase(path, data)
+    // A file the user chose to create or replace: written whatever is there.
+    const written = await api.writeDatabase(path, data, null)
+    if (!('version' in written)) throw new Error(t('toast.keepsChanging'))
     K.markSaved(db)
     if (!open) return true
     const existing = tabOrder.find((id) => docOf(id)?.filePath === path)
@@ -741,6 +771,7 @@ async function createAndOpen(db: K.Kdbx, suggestedName: string, open: boolean): 
     if (existing) showTab(existing)
     else openTab(blankDoc(path))
     metaOf(get().docId!).diskHash = await K.fileHash(data)
+    metaOf(get().docId!).diskVersion = written.version
     const created = metaOf(get().docId!)
     created.unlockedAt = Date.now()
     created.keyChanged = false
@@ -798,17 +829,22 @@ async function mergeInto(id: string, db: K.Kdbx, data: ArrayBuffer): Promise<boo
 
 /** Reads the file; if it changed since we last read or wrote it, merges that version in. */
 async function mergeIfChanged(id: string, db: K.Kdbx, path: string): Promise<'unchanged' | 'merged' | 'missing'> {
-  let data: ArrayBuffer
+  let stored: Awaited<ReturnType<typeof api.readDatabase>>
   try {
-    data = await api.readDatabase(path)
+    stored = await api.readDatabase(path)
   } catch {
     return 'missing'
   }
   const meta = metaOf(id)
-  const hash = await K.fileHash(data)
-  if (hash === meta.diskHash) return 'unchanged'
-  await mergeInto(id, db, data)
+  const hash = await K.fileHash(stored.data)
+  if (hash === meta.diskHash) {
+    // The same content, touched (a cloud drive): only the version moved.
+    meta.diskVersion = stored.version
+    return 'unchanged'
+  }
+  await mergeInto(id, db, stored.data)
   meta.diskHash = hash
+  meta.diskVersion = stored.version
   meta.failedHash = null
   return 'merged'
 }
@@ -828,6 +864,11 @@ async function saveDoc(id: string, chooseFile: boolean, auto = false): Promise<b
   if (!doc || !db) return false
   let path = doc.filePath
   const newFile = chooseFile || !path
+  // A read-only location: only Save As (to another place) can save it.
+  if (doc.readOnly && !newFile) {
+    if (!auto) showToast(t('toast.readOnly', { file: fileName(path) }))
+    return false
+  }
   if (newFile) {
     if (!active) return false
     path = await api.saveDatabaseDialog(db.meta.name ?? t('database'))
@@ -839,19 +880,32 @@ async function saveDoc(id: string, chooseFile: boolean, auto = false): Promise<b
   set((s) => ({ writing: new Set(s.writing).add(id) }))
   try {
     // Never overwrite changes made elsewhere (another computer, through a cloud drive): merge them first.
-    if (!newFile && (await mergeIfChanged(id, db, path!)) === 'merged') {
-      set({ rev: get().rev + 1 })
-      showToast(t('toast.merged', { file: fileName(path) }))
+    const mergeLatest = async (): Promise<string | null> => {
+      if ((await mergeIfChanged(id, db, path!)) === 'merged') {
+        set({ rev: get().rev + 1 })
+        showToast(t('toast.merged', { file: fileName(path) }))
+      }
+      return meta.diskVersion
     }
+    if (!newFile) await mergeLatest()
     // Edits made while the file is being encrypted are not in it, so they keep the database "edited".
     const changesAtStart = meta.changes
-    T.storeExpanded(db, (docOf(id) ?? doc).expanded)
-    const data = await K.saveDatabase(db)
-    await api.writeDatabase(path!, data)
+    // The write is refused if the stored copy changed after that read: it is merged, then written again.
+    const { data, version } = await writeChecked({
+      expected: newFile ? null : meta.diskVersion,
+      encode: () => {
+        T.storeExpanded(db, (docOf(id) ?? doc).expanded)
+        return K.saveDatabase(db)
+      },
+      write: (bytes, expected) => api.writeDatabase(path!, bytes, expected),
+      mergeLatest
+    })
     meta.diskHash = await K.fileHash(data)
+    meta.diskVersion = version
     K.markSaved(db)
     if (docOf(id)?.db === db) {
-      patchDoc(id, { saveError: null })
+      // Saved somewhere else: that place is writable.
+      patchDoc(id, newFile ? { saveError: null, readOnly: false } : { saveError: null })
       if (meta.changes === changesAtStart) {
         patchDoc(id, { dirty: false, diskLacks: false, stripeDismissed: false })
         stripeReturn.cancel(id)
@@ -861,7 +915,12 @@ async function saveDoc(id: string, chooseFile: boolean, auto = false): Promise<b
     if (active && !auto) showToast(t('toast.saved'))
     return true
   } catch (err) {
-    const reason = err instanceof K.OtherMasterKeyError ? `${errorMessage(err)} ${t('toast.useSaveAs')}` : errorMessage(err)
+    const reason =
+      err instanceof K.OtherMasterKeyError
+        ? `${errorMessage(err)} ${t('toast.useSaveAs')}`
+        : err instanceof KeepsChangingError
+          ? t('toast.keepsChanging')
+          : errorMessage(err)
     if (docOf(id)?.db === db) {
       patchDoc(id, { saveError: reason, stripeDismissed: false })
       stripeReturn.cancel(id)
@@ -887,15 +946,20 @@ export function fileChanged(path: string): void {
     const db = d.db
     void enqueue(async () => {
       if (docOf(id)?.db !== db) return
-      let data: ArrayBuffer
+      let stored: Awaited<ReturnType<typeof api.readDatabase>>
       try {
-        data = await api.readDatabase(path)
+        stored = await api.readDatabase(path)
       } catch {
         return // being replaced right now; the next notice will catch it
       }
+      const data = stored.data
       const meta = metaOf(id)
       const hash = await K.fileHash(data)
-      if (hash === meta.diskHash || hash === meta.failedHash) return
+      if (hash === meta.diskHash) {
+        meta.diskVersion = stored.version
+        return
+      }
+      if (hash === meta.failedHash) return
       let ahead: boolean
       try {
         ahead = await mergeInto(id, db, data)
@@ -905,6 +969,7 @@ export function fileChanged(path: string): void {
         return
       }
       meta.diskHash = hash
+      meta.diskVersion = stored.version
       meta.failedHash = null
       if (docOf(id)?.db !== db) return // locked meanwhile
       const wasDirty = !!docOf(id)?.dirty
@@ -1202,6 +1267,7 @@ export function clearRecentSearches(): void {
 
 /** Pins a search (stored in the database) or unpins it. */
 export function togglePinnedSearch(query: string, options = get().searchOptions): void {
+  if (refusedReadOnly()) return
   const { db } = get()
   const q = query.trim()
   if (!db || !q) return
@@ -1213,6 +1279,7 @@ export function togglePinnedSearch(query: string, options = get().searchOptions)
 // ---------------------------------------------------------------- editing
 
 export function beginEdit(): void {
+  if (refusedReadOnly()) return
   const { db, focus, selectedEntryId, selectedGroupId, draft } = get()
   if (!db || draft || needsSingle(focus)) return
   if (focus === 'entry') {
@@ -1263,6 +1330,7 @@ export async function commitDraft(): Promise<void> {
 // ---------------------------------------------------------------- mutations
 
 export function addEntry(): void {
+  if (refusedReadOnly()) return
   if (needsSingle('group')) return
   guard(() => {
     const { db, selectedGroupId } = get()
@@ -1280,6 +1348,7 @@ export function addEntry(): void {
 
 /** Adds a copy of a template to the selected group. `item`: its id in the menu. */
 export function addFromTemplate(item: string): void {
+  if (refusedReadOnly()) return
   if (needsSingle('group')) return
   guard(() => {
     const { db, selectedGroupId } = get()
@@ -1328,6 +1397,7 @@ useStore.subscribe((s, prev) => {
 
 /** Makes a template of an entry, or of a copy of it. */
 export function makeTemplate(entryId: string, keep: boolean): void {
+  if (refusedReadOnly()) return
   set({ modal: null })
   const { db } = get()
   const entry = db && K.findEntry(db, entryId)
@@ -1339,6 +1409,7 @@ export function makeTemplate(entryId: string, keep: boolean): void {
 }
 
 export function addGroup(): void {
+  if (refusedReadOnly()) return
   if (needsSingle('group')) return
   guard(() => {
     const { db, selectedGroupId } = get()
@@ -1355,6 +1426,7 @@ export function addGroup(): void {
 }
 
 export function requestDelete(): void {
+  if (refusedReadOnly()) return
   guard(() => {
     const { db, focus, selectedEntryId, selectedGroupId } = get()
     if (!db) return
@@ -1373,6 +1445,7 @@ export function requestDelete(): void {
 }
 
 export function confirmDelete(kind: 'entry' | 'group', ids: string[]): void {
+  if (refusedReadOnly()) return
   const { db } = get()
   set({ modal: null })
   if (!db) return
@@ -1386,6 +1459,7 @@ export function confirmDelete(kind: 'entry' | 'group', ids: string[]): void {
 }
 
 export function requestEmptyBin(): void {
+  if (refusedReadOnly()) return
   const { db } = get()
   const bin = db && K.recycleBin(db)
   if (!bin) return
@@ -1394,6 +1468,7 @@ export function requestEmptyBin(): void {
 }
 
 export function confirmEmptyBin(): void {
+  if (refusedReadOnly()) return
   const { db, selectedEntryId } = get()
   set({ modal: null })
   if (!db) return
@@ -1405,6 +1480,7 @@ export function confirmEmptyBin(): void {
 
 /** Moves entries into a group, or groups before, after or into one (CR-038). */
 export function moveItems(kind: 'entry' | 'group', ids: string[], targetGroupId: string, place: K.Place = 'into'): void {
+  if (refusedReadOnly()) return
   const { db } = get()
   const target = db && K.findGroup(db, targetGroupId)
   if (!db || !target) return
@@ -1426,6 +1502,7 @@ export function moveItems(kind: 'entry' | 'group', ids: string[], targetGroupId:
 
 /** Moves the selected group one place up or down among its siblings (CR-038). */
 export function moveGroupStep(delta: -1 | 1, id?: string): void {
+  if (refusedReadOnly()) return
   const { db, selectedGroupId, multi, focus } = get()
   if (!id && (focus !== 'group' || multi)) return
   const group = db && K.findGroup(db, id ?? selectedGroupId)
@@ -1586,6 +1663,7 @@ export function copyItem(): void {
 
 /** Pastes into the selected group (or the root group, when the selection is in the recycle bin). */
 export function pasteItem(): void {
+  if (refusedReadOnly()) return
   if (needsSingle('group')) return
   guard(() => {
     const { db, selectedGroupId } = get()
@@ -1612,6 +1690,7 @@ export function pasteItem(): void {
 }
 
 export function duplicateItem(): void {
+  if (refusedReadOnly()) return
   guard(() => {
     const { db, focus } = get()
     if (needsSingle(focus)) return
@@ -1689,6 +1768,7 @@ export async function removeSshKey(file: ArrayBuffer, passphrase: string): Promi
 // ---------------------------------------------------------------- custom icons
 
 export function addCustomIcon(data: ArrayBuffer, name: string): string | null {
+  if (refusedReadOnly()) return null
   const { db } = get()
   if (!db) return null
   const id = K.addCustomIcon(db, data, name)
@@ -1703,6 +1783,7 @@ export function reuseCustomIcon(data: ArrayBuffer, name: string): string | null 
 }
 
 export function deleteCustomIcon(id: string): void {
+  if (refusedReadOnly()) return
   const { db, draft } = get()
   if (!db) return
   K.removeCustomIcon(db, id)
@@ -1821,8 +1902,8 @@ export function entryContextMenu(id: string | null): void {
         ...Object.fromEntries(typedVariants.map((v) => [`autotype:${v.sequence}`, () => autoType(v.sequence)])),
         edit: beginEdit,
         duplicate: duplicateItem,
-        'copy-template': () => set({ modal: { type: 'template', entryId: entry.uuid.id, keep: true } }),
-        'convert-template': () => set({ modal: { type: 'template', entryId: entry.uuid.id, keep: false } }),
+        'copy-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId: entry.uuid.id, keep: true } }),
+        'convert-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId: entry.uuid.id, keep: false } }),
         copy: copyItem,
         paste: pasteItem,
         delete: requestDelete
