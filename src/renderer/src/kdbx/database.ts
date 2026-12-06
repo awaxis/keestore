@@ -362,6 +362,23 @@ export function deleteHistory(entry: Entry, index: number): void {
   if (entry.history[index]) entry.removeHistory(index)
 }
 
+/** A file's name and content, as attachments are edited. */
+export interface FileData {
+  name: string
+  data: ArrayBuffer
+}
+
+/** Attachments with new files added; a name already used gets a number: "scan.pdf (2)". */
+export function withAttachments(list: FileData[], files: FileData[]): FileData[] {
+  const out = [...list]
+  for (const f of files) {
+    let name = f.name
+    for (let i = 2; out.some((x) => x.name === name); i++) name = `${f.name} (${i})`
+    out.push({ name, data: f.data })
+  }
+  return out
+}
+
 // ---------------------------------------------------------------- placement (CR-048)
 
 /** Where an entry or a group is: its group and its position there; no group once deleted for good. */

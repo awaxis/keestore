@@ -17,6 +17,7 @@ import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsave
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import * as U from './undo'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
+import { DROP_ASK_ABOVE } from './fileDrop'
 
 export type Focus = 'group' | 'entry'
 
@@ -33,6 +34,8 @@ export type Modal =
   | { type: 'export-group'; groupId: string }
   | { type: 'template'; entryId: string; keep: boolean }
   | { type: 'empty-bin' }
+  /** Files dropped on an entry, more than the size attachments are meant for (CR-051). */
+  | { type: 'confirm-attach'; entryId: string; files: K.FileData[] }
   /** Removing a custom field while editing an entry (BUG-017). */
   | { type: 'confirm-remove-field'; name: string; onConfirm: () => void }
   | { type: 'attachment-preview'; name: string; data: ArrayBuffer }
@@ -1399,6 +1402,34 @@ export function addEntry(): void {
     // A new entry opens straight in edit mode.
     set({ draft: { kind: 'entry', id: entry.uuid.id, data: K.entryDraft(entry) }, draftChanged: true })
   })
+}
+
+/**
+ * Files dropped on an entry (CR-051). Without an edit in progress they are attached at once, as an edit;
+ * into the edit when it is that entry's. `confirmed`: the user accepted a large drop.
+ */
+export async function attachFiles(entryId: string, files: K.FileData[], folders: number, confirmed = false): Promise<void> {
+  if (folders && !files.length) return showToast(t('toast.dropFolder'))
+  if (!files.length || refusedReadOnly()) return
+  const { db, draft } = get()
+  const entry = db && K.findEntry(db, entryId)
+  if (!db || !entry) return
+  if (draft && !(draft.kind === 'entry' && draft.id === entryId)) return showToast(t('toast.dropEditing'))
+  const size = files.reduce((n, f) => n + f.data.byteLength, 0)
+  if (!confirmed && size > DROP_ASK_ABOVE) return set({ modal: { type: 'confirm-attach', entryId, files } })
+  set({ modal: null })
+  const title = K.fieldText(entry, K.StdField.Title) || t('untitled')
+  const done = t('toast.attached', { n: files.length, title }) + (folders ? ' ' + t('toast.dropFolderSkipped') : '')
+  if (draft?.kind === 'entry') {
+    updateDraft<K.EntryDraft>({ attachments: K.withAttachments(draft.data.attachments, files) })
+    return showToast(done)
+  }
+  const before = K.entrySnapshot(entry)
+  const d = K.entryDraft(entry)
+  await K.applyEntryDraft(db, entry, { ...d, attachments: K.withAttachments(d.attachments, files) })
+  step(U.entryEdited(db, t('undo.attach'), entry, before))
+  touch()
+  showToast(done)
 }
 
 /** A password generated for the browser and not saved: a new entry with it, open for editing (CR-050). */

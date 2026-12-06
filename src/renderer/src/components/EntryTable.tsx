@@ -1,7 +1,8 @@
 import { formatDate, t } from '@shared/i18n'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
-import { copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, setFocus, showInGroup, useStore } from '../store'
+import { carriesFiles, readDropped } from '../fileDrop'
+import { attachFiles, copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, setFocus, showInGroup, useStore } from '../store'
 import type { ContextMenuItem } from '@shared/api'
 import { extendBy, extendTo, selectAll, toggle, type Rows } from '../selection'
 import { modKey, startDrag } from './GroupTree'
@@ -198,6 +199,10 @@ export function EntryTable(): ReactNode {
     }
   }
 
+  // Files dropped from outside go to the entry of the row under the pointer (CR-051).
+  const rowUnder = (target: EventTarget): string | null => (target as HTMLElement).closest<HTMLElement>('.tr')?.dataset.id ?? null
+  const [fileOver, setFileOver] = useState<string | null>(null)
+
   return (
     <div className={`entry-table${focus === 'entry' ? ' has-focus' : ''}`}>
       {toolbarHidden && <SearchBox />}
@@ -206,6 +211,25 @@ export function EntryTable(): ReactNode {
         ref={bodyRef}
         tabIndex={0}
         onKeyDown={onKeyDown}
+        onDragOver={(e) => {
+          if (!carriesFiles(e)) return
+          const id = rowUnder(e.target)
+          if (id !== fileOver) setFileOver(id)
+          if (!id) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+        }}
+        onDragLeave={(e) => {
+          if (carriesFiles(e) && !bodyRef.current?.contains(e.relatedTarget as Node | null)) setFileOver(null)
+        }}
+        onDrop={(e) => {
+          if (!carriesFiles(e)) return
+          setFileOver(null)
+          const id = rowUnder(e.target)
+          if (!id) return
+          e.preventDefault()
+          void readDropped(e.dataTransfer).then(({ files, folders }) => attachFiles(id, files, folders))
+        }}
         onFocus={() => setFocus('entry')}
         onContextMenu={(e) => {
           e.preventDefault()
@@ -247,7 +271,7 @@ export function EntryTable(): ReactNode {
             <div
               key={id}
               data-id={id}
-              className={`tr${selectedIds.has(id) ? (focus === 'entry' ? ' selected' : ' selected-inactive') : colors ? ' colored' : ''}${K.isExpired(e) ? ' expired' : ''}`}
+              className={`tr${selectedIds.has(id) ? (focus === 'entry' ? ' selected' : ' selected-inactive') : colors ? ' colored' : ''}${K.isExpired(e) ? ' expired' : ''}${fileOver === id ? ' file-over' : ''}`}
               style={{ gridTemplateColumns: template, width: rowWidth, ...(colors && !selectedIds.has(id) ? colors : {}) }}
               draggable
               onDragStart={(ev) => startDrag(ev, 'entry', id)}

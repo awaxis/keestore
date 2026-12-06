@@ -3,7 +3,8 @@ import { formatDate, formatDecimal, t } from '@shared/i18n'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DEFAULT_SEQUENCE, inheritedSequence } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
-import { beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
+import { readDropped, useFileDrop } from '../fileDrop'
+import { attachFiles, beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { collapsePath, groupPath, PATH_SEPARATOR } from '../kdbx/groupPath'
 import { arrangeFields, hidesMeta, templateLayout, templateOf } from '../kdbx/templates'
 import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
@@ -474,9 +475,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                 onClick={async () => {
                   const f = await api.openAttachmentDialog()
                   if (!f) return
-                  let name = f.name
-                  for (let i = 2; d.attachments.some((x) => x.name === name); i++) name = `${f.name} (${i})`
-                  set({ attachments: [...d.attachments, { name, data: f.data }] })
+                  set({ attachments: K.withAttachments(d.attachments, [f]) })
                 }}
               >
                 <Glyph name="plus" size={12} /> {t('inspector.addFile')}
@@ -786,7 +785,7 @@ export function Inspector(): ReactNode {
   const groupDraft = (draft?.kind === 'group' && group && draft.id === group.uuid.id ? draft.data : null) as K.GroupDraft | null
 
   return (
-    <aside className={`inspector${draft ? ' editing' : ''}`}>
+    <EntryDropZone entryId={entry?.uuid.id ?? null} className={`inspector${draft ? ' editing' : ''}`}>
       {entry ? (
         <EntryInspector key={entry.uuid.id} entry={entry} draft={entryDraft} />
       ) : group ? (
@@ -794,6 +793,19 @@ export function Inspector(): ReactNode {
       ) : (
         <div className="inspector-empty">{t('inspector.none')}</div>
       )}
+    </EntryDropZone>
+  )
+}
+
+/** The inspector: files dropped on it are attached to the entry it shows (CR-051). */
+function EntryDropZone({ entryId, className, children }: { entryId: string | null; className: string; children: ReactNode }): ReactNode {
+  const drop = useFileDrop((dt) => {
+    if (!entryId) return
+    void readDropped(dt).then(({ files, folders }) => attachFiles(entryId, files, folders))
+  })
+  return (
+    <aside className={`${className}${drop.over && entryId ? ' file-over' : ''}`} {...(entryId ? drop.handlers : {})}>
+      {children}
     </aside>
   )
 }

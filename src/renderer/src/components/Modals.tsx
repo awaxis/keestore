@@ -7,6 +7,7 @@ import {
   generatorPresets,
   storeGeneratorPresets,
   addCustomIcon,
+  attachFiles,
   cancelEdit,
   commitDraft,
   confirmDelete,
@@ -27,7 +28,7 @@ import {
 import { hostProblem, parseUrl } from '../kdbx/urls'
 import { forgetGenerated, useRecent, type RecentPassword } from '../recentPasswords'
 import { customIconUrl, Glyph, KP_ICON_COUNT, KpIcon, toIconPng, type GlyphName } from './Icons'
-import { StrengthMeter } from './Inspector'
+import { formatSize, StrengthMeter } from './Inspector'
 import { DatabaseSettings } from './DatabaseSettings'
 import { AttachmentOpen, AttachmentPreview } from './AttachmentDialogs'
 import { NotesPreview } from './Notes'
@@ -291,6 +292,24 @@ function EmptyBin(): ReactNode {
         </button>
         <button className="button danger" onClick={confirmEmptyBin}>
           {t('ask.emptyButton')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+function ConfirmAttach({ entryId, files }: { entryId: string; files: K.FileData[] }): ReactNode {
+  const size = formatSize(files.reduce((n, f) => n + f.data.byteLength, 0))
+  return (
+    <Dialog title={t('ask.attachBig')}>
+      <p>{t('ask.attachBigText', { size })}</p>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button className="button" onClick={close} autoFocus>
+          {t('cancel')}
+        </button>
+        <button className="button primary" onClick={() => void attachFiles(entryId, files, 0, true)}>
+          {t('ask.attachButton')}
         </button>
       </div>
     </Dialog>
@@ -1301,6 +1320,8 @@ export function Modals(): ReactNode {
       return <MakeTemplate entryId={modal.entryId} keep={modal.keep} />
     case 'empty-bin':
       return <EmptyBin />
+    case 'confirm-attach':
+      return <ConfirmAttach entryId={modal.entryId} files={modal.files} />
     case 'confirm-remove-field':
       return <ConfirmRemoveField name={modal.name} onConfirm={modal.onConfirm} />
     case 'export-group':
