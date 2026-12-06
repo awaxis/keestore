@@ -10,6 +10,8 @@ import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
 import { draftPasskey, isPasskeyField, PASSKEY_TAG, type PasskeyInfo } from '../kdbx/passkey'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon } from './Icons'
+import { CustomFieldEdit, FieldNamesList } from './CustomFieldEdit'
+import { fieldNamesInUse, nextFieldName } from '../kdbx/fieldNames'
 import { ColorsEdit, ReadColors } from './EntryColors'
 import { NotesEdit, NotesPreviewButton, NotesText } from './Notes'
 import { SequenceEdit } from './SequenceEdit'
@@ -345,6 +347,10 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
   const shownHere = (f: K.CustomField): boolean => !f.url && !handled.has(f.key) && !isMeta(f) && !isPasskeyField(f.key)
   const passkey = draftPasskey(d.custom)
   const arranged = arrangeFields(layout, d.custom, shownHere)
+  // The field just added starts with its name being edited.
+  const [justAdded, setJustAdded] = useState<number | null>(null)
+  if (!editing && justAdded !== null) setJustAdded(null)
+  const fieldNames = useMemo(() => (editing && db ? fieldNamesInUse(db) : []), [editing, db, rev])
 
   return (
     <>
@@ -487,36 +493,38 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               if ('divider' in item) return <div key={`divider-${item.divider}`} className="custom-divider">{item.divider}</div>
               const { index: i, label } = item
               const f = d.custom[i]
-              if (!editing) return <ReadField key={f.key} label={label ?? f.key} value={f.value} secret={f.protected} />
-              const change = (p: Partial<K.CustomField>): void => set({ custom: d.custom.map((x, j) => (j === i ? { ...x, ...p } : x)) })
+              if (!editing) return <ReadField key={f.key} label={label ?? f.key} value={f.value} secret={f.protected} multiline={f.value.includes('\n')} />
               return (
-                <div key={i} className="custom-edit">
-                  {label === undefined ? (
-                    <input type="text" placeholder={t('name')} value={f.key} onChange={(e) => change({ key: e.target.value, typed: true })} />
-                  ) : (
-                    <span className="custom-label" title={f.key}>
-                      {label}
-                    </span>
-                  )}
-                  <input type={f.protected ? 'password' : 'text'} placeholder={t('inspector.value')} aria-label={label} value={f.value} onChange={(e) => change({ value: e.target.value })} />
-                  {/* A toggle: locked, the value is protected in memory and hidden. */}
-                  <button
-                    className={`icon-button toggle${f.protected ? ' on' : ''}`}
-                    aria-pressed={f.protected}
-                    title={f.protected ? t('inspector.protectedTip') : t('inspector.protect')}
-                    aria-label={t('inspector.protect')}
-                    onClick={() => change({ protected: !f.protected })}
-                  >
-                    <Glyph name={f.protected ? 'lock' : 'lock-open'} size={16} />
-                  </button>
-                  <IconButton glyph="minus" title={t('inspector.removeField')} onClick={() => set({ custom: d.custom.filter((_, j) => j !== i) })} />
-                </div>
+                <CustomFieldEdit
+                  key={i}
+                  field={f}
+                  fixedLabel={label}
+                  others={d.custom.filter((_, j) => j !== i).map((x) => x.key)}
+                  editName={i === justAdded}
+                  onChange={(p) => set({ custom: d.custom.map((x, j) => (j === i ? { ...x, ...p } : x)) })}
+                  onRemove={() => {
+                    // Asked in a dialog first: the draft is read again, it may be another entry's by then.
+                    const now = useStore.getState().draft
+                    if (now?.kind !== 'entry' || now.id !== entry.uuid.id) return
+                    setJustAdded(null)
+                    set({ custom: now.data.custom.filter((_, j) => j !== i) })
+                  }}
+                />
               )
             })}
             {editing && (
-              <button className="button add-row" onClick={() => set({ custom: [...d.custom, { key: '', value: '', protected: false, typed: true }] })}>
-                <Glyph name="plus" size={12} /> {t('inspector.addField')}
-              </button>
+              <>
+                <button
+                  className="button add-row"
+                  onClick={() => {
+                    setJustAdded(d.custom.length)
+                    set({ custom: [...d.custom, { key: nextFieldName(t('field.newName'), d.custom.map((x) => x.key)), value: '', protected: false, typed: true }] })
+                  }}
+                >
+                  <Glyph name="plus" size={12} /> {t('inspector.addField')}
+                </button>
+                <FieldNamesList names={fieldNames.filter((n) => !d.custom.some((x) => x.key === n))} />
+              </>
             )}
           </div>
         )}

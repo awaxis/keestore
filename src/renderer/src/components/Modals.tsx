@@ -295,6 +295,29 @@ function EmptyBin(): ReactNode {
   )
 }
 
+function ConfirmRemoveField({ name, onConfirm }: { name: string; onConfirm: () => void }): ReactNode {
+  return (
+    <Dialog title={t('ask.removeField')}>
+      <p>{t('ask.removeFieldText', { name })}</p>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button className="button" onClick={close} autoFocus>
+          {t('cancel')}
+        </button>
+        <button
+          className="button danger"
+          onClick={() => {
+            close()
+            onConfirm()
+          }}
+        >
+          {t('inspector.removeField')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
 /** Password, repeat and optional key file: the master key of a new database. */
 function MasterKeyFields(props: {
   password: string
@@ -1231,6 +1254,8 @@ export function Modals(): ReactNode {
       return <MakeTemplate entryId={modal.entryId} keep={modal.keep} />
     case 'empty-bin':
       return <EmptyBin />
+    case 'confirm-remove-field':
+      return <ConfirmRemoveField name={modal.name} onConfirm={modal.onConfirm} />
     case 'export-group':
       return <ExportGroup groupId={modal.groupId} />
     case 'notes-preview':

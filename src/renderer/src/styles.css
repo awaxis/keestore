@@ -1026,16 +1026,65 @@ body.resizing-rows * {
 .add-row {
   align-self: flex-start;
 }
+/* A custom field being edited: its name above, then the value with its buttons (BUG-017). */
 .custom-edit {
-  display: grid;
-  grid-template-columns: 1fr 1.4fr auto auto;
-  gap: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.custom-edit-label {
+  display: flex;
   align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+.custom-edit-value {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px;
+  align-items: start;
+}
+/* As many lines as the value holds, up to a dozen; then it scrolls. */
+.custom-edit-value textarea {
+  field-sizing: content;
+  max-height: calc(12lh + 12px);
+  resize: none;
+  font: inherit;
+}
+.custom-edit-value textarea.concealed {
+  -webkit-text-security: disc;
 }
 
 .custom-label {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+button.custom-label.renamable {
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: text;
+  text-align: left;
+  max-width: 100%;
+}
+button.custom-label.renamable:hover {
+  color: var(--text);
+  text-decoration: underline dotted;
+}
+.custom-name {
+  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+}
+.custom-name.invalid {
+  border-color: var(--danger);
+}
+.custom-name-problem {
+  font-size: 11px;
+  color: var(--danger);
   white-space: nowrap;
 }
 

@@ -31,6 +31,8 @@ export type Modal =
   | { type: 'export-group'; groupId: string }
   | { type: 'template'; entryId: string; keep: boolean }
   | { type: 'empty-bin' }
+  /** Removing a custom field while editing an entry (BUG-017). */
+  | { type: 'confirm-remove-field'; name: string; onConfirm: () => void }
   | { type: 'attachment-preview'; name: string; data: ArrayBuffer }
   /** A long note, larger (CR-039). Closed with the other dialogs when the database locks. */
   | { type: 'notes-preview'; title: string; notes: string; monospace: boolean }
