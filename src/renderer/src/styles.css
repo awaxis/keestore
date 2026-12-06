@@ -1418,8 +1418,14 @@ button.custom-label.renamable:hover {
   border-radius: 6px;
   background: none;
 }
+/* Clearly marked under the pointer: a click only chooses, OK applies (CR-049). */
 .icon-cell:hover {
-  background: var(--bg-alt);
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.icon-cell.on:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .icon-cell.marked {
   border-color: var(--danger);
@@ -1437,9 +1443,25 @@ button.custom-label.renamable:hover {
 .confirm-bar span {
   flex: 1;
 }
+/* The icon picker (CR-049): wide enough for the standard icons in 5 rows, the custom ones scroll under them. */
+.modal.icon-picker {
+  width: min(720px, calc(100vw - 40px));
+}
+.icon-picker .icon-section {
+  margin: 14px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.icon-picker .hint {
+  margin-top: 6px;
+}
 .icon-grid {
   margin-top: 10px;
-  max-height: 340px;
+}
+.icon-grid.custom {
+  margin-top: 6px;
+  max-height: 188px;
   overflow-y: auto;
 }
 .icon-cell.on {

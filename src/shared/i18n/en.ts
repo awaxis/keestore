@@ -614,8 +614,7 @@ export const en = {
 
   // Icons
   'icons.title': 'Choose Icon',
-  'icons.standard': 'Standard',
-  'icons.custom': 'Custom',
+  'icons.custom': 'Custom Icons',
   'icons.empty': 'This database has no custom icons yet. Add an image, or open a database where another app (such as KeePassXC) stored website icons.',
   'icons.tip': '{name} (right-click to delete)',
   'icons.unnamed': 'Custom icon',

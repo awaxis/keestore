@@ -1039,7 +1039,6 @@ function iconHost(url: string): string | null {
 function IconPicker(props: { current: number; currentCustom: string | null; url?: string; onPick: (n: number, customIcon: string | null) => void }): ReactNode {
   const db = useStore((s) => s.db)
   useStore((s) => s.rev) // re-render when icons are added or removed
-  const [tab, setTab] = useState<'standard' | 'custom'>(props.currentCustom ? 'custom' : 'standard')
   const [confirming, setConfirming] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -1055,7 +1054,9 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
   const custom = K.customIconList(db)
   const host = iconHost(props.url ?? '')
 
-  const pick = (n: number, customIcon: string | null): void => {
+  // A click chooses; OK (or a double-click) applies the choice (CR-049).
+  const [chosen, setChosen] = useState<{ n: number; custom: string | null }>({ n: props.current, custom: props.currentCustom })
+  const apply = (n: number, customIcon: string | null): void => {
     props.onPick(n, customIcon)
     close()
   }
@@ -1067,7 +1068,7 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
       if (!file) return
       const png = await toIconPng(file.data)
       const id = addCustomIcon(png, file.name.replace(/\.[^.]+$/, ''))
-      if (id) pick(props.current, id)
+      if (id) setChosen({ n: props.current, custom: id })
     } catch (err) {
       setError(errorMessage(err))
     }
@@ -1084,7 +1085,7 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
       const png = await toIconPng(data)
       if (!open.current) return
       const id = reuseCustomIcon(png, host)
-      if (id) pick(props.current, id)
+      if (id) setChosen({ n: props.current, custom: id })
     } catch (err) {
       if (open.current) setError(errorMessage(err))
     } finally {
@@ -1095,71 +1096,68 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
   const usage = confirming ? K.customIconUsage(db, confirming) : 0
 
   return (
-    <Dialog title={t('icons.title')} wide>
-      <div className="segmented" role="tablist">
-        <button role="tab" className={tab === 'standard' ? 'on' : ''} onClick={() => setTab('standard')}>
-          {t('icons.standard')}
-        </button>
-        <button role="tab" className={tab === 'custom' ? 'on' : ''} onClick={() => setTab('custom')}>
-          {t('icons.custom')} {custom.length > 0 && <span className="tab-count">{custom.length}</span>}
-        </button>
+    <Dialog title={t('icons.title')} className="icon-picker">
+      {/* One page (CR-049): the standard icons, then the database's own under them. */}
+      <div className="icon-grid standard">
+        {Array.from({ length: KP_ICON_COUNT }, (_, n) => (
+          <button
+            key={n}
+            className={`icon-cell${n === chosen.n && !chosen.custom ? ' on' : ''}`}
+            aria-pressed={n === chosen.n && !chosen.custom}
+            onClick={() => setChosen({ n, custom: null })}
+            onDoubleClick={() => apply(n, null)}
+          >
+            <KpIcon n={n} size={24} />
+          </button>
+        ))}
       </div>
 
-      {tab === 'standard' && (
-        <div className="icon-grid">
-          {Array.from({ length: KP_ICON_COUNT }, (_, n) => (
-            <button key={n} className={`icon-cell${n === props.current && !props.currentCustom ? ' on' : ''}`} onClick={() => pick(n, null)}>
-              <KpIcon n={n} size={24} />
+      <h3 className="icon-section">
+        {t('icons.custom')} {custom.length > 0 && <span className="tab-count">{custom.length}</span>}
+      </h3>
+      {custom.length === 0 ? (
+        <p className="hint">{t('icons.empty')}</p>
+      ) : (
+        <div className="icon-grid custom">
+          {custom.map((icon) => (
+            <button
+              key={icon.id}
+              className={`icon-cell${icon.id === chosen.custom ? ' on' : ''}${icon.id === confirming ? ' marked' : ''}`}
+              aria-pressed={icon.id === chosen.custom}
+              title={t('icons.tip', { name: icon.name || t('icons.unnamed') })}
+              onClick={() => setChosen({ n: chosen.n, custom: icon.id })}
+              onDoubleClick={() => apply(chosen.n, icon.id)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                void window.keestore
+                  .showContextMenu([{ id: 'delete', label: t('icons.delete') }])
+                  .then((choice) => choice === 'delete' && setConfirming(icon.id))
+              }}
+            >
+              <img src={customIconUrl(icon.data)} width={24} height={24} alt={icon.name} draggable={false} className="custom-icon" />
             </button>
           ))}
         </div>
       )}
-
-      {tab === 'custom' && (
-        <>
-          {custom.length === 0 ? (
-            <p className="hint">{t('icons.empty')}</p>
-          ) : (
-            <div className="icon-grid">
-              {custom.map((icon) => (
-                <button
-                  key={icon.id}
-                  className={`icon-cell${icon.id === props.currentCustom ? ' on' : ''}${icon.id === confirming ? ' marked' : ''}`}
-                  title={t('icons.tip', { name: icon.name || t('icons.unnamed') })}
-                  onClick={() => pick(props.current, icon.id)}
-                  onContextMenu={(e) => {
-                    e.preventDefault()
-                    void window.keestore
-                      .showContextMenu([{ id: 'delete', label: t('icons.delete') }])
-                      .then((choice) => choice === 'delete' && setConfirming(icon.id))
-                  }}
-                >
-                  <img src={customIconUrl(icon.data)} width={24} height={24} alt={icon.name} draggable={false} className="custom-icon" />
-                </button>
-              ))}
-            </div>
-          )}
-          {confirming && (
-            <div className="confirm-bar">
-              <span>
-                {t('icons.confirm')}{' '}
-                {usage > 0 ? t('icons.used', { n: usage }) : t('icons.unused')}
-              </span>
-              <button className="button" onClick={() => setConfirming(null)}>
-                {t('cancel')}
-              </button>
-              <button
-                className="button danger"
-                onClick={() => {
-                  deleteCustomIcon(confirming)
-                  setConfirming(null)
-                }}
-              >
-                {t('delete')}
-              </button>
-            </div>
-          )}
-        </>
+      {confirming && (
+        <div className="confirm-bar">
+          <span>
+            {t('icons.confirm')} {usage > 0 ? t('icons.used', { n: usage }) : t('icons.unused')}
+          </span>
+          <button className="button" onClick={() => setConfirming(null)}>
+            {t('cancel')}
+          </button>
+          <button
+            className="button danger"
+            onClick={() => {
+              deleteCustomIcon(confirming)
+              if (chosen.custom === confirming) setChosen({ n: chosen.n, custom: null })
+              setConfirming(null)
+            }}
+          >
+            {t('delete')}
+          </button>
+        </div>
       )}
 
       {error && <div className="error">{error}</div>}
@@ -1175,6 +1173,9 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
         <span className="spacer" />
         <button className="button" onClick={close}>
           {t('cancel')}
+        </button>
+        <button className="button primary" onClick={() => apply(chosen.n, chosen.custom)}>
+          {t('ok')}
         </button>
       </div>
     </Dialog>

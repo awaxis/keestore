@@ -615,8 +615,7 @@ export const fr: Dictionary = {
 
   // Icons
   'icons.title': 'Choisir une icône',
-  'icons.standard': 'Standard',
-  'icons.custom': 'Personnalisées',
+  'icons.custom': 'Icônes personnalisées',
   'icons.empty': 'Cette base de données n’a pas encore d’icône personnalisée. Ajoutez une image, ou ouvrez une base de données où une autre application (comme KeePassXC) a enregistré des icônes de sites web.',
   'icons.tip': '{name} (clic droit pour supprimer)',
   'icons.unnamed': 'Icône personnalisée',
