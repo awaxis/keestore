@@ -4,8 +4,9 @@ import { actionsMenu, addEntry, addGroup, fileName, guard, lock, requestDelete, 
 import { SAVING_MIN_SHOWN, saveButtonState, type SaveButton } from '../unsaved'
 import { Glyph, type GlyphName } from './Icons'
 import { SearchBox } from './SearchBox'
+import { useRecent } from '../recentPasswords'
 
-function ToolButton(props: { icon: GlyphName; label: string; title: string; onClick: (e: MouseEvent<HTMLButtonElement>) => void; disabled?: boolean; active?: boolean; menu?: boolean }): ReactNode {
+function ToolButton(props: { icon: GlyphName; label: string; title: string; onClick: (e: MouseEvent<HTMLButtonElement>) => void; disabled?: boolean; active?: boolean; menu?: boolean; dot?: boolean }): ReactNode {
   return (
     <button
       className={`tool-button${props.active ? ' active' : ''}`}
@@ -18,6 +19,7 @@ function ToolButton(props: { icon: GlyphName; label: string; title: string; onCl
     >
       <span className="tool-icon">
         <Glyph name={props.icon} />
+        {props.dot && <span className="tool-dot" />}
       </span>
       <span className="tool-label">{props.label}</span>
     </button>
@@ -94,6 +96,7 @@ const shiftComma = window.keestore.platform === 'darwin' ? '⇧⌘,' : 'Ctrl+Shi
 
 export function Toolbar(): ReactNode {
   const { focus, multi, selectedEntryId, selectedGroupId, db, settings, draft, readOnly } = useStore()
+  const notSaved = useRecent((s) => s.list.length)
   if (settings.toolbarStyle === 'hidden') return null
 
   const isRoot = db && selectedGroupId === db.getDefaultGroup().uuid.id
@@ -128,7 +131,13 @@ export function Toolbar(): ReactNode {
       </div>
       <SearchBox inToolbar />
       <div className="toolbar-group">
-        <ToolButton icon="dice" label={t('toolbar.generator')} title={`${t('toolbar.generatorTip')} (${mod}G)`} onClick={() => useStore.setState({ modal: { type: 'generator' } })} />
+        <ToolButton
+          icon="dice"
+          label={t('toolbar.generator')}
+          title={notSaved ? t('toolbar.generatorNotSaved', { n: notSaved }) : `${t('toolbar.generatorTip')} (${mod}G)`}
+          onClick={() => useStore.setState({ modal: { type: 'generator' } })}
+          dot={notSaved > 0}
+        />
         <ToolButton icon="options" label={t('settings')} title={`${t('settings')} (${mod},)`} onClick={() => useStore.setState({ modal: { type: 'preferences' } })} />
         <ToolButton
           icon="database"

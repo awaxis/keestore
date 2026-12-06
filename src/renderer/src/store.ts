@@ -16,6 +16,7 @@ import { prune, type Rows, type Selection } from './selection'
 import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsaved'
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import * as U from './undo'
+import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 
 export type Focus = 'group' | 'entry'
 
@@ -357,6 +358,7 @@ function closeActiveTab(): void {
   api.forgetOpenedFiles(docId)
   api.touchIdForget(docId)
   if (itemClipboard && itemClipboard.source === get().db) itemClipboard = null
+  if (!openDocs().some((d) => d.id !== docId)) clearGenerated()
   const nextId = tabOrder[Math.min(i, tabOrder.length - 1)]
   if (nextId) {
     const next = parked.get(nextId)!
@@ -1063,7 +1065,11 @@ function lockDoc(id: string): void {
   forgetTimers(id)
   patchDoc(id, { db: null, multi: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, diskLacks: false, saveError: null, stripeDismissed: false, search: '' })
   if (id === get().docId) set({ modal: null, rev: get().rev + 1 })
-  if (!openDocs().length) cancelBrowserPrompts()
+  if (!openDocs().length) {
+    cancelBrowserPrompts()
+    // Secrets: not kept while every database is locked (CR-050).
+    clearGenerated()
+  }
   syncDocumentState()
 }
 
@@ -1393,6 +1399,21 @@ export function addEntry(): void {
     // A new entry opens straight in edit mode.
     set({ draft: { kind: 'entry', id: entry.uuid.id, data: K.entryDraft(entry) }, draftChanged: true })
   })
+}
+
+/** A password generated for the browser and not saved: a new entry with it, open for editing (CR-050). */
+export function saveGeneratedAsEntry(id: string): void {
+  const recent = useRecent.getState().list.find((p) => p.id === id)
+  if (!recent || refusedReadOnly()) return
+  set({ modal: null })
+  addEntry()
+  const { db, draft } = get()
+  const entry = db && draft?.kind === 'entry' ? K.findEntry(db, draft.id) : undefined
+  if (!entry || draft?.kind !== 'entry') return
+  // Stored at once, so giving up the edit still keeps the password.
+  entry.fields.set(K.StdField.Password, recent.value.clone())
+  set({ draft: { ...draft, data: { ...draft.data, password: recent.value.getText() }, selectTitle: true } })
+  forgetGenerated(id)
 }
 
 /** Adds a copy of a template to the selected group. `item`: its id in the menu. */

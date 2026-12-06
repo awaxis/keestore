@@ -561,6 +561,12 @@ export const fr: Dictionary = {
   'gen.include': 'Caractères supplémentaires à inclure',
   'gen.includeExample': 'Par exemple €£§',
   'gen.select': 'Sélectionner à l’ouverture du générateur',
+  'gen.notSaved': 'Pas encore enregistrés',
+  'gen.notSavedHint': 'Mots de passe donnés au navigateur qu’aucune entrée ne contient encore. Gardés jusqu’au verrouillage des bases.',
+  'gen.saveAsEntry': 'Enregistrer comme entrée',
+  'gen.saveAsEntryOff': 'Ouvrez et déverrouillez une base modifiable, et terminez d’abord toute modification',
+  'gen.forget': 'Retirer de la liste',
+  'toolbar.generatorNotSaved': { one: 'Générateur de mots de passe : {n} mot de passe donné au navigateur n’est pas encore enregistré', other: 'Générateur de mots de passe : {n} mots de passe donnés au navigateur ne sont pas encore enregistrés' },
   'gen.use': 'Utiliser le mot de passe',
 
   // Settings

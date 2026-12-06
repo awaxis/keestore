@@ -8,6 +8,7 @@ import * as B from './kdbx/browser'
 import { decisionId, type Decisions } from './kdbx/browserAccess'
 import * as K from './kdbx/database'
 import * as P from './kdbx/passkey'
+import { rememberGenerated, savedPassword } from './recentPasswords'
 import { askBrowser, browserChanged, fileName, lockDocNow, openDocs, rememberDecisions, useStore } from './store'
 
 // Error codes of the KeePassXC-Browser protocol.
@@ -142,6 +143,7 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
         if (!writable.length) return fail(ACTION_CANCELLED_OR_DENIED)
         const target = writable.find((d) => d.id === active.id) ?? writable[0]
         B.addLogin(target.db, { url, login, password, groupUuid: target === active ? str(m.groupUuid) || undefined : undefined })
+        savedPassword(password)
         browserChanged(target.id)
         return ok({ ...result, error: 'success' }, target)
       }
@@ -158,6 +160,7 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
       }))
       if (!stillOpen(doc)) return fail(DATABASE_NOT_OPENED)
       if (!confirmed) return ok({ ...result, error: 'error' }, doc)
+      savedPassword(password)
       if (B.updateLogin(entry, login, password)) {
         K.trimHistory(doc.db, entry)
         browserChanged(doc.id)
@@ -168,6 +171,8 @@ async function handle(request: BrowserRequest): Promise<BrowserReply> {
     case 'generate-password': {
       const password = await askBrowser<string | null>((resolve) => ({ type: 'generate', resolve }))
       if (!password) return fail(ACTION_CANCELLED_OR_DENIED)
+      // Kept until the extension saves a login with it (CR-050).
+      rememberGenerated(password)
       return { params: { hash, password } }
     }
 

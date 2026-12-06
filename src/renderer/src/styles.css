@@ -371,6 +371,7 @@ body.resizing * {
   color: var(--text);
 }
 .tool-icon {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2516,4 +2517,53 @@ button.custom-label.renamable:hover {
 .icon-button.toggle.on {
   color: var(--accent);
   background: var(--pressed);
+}
+
+/* A password generated for the browser is not in any database yet (CR-050). */
+.tool-dot {
+  position: absolute;
+  top: 1px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning, #e0a100);
+}
+.not-saved {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.not-saved h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.not-saved .hint {
+  margin: 2px 0 6px;
+}
+.not-saved ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.not-saved li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+.not-saved-time {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  min-width: 44px;
+}
+.not-saved-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -560,6 +560,12 @@ export const en = {
   'gen.include': 'Additional characters to include',
   'gen.includeExample': 'For example €£§',
   'gen.select': 'Select when the generator opens',
+  'gen.notSaved': 'Not Saved Yet',
+  'gen.notSavedHint': 'Passwords given to the browser that no entry holds yet. Kept until the databases lock.',
+  'gen.saveAsEntry': 'Save as Entry',
+  'gen.saveAsEntryOff': 'Open and unlock a database you can change, and finish any edit first',
+  'gen.forget': 'Remove from the list',
+  'toolbar.generatorNotSaved': { one: 'Password Generator: {n} password given to the browser is not saved yet', other: 'Password Generator: {n} passwords given to the browser are not saved yet' },
   'gen.use': 'Use Password',
 
   // Settings

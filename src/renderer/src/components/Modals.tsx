@@ -19,11 +19,13 @@ import {
   exportGroupToFile,
   reuseCustomIcon,
   resolveCloseDialog,
+  saveGeneratedAsEntry,
   updateSettings,
   useStore,
   type Modal
 } from '../store'
 import { hostProblem, parseUrl } from '../kdbx/urls'
+import { forgetGenerated, useRecent, type RecentPassword } from '../recentPasswords'
 import { customIconUrl, Glyph, KP_ICON_COUNT, KpIcon, toIconPng, type GlyphName } from './Icons'
 import { StrengthMeter } from './Inspector'
 import { DatabaseSettings } from './DatabaseSettings'
@@ -671,6 +673,7 @@ export function Generator({ onUse, onClose, title }: { onUse?: (pw: string) => v
           </div>
         </div>
       </div>
+      {!onUse && <NotSavedYet />}
       <div className="modal-buttons">
         <button className="button" onClick={() => void copyValue(pw, true, t('toast.password'))}>
           {t('copy')}
@@ -693,6 +696,49 @@ export function Generator({ onUse, onClose, title }: { onUse?: (pw: string) => v
         )}
       </div>
     </Dialog>
+  )
+}
+
+/** Passwords generated for the browser that no login holds yet (CR-050). */
+function NotSavedYet(): ReactNode {
+  const list = useRecent((s) => s.list)
+  const canSave = useStore((s) => !!s.db && !s.readOnly && !s.draft)
+  if (!list.length) return null
+  return (
+    <section className="not-saved">
+      <h3>{t('gen.notSaved')}</h3>
+      <p className="hint">{t('gen.notSavedHint')}</p>
+      <ul>
+        {list.map((p) => (
+          <NotSavedRow key={p.id} p={p} canSave={canSave} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function NotSavedRow({ p, canSave }: { p: RecentPassword; canSave: boolean }): ReactNode {
+  const [shown, setShown] = useState(false)
+  const time = new Date(p.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return (
+    <li>
+      <span className="not-saved-time">{time}</span>
+      <span className={`not-saved-value${shown ? ' monospace selectable' : ''}`} data-secret={shown || undefined}>
+        {shown ? p.value.getText() : '••••••••••••'}
+      </span>
+      <button className="icon-button" title={shown ? t('hide') : t('show')} aria-label={shown ? t('hide') : t('show')} onClick={() => setShown(!shown)}>
+        <Glyph name={shown ? 'eye-off' : 'eye'} size={14} />
+      </button>
+      <button className="icon-button" title={t('copy')} aria-label={t('copy')} onClick={() => void copyValue(p.value.getText(), true, t('toast.password'))}>
+        <Glyph name="copy" size={14} />
+      </button>
+      <button className="button" disabled={!canSave} title={canSave ? undefined : t('gen.saveAsEntryOff')} onClick={() => saveGeneratedAsEntry(p.id)}>
+        {t('gen.saveAsEntry')}
+      </button>
+      <button className="icon-button" title={t('gen.forget')} aria-label={t('gen.forget')} onClick={() => forgetGenerated(p.id)}>
+        <Glyph name="minus" size={14} />
+      </button>
+    </li>
   )
 }
 
