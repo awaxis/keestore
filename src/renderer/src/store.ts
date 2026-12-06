@@ -15,6 +15,7 @@ import { totpCode } from './kdbx/totp'
 import { prune, type Rows, type Selection } from './selection'
 import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsaved'
 import { KeepsChangingError, writeChecked } from './saveFlow'
+import * as U from './undo'
 
 export type Focus = 'group' | 'entry'
 
@@ -350,6 +351,7 @@ function closeActiveTab(): void {
   const i = tabOrder.indexOf(docId)
   tabOrder = tabOrder.filter((id) => id !== docId)
   docMeta.delete(docId)
+  U.forget(docId)
   forgetTimers(docId)
   api.sshRelease(docId)
   api.forgetOpenedFiles(docId)
@@ -364,6 +366,35 @@ function closeActiveTab(): void {
     set({ ...blankDoc(null, 'welcome'), docId: null, modal: null, rev: get().rev + 1 })
   }
   syncDocumentState()
+}
+
+/** Records a change of the active database, to be undone (CR-048). */
+function step(s: U.Step | null): void {
+  const { docId, readOnly } = get()
+  if (docId && !readOnly) U.record(docId, s)
+}
+
+/** Undo or Redo from the Edit menu: the text being typed, or else the last change to the database (CR-048). */
+export function undoOrRedo(which: 'undo' | 'redo'): void {
+  const el = document.activeElement
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement | null)?.isContentEditable) {
+    // The system's own undo of the text, as the menu did before.
+    document.execCommand(which)
+    return
+  }
+  const { db, docId, draft, readOnly, modal } = get()
+  // While editing, Cancel gives up the edit.
+  if (!db || !docId || draft || readOnly || modal) return
+  const shown = which === 'undo' ? U.undoStep(docId) : U.redoStep(docId)
+  if (shown === undefined) return
+  if (shown) {
+    const group = shown.kind === 'group' ? (shown.item as K.Group) : shown.item.parentGroup
+    if (group) {
+      for (let g = group.parentGroup; g; g = g.parentGroup) toggleExpanded(g.uuid.id, true)
+      set({ selectedGroupId: group.uuid.id, selectedEntryId: shown.kind === 'entry' ? shown.item.uuid.id : null, multi: null, focus: shown.kind, search: '' })
+    }
+  }
+  touch()
 }
 
 function touch(dirty = true): void {
@@ -452,6 +483,7 @@ export function syncDocumentState(): void {
   const name = readOnly && db && view !== 'welcome' ? t('titleReadOnly', { name: file }) : file
   // An edit in progress is lost on closing too, so it counts.
   const anyDirty = tabs.some((t) => t.dirty) || editInProgress()
+  api.setUndoLabels(U.nextLabels(docId))
   api.setDocumentState({
     title: dirty ? t('edited', { name }) : name,
     edited: anyDirty,
@@ -510,20 +542,27 @@ export function restoreVersion(entry: K.Entry, index: number): void {
   if (refusedReadOnly()) return
   const { db, draft } = get()
   if (!db || draft || !entry.history[index]) return
+  const before = K.entrySnapshot(entry)
   K.restoreHistory(db, entry, index)
+  step(U.entryEdited(db, t('undo.restoreVersion'), entry, before))
   touch()
   showToast(t('toast.restored'))
 }
 
 export function deleteVersion(entry: K.Entry, index: number): void {
   if (refusedReadOnly()) return
-  if (get().draft || !entry.history[index]) return
+  const version = entry.history[index]
+  if (get().draft || !version) return
   K.deleteHistory(entry, index)
+  step(U.versionDeleted(t('undo.deleteVersion'), entry, index, version))
   touch()
 }
 
 /** The browser changed a database: save it, unless the user is in the middle of an edit there. */
 export function browserChanged(id: string): void {
+  // Never undone (CR-048): the site now expects what the browser saved. Undoing an earlier change to the
+  // same entry could also bring back an old password, so the database's earlier steps go too.
+  U.forget(id)
   touchDoc(id)
   const d = docOf(id)
   if (d && !d.draft && d.filePath) void enqueueSave(id, false)
@@ -823,6 +862,8 @@ export const saveAs = (): Promise<boolean> => (get().docId ? enqueueSave(get().d
 async function mergeInto(id: string, db: K.Kdbx, data: ArrayBuffer): Promise<boolean> {
   const known = T.groupIds(db)
   const ahead = await K.mergeFromDisk(db, data)
+  // The steps may no longer apply to what the merge changed (CR-048).
+  if (U.forget(id)) showToast(t('toast.undoDropped'))
   // Groups that come from the file are shown as they are there. The tree may have changed meanwhile.
   const d = docOf(id)
   if (d?.db === db) patchDoc(id, { expanded: T.expandedGroups(db, { expanded: d.expanded, known }) })
@@ -1018,6 +1059,7 @@ function lockDoc(id: string): void {
   api.sshRelease(id)
   api.forgetOpenedFiles(id)
   if (d.db) metaOf(id).tree = T.treeState(d.db, d.expanded)
+  U.forget(id)
   forgetTimers(id)
   patchDoc(id, { db: null, multi: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, diskLacks: false, saveError: null, stripeDismissed: false, search: '' })
   if (id === get().docId) set({ modal: null, rev: get().rev + 1 })
@@ -1317,13 +1359,17 @@ export async function commitDraft(): Promise<void> {
   if (draft.kind === 'entry') {
     const e = K.findEntry(db, draft.id)
     if (e) {
+      const before = K.entrySnapshot(e)
       await K.applyEntryDraft(db, e, draft.data)
+      step(U.entryEdited(db, t('undo.edit'), e, before))
       touch()
     }
   } else {
     const g = K.findGroup(db, draft.id)
     if (g) {
+      const before = K.groupDraft(g)
       K.applyGroupDraft(g, draft.data)
+      step(U.groupEdited(t('undo.edit'), g, before))
       touch()
     }
   }
@@ -1341,6 +1387,7 @@ export function addEntry(): void {
     const bin = K.recycleBin(db)
     const target = K.isInside(group, bin) ? db.getDefaultGroup() : group
     const entry = K.addEntry(db, target)
+    step(U.created(db, t('undo.addEntry'), [entry]))
     set({ selectedGroupId: target.uuid.id, selectedEntryId: entry.uuid.id, focus: 'entry', search: '' })
     touch()
     // A new entry opens straight in edit mode.
@@ -1359,6 +1406,7 @@ export function addFromTemplate(item: string): void {
     const target = K.findGroup(db, selectedGroupId) ?? db.getDefaultGroup()
     if (K.isInside(target, K.recycleBin(db))) return
     const entry = Tpl.addFromTemplate(db, template, target)
+    step(U.created(db, t('undo.addEntry'), [entry]))
     set({ selectedGroupId: target.uuid.id, selectedEntryId: entry.uuid.id, focus: 'entry', search: '' })
     touch()
     set({ draft: { kind: 'entry', id: entry.uuid.id, data: K.entryDraft(entry), selectTitle: true }, draftChanged: true })
@@ -1404,7 +1452,17 @@ export function makeTemplate(entryId: string, keep: boolean): void {
   const { db } = get()
   const entry = db && K.findEntry(db, entryId)
   if (!db || !entry) return
-  const template = keep ? Tpl.copyAsTemplate(db, entry) : Tpl.convertToTemplate(db, entry)
+  let template: K.Entry | undefined
+  if (keep) {
+    template = Tpl.copyAsTemplate(db, entry)
+    if (template) step(U.created(db, t('undo.template'), [template]))
+  } else {
+    // Its values change (a version goes into the history), then it moves to the templates group.
+    const before = K.entrySnapshot(entry)
+    const at = U.placesOf(db, [entry])
+    template = Tpl.convertToTemplate(db, entry)
+    if (template) step(U.together(t('undo.template'), [U.entryEdited(db, '', entry, before), U.movedSince(db, '', at)]))
+  }
   if (!template) return
   set({ selectedGroupId: template.parentGroup!.uuid.id, selectedEntryId: template.uuid.id, multi: null, focus: 'entry', search: '' })
   touch()
@@ -1420,6 +1478,7 @@ export function addGroup(): void {
     const bin = K.recycleBin(db)
     const target = K.isInside(parent, bin) ? db.getDefaultGroup() : parent
     const group = K.addGroup(db, target)
+    step(U.created(db, t('undo.addGroup'), [group]))
     toggleExpanded(target.uuid.id, true)
     set({ selectedGroupId: group.uuid.id, selectedEntryId: null, focus: 'group', search: '' })
     touch()
@@ -1454,7 +1513,9 @@ export function confirmDelete(kind: 'entry' | 'group', ids: string[]): void {
   const items = K.itemsOf(db, kind, ids)
   if (!items.length) return
   const parent = items[0].parentGroup
-  for (const item of items) K.removeItem(db, item)
+  step(U.moving(db, t('undo.delete'), items, () => {
+    for (const item of items) K.removeItem(db, item)
+  }))
   if (kind === 'entry') set({ selectedEntryId: null, multi: null, focus: 'entry' })
   else set({ selectedGroupId: parent?.uuid.id ?? db.getDefaultGroup().uuid.id, multi: null, focus: 'group' })
   touch()
@@ -1490,14 +1551,20 @@ export function moveItems(kind: 'entry' | 'group', ids: string[], targetGroupId:
   if (kind === 'group') {
     if (!all.length) return
     guard(() => {
-      if (K.placeGroups(db, all as K.Group[], target, place)) touch()
+      let placed = false
+      const s = U.moving(db, t('undo.move'), all, () => (placed = K.placeGroups(db, all as K.Group[], target, place)))
+      if (!placed) return
+      step(s)
+      touch()
     })
     return
   }
   const items = all.filter((item) => item.parentGroup !== target)
   if (!items.length) return
   guard(() => {
-    for (const item of items) db.move(item, target)
+    step(U.moving(db, t('undo.move'), items, () => {
+      for (const item of items) db.move(item, target)
+    }))
     touch()
   })
 }
@@ -1510,7 +1577,11 @@ export function moveGroupStep(delta: -1 | 1, id?: string): void {
   const group = db && K.findGroup(db, id ?? selectedGroupId)
   if (!db || !group) return
   guard(() => {
-    if (K.moveGroupBy(db, group, delta)) touch()
+    let moved = false
+    const s = U.moving(db, t('undo.move'), [group], () => (moved = K.moveGroupBy(db, group, delta)))
+    if (!moved) return
+    step(s)
+    touch()
   })
 }
 
@@ -1676,12 +1747,14 @@ export function pasteItem(): void {
     if (clip.kind === 'entry') {
       // Between databases, attachments and custom icons have to come along.
       const copies = clip.items.map((e) => (clip.source !== db ? K.importItem(db, clip.source, e, target) : K.cloneEntry(e, target)))
+      step(U.created(db, t('undo.paste'), copies))
       const ids = copies.map((e) => e.uuid.id)
       const lead = ids[ids.length - 1]
       set({ selectedGroupId: target.uuid.id, selectedEntryId: lead, multi: ids.length > 1 ? { kind: 'entry', ids, anchor: lead } : null, focus: 'entry', search: '' })
     } else {
       const [group] = clip.items
       const g = clip.source !== db ? K.importItem(db, clip.source, group, target) : K.cloneGroup(group, target)
+      step(U.created(db, t('undo.paste'), [g]))
       toggleExpanded(target.uuid.id, true)
       set({ selectedGroupId: g.uuid.id, selectedEntryId: null, focus: 'group', search: '' })
     }
@@ -1701,6 +1774,7 @@ export function duplicateItem(): void {
     if (cur.kind === 'group' && isSpecialGroup(db, cur.item)) return showToast(t('toast.noDuplicateGroup'))
     const copy = K.duplicateItem(cur.item)
     if (!copy) return
+    step(U.created(db, t('undo.duplicate'), [copy]))
     if (cur.kind === 'entry') set({ selectedEntryId: copy.uuid.id, focus: 'entry' })
     else set({ selectedGroupId: copy.uuid.id, selectedEntryId: null, focus: 'group', search: '' })
     touch()

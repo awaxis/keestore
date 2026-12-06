@@ -37,6 +37,7 @@ import {
   showOpenFile,
   syncDocumentState,
   switchTabBy,
+  undoOrRedo,
   updateSettings,
   useStore
 } from './store'
@@ -152,6 +153,7 @@ function find(): void {
 
 function runMenuCommand(cmd: MenuCommand): void {
   const { db, modal } = useStore.getState()
+  if (cmd === 'undo' || cmd === 'redo') return undoOrRedo(cmd)
   if (modal && cmd !== 'preferences') return
   switch (cmd) {
     case 'new-database':

@@ -54,6 +54,7 @@ const api: KeeStoreApi = {
   onClipboardClear: (cb) => subscribe<ClipboardClear | null>('clipboard:clear-at', cb),
   setDocumentState: (state) => ipcRenderer.send('document:state', state),
   setTemplates: (items, enabled) => ipcRenderer.send('menu:templates', items, enabled),
+  setUndoLabels: (labels) => ipcRenderer.send('menu:undo-labels', labels),
   onTemplate: (cb) => subscribe<string>('menu:template', cb),
   onMenuCommand: (cb) => subscribe<MenuCommand>('menu:command', cb),
   onLockRequest: (cb) => subscribe<LockReason>('app:lock', cb),

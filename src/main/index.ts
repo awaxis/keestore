@@ -419,6 +419,7 @@ function clearRecent(): void {
 
 /** The templates of the active database, as the window sent them. */
 let templates: { items: unknown; enabled: boolean } | null = null
+let undoLabels: { undo: string | null; redo: string | null } = { undo: null, redo: null }
 
 const templateItems = (): MenuItemConstructorOptions[] =>
   templates ? [{ label: t('menu.addTemplate'), enabled: templates.enabled, submenu: contextTemplate(templates.items, (id) => send('menu:template', id), 1) }] : []
@@ -469,8 +470,9 @@ function buildMenu(): void {
     {
       label: t('menu.edit'),
       submenu: [
-        { role: 'undo', label: t('menu.undo') },
-        { role: 'redo', label: t('menu.redo') },
+        // Commands, not the system's roles: the window undoes the text being typed, or else a change to the database (CR-048).
+        cmd('undo', undoLabels.undo ? t('menu.undoStep', { step: undoLabels.undo }) : t('menu.undo'), 'CmdOrCtrl+Z'),
+        cmd('redo', undoLabels.redo ? t('menu.redoStep', { step: undoLabels.redo }) : t('menu.redo'), isMac ? 'Shift+Cmd+Z' : 'Ctrl+Y'),
         { type: 'separator' },
         { role: 'cut', label: t('menu.cut') },
         { role: 'copy', label: t('copy') },
@@ -896,6 +898,13 @@ function registerIpc(): void {
 
   ipcMain.on('menu:templates', (_e, items: unknown, enabled: unknown) => {
     templates = Array.isArray(items) ? { items, enabled: enabled === true } : null
+    buildMenu()
+  })
+  ipcMain.on('menu:undo-labels', (_e, labels: { undo?: unknown; redo?: unknown }) => {
+    const label = (x: unknown): string | null => (typeof x === 'string' && x ? x.slice(0, 60) : null)
+    const next = { undo: label(labels?.undo), redo: label(labels?.redo) }
+    if (next.undo === undoLabels.undo && next.redo === undoLabels.redo) return
+    undoLabels = next
     buildMenu()
   })
   ipcMain.on('document:state', (_e, state: typeof documentState) => {

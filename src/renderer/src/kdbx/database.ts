@@ -14,6 +14,8 @@ export type Kdbx = kdbxweb.Kdbx
 export type Group = kdbxweb.KdbxGroup
 export type Entry = kdbxweb.KdbxEntry
 
+export const isGroup = (item: Entry | Group): item is Group => item instanceof kdbxweb.KdbxGroup
+
 /**
  * kdbxweb drops a window association without a sequence when it reads a file. KeePass writes them so: in that
  * window, the entry's own sequence is typed. They are read as KeePass reads them, a window being enough (CR-030),
@@ -329,7 +331,19 @@ export function trimHistory(db: Kdbx, entry: Entry): void {
  */
 export function restoreHistory(db: Kdbx, entry: Entry, index: number): void {
   const version = entry.history[index]
-  if (!version) return
+  if (version) restoreValues(db, entry, version)
+}
+
+/** A copy of an entry's current values, outside any group and without its history (CR-048). */
+export function entrySnapshot(entry: Entry): Entry {
+  const copy = new kdbxweb.KdbxEntry()
+  copy.copyFrom(entry)
+  copy.history = []
+  return copy
+}
+
+/** Gives an entry the values of a version or a snapshot, as an edit: the current values go into the history. */
+export function restoreValues(db: Kdbx, entry: Entry, version: Entry): void {
   pushHistory(entry)
   const { uuid, times } = entry
   const customData = entry.customData
@@ -346,6 +360,65 @@ export function restoreHistory(db: Kdbx, entry: Entry, index: number): void {
 
 export function deleteHistory(entry: Entry, index: number): void {
   if (entry.history[index]) entry.removeHistory(index)
+}
+
+// ---------------------------------------------------------------- placement (CR-048)
+
+/** Where an entry or a group is: its group and its position there; no group once deleted for good. */
+export interface Placement {
+  parent: Group | null
+  index: number
+}
+
+const siblingsOf = (item: Entry | Group, parent: Group): (Entry | Group)[] => (item instanceof kdbxweb.KdbxGroup ? parent.groups : parent.entries)
+
+export function placementOf(item: Entry | Group): Placement {
+  const parent = item.parentGroup ?? null
+  return { parent, index: parent ? siblingsOf(item, parent).indexOf(item) : -1 }
+}
+
+const withContents = (item: Entry | Group): (Entry | Group)[] => (item instanceof kdbxweb.KdbxGroup ? [...item.allGroupsAndEntries()] : [item])
+
+/**
+ * Puts items at the given places, as undo and redo need: back into a group after being deleted for good
+ * (their deletion records go), or deleted for good (recorded, as kdbxweb does). All items leave their place
+ * first, then go in by position, so several items of one group get their positions back.
+ */
+export function placeAll(db: Kdbx, moves: { item: Entry | Group; to: Placement }[]): void {
+  for (const { item } of moves) {
+    const from = item.parentGroup
+    if (from) {
+      const list = siblingsOf(item, from)
+      list.splice(list.indexOf(item), 1)
+    } else {
+      const ids = new Set(withContents(item).map((x) => x.uuid.id))
+      db.deletedObjects = db.deletedObjects.filter((d) => !d.uuid || !ids.has(d.uuid.id))
+    }
+    item.previousParentGroup = from?.uuid
+  }
+  const now = new Date()
+  for (const { item, to } of [...moves].sort((a, b) => a.to.index - b.to.index)) {
+    if (to.parent) {
+      const list = siblingsOf(item, to.parent)
+      list.splice(to.index < 0 ? list.length : Math.min(to.index, list.length), 0, item)
+      item.parentGroup = to.parent
+    } else {
+      item.parentGroup = undefined
+      for (const x of withContents(item)) db.addDeletedObject(x.uuid, now)
+    }
+    item.times.locationChanged = now
+  }
+}
+
+/** Where removing an item puts it: the recycle bin (made when needed), or nowhere when it is deleted for good. */
+export function removalPlacement(db: Kdbx, item: Entry | Group): Placement {
+  if (deletesPermanently(db, item)) return { parent: null, index: -1 }
+  if (!recycleBin(db)) {
+    db.createRecycleBin()
+    nameRecycleBin(db)
+  }
+  const bin = recycleBin(db)!
+  return { parent: bin, index: siblingsOf(item, bin).length }
 }
 
 // ---------------------------------------------------------------- fields
