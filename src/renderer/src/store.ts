@@ -11,7 +11,7 @@ import * as T from './kdbx/treeState'
 import { readPresets, writePresets } from './kdbx/generatorPresets'
 import * as S from './kdbx/ssh'
 import { autoTypeEnabled, autoTypeSteps } from './kdbx/autotype'
-import { totpCode } from './kdbx/totp'
+import { totpCode, type Totp } from './kdbx/totp'
 import { prune, type Rows, type Selection } from './selection'
 import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsaved'
 import { KeepsChangingError, writeChecked } from './saveFlow'
@@ -1684,6 +1684,11 @@ export async function copyTotp(entryId?: string): Promise<void> {
   if (!e) return
   const totp = K.entryTotp(e)
   if (!totp) return showToast(t('toast.nothing'))
+  await copyTotpCode(totp)
+}
+
+/** Copies the current code of a one-time password, such as the one of an entry being edited (CR-052). */
+export async function copyTotpCode(totp: Totp): Promise<void> {
   if (!(await copySecret(await totpCode(totp)))) return
   const secs = get().settings.clipboardClearSeconds
   showToast(secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))

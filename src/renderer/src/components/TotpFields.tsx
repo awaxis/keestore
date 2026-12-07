@@ -2,11 +2,12 @@ import { t } from '@shared/i18n'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
 import * as T from '../kdbx/totp'
-import { copyTotp, updateDraft } from '../store'
+import { copyTotp, copyTotpCode, updateDraft } from '../store'
+import { Dialog } from './Modals'
 import { Glyph } from './Icons'
 
-/** The current code with its countdown. */
-export function TotpField({ entry, totp }: { entry: K.Entry; totp: T.Totp }): ReactNode {
+/** The current code of a one-time password and its seconds left, kept up to date. */
+function useTotpCode(totp: T.Totp): { code: string; left: number } {
   const [now, setNow] = useState(Date.now)
   const [code, setCode] = useState('')
   const step = Math.floor(now / 1000 / totp.period)
@@ -26,28 +27,127 @@ export function TotpField({ entry, totp }: { entry: K.Entry; totp: T.Totp }): Re
     // `totp` is rebuilt at every render; `key` says when it really changes.
   }, [key, step])
 
-  const left = T.totpRemaining(totp, now)
+  return { code, left: T.totpRemaining(totp, now) }
+}
+
+/** The code with its countdown and a copy button; a click on the code copies it too. */
+function CodeView({ totp, onCopy, children }: { totp: T.Totp; onCopy: () => void; children?: ReactNode }): ReactNode {
+  const { code, left } = useTotpCode(totp)
   const half = Math.ceil(code.length / 2)
   return (
-    <div className="field">
-      <div className="field-label">{t('totp.code')}</div>
-      <div className="field-value totp">
-        <span className="field-text monospace totp-code" data-secret>{totp.steam ? code : `${code.slice(0, half)} ${code.slice(half)}`}</span>
-        <span className={`totp-left${left <= 5 ? ' ending' : ''}`} title={t('totp.left', { n: left })}>
-          {left} s
-        </span>
-        <span className="field-actions">
-          <button className="icon-button" title={t('totp.copy')} aria-label={t('totp.copy')} onClick={() => void copyTotp(entry.uuid.id)}>
-            <Glyph name="copy" size={14} />
-          </button>
-        </span>
-      </div>
+    <div className="field-value totp">
+      <span className="field-text monospace totp-code copyable" data-secret role="button" tabIndex={0} title={t('totp.copy')} onClick={onCopy} onKeyDown={(e) => e.key === 'Enter' && onCopy()}>
+        {totp.steam ? code : `${code.slice(0, half)} ${code.slice(half)}`}
+      </span>
+      <span className={`totp-left${left <= 5 ? ' ending' : ''}`} title={t('totp.left', { n: left })}>
+        {left} s
+      </span>
+      <span className="field-actions">
+        <button className="icon-button" title={t('totp.copy')} aria-label={t('totp.copy')} onClick={onCopy}>
+          <Glyph name="copy" size={14} />
+        </button>
+        {children}
+      </span>
     </div>
   )
 }
 
-/** Sets up, changes or removes the one-time password of the entry being edited. */
+/** The current code with its countdown. */
+export function TotpField({ entry, totp }: { entry: K.Entry; totp: T.Totp }): ReactNode {
+  return (
+    <div className="field">
+      <div className="field-label">{t('totp.code')}</div>
+      <CodeView totp={totp} onCopy={() => void copyTotp(entry.uuid.id)} />
+    </div>
+  )
+}
+
+type TotpPatch = Pick<K.EntryDraft, 'custom' | 'totpText'>
+
+/**
+ * The one-time password of the entry being edited (CR-052): its code, computed from the edit, so the
+ * site can be checked before Done; the secret and the settings in a popup.
+ */
 export function TotpEdit({ draft }: { draft: K.EntryDraft }): ReactNode {
+  const [open, setOpen] = useState(false)
+  const totp = useMemo(() => T.readTotp(draft.custom), [draft.custom])
+  const invalid = K.invalidTotp(draft)
+  const gear = (
+    <button className="icon-button" title={t('totp.settings')} aria-label={t('totp.settings')} onClick={() => setOpen(true)}>
+      <Glyph name="options" size={14} />
+    </button>
+  )
+  return (
+    <div className="field">
+      <div className="field-label">{t('totp.code')}</div>
+      {totp && !invalid ? (
+        <CodeView totp={totp} onCopy={() => void copyTotpCode(totp)}>
+          {gear}
+        </CodeView>
+      ) : invalid ? (
+        <div className="field-value totp">
+          <span className="error">{t('totp.invalid')}</span>
+          <span className="field-actions">{gear}</span>
+        </div>
+      ) : (
+        <button className="button add-row" onClick={() => setOpen(true)}>
+          <Glyph name="plus" size={12} /> {t('totp.setUp')}
+        </button>
+      )}
+      {open && <TotpSettings draft={draft} onClose={() => setOpen(false)} />}
+    </div>
+  )
+}
+
+/** The secret and the settings, changed apart from the edit until OK (CR-052). */
+function TotpSettings({ draft, onClose }: { draft: K.EntryDraft; onClose: () => void }): ReactNode {
+  const [local, setLocal] = useState<TotpPatch>({ custom: draft.custom, totpText: draft.totpText })
+  const edited = { ...draft, ...local }
+  const totp = T.readTotp(edited.custom)
+  const invalid = K.invalidTotp(edited)
+  const had = !!T.readTotp(draft.custom)
+  return (
+    <Dialog title={t('totp.title')} onClose={onClose} className="totp-dialog">
+      <TotpForm draft={edited} onChange={(p) => setLocal((l) => ({ ...l, ...p }))} autoFocus={!had} />
+      {totp && !invalid && (
+        <div className="field">
+          <div className="field-label">{t('totp.code')}</div>
+          <CodeView totp={totp} onCopy={() => void copyTotpCode(totp)} />
+        </div>
+      )}
+      <div className="modal-buttons">
+        {had && (
+          <button
+            className="button danger"
+            onClick={() => {
+              updateDraft<K.EntryDraft>({ custom: T.writeTotp(draft.custom, null, draft.title, draft.username), totpText: '' })
+              onClose()
+            }}
+          >
+            {t('totp.remove')}
+          </button>
+        )}
+        <span className="spacer" />
+        <button className="button" onClick={onClose}>
+          {t('cancel')}
+        </button>
+        <button
+          className="button primary"
+          disabled={invalid}
+          onClick={() => {
+            updateDraft<K.EntryDraft>(local)
+            onClose()
+          }}
+        >
+          {t('ok')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** The secret and the settings of a one-time password. */
+function TotpForm({ draft, onChange, autoFocus }: { draft: K.EntryDraft; onChange: (p: Partial<TotpPatch>) => void; autoFocus?: boolean }): ReactNode {
   const [revealed, setRevealed] = useState(false)
   const totp = useMemo(() => T.readTotp(draft.custom), [draft.custom])
   const text = draft.totpText ?? (totp ? T.encodeBase32(totp.secret) : '')
@@ -64,12 +164,12 @@ export function TotpEdit({ draft }: { draft: K.EntryDraft }): ReactNode {
   const settings = totp ?? T.readTotp(last.current)
 
   const write = (t: T.Totp | null, totpText: string): void =>
-    updateDraft<K.EntryDraft>({ custom: T.writeTotp(t ? base() : draft.custom, t, draft.title, draft.username), totpText })
+    onChange({ custom: T.writeTotp(t ? base() : draft.custom, t, draft.title, draft.username), totpText })
   const onText = (value: string): void => {
-    if (!value.trim()) return totp ? write(null, '') : updateDraft<K.EntryDraft>({ totpText: '' })
+    if (!value.trim()) return totp ? write(null, '') : onChange({ totpText: '' })
     const parsed = T.parseTotp(value)
     // Kept as typed until it can be read; the fields only change then.
-    if (!parsed) return updateDraft<K.EntryDraft>({ totpText: value })
+    if (!parsed) return onChange({ totpText: value })
     const bare = !/^\s*otpauth:|(^|&)key=/i.test(value)
     // A bare secret keeps the settings; a URI brings its own and is replaced by its secret.
     write(bare && settings ? { ...settings, secret: parsed.secret } : parsed, bare ? value : T.encodeBase32(parsed.secret))
@@ -92,6 +192,7 @@ export function TotpEdit({ draft }: { draft: K.EntryDraft }): ReactNode {
           aria-label={t('totp.secret')}
           value={text}
           onChange={(e) => onText(e.target.value)}
+          autoFocus={autoFocus}
           placeholder={t('totp.placeholder')}
           spellCheck={false}
           autoComplete="off"

@@ -2578,3 +2578,18 @@ button.custom-label.renamable:hover {
   outline: 2px dashed var(--accent);
   outline-offset: -2px;
 }
+
+/* The one-time password while editing (CR-052): the code copies on a click; its settings in a popup. */
+.totp-code.copyable {
+  cursor: pointer;
+  border-radius: 4px;
+}
+.totp-code.copyable:hover {
+  background: var(--hover);
+}
+.modal.totp-dialog {
+  width: min(460px, calc(100vw - 40px));
+}
+.totp-dialog .field + .field {
+  margin-top: 10px;
+}
