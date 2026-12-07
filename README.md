@@ -17,14 +17,20 @@ Preserve your existing databases and workflow, but with a better experience.
 - Open, create, lock and save KDBX databases with a password, a key file, or both
 - Several databases open at once, each in its own tab. Each tab keeps its own selection and search, and you can copy entries and groups from one database to another
 - Works with databases in a synced folder (iCloud Drive, Dropbox, OneDrive, Google Drive, Nextcloud…): when another computer changes the file, KeeStore merges those changes in, and keeps any edits you haven't saved yet. Saving merges first too, so nobody's changes are lost
+- Saving never overwrites changes saved elsewhere in the meantime: KeeStore merges them and saves again
+- A database file you can't write to opens read only: you can look, search, copy and auto-type, and Save As keeps a copy you can change
+- Undo and redo (⌘/Ctrl+Z) of edits, additions, deletions and moves of entries and groups. Undoing an edit keeps every version in the history
 - New databases use KDBX 4 with Argon2id (64 MiB, 4 iterations)
 - Export a group, with its subgroups, to a new database protected by its own master key
+- Standard icons that match those of other KeePass apps, all on one page with your custom icons below them
 - Custom icons: shows the icons other apps store in the database (KeePassXC's website icons, for example), and lets you add your own from an image file
 - Entry history: view any earlier version of an entry, restore it (the current version is kept in the history), or delete it
 - Several URLs per entry: the browser extension and searches look at all of them
 - The inspector shows the full path of an entry's group (General › Business › IT); click a group to go to it
 - Tags as chips: type a comma or Enter to add one, pick from the tags the database already has, click a tag to change it
 - Entry colors: give an entry a text color and a background color (Custom tab) to make it stand out in the list. They are the colors KeePass and KeePassXC use, so they show there too
+- Drop files on an entry, in the list or the inspector, to attach them, without opening an edit. Attachments are meant for small files, such as keys and certificates: KeeStore asks first above 1 MB
+- Custom fields keep their line breaks, get a name of their own as you add them, suggest the names the database already uses, and ask before being removed
 - Attachments: preview text, images, audio and video inside KeeStore, open a file in its usual application (it is deleted when you lock or close the database), or save it. A paper clip in the entry list shows which entries have attachments
 - Links in notes open in your browser, and notes can be shown in a fixed-width font. **Preview** shows long notes in a larger window
 - Select several entries or groups to move or delete them, or several entries to copy them
@@ -39,8 +45,8 @@ Preserve your existing databases and workflow, but with a better experience.
 - Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin, templates group and history limits
 - Browser integration with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) extension (see below)
 - Passkeys: create and use passkeys on websites through the browser extension. They are stored in your database the way KeePassXC stores them, so other KeePass apps can use them too
-- Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most. Presets are kept in the database, so they follow it to every computer where KeeStore opens it
-- One-time codes (TOTP, including Steam): set up from a secret key or an `otpauth://` address, shown with a countdown and copied with one click. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
+- Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most. Presets are kept in the database, so they follow it to every computer where KeeStore opens it. A password generated for the browser stays in the generator's "Not Saved Yet" list until a login holds it, so you can save it as an entry if the browser doesn't
+- One-time codes (TOTP, including Steam): set up from a secret key or an `otpauth://` address, shown with a countdown and copied with one click. While editing, the entry shows the code at once, so you can give a site its first code before saving; the settings are in a popup. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
 - Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default). A countdown shows the time left, and a click on it clears the clipboard at once. On macOS, they stay on this Mac
 - Auto-type: types the username and password into the application behind KeeStore, on macOS, Windows and Linux (X11), with sequences per entry or group, and windows per entry: give a window title (`*` for any text) and the search panel finds the entry as soon as you open it over that window
 - Search panel: a shortcut from any application (⌥⌘K on macOS, Ctrl+Alt+K on Windows and Linux) brings up a small search box over the application you are in. Type a few letters, press Enter to auto-type the entry into that application, or copy its fields with the buttons under the results. Entries with a one-time code show it on their row, with its countdown: click it to copy. It works from the keyboard alone: Tab goes from the searches to the tags, the results and the actions, ← → choose in a row, Enter uses it
@@ -58,10 +64,10 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.11.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.11.0-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.11.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.11.0_amd64.deb` | `sudo apt install ./keestore_1.11.0_amd64.deb` |
-| Linux (any) | `KeeStore-1.11.0.AppImage` | `chmod +x KeeStore-1.11.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.12.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.12.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.12.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.12.0_amd64.deb` | `sudo apt install ./keestore_1.12.0_amd64.deb` |
+| Linux (any) | `KeeStore-1.12.0.AppImage` | `chmod +x KeeStore-1.12.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 

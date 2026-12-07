@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.11.0** (tag `v1.11.0`).
+Reference version: **1.12.0** (tag `v1.12.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.11.0 |
+| Role | Component | Version in 1.12.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -56,6 +56,7 @@ Node.js 22 or later is required to build. All packages are development dependenc
 
 ```
 src/main/index.ts          windows, menus, dialogs, file access, clipboard, settings, auto-lock
+src/main/storage.ts        storage providers: reading, versioned writing and watching databases (the file provider)
 src/main/browser/host.ts       native messaging relay (no window); relayLaunch.ts: hands launches over to KeeStore (macOS)
 src/main/browser/transport.ts  socket location and message framing
 src/main/browser/server.ts     encrypted protocol server
@@ -67,12 +68,13 @@ src/main/ssh/              SSH keys (OpenSSH and PEM) and the client of the SSH 
 src/preload/               the API exposed to the window (index.ts) and to the search panel (panel.ts)
 src/shared/api.ts          types, default settings and sanitizers used by both sides; panel.ts: the search panel's; attachments.ts: what is shown and opened
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
-src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, generatorPresets, itemData, diskDiff, panel, groupPath, tags, windowMatch (with regexRunner and regexWorker)
+src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, generatorPresets, itemData, diskDiff, panel, groupPath, tags, fieldNames, windowMatch (with regexRunner and regexWorker)
 src/renderer/src/store.ts  application state and every user action
+src/renderer/src/saveFlow.ts  writing without overwriting a newer copy; undo.ts: undo and redo steps; recentPasswords.ts: passwords not saved yet; fileDrop.ts: files dropped on entries
 src/renderer/src/selection.ts  rules of the multiple selection; unsaved.ts: the unsaved changes stripe, auto-save and the Save button's state; sidebarSplit.ts: the sidebar's two panes; dropPlace.ts: where a drag over a group row drops
 src/renderer/src/browserBridge.ts  answers the browser extension; panelBridge.ts: answers the search panel
 src/renderer/src/panel/    the search panel's page (panel.html); zones.ts: its keyboard zones
-src/renderer/src/components, views
+src/renderer/src/components, views   (components/standardIcons.ts: the standard icons; CustomFieldEdit.tsx: custom fields being edited; TotpFields.tsx: one-time codes and their settings)
 tests/
 ```
 
@@ -172,6 +174,9 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - Attachments opened elsewhere: while open there, they are on disk in plain form, and the other application may keep copies (recent files, autosave). A file still in use on Windows is deleted at quit or at the next start.
 - Window associations: the title is not read under Wayland, nor on macOS without the Accessibility permission. They have not been checked on Windows and Linux. The obfuscation option of KDBX is kept but not used.
 - Entry colors are shown in the entry list only, not in the search panel or the browser extension. The Actions menu opens downward from its button even with the toolbar at the bottom; the system keeps it inside the window.
+- Read only: a file is read only when it or its folder cannot be written; a change of permissions is noticed at the next opening. The browser extension can still add or update a login in a read-only database: it stays in memory, and saving it is refused.
+- Undo and redo last for the session of an unlocked tab only. Undoing an edit adds versions to the history.
+- Passwords not saved yet are lost if KeeStore quits or every database locks before the browser saves the login.
 - Search panel: it needs KeeStore running with its window. Most Wayland desktops give no global shortcut to applications: a desktop shortcut that runs `keestore --search-panel` is needed. It has not been checked on Linux, on full-screen Spaces of macOS, or with several screens.
 
 ## 22. Out of scope

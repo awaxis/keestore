@@ -23,7 +23,7 @@ Part of the [specifications](../SPECIFICATIONS.md).
 Each open database is a tab with its own file, database, dirty flag, view, selected group and entry, focus, expanded groups, search text and edit in progress. Search *options* are shared by all tabs.
 
 - The tab bar appears only with two or more tabs, above everything else in the window.
-- A tab shows the file name, a lock if locked, and a dot if it has unsaved changes. Its tooltip is the path. A close button appears on hover, on the left.
+- A tab shows the file name, a lock if locked, "Read only" for an unlocked read-only database (6.1), and a dot if it has unsaved changes. Its tooltip is the path. The window title is the active tab's file name, followed by " — Read only" for a read-only database, with or without the tab bar. A close button appears on hover, on the left.
 - Click selects; middle click closes; right-click selects it and offers **Lock Database** and **Close Database**.
 - Opening a file that is already open shows its tab. A dialog that is open blocks tab changes.
 - Closing a tab shows the one that takes its place, or the last one; with none left, the welcome view. Next and previous wrap around.
@@ -77,6 +77,8 @@ Left: **Add Entry**, **Add Group**, **Delete**, **Save**, **Actions**. Center: s
 - Icons over labels, icons only, or hidden; at the top or bottom. Right-clicking the toolbar (outside the search field) offers **Icon and Text**, **Icon Only**, **Hide Toolbar**, **Toolbar at Top**, **Toolbar at Bottom**.
 - Delete is disabled with no entry selected (entry focus), on the root group (group focus), or while editing. It acts on a multiple selection (10.3). Save is disabled with neither unsaved changes nor an edit in progress.
 - **Save with auto-save** (8.5, a database that has a file): the button shows the state in its icon and label, and stays enabled. **Saved** (disk with a check; "Saved automatically after each change. Click to save now.") when nothing is left to save; **Saving…** (disk with a turning arrow, still under reduced motion; "Saving automatically…") while a change waits for its delay or is being written, shown 0.5 s at least; **Save** (plain disk; "Saved when you click Done.") while an edit in progress with changes holds the save; **Not Saved** (disk with a warning, in the warning color; "*file* could not be saved: *reason*. Click to try again.") after a failure. The label keeps the width of the longest. A click saves at once, as ⌘/Ctrl+S does.
+- **Password Generator** shows a dot while passwords given to the browser are not saved yet (15.4), with the tooltip "Password Generator: *n* passwords given to the browser are not saved yet".
+- Add Entry, Add Group and Delete are disabled in a read-only database (6.1).
 - **Actions** (tooltip "Actions on the selected entry or group") opens, under the button, the context menu (13) of what is selected: the group or groups when the sidebar has the focus, else the entry or entries, else the menu of the list's empty part. **Database** opens Database Settings (16), as the File menu does. Both are disabled with no database open.
 - Buttons do not take the keyboard focus.
 - The search field is centered on the window, with width `max(140px, min(420px, 100% − 540px))`, reduced down to 140 px when the buttons need the room.
@@ -193,21 +195,21 @@ Shows the entries directly in the selected group, or the search results.
 
 Shows the selected entry (entry focus), else the selected group when not searching, else "No selection". With several items selected: "*n* entries selected" with **Copy Entries** and **Move to Recycle Bin…** or **Delete…** (when all are deleted permanently), or "*n* groups selected" with the deletion only.
 
-**Header:** icon (32 px), name, subtitle (for an entry, the path of its group; "in *parent*" or "Root group" for a group), and **Edit**, or **Cancel** and **Done** while editing. While editing, the icon opens the icon picker.
+**Header:** icon (32 px), name, subtitle (for an entry, the path of its group; "in *parent*" or "Root group" for a group), and **Edit**, or **Cancel** and **Done** while editing. **Edit** is disabled in a read-only database, with the tooltip "This database is read only." While editing, the icon opens the icon picker.
 
 **Group path** of an entry: the groups from the root's child down to its group (the root alone for an entry in the root), separated by "›" (U+203A, in the system fonts of every system). When it does not fit, it keeps the first group and the last two, with "…" between them; the whole path is the tooltip. Each group is a link that selects it in the tree and shows its entries, except while editing; a click counts only if the mouse moved less than 4 px. The search panel and the Group column show the same path as text.
 
 **Entry tabs:** General, Files, Custom and History, the last three with a count, and SSH when SSH Agent is on (12.4). Another entry opens on the tab last chosen, for the session (General when that tab is not shown). General also has Autotype and the entry's own sequence (12.3), kept in the history.
 
 - **General, reading:** Username, Password (hidden), One-time code (if set up: the code, the seconds left, in red for the last 5, and a copy button), URL, Additional URLs (if any: one per line, each with open and copy buttons, never hidden even if protected), Passkey (if any, 18.10: Site, Username and Credential ID, never the private key), Expires (if set, in red when past), Tags (if any), Autotype "Disabled" when off, otherwise the entry's own sequence and its Windows (12.3) when set, Notes, then Created, Modified and UUID. Values have buttons on hover: show/hide (secrets), open in browser (http and https URLs), copy. An empty value shows "None".
-- **General, editing:** Title (focused), Username, Password (show/hide, generate, strength meter), One-time password secret (hidden, show/hide; a Base32 secret or an `otpauth://` address, which is replaced by its secret) with type (SHA-1, SHA-256, SHA-512, Steam), digits and period once it is valid, URL, Additional URLs, Passkey (if any, read-only, with **Remove Passkey…**, confirmed in place: "Once you save, *site* will no longer accept this passkey. To make a new one, sign in to the site another way.", **Cancel**, **Remove**; removing takes its fields and the `Passkey` tag out of the draft), Tags, Autotype with the entry's sequence and Windows (12.3), Expires with date and time (proposed: in 90 days), Notes.
+- **General, editing:** Title (focused), Username, Password (show/hide, generate, strength meter), One-time password (12.6), URL, Additional URLs, Passkey (if any, read-only, with **Remove Passkey…**, confirmed in place: "Once you save, *site* will no longer accept this passkey. To make a new one, sign in to the site another way.", **Cancel**, **Remove**; removing takes its fields and the `Passkey` tag out of the draft), Tags, Autotype with the entry's sequence and Windows (12.3), Expires with date and time (proposed: in 90 days), Notes.
   **Tags** are chips, each with × to remove it, followed by a text box ("Type a tag, then a comma or Enter"). A comma or Enter turns the text into chips (several at once from pasted text); a tag already there, whatever its case, is not added twice. Clicking a chip turns it back into text in its place; Backspace in an empty box at the start edits the chip before it. While typing, a list under the box (above it when there is no room, 200 px high at most, kept inside the window) offers the database's tags not yet on the entry, those starting with the text first, 50 at most; ↑ ↓ move in it, Enter or a click picks one, Esc closes it without cancelling the edit. Leaving the box keeps its text as a tag.
   Additional URLs has one box per URL, each with a **Remove URL** button, and an **Add URL** button. Enter in a filled box adds the next one. Empty boxes are not stored. Below a box that cannot match any site: "This URL can’t be read, so it won’t match any site." or "Wildcards are not supported. example.com also covers its subdomains."; **Done** stays enabled.
-  A secret that is not valid shows "This is not a valid secret key or otpauth:// address." and disables **Done**. If the edit is applied another way, the last valid secret is kept and a message says so. Clearing the secret removes the one-time password; typing another in the same edit keeps its settings.
 - **Files:** name and size; **Preview**, **Open** and **Save to disk** when reading (a double click previews); remove and **Add File…** when editing. An added file whose name is taken becomes "*name* (2)" and so on. Empty: "No attachments".
+  **Dropping files** from the system onto the inspector of an entry, or onto an entry's row in the list, attaches them, reading or editing, without opening an edit: the zone or row is outlined while files are over it. Outside an edit, the entry's current version goes to the history first, and the database is edited, as with **Done**; while editing that entry, the files join the draft. "*n* files attached to *title*". Folders are refused ("Folders can’t be attached: drop files.") or left out of a drop that also has files ("Folders were left out."). Dropping on another entry while one is edited: "Another entry is being edited: click Done or Cancel first." Above 1 MB in all, "Attach Large Files?" asks first: "These files take *size* in all. Attachments are kept inside the database file, which grows with them on every computer it syncs to: they are meant for small files such as keys or certificates." **Cancel**, **Attach**. Refused in a read-only database. The step can be undone (17.1).
   **Preview** shows the file in a wide dialog with its name and size: text as plain text whatever its extension (UTF-8 with or without a byte order mark, UTF-16 with one, otherwise Western text without control characters), the first 1 MB at most ("Only the first 1 MB is shown."), control characters shown as �, never interpreted; images (PNG, JPEG, GIF, WebP, BMP, ICO, SVG) fitted, a click toggles the actual size; audio (MP3, M4A, Ogg, Opus, WAV, FLAC) and video (MP4, M4V, WebM, OGV) with the player's controls. Anything else, or a file that cannot be decoded: "KeeStore can’t show this file." Buttons: **Open**, **Save to disk**, **Close**.
   **Open** opens the file in its default application (3.8), after "Open in another application?": "*name* will be written to a temporary file to open it in another application. KeeStore deletes it when the database is locked or closed, or when KeeStore quits.", "Don’t ask again", **Cancel**, **Open**. Programs and scripts cannot be opened: the button is disabled, with "KeeStore doesn’t run programs from a database. Save it to disk instead." If the system cannot open it: "*name* could not be opened."
-- **Custom:** first, **Colors**: when reading, shown only if the entry has a color: Text color and Background color, each with a swatch and its `#RRGGBB` code, or "Default", then a **Fields** title. When editing, each color has a swatch that opens the system's color picker, its code (or "Default"), × ("No color") and eight quick colors in a row: text `#D93025` `#E8710A` `#B58900` `#2E9E44` `#00897B` `#1A73E8` `#8E44AD` `#808080`, background `#F4A6A6` `#F8C99A` `#F5E08A` `#A8DCA8` `#9ED9D4` `#A9C8F0` `#CDB4EE` `#C8C8C8`; below them a sample row, "How the entry looks in the list", drawn with the chosen colors. Colors are not counted in the tab's count. Then the custom fields: name and value, hidden if protected. Editing: name, value, a lock button (pressed and closed when the field is protected, open when not; tooltip "Protect in memory and hide by default"), remove, **Add Field**. The fields of a one-time password that can be read, the additional URLs and the passkey's fields are left to General and not counted. A field typed here with the name of an additional URL stays here until **Done**. Empty: "No custom fields".
+- **Custom:** first, **Colors**: when reading, shown only if the entry has a color: Text color and Background color, each with a swatch and its `#RRGGBB` code, or "Default", then a **Fields** title. When editing, each color has a swatch that opens the system's color picker, its code (or "Default"), × ("No color") and eight quick colors in a row: text `#D93025` `#E8710A` `#B58900` `#2E9E44` `#00897B` `#1A73E8` `#8E44AD` `#808080`, background `#F4A6A6` `#F8C99A` `#F5E08A` `#A8DCA8` `#9ED9D4` `#A9C8F0` `#CDB4EE` `#C8C8C8`; below them a sample row, "How the entry looks in the list", drawn with the chosen colors. Colors are not counted in the tab's count. Then the custom fields: name above its value, hidden if protected; values keep their line breaks. Editing: each field has its name above, a button that turns into a text box with a click ("Click to rename the field"), then its value in a box that grows with its lines (Enter adds a line; a protected value stays masked), a lock button (pressed and closed when the field is protected, open when not; tooltip "Protect in memory and hide by default") and remove. **Add Field** adds "Field", or "Field 2", "Field 3"… when the name is taken, and focuses its value. While naming, a list offers the custom field names used in the database, the most used first, without those of this entry and the names kept for one-time passwords, additional URLs, passkeys and KeeStore. A name that is empty, a standard field's ("This name is kept for a standard field") or another field's of this entry ("Another field of this entry has this name") disables **Done**. Remove asks first: "Remove Field", "Remove the field “*name*” and its value? Until you click Done, Cancel brings it back; after that, it stays in the entry’s history." **Cancel**, **Remove**. The fields of a one-time password that can be read, the additional URLs and the passkey's fields are left to General and not counted. A field typed here with the name of an additional URL stays here until **Done**. Empty: "No custom fields".
 - **History:** newest first, with icon, date and what the following edit changed: "Changed: title, username, password, URL, additional URLs, notes, one-time password, passkey, autotype, files, colors" (those that differ; autotype covers Autotype, the sequence and the windows) or "Other changes". A version opens read-only with **‹ All Versions**, **Restore This Version** and **Delete** (confirmed in place: "Delete this version for good?"). A version shows its additional URLs and its notes as General does, and its passkey's site, never its fields. Both are disabled while editing. Empty: "No previous versions".
 
 **Group, reading:** three figures (entries here, subgroups, entries in total), Expires, Autotype, Default autotype sequence (if set), Include in search, Notes, Created, Modified, UUID. **Editing:** Name, Expires, Autotype, Default autotype sequence (placeholder `{USERNAME}{TAB}{PASSWORD}{ENTER}`), Include in search, Notes.
@@ -229,6 +231,8 @@ Details are read-only until Edit. Editing works on a *draft*; the database chang
 **Guard.** Any action that would leave a changed draft (selection, search, add, delete, paste, lock, close…) first asks "Save your changes?": **Keep Editing**, **Discard**, **Apply**. An unchanged draft is dropped silently. Switching tabs does not ask: each tab keeps its draft.
 
 New entries and groups open directly in edit mode, in the selected group, or in the root if the selection is in the recycle bin.
+
+A read-only database (6.1) cannot be edited: **Edit**, adding, deleting, moving, pasting, duplicating, templates, restoring or deleting versions, custom icons and Database Settings' **OK** are refused or disabled, with "This database is read only." or the read-only message.
 
 ### 12.3 Auto-type
 
@@ -267,6 +271,15 @@ With a templates group (6.2, 6.8), **Add from Template** is a submenu of the Ent
 - **Copy as Template** and **Convert to Template**, in the context menu of an entry if there is a templates group; disabled in the bin and for a template already in the group. A dialog asks first: "Copy “*title*” as a template?" or "Convert “*title*” to a template?", and says that new entries get all the template's values. The first adds a copy to the templates group. The second pushes the current version to the history and moves the entry there, unless it is already inside. Both select the template, and describe its custom fields in their order, as `Inline` or `Protected Inline`, except additional URLs and one-time password fields. An entry linked to a template takes its layout, and its other fields are added at the end.
 - Templates are left out of the browser (18.7), of the SSH keys added at opening (12.4) and of the predefined searches with their counts and warning (14.5). Other searches find them, without the names and values of `_etm_` fields.
 - The window sends the main process the titles and identifiers of the templates of the active tab, for the Entry menu. They are removed when no database is shown and follow the tab.
+
+### 12.6 One-time password while editing
+
+Editing an entry, General shows the one-time code, not its secret, so that a site asking for a first code can be answered before **Done**, without a new version in the history.
+
+- With a one-time password: the code and its countdown, as when reading; a click on the code, or its copy button, copies it. A gear button ("One-time password settings") opens the settings.
+- Without one: **Set Up One-Time Password…** opens the settings. With a secret that is not valid: "This is not a valid secret key or otpauth:// address." and the gear; **Done** is disabled.
+- **One-Time Password** dialog: the secret (hidden, show/hide, focused when setting up; a Base32 secret or an `otpauth://` address, which is replaced by its secret), with type (SHA-1, SHA-256, SHA-512, Steam), digits and period once it is valid, and the code it gives at once, copied by a click. **OK** (disabled while the secret is not valid) puts the settings in the draft; **Cancel** leaves the draft as it was; **Remove**, when the entry had a one-time password, takes it out of the draft. Nothing reaches the database before **Done**.
+- If the edit is applied another way, the last valid secret is kept and a message says so. Typing another secret keeps the settings.
 
 ## 13. Item operations and context menus
 
@@ -398,6 +411,12 @@ A 620 px dialog. Left: the list of presets with **+** and **−** below, then wh
 - A check in the list marks the preset selected on opening. Unchecking it, or removing that preset, gives the role back to Default, which cannot be unchecked.
 - **Copy** (as a secret) and **Close**. Opened from a password field or by the browser: **Cancel** and **Use Password**.
 
+### 15.4 Passwords not saved yet
+
+A password the generator gives to the browser extension (18.8) is remembered in memory, as a protected value, until a login saved by the browser holds it, for 24 hours at most, 10 at most (the oldest go first). The browser's request has no address: the entry only comes when the extension saves the login, and until then the password the site holds exists nowhere else. The list is emptied when the last unlocked database locks or closes, and is never written anywhere.
+
+Opened from the toolbar or the menu (not from a password field or by the browser), the generator shows a **Not Saved Yet** section under its options: "Passwords given to the browser that no entry holds yet. Kept until the databases lock." Each row has the time it was given, the password masked, show/hide, copy (as a secret), **Save as Entry** and × ("Remove from the list"). **Save as Entry** closes the generator, adds an entry with that password in the selected group and opens its edit with the title selected; the password is stored at once, so Cancel keeps it. It is disabled, with "Open and unlock a database you can change, and finish any edit first", without an unlocked database that can be written or during an edit. The toolbar's button shows a dot while the list is not empty (9.1).
+
 ## 16. Dialogs
 
 Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the top, at most the window's height less 100 px. The title row stays at the top, with a close button × ("Close") at its right that does what Esc does; the buttons row stays at the bottom, outside the scrolling area; only the content between them scrolls. Esc closes or cancels. A dialog can be dragged by its title row (not by its ×), stays inside the window, and returns to its place with a double click on the title; the backdrop is lighter once it has moved. Menu commands are ignored while a dialog is open, except Settings.
@@ -420,7 +439,7 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 - *Groups & History:* Move deleted items to a recycle bin; Recycle bin group ("Create one when needed", or any group as a "Parent / Child" path); Templates group ("None", or any group outside the bin, in the same way); the two history limits with **Unlimited**. Unchecking Unlimited proposes 10 versions and 6 MiB.
 - *Browser:* connected browsers with their date, **Remove** or **Keep**.
 
-**Choose Icon**, wide: *Standard* (69 icons) and *Custom* (with count), **Add Image…**, and for entries **Load from URL** (3.5): it uses the URL being edited, read as https without a scheme, and is disabled without a web address. Its tooltip is "Downloads the icon from *host*". While loading, "Loading…"; closing the dialog cancels. The icon found is added and selected, or reused if the database already has the image. Right-clicking a custom icon offers **Delete Icon…**, confirmed in place with the number of items using it. Choosing a standard icon clears the custom one.
+**Choose Icon**, 720 px wide, one page: the 69 standard icons (Appendix A), then a **Custom Icons** heading with their count and the custom icons, scrolling inside a limited height when there are many. The icon under the mouse is marked; a click chooses one, marked as selected, and **OK** applies it (a double click chooses and applies); **Cancel** or Esc changes nothing. Below them, **Add Image…** and, for entries, **Load from URL** (3.5): it uses the URL being edited, read as https without a scheme, and is disabled without a web address. Its tooltip is "Downloads the icon from *host*". While loading, "Loading…"; closing the dialog cancels. The icon found is added and chosen, or reused if the database already has the image. Right-clicking a custom icon offers **Delete Icon…**, confirmed in place with the number of items using it. Choosing a standard icon clears the custom one.
 
 **Save the database?** on closing or locking: **Cancel**, **Discard Changes**, **Save**. If saving fails the action is abandoned.
 
@@ -432,7 +451,7 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 |---|---|
 | KeeStore (macOS) | About KeeStore — Settings… ⌘, — Hide, Hide Others, Show All — Quit |
 | File | New Database… ⌘/Ctrl+Shift+N · Open Database… ⌘/Ctrl+O · Open Recent ▸ — Save ⌘/Ctrl+S · Save As… ⌘/Ctrl+Shift+S — Database Settings… ⌘/Ctrl+Shift+, — Lock Database ⌘/Ctrl+L · Close Database ⌘/Ctrl+W — (Windows, Linux: Settings… Ctrl+, · Quit) |
-| Edit | Undo, Redo — Cut, Copy, Paste, Select All — Find ⌘/Ctrl+F |
+| Edit | Undo ⌘/Ctrl+Z, Redo (macOS: ⇧⌘Z; else Ctrl+Y) (17.1) — Cut, Copy, Paste, Select All — Find ⌘/Ctrl+F |
 | Entry | Add Entry ⌘/Ctrl+N · Add from Template ▸ (12.5) · Add Group ⌘/Ctrl+Alt+N · Edit ⌘/Ctrl+E · Duplicate ⌘/Ctrl+D · Move Up ⌘/Ctrl+Alt+↑ · Move Down ⌘/Ctrl+Alt+↓ (groups, 10.2) · Delete (⌘Backspace, or Delete) — Copy Entry or Group ⌘/Ctrl+Alt+C · Paste Entry or Group — Copy Username ⌘/Ctrl+B · Copy Password ⌘/Ctrl+Shift+C · Copy One-Time Code ⌘/Ctrl+T · Copy URL ⌘/Ctrl+U · Auto-Type ⌘/Ctrl+Shift+V — Password Generator… ⌘/Ctrl+G |
 | View | Toggle Inspector ⌘/Ctrl+I · Toolbar ▸ (styles, positions, as radio items) — Actual Size, Zoom In, Zoom Out — Toggle Full Screen (macOS: ⌃⌘F) (development: Reload, Developer Tools) |
 | Window | Minimize, Zoom — Show Next Database Ctrl+Tab · Show Previous Database Ctrl+Shift+Tab — Search Panel (its global shortcut, shown only) — (macOS: Bring All to Front) |
@@ -452,6 +471,17 @@ On macOS, Toggle Full Screen is an ordinary item, not Electron's role: macOS add
 - Enter: edit. Esc: cancels the edit, from anywhere.
 
 The menu item Paste Entry or Group has no accelerator, so ⌘/Ctrl+V keeps pasting text in fields.
+
+### 17.1 Undo and redo
+
+In a text field, Undo and Redo act on its text, as the system does. Elsewhere they undo and redo changes to the database of the active tab, one step at a time, and the menu names the next one: "Undo *step*", "Redo *step*", with the steps Edit (**Done** on an entry or a group), Add Entry, Add Group, Duplicate, Paste, Delete, Move (dragging to a group, Move Up and Move Down), Restore Version, Delete Version, Attach Files (12.1) and Make Template (12.5). Without a step, the item is plain "Undo" or "Redo" and disabled.
+
+- An edit is undone by a new edit back to the values before it: the history keeps every version, nothing is taken out of it.
+- An added item is undone by moving it to the recycle bin (deleted for good if there is none); redo puts it back. A deletion is undone by putting the items back in their groups and places, with the order of the groups, the recycle bin included; an item deleted for good loses its deletion record.
+- The selection moves to the item changed, with its group expanded.
+- Not undone: emptying the recycle bin, custom icons, pinned searches, database settings, and every change made by the browser extension (a login or passkey a site now relies on must not be undone).
+- A new change forgets the steps to redo. 100 steps at most per tab, in memory only. They are forgotten when the database locks or closes, after a merge of changes made elsewhere ("Changes made elsewhere were merged: earlier changes can no longer be undone.", only if there were steps), and after a change by the browser.
+- Nothing is undone during an edit (Cancel gives it up), with a dialog open, or in a read-only database.
 
 ## 19. Visual design
 
@@ -498,23 +528,23 @@ The file stores only the index. Names are Font Awesome Free solid icons; (b) mar
 | 0 key | 1 globe | 2 triangle-exclamation | 3 server |
 | 4 thumbtack | 5 comments | 6 puzzle-piece | 7 file-lines |
 | 8 plug | 9 id-card | 10 file-circle-check | 11 camera |
-| 12 wifi | 13 vault | 14 bolt | 15 barcode |
-| 16 bookmark | 17 compact-disc | 18 desktop | 19 envelope |
+| 12 wifi | 13 vault | 14 atom | 15 barcode |
+| 16 certificate | 17 compact-disc | 18 desktop | 19 envelope |
 | 20 gear | 21 clipboard-check | 22 file-circle-plus | 23 tv |
-| 24 plug-circle-exclamation | 25 inbox | 26 floppy-disk | 27 hard-drive |
-| 28 file-circle-question | 29 shield-halved | 30 terminal | 31 print |
-| 32 table-cells-large | 33 rocket | 34 sliders | 35 network-wired |
+| 24 leaf | 25 inbox | 26 floppy-disk | 27 hard-drive |
+| 28 file-circle-question | 29 user-lock | 30 terminal | 31 print |
+| 32 table-cells-large | 33 rocket | 34 sliders | 35 laptop |
 | 36 box-archive | 37 building-columns | 38 windows (b) | 39 clock |
 | 40 magnifying-glass | 41 flag | 42 memory | 43 trash-can |
 | 44 note-sticky | 45 circle-xmark | 46 circle-info | 47 box |
 | 48 folder | 49 folder-open | 50 file-zipper | 51 lock-open |
-| 52 file-shield | 53 circle-check | 54 pen | 55 image |
-| 56 book | 57 list | 58 user-lock | 59 wrench |
-| 60 house | 61 star | 62 linux (b) | 63 feather |
-| 64 apple (b) | 65 wikipedia-w (b) | 66 money-bill | 67 certificate |
-| 68 blackberry (b) | | | |
+| 52 lock | 53 circle-check | 54 pen | 55 image |
+| 56 book | 57 list | 58 user-secret | 59 wrench |
+| 60 house | 61 star | 62 linux (b) | 63 android (b) |
+| 64 apple (b) | 65 wikipedia-w (b) | 66 money-bill | 67 signature |
+| 68 mobile-screen-button | | | |
 
-An unknown index shows icon 0.
+An unknown index shows icon 0. The icons follow the meaning of the KeePass icon at the same index, as other KeePass apps show them.
 
 ## Appendix C: messages
 
@@ -546,3 +576,8 @@ An unknown index shows icon 0.
 | Image | The image is larger than 2 MB. · This file is not an image KeeStore can read. |
 | Key file | Only a key file chosen in KeeStore can be remembered. · No key file is remembered for this database. |
 | Argon2 | Argon2 version 1.0 databases are not supported. |
+| Read only | *file* is read only: it can’t be changed or saved there. Use Save As to keep a copy you can change. · This database is read only. |
+| Saving | The database keeps changing elsewhere. Try again in a moment. |
+| Storage | KeeStore can’t open *location*. |
+| Undo | Changes made elsewhere were merged: earlier changes can no longer be undone. |
+| Dropped files | *n* files attached to *title* · Folders can’t be attached: drop files. · Folders were left out. · Another entry is being edited: click Done or Cancel first. |

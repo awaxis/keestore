@@ -67,6 +67,12 @@ The database layer is tested without the interface, using a small key derivation
 - **Window associations:** wildcard and regular expression patterns, invalid and too long ones, a time limit, the KDBX round trip with and without a sequence, history and merge, the entries offered and the sequence typed, the setting, and the window title never in what the panel gets.
 - **Entry colors:** saved and read back as `#RRGGBB`, cleared, an unreadable value kept and ignored, history and merge, black or white text on a background.
 - **Sidebar panes:** the top pane's share, its content, the minimums of both panes on a short sidebar, the share from a drag.
+- **Storage:** the file provider's read, versioned write, conflict and read-only detection, locations with a scheme; saving that merges a newer copy and tries again, then gives up.
+- **Custom fields:** line breaks kept, new names with a number, names in use and their order, names refused.
+- **Undo and redo:** moves, deletions for good, adds, edits keeping the history, group edits, deleted versions, group order with the bin, labels, the limit, steps taken together.
+- **Standard icons:** 69 icons, one per index, the brands.
+- **Passwords not saved yet:** remembered, saved, removed, the limit, expiry, cleared.
+- **Dropped files:** files and folders, names taken, the size limit, the history.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
 
@@ -99,8 +105,8 @@ A rebuild conforms when:
 | `readRememberedKeyFile(db)` | `keyfile:read` | invoke | `{ name, data }` |
 | `rememberKeyFile(db, path \| null)` | `keyfile:remember` | invoke | settings |
 | `forgetAllKeyFiles()` | `keyfile:forget-all` | invoke | settings |
-| `readDatabase(path)` | `fs:read-database` | invoke | bytes; adds to recent |
-| `writeDatabase(path, data)` | `fs:write-database` | invoke | atomic; adds to recent |
+| `readDatabase(location)` | `db:read` | invoke | `{ data, version, readOnly }` through the location's provider (6.1); adds to recent |
+| `writeDatabase(location, data, expected)` | `db:write` | invoke | `{ version }`, or `{ conflict: true }` when the stored copy is no longer `expected` (null: no check); adds to recent |
 | `saveAttachment(name, data)` | `dialog:save-attachment` | invoke | boolean |
 | `openAttachment(owner, name, data)` | `attachment:open` | invoke | `ok`, `refused` (a program) or `failed`; 3.8 |
 | `forgetOpenedFiles(owner)` | `attachment:forget` | invoke | deletes the files of a database, on lock and close |
@@ -122,14 +128,15 @@ A rebuild conforms when:
 | `replyToBrowser(id, reply)` | `browser:reply` | send | `{ params }` or `{ error }` |
 | `focusWindow()` | `window:focus` | send | |
 | `setTemplates(items, enabled)` | `menu:templates` | send | Add from Template of the Entry menu; null removes it |
-| `watchFiles(paths)` | `fs:watch` | send | replaces the list |
+| `watchFiles(locations)` | `db:watch` | send | replaces the list |
+| `setUndoLabels(labels)` | `menu:undo-labels` | send | `{ undo, redo }`, the names of the next steps or null (17.1) |
 | `onMenuCommand` | `menu:command` | event | command id |
 | `onTemplate` | `menu:template` | event | id of the template chosen |
 | `onLockRequest` | `app:lock` | event | `idle`, `sleep`, `screen-lock` |
 | `onOpenFile` | `app:open-file` | event | path |
 | `onSettingsChanged` | `settings:changed` | event | settings |
 | `onBrowserRequest` | `browser:request` | event | `{ id, action, message, connections }` |
-| `onFileChanged` | `fs:changed` | event | path |
+| `onFileChanged` | `db:changed` | event | location |
 | `onClipboardClear` | `clipboard:clear-at` | event | `{ until, total }` or null |
 | `onPanelRequest` / `replyToPanel(id, reply)` | `panel:request` / `panel:reply` | event / send | the search panel's questions and their answers |
 | `panelShortcutStatus()` / `showPanel()` | `panel:shortcut-status` / `panel:show` | invoke / send | `ok`, `off`, `taken` or `unsupported` |

@@ -97,8 +97,8 @@ The active tab answers for "the" database. If it is locked, the first unlocked t
 | `associate` | `key` must be the session's key. Asks for a name ("Connect a Browser?"), warns if it exists, stores `idKey` (or `key`) |
 | `test-associate` | checks the stored key for this name |
 | `get-logins` | searches every unlocked database the extension's `keys` prove connected. Asks for undecided entries. Errors: 14 no URL, 8 not connected, 15 none found, 19 all denied. An entry with a one-time password has its current code in `totp` |
-| `set-login` | without `uuid`: adds a login (title = host, with port) to the active database if connected, else the first connected one, in `groupUuid` or the browser group. With `uuid`: asks, then updates username and password, keeping history. Values containing `{REF:` are refused (34) |
-| `generate-password` | opens the generator; one at a time per session |
+| `set-login` | without `uuid`: adds a login (title = host, with port) to the active database if connected, else the first connected one, in `groupUuid` or the browser group. With `uuid`: asks, then updates username and password, keeping history. Values containing `{REF:` are refused (34). The password saved leaves the passwords not saved yet (15.4) |
+| `generate-password` | opens the generator; one at a time per session. The password used is remembered until a login holds it (15.4) |
 | `get-database-groups` | the active database must be connected; tree without the recycle bin |
 | `create-new-group` | the active database must be connected; path such as `Internet/Shops`; returns it if it exists, else asks and creates the missing groups |
 | `lock-database` | replies, then saves and locks the active database |
@@ -109,7 +109,7 @@ The active tab answers for "the" database. If it is locked, the first unlocked t
 
 Error codes: 1 database not opened, 2 hash not available, 3 client key missing, 4 cannot decrypt, 5 timeout, 6 cancelled or denied, 7 cannot encrypt, 8 association failed, 9 key change failed, 10 key not recognized, 11 no saved databases, 12 incorrect action, 13 empty message, 14 no URL, 15 no logins, 16 no groups, 17 cannot create group, 18 invalid UUID, 19 access to all entries denied, 34 references not allowed. Passkey errors, inside the reply (18.10): 15 no passkey, 21 credential excluded, 22 cancelled, 24 empty request, 25 invalid URL, 26 origin not allowed, 27 domain not valid, 28 origin and relying party do not match, 29 no supported algorithm, 31 unknown error, 32 challenge too short, 33 invalid user ID.
 
-A change made by the browser is saved immediately, unless the user is editing in that database. After every question the app checks that the database is still open before replying.
+A change made by the browser is saved immediately, unless the user is editing in that database. It cannot be undone, and it forgets the undo steps of that database (17.1). After every question the app checks that the database is still open before replying.
 
 ### 18.9 Questions
 

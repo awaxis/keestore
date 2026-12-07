@@ -71,6 +71,8 @@ Database custom data: pinned searches (`KeeStore.PinnedSearches`), generator pre
 - A wrong key gives "Wrong password or key file."; a foreign file gives "This file is not a KeePass database."
 - **New databases:** KDBX 4, AES-256, Argon2id with 64 MiB, 4 iterations and parallelism 2; root group named after the database with icon 48; a "Recycle Bin" group (named in the interface language, 9.4; icon 43, autotype and search disabled); history limits of 10 versions and 6 MiB per entry; passwords protected in memory.
 - **New key files:** KeePass 2.x XML version 2 with random data. Suggested name `KeeStore.keyx`.
+- **Read only:** a file that cannot be written, or whose folder cannot be (saving writes a temporary file there, 8.1), opens read only. Its tab and window title say so (7.1); nothing that changes the database is offered, and an action that would change it shows "*file* is read only: it can’t be changed or saved there. Use Save As to keep a copy you can change." Selecting, searching, copying, auto-type, opening attachments and **Save As** still work.
+- **Storage providers:** the main process reads, writes and watches a database through the provider of its location. A path is served by the file provider; a location with a scheme (`name://…`) belongs to another provider, and with none it fails with "KeeStore can’t open *location*." A provider only ever sees encrypted bytes. Each read returns a *version* of the stored copy (for files: modification time and size) and whether it can be written.
 
 ### 6.2 Entries
 
@@ -131,7 +133,7 @@ Restoring a version first pushes the current one, then copies the old version wh
 
 ### 6.7 Custom icons
 
-Images stored in the database, shown instead of the standard icon. Images are recognized by their first bytes: PNG, JPEG, GIF, BMP, ICO, WebP, SVG. An added image (2 MB at most) is converted to PNG and reduced to fit 64 × 64. Deleting an icon makes the entries and groups using it fall back to their standard icon; history is not changed.
+Images stored in the database, shown instead of the standard icon (Appendix A). Images are recognized by their first bytes: PNG, JPEG, GIF, BMP, ICO, WebP, SVG. An added image (2 MB at most) is converted to PNG and reduced to fit 64 × 64. Deleting an icon makes the entries and groups using it fall back to their standard icon; history is not changed.
 
 ### 6.8 Database settings
 
@@ -166,14 +168,14 @@ Saves and merges run in one queue and never overlap. To save a database:
 1. Apply the edit in progress (active tab).
 2. For Save As, or with no file, ask for a path. The suggested name is the database name with `\ / : * ? " < > |` replaced by `_`.
 3. Except for a new file, read the file on disk. If its SHA-256 differs from that of the last read or write, merge it. A missing file is simply written again.
-4. Set the `IsExpanded` value of each group from the tree of its tab, whatever the kind of save. The root and groups without subgroups keep theirs. Dates do not change and nothing joins the history. Encrypt, write to `<path>.keestore-tmp`, and rename over the file. On failure, delete the temporary file.
+4. Set the `IsExpanded` value of each group from the tree of its tab, whatever the kind of save. The root and groups without subgroups keep theirs. Dates do not change and nothing joins the history. Encrypt, and write with the version last read: the provider writes only if the stored copy is still that version. The file provider writes to `<path>.keestore-tmp` and renames it over the file; on failure, it deletes the temporary file. If the stored copy changed in the meantime, nothing is written: the copy is read, merged, and the write tried again, 3 times in all, then "The database keeps changing elsewhere. Try again in a moment." Writing over a file chosen in Save As, or a new file, does not check its version.
 5. Remember the new hash and mark local edits as saved. In memory, modification and location times of groups, entries and history versions drop their milliseconds, as files store times to the second: otherwise an entry would look newer than itself in the file, and each merge would add it to its own history. The same happens after a merge that leaves nothing to save. The database stays "edited" if it changed while being encrypted.
 
-A failure leaves the database edited and shows the reason, in a toast and in the unsaved changes stripe (9.5), until a save succeeds. If the file now has another master key, saving refuses to overwrite it and suggests Save As.
+A failure leaves the database edited and shows the reason, in a toast and in the unsaved changes stripe (9.5), until a save succeeds. If the file now has another master key, saving refuses to overwrite it and suggests Save As. A read-only database (6.1) is never written: Save shows the read-only message.
 
 ### 8.2 Watching
 
-Files of unlocked databases are polled every 2 s for a change in modification time or size. Polling is required: native file events miss changes by cloud drives and network folders.
+Databases are watched through their provider (6.1). The file provider polls the files of unlocked databases every 2 s for a change in modification time or size. Polling is required: native file events miss changes by cloud drives and network folders.
 
 When a file changes, it is read and, if its hash is new, merged. An unreadable file is ignored until the next notice. A version that cannot be merged is reported once. Nothing is written until the user saves.
 
