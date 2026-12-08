@@ -1914,7 +1914,8 @@ button.custom-label.renamable:hover {
 .search-row:hover .row-action {
   display: flex;
 }
-.search-row:hover .badge {
+/* The pin button takes the badge's place; rows without one keep their count. */
+.search-row:hover:has(.row-action) .badge {
   display: none;
 }
 .row-action:hover {
