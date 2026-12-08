@@ -53,6 +53,15 @@ interface ColumnLayout {
 
 const defaultLayout: ColumnLayout = { widths: {}, hidden: [], fit: false }
 
+/** The held list's entries still there; those deleted since leave it, unless the Recycle Bin itself is shown. */
+function heldEntries(db: K.Kdbx, ids: string[], group: K.Group | undefined): K.Entry[] {
+  const bin = K.recycleBin(db)
+  const binShown = !!group && K.isInside(group, bin)
+  const byId = new Map<string, K.Entry>()
+  for (const e of db.getDefaultGroup().allEntries()) if (binShown || !K.isInside(e, bin)) byId.set(e.uuid.id, e)
+  return ids.flatMap((id) => byId.get(id) ?? [])
+}
+
 function loadLayout(): ColumnLayout {
   try {
     const raw = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<ColumnLayout>
@@ -83,7 +92,7 @@ function sortValue(e: K.Entry, col: ColumnId): string | number {
 
 export function EntryTable(): ReactNode {
   const toolbarHidden = useStore((s) => s.settings.toolbarStyle === 'hidden')
-  const { db, rev, selectedGroupId, selectedEntryId, multi, search, searchOptions, focus } = useStore()
+  const { db, rev, selectedGroupId, selectedEntryId, multi, search, searchOptions, focus, held } = useStore()
   const expired = useExpired()
   const manyGroups = multi?.kind === 'group'
   const searching = !!search.trim()
@@ -98,7 +107,12 @@ export function EntryTable(): ReactNode {
 
   const entries = useMemo(() => {
     if (!db || manyGroups) return []
-    const list = searching ? Q.searchEntries(db, search, searchOptions, K.findGroup(db, selectedGroupId)) : (K.findGroup(db, selectedGroupId)?.entries ?? [])
+    // After tags changed (CR-053), the list keeps the entries it showed until another search or group.
+    const list = held
+      ? heldEntries(db, held.ids, K.findGroup(db, selectedGroupId))
+      : searching
+        ? Q.searchEntries(db, search, searchOptions, K.findGroup(db, selectedGroupId))
+        : (K.findGroup(db, selectedGroupId)?.entries ?? [])
     const dir = sort.asc ? 1 : -1
     return [...list].sort((a, b) => {
       const x = sortValue(a, sort.col)
@@ -106,7 +120,7 @@ export function EntryTable(): ReactNode {
       return x < y ? -dir : x > y ? dir : 0
     })
     // `rev` changes whenever the database is mutated in place.
-  }, [db, rev, selectedGroupId, manyGroups, search, searchOptions, sort, expired])
+  }, [db, rev, selectedGroupId, manyGroups, search, searchOptions, sort, expired, held])
 
   const shown = useMemo<Rows>(() => ({ all: entries.map((e) => e.uuid.id), allowed: () => true }), [entries])
   useEffect(() => pruneSelection('entry', shown), [shown, multi])

@@ -7,7 +7,10 @@ import {
   generatorPresets,
   storeGeneratorPresets,
   addCustomIcon,
+  addTagToEntries,
   attachFiles,
+  namePinnedSearch,
+  removeTagFromEntries,
   cancelEdit,
   commitDraft,
   confirmDelete,
@@ -34,6 +37,7 @@ import { AttachmentOpen, AttachmentPreview } from './AttachmentDialogs'
 import { NotesPreview } from './Notes'
 import { Logo } from '../views/StartViews'
 import { ReleaseNotes, UpdateResultDialog } from './UpdateStripe'
+import * as Q from '../kdbx/search'
 import {
   DEFAULT_PRESET_ID,
   GENERATOR_MAX_LENGTH,
@@ -334,6 +338,87 @@ function ConfirmRemoveField({ name, onConfirm }: { name: string; onConfirm: () =
           }}
         >
           {t('inspector.removeField')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** New Tag…: a tag for entries, with the database's tags as suggestions (CR-053). */
+function NewTag({ ids }: { ids: string[] }): ReactNode {
+  const db = useStore((s) => s.db)
+  const [tag, setTag] = useState('')
+  const formId = useId()
+  const listId = useId()
+  if (!db) return null
+  const submit = (e: FormEvent): void => {
+    e.preventDefault()
+    if (tag.trim()) addTagToEntries(ids, tag)
+  }
+  return (
+    <Dialog title={t('tags.newTitle')}>
+      <form id={formId} onSubmit={submit} className="form">
+        <p className="hint">{t('tags.newText', { entries: t('count.entries', { n: ids.length }) })}</p>
+        <input value={tag} onChange={(e) => setTag(e.target.value.replace(/,/g, ''))} list={listId} autoFocus spellCheck={false} />
+        <datalist id={listId}>
+          {Q.allTags(db).map(({ tag }) => (
+            <option key={tag} value={tag} />
+          ))}
+        </datalist>
+      </form>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button type="button" className="button" onClick={close}>
+          {t('cancel')}
+        </button>
+        <button type="submit" form={formId} className="button primary" disabled={!tag.trim()}>
+          {t('tags.newButton')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** Remove from All Entries… on a tag (CR-053). */
+function ConfirmRemoveTag({ tag, ids }: { tag: string; ids: string[] }): ReactNode {
+  return (
+    <Dialog title={t('ask.removeTag')}>
+      <p>{t('ask.removeTagText', { tag, entries: t('count.entries', { n: ids.length }) })}</p>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button className="button" onClick={close} autoFocus>
+          {t('cancel')}
+        </button>
+        <button className="button danger" onClick={() => removeTagFromEntries(ids, tag)}>
+          {t('ask.removeTagButton')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** Rename… on a pinned search (CR-053): a name shown instead of its query. */
+function NameSearch({ query }: { query: string }): ReactNode {
+  const db = useStore((s) => s.db)
+  const [name, setName] = useState(() => (db && Q.pinnedSearches(db).find((p) => p.query === query)?.name) ?? '')
+  const formId = useId()
+  const submit = (e: FormEvent): void => {
+    e.preventDefault()
+    namePinnedSearch(query, name)
+  }
+  return (
+    <Dialog title={t('sidebar.nameTitle')}>
+      <form id={formId} onSubmit={submit} className="form">
+        <p className="hint">{t('sidebar.nameText', { query })}</p>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={query} autoFocus spellCheck={false} />
+      </form>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button type="button" className="button" onClick={close}>
+          {t('cancel')}
+        </button>
+        <button type="submit" form={formId} className="button primary">
+          {t('ok')}
         </button>
       </div>
     </Dialog>
@@ -1360,6 +1445,12 @@ export function Modals(): ReactNode {
       return <ConfirmAttach entryId={modal.entryId} files={modal.files} />
     case 'confirm-remove-field':
       return <ConfirmRemoveField name={modal.name} onConfirm={modal.onConfirm} />
+    case 'new-tag':
+      return <NewTag ids={modal.ids} />
+    case 'confirm-remove-tag':
+      return <ConfirmRemoveTag tag={modal.tag} ids={modal.ids} />
+    case 'name-search':
+      return <NameSearch query={modal.query} />
     case 'export-group':
       return <ExportGroup groupId={modal.groupId} />
     case 'notes-preview':

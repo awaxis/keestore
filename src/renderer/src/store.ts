@@ -19,6 +19,7 @@ import * as U from './undo'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
 import type { Release } from '@shared/updates'
+import { changedTags, hasTag, parseTags, spelled } from './kdbx/tags'
 
 export type Focus = 'group' | 'entry'
 
@@ -46,6 +47,10 @@ export type Modal =
   /** A long note, larger (CR-039). Closed with the other dialogs when the database locks. */
   | { type: 'notes-preview'; title: string; notes: string; monospace: boolean }
   | { type: 'attachment-open'; name: string; data: ArrayBuffer }
+  /** Tags from the Searches & Tags panel (CR-053): a new tag for entries, removing a tag from all, naming a pinned search. */
+  | { type: 'new-tag'; ids: string[] }
+  | { type: 'confirm-remove-tag'; tag: string; ids: string[] }
+  | { type: 'name-search'; query: string }
   | { type: 'icon-picker'; current: number; currentCustom: string | null; url?: string; onPick: (icon: number, customIcon: string | null) => void }
 
 /** A question from the browser extension. Kept apart from `modal`, so it never replaces the user's own dialog. */
@@ -136,6 +141,11 @@ interface State {
   busy: string | null
   /** The databases being written to disk now, by tab id (CR-041). */
   writing: ReadonlySet<string>
+  /**
+   * The entries the list showed before their tags changed (CR-053): it keeps showing them, so they can be tagged
+   * again, until another search or group is chosen. `tag`: the tag the search was for, kept in the Tags list meanwhile.
+   */
+  held: { db: K.Kdbx; search: string; groupId: string | null; ids: string[]; tag: string | null } | null
 }
 
 const api = window.keestore
@@ -169,11 +179,17 @@ export const useStore = create<State>(() => ({
   toast: null,
   clipboardClear: null,
   busy: null,
-  writing: new Set()
+  writing: new Set(),
+  held: null
 }))
 
 const get = useStore.getState
 const set = useStore.setState
+
+// The held list (CR-053) ends with another search, group, search options or tab.
+useStore.subscribe((s, prev) => {
+  if (s.held && (s.search !== prev.search || s.selectedGroupId !== prev.selectedGroupId || s.searchOptions !== prev.searchOptions || s.db !== prev.db)) set({ held: null })
+})
 
 // ---------------------------------------------------------------- helpers
 
@@ -1280,7 +1296,7 @@ export function setSearchOptions(options: Q.SearchOptions): void {
 export function runSearch(query: string, options?: Q.SearchOptions): void {
   guard(() => {
     if (options) setSearchOptions(options)
-    set({ search: query, selectedEntryId: null, focus: 'entry' })
+    set({ search: query, selectedEntryId: null, focus: 'entry', held: null })
   })
 }
 
@@ -1331,6 +1347,122 @@ export function togglePinnedSearch(query: string, options = get().searchOptions)
   if (Q.isPinned(db, q)) Q.unpinSearch(db, q)
   else Q.pinSearch(db, q, options)
   touch()
+}
+
+/** Names a pinned search, or shows its query again with an empty name (CR-053). Not undone, as pinning isn't. */
+export function namePinnedSearch(query: string, name: string): void {
+  set({ modal: null })
+  if (refusedReadOnly()) return
+  const { db } = get()
+  if (!db || !Q.isPinned(db, query)) return
+  Q.namePinnedSearch(db, query, name)
+  touch()
+}
+
+// ---------------------------------------------------------------- tags of several entries (CR-053)
+
+/** The tag the current search is for, when it is a tag from the Tags list (or the tag the held list was for). */
+export function searchedTag(): string | null {
+  const { db, search, held } = get()
+  if (!db) return null
+  const q = search.trim()
+  if (held?.tag && Q.tagQuery(held.tag) === q) return held.tag
+  return Q.allTags(db).find((c) => Q.tagQuery(c.tag) === q)?.tag ?? null
+}
+
+/** The database's tags, in the spelling it uses. */
+const knownTags = (db: K.Kdbx): string[] => Q.allTags(db).map((c) => c.tag)
+
+/**
+ * Adds and removes tags on entries, as one edit each and one undo step. Entries in the recycle bin are skipped;
+ * an entry being edited refuses it. The list keeps showing what it showed.
+ */
+function changeEntryTags(ids: string[], add: string[], remove: string[], label: string, done: (n: number) => string): void {
+  if (refusedReadOnly()) return
+  const { db, draft, search, searchOptions, selectedGroupId } = get()
+  if (!db) return
+  if (draft?.kind === 'entry' && ids.includes(draft.id)) return showToast(t('toast.tagsEditing'))
+  const bin = K.recycleBin(db)
+  const entries = ids.flatMap((id) => K.findEntry(db, id) ?? []).filter((e) => !K.isInside(e, bin))
+  // What the list shows now: kept until another search, even for entries that no longer match.
+  const listed = get().held ?? {
+    db,
+    search,
+    groupId: selectedGroupId,
+    ids: search.trim()
+      ? Q.searchEntries(db, search, searchOptions, K.findGroup(db, selectedGroupId)).map((e) => e.uuid.id)
+      : (K.findGroup(db, selectedGroupId)?.entries.map((e) => e.uuid.id) ?? []),
+    tag: searchedTag()
+  }
+  const steps: U.Step[] = []
+  for (const entry of entries) {
+    const next = changedTags(entry.tags, add, remove)
+    if (!next) continue
+    const before = K.entrySnapshot(entry)
+    K.setEntryTags(db, entry, next)
+    steps.push(U.entryEdited(db, label, entry, before))
+  }
+  if (!steps.length) return showToast(t('toast.tagsUnchanged'))
+  step(U.together(label, steps))
+  set({ held: listed })
+  touch()
+  showToast(done(steps.length))
+}
+
+export function addTagToEntries(ids: string[], typed: string): void {
+  set({ modal: null })
+  const { db } = get()
+  const tag = db && parseTags(typed)[0]
+  if (!db || !tag) return
+  const name = spelled(knownTags(db), tag)
+  changeEntryTags(ids, [name], [], t('undo.addTag'), (n) => t('toast.tagAdded', { tag: name, entries: t('count.entries', { n }) }))
+}
+
+export function removeTagFromEntries(ids: string[], tag: string): void {
+  set({ modal: null })
+  changeEntryTags(ids, [], [tag], t('undo.removeTag'), (n) => t('toast.tagRemoved', { tag, entries: t('count.entries', { n }) }))
+}
+
+/** Remove from All Entries… on a tag: asks first, with the number of entries. */
+export function askRemoveTagEverywhere(tag: string): void {
+  if (refusedReadOnly()) return
+  const { db } = get()
+  if (!db) return
+  const bin = K.recycleBin(db)
+  const ids = [...db.getDefaultGroup().allEntries()].filter((e) => !K.isInside(e, bin) && hasTag(e.tags, tag)).map((e) => e.uuid.id)
+  if (ids.length) set({ modal: { type: 'confirm-remove-tag', tag, ids } })
+}
+
+/** Entries dropped on a tag in the Tags list, or on the Tags heading (no tag: ask for a new one). */
+export function dropOnTag(ids: string[], tag: string | null): void {
+  if (!ids.length || refusedReadOnly()) return
+  if (tag) addTagToEntries(ids, tag)
+  else set({ modal: { type: 'new-tag', ids } })
+}
+
+/** The Tags submenu of an entry or a selection: each tag, checked when all of them have it, and New Tag…. */
+function tagItems(db: K.Kdbx, ids: string[]): { items: ContextMenuItem[]; actions: Record<string, () => void> } {
+  const entries = ids.flatMap((id) => K.findEntry(db, id) ?? [])
+  const known = knownTags(db)
+  const all = (tag: string): boolean => entries.length > 0 && entries.every((e) => hasTag(e.tags, tag))
+  const some = (tag: string): boolean => entries.some((e) => hasTag(e.tags, tag))
+  // A menu holds at most 40 items: the tags the entries have come first; New Tag… offers all of them.
+  const shown = [...known.filter(some), ...known.filter((k) => !some(k))].slice(0, 36).sort((a, b) => a.localeCompare(b))
+  const actions: Record<string, () => void> = { 'tag-new': () => refusedReadOnly() || set({ modal: { type: 'new-tag', ids } }) }
+  const items: ContextMenuItem[] = shown.map((tag, i) => {
+    const checked = all(tag)
+    actions[`tag:${i}`] = () => (checked ? removeTagFromEntries(ids, tag) : addTagToEntries(ids, tag))
+    return { id: `tag:${i}`, label: tag, checked }
+  })
+  return { items: [{ label: t('menu.tags'), submenu: [...items, ...(items.length ? [sep] : []), { id: 'tag-new', label: t('menu.newTag') }] }], actions }
+}
+
+/** Remove Tag "x" at the top of the entry menu, while that tag's search is shown. */
+function removeTagItems(db: K.Kdbx, ids: string[]): { items: ContextMenuItem[]; actions: Record<string, () => void> } {
+  const tag = searchedTag()
+  if (!tag) return { items: [], actions: {} }
+  const enabled = ids.some((id) => hasTag(K.findEntry(db, id)?.tags ?? [], tag))
+  return { items: [{ id: 'tag-remove', label: t('menu.removeTag', { tag }), enabled }, sep], actions: { 'tag-remove': () => removeTagFromEntries(ids, tag) } }
 }
 
 // ---------------------------------------------------------------- editing
@@ -1991,22 +2123,30 @@ export function entryContextMenu(id: string | null): void {
     if (multi?.kind === 'entry' && multi.ids.includes(entry.uuid.id)) {
       set({ focus: 'entry' })
       const permanent = K.itemsOf(db, 'entry', multi.ids).every((e) => K.deletesPermanently(db, e))
+      const removeTag = removeTagItems(db, multi.ids)
+      const tags = tagItems(db, multi.ids)
       void popup(
         [
+          ...removeTag.items,
           { id: 'copy', label: t('menu.copyItems', { items: t('count.entries', { n: multi.ids.length }) }), accelerator: accel.copyItem },
           pasteMenuItem(),
           sep,
+          ...tags.items,
+          sep,
           { id: 'delete', label: permanent ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete }
         ],
-        { copy: copyItem, paste: pasteItem, delete: requestDelete }
+        { copy: copyItem, paste: pasteItem, delete: requestDelete, ...removeTag.actions, ...tags.actions }
       )
       return
     }
     set({ selectedEntryId: entry.uuid.id, multi: null, focus: 'entry' })
     const url = K.fieldText(entry, 'URL')
     const canBeTemplate = Tpl.canBeTemplate(db, entry)
+    const removeTag = removeTagItems(db, [entry.uuid.id])
+    const tags = tagItems(db, [entry.uuid.id])
     void popup(
       [
+        ...removeTag.items,
         { id: 'user', label: t('menu.copyUsername'), accelerator: accel.copyUser, enabled: !!K.fieldText(entry, 'UserName') },
         { id: 'password', label: t('menu.copyPassword'), accelerator: accel.copyPassword, enabled: !!K.fieldText(entry, 'Password') },
         { id: 'totp', label: t('menu.copyTotp'), accelerator: accel.copyTotp, enabled: !!K.entryTotp(entry) },
@@ -2016,6 +2156,7 @@ export function entryContextMenu(id: string | null): void {
         sep,
         { id: 'edit', label: t('edit'), accelerator: accel.edit },
         { id: 'duplicate', label: t('menu.duplicate'), accelerator: accel.duplicate },
+        ...tags.items,
         sep,
         { id: 'copy', label: t('menu.copyEntry'), accelerator: accel.copyItem },
         pasteMenuItem(),
@@ -2043,7 +2184,9 @@ export function entryContextMenu(id: string | null): void {
         'convert-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId: entry.uuid.id, keep: false } }),
         copy: copyItem,
         paste: pasteItem,
-        delete: requestDelete
+        delete: requestDelete,
+        ...removeTag.actions,
+        ...tags.actions
       }
     )
   })

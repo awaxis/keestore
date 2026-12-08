@@ -639,6 +639,14 @@ export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Pr
   trimHistory(db, entry)
 }
 
+/** Gives an entry other tags, as an edit: the previous version goes into its history (CR-053). */
+export function setEntryTags(db: Kdbx, entry: Entry, tags: string[]): void {
+  pushHistory(entry)
+  entry.tags = tags
+  entry.times.update()
+  trimHistory(db, entry)
+}
+
 export interface GroupDraft {
   icon: number
   customIcon: string | null

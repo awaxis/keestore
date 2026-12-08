@@ -17,7 +17,7 @@ interface Row {
 
 export const DRAG_TYPE = 'application/x-keestore-item'
 /** Also set when groups are dragged: a drag over a row can't read the data, only its types. */
-const GROUPS_TYPE = 'application/x-keestore-groups'
+export const GROUPS_TYPE = 'application/x-keestore-groups'
 
 const isMac = window.keestore.platform === 'darwin'
 

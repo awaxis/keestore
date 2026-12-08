@@ -26,6 +26,19 @@ export function insertTags(chips: string[], at: number, added: string[]): { chip
   return { chips: [...chips.slice(0, i), ...fresh, ...chips.slice(i)], at: i + fresh.length }
 }
 
+/**
+ * An entry's tags with `add` added (unless it has them, whatever their case) and `remove` taken out (whatever their case).
+ * Null when nothing changes (CR-053).
+ */
+export function changedTags(tags: string[], add: string[], remove: string[]): string[] | null {
+  const kept = tags.filter((t) => !remove.some((r) => same(r, t)))
+  const next = insertTags(kept, kept.length, add).chips
+  return next.length === tags.length && next.every((t, i) => t === tags[i]) ? null : next
+}
+
+/** Whether the tags hold `tag`, whatever its case. */
+export const hasTag = (tags: string[], tag: string): boolean => tags.some((t) => same(t, tag))
+
 /** The draft's tags: the chips, with what is being typed at its place. */
 export const draftTags = (chips: string[], at: number, text: string, known: string[]): string[] =>
   insertTags(

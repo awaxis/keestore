@@ -2516,8 +2516,13 @@ button.custom-label.renamable:hover {
 .tree-row {
   position: relative;
 }
-.tree-row.drop-into {
+.tree-row.drop-into,
+.sidebar-subheader.drop-into {
   box-shadow: inset 0 0 0 2px var(--accent);
+}
+/* Entries dropped on the Tags heading get a new tag (CR-053). */
+.sidebar-subheader.drop-into {
+  border-radius: 4px;
 }
 .tree-row.drop-before::after,
 .tree-row.drop-after::after {

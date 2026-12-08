@@ -1,10 +1,21 @@
 import { t } from '@shared/i18n'
-import { useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { useMemo, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import type { ContextMenuItem } from '@shared/api'
 import * as Q from '../kdbx/search'
-import { clearRecentSearches, recentSearches, removeRecentSearch, runCondition, runSearch, togglePinnedSearch, useStore } from '../store'
+import {
+  askRemoveTagEverywhere,
+  clearRecentSearches,
+  dropOnTag,
+  recentSearches,
+  removeRecentSearch,
+  runCondition,
+  runSearch,
+  togglePinnedSearch,
+  useStore
+} from '../store'
 import { useExpired } from '../useExpired'
 import { Glyph, type GlyphName } from './Icons'
+import { DRAG_TYPE, GROUPS_TYPE } from './GroupTree'
 
 const RECENT_SHOWN = 10
 const COLLAPSE_KEY = 'keestore.sidebarSections'
@@ -28,6 +39,41 @@ function loadCollapsed(): Record<Part, boolean> {
   }
 }
 
+/** Entries dragged from the list can be dropped on a tag (CR-053); groups can't. Their ids are read at the drop only. */
+const carriesEntries = (e: DragEvent): boolean => e.dataTransfer.types.includes(DRAG_TYPE) && !e.dataTransfer.types.includes(GROUPS_TYPE)
+
+function droppedEntries(e: DragEvent): string[] {
+  try {
+    const { kind, ids } = JSON.parse(e.dataTransfer.getData(DRAG_TYPE)) as { kind: string; ids: string[] }
+    return kind === 'entry' && Array.isArray(ids) ? ids : []
+  } catch {
+    return []
+  }
+}
+
+/** Drop handlers for a tag row or the Tags heading; `over` frames it while entries are above it. */
+function useEntryDrop(onDrop: (ids: string[]) => void): { over: boolean; handlers: Record<string, (e: DragEvent) => void> } {
+  const [over, setOver] = useState(false)
+  return {
+    over,
+    handlers: {
+      onDragOver: (e) => {
+        if (!carriesEntries(e)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        if (!over) setOver(true)
+      },
+      onDragLeave: () => setOver(false),
+      onDrop: (e) => {
+        setOver(false)
+        if (!carriesEntries(e)) return
+        e.preventDefault()
+        onDrop(droppedEntries(e))
+      }
+    }
+  }
+}
+
 function Disclosure({ open }: { open: boolean }): ReactNode {
   return (
     <span className={`disclosure${open ? ' open' : ''}`}>
@@ -46,12 +92,16 @@ function Row(props: {
   onClick: () => void
   onContextMenu: () => void
   action?: { icon: GlyphName; title: string; run: () => void; className?: string }
+  /** Entries dropped on the row (tags only). */
+  onDropEntries?: (ids: string[]) => void
 }): ReactNode {
+  const drop = useEntryDrop((ids) => props.onDropEntries?.(ids))
   return (
     <div
-      className={`tree-row search-row${props.active ? ' selected' : ''}`}
+      className={`tree-row search-row${props.active ? ' selected' : ''}${drop.over ? ' drop-into' : ''}`}
       title={props.title ?? props.label}
       onClick={props.onClick}
+      {...(props.onDropEntries ? drop.handlers : {})}
       onContextMenu={(e) => {
         e.preventDefault()
         props.onContextMenu()
@@ -91,6 +141,8 @@ async function menu(items: ContextMenuItem[], actions: Record<string, () => void
 export function SearchesAndTags(): ReactNode {
   const { db, search } = useStore()
   const rev = useStore((s) => s.rev)
+  const held = useStore((s) => s.held)
+  const headingDrop = useEntryDrop((ids) => dropOnTag(ids, null))
   const expired = useExpired()
   useStore((s) => s.settings.recentSearches)
   const [collapsed, setCollapsedState] = useState(loadCollapsed)
@@ -115,6 +167,11 @@ export function SearchesAndTags(): ReactNode {
     .filter((q) => !pinnedQueries.has(q) && (hidden || !PREDEFINED.some(([c]) => c === q)))
     .slice(0, RECENT_SHOWN)
   const tags = Q.allTags(db)
+  // A tag just removed from its last entries stays while the list still shows them (CR-053).
+  if (held?.tag && !tags.some((c) => c.tag.toLowerCase() === held.tag!.toLowerCase())) {
+    tags.push({ tag: held.tag, count: 0 })
+    tags.sort((a, b) => a.tag.localeCompare(b.tag))
+  }
 
   const predefinedMenu = (e?: MouseEvent): void => {
     e?.preventDefault()
@@ -150,10 +207,19 @@ export function SearchesAndTags(): ReactNode {
               key={`pin:${p.query}`}
               icon="pin"
               iconClass="pinned"
-              label={p.query}
+              label={p.name ?? p.query}
+              title={p.name ? `${p.name} (${p.query})` : p.query}
               active={current === p.query}
               onClick={() => runSearch(p.query, p.options)}
-              onContextMenu={() => void menu([{ id: 'unpin', label: t('sidebar.unpinSearch') }], { unpin: () => togglePinnedSearch(p.query) })}
+              onContextMenu={() =>
+                void menu(
+                  [
+                    { id: 'name', label: t('sidebar.nameSearch') },
+                    { id: 'unpin', label: t('sidebar.unpinSearch') }
+                  ],
+                  { name: () => useStore.setState({ modal: { type: 'name-search', query: p.query } }), unpin: () => togglePinnedSearch(p.query) }
+                )
+              }
               action={{ icon: 'pin', title: t('sidebar.unpin'), className: 'pinned', run: () => togglePinnedSearch(p.query) }}
             />
           ))}
@@ -180,7 +246,12 @@ export function SearchesAndTags(): ReactNode {
           ))}
         </div>
       )}
-      <button className="sidebar-subheader" onClick={() => toggle('tags')} aria-expanded={!collapsed.tags}>
+      <button
+        className={`sidebar-subheader${headingDrop.over ? ' drop-into' : ''}`}
+        onClick={() => toggle('tags')}
+        aria-expanded={!collapsed.tags}
+        {...headingDrop.handlers}
+      >
         <Disclosure open={!collapsed.tags} />
         {t('tags')}
       </button>
@@ -197,8 +268,16 @@ export function SearchesAndTags(): ReactNode {
                 badge={count}
                 active={current === query}
                 onClick={() => runSearch(query)}
+                onDropEntries={(ids) => dropOnTag(ids, tag)}
                 onContextMenu={() =>
-                  void menu([{ id: 'pin', label: pinnedQueries.has(query) ? t('sidebar.unpinSearch') : t('sidebar.pinSearch') }], { pin: () => togglePinnedSearch(query) })
+                  void menu(
+                    [
+                      { id: 'pin', label: pinnedQueries.has(query) ? t('sidebar.unpinSearch') : t('sidebar.pinSearch') },
+                      { type: 'separator' },
+                      { id: 'remove', label: t('sidebar.removeTagAll'), enabled: count > 0 }
+                    ],
+                    { pin: () => togglePinnedSearch(query), remove: () => askRemoveTagEverywhere(tag) }
+                  )
                 }
               />
             )

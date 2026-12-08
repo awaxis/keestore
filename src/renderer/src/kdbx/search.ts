@@ -340,6 +340,8 @@ export function allTags(db: Kdbx): { tag: string; count: number }[] {
 export interface PinnedSearch {
   query: string
   options: SearchOptions
+  /** Shown instead of the query when set (CR-053). */
+  name?: string
 }
 
 export function pinnedSearches(db: Kdbx): PinnedSearch[] {
@@ -349,8 +351,11 @@ export function pinnedSearches(db: Kdbx): PinnedSearch[] {
     const list: unknown = JSON.parse(raw)
     if (!Array.isArray(list)) return []
     return list
-      .filter((p): p is { query: string; options: unknown } => !!p && typeof p.query === 'string' && !!p.query.trim())
-      .map((p) => ({ query: p.query, options: normalizeSearchOptions(p.options) }))
+      .filter((p): p is { query: string; options: unknown; name?: unknown } => !!p && typeof p.query === 'string' && !!p.query.trim())
+      .map((p) => {
+        const name = typeof p.name === 'string' ? p.name.trim() : ''
+        return { query: p.query, options: normalizeSearchOptions(p.options), ...(name ? { name } : {}) }
+      })
   } catch {
     return []
   }
@@ -367,6 +372,17 @@ export function pinSearch(db: Kdbx, query: string, options: SearchOptions): void
   const q = query.trim()
   if (!q || isPinned(db, q)) return
   storePinned(db, [...pinnedSearches(db), { query: q, options: normalizeSearchOptions(options) }])
+}
+
+/** Names a pinned search; an empty name shows the query again (CR-053). */
+export function namePinnedSearch(db: Kdbx, query: string, name: string): void {
+  const list = pinnedSearches(db)
+  const pin = list.find((p) => p.query === query)
+  if (!pin) return
+  const trimmed = name.trim()
+  if (trimmed) pin.name = trimmed
+  else delete pin.name
+  storePinned(db, list)
 }
 
 export function unpinSearch(db: Kdbx, query: string): void {
