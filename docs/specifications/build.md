@@ -73,6 +73,7 @@ The database layer is tested without the interface, using a small key derivation
 - **Standard icons:** 69 icons, one per index, the brands.
 - **Passwords not saved yet:** remembered, saved, removed, the limit, expiry, cleared.
 - **Dropped files:** files and folders, names taken, the size limit, the history.
+- **Update check:** versions (v prefix, pre-release ignored, older and equal), refused answers (bad JSON, missing tag, page elsewhere, too large), the skipped version, once a day including a clock moved back, no request while the setting is off or unanswered, silent automatic failures, release notes kept as text.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
 
@@ -88,7 +89,7 @@ A rebuild conforms when:
 4. the unmodified KeePassXC-Browser extension connects, fills, saves and updates logins;
 5. allowing a site leaves the database file unchanged;
 6. the window cannot read a file the user did not choose;
-7. no network connection is made, except by Load from URL;
+7. no network connection is made, except by Load from URL and the update check, which makes none while it is off;
 8. none of the bugs corrected so far is present.
 
 ## Appendix B: window API and IPC channels
@@ -118,6 +119,8 @@ A rebuild conforms when:
 | `clearSecret()` / `getClipboardClear()` | `clipboard:clear-secret` / `clipboard:get-clear-at` | invoke | boolean / `{ until, total }` or null |
 | `checkClipboard()` | `clipboard:check` | send | after an ordinary copy |
 | `loadSiteIcon(url)` / `cancelSiteIcon()` | `icon:load` / `icon:cancel` | invoke / send | bytes or null |
+| `updateNotice()` / `checkForUpdates()` | `update:notice` / `update:check` | invoke | the stripe's state (`{ kind: 'ask' }`, `{ kind: 'available', release }` or null) / `{ status: 'available', release }`, `{ status: 'latest', version }` or `{ status: 'failed', error }` (3.9) |
+| `answerUpdateCheck(check)`, `skipUpdate(version)`, `dismissUpdate()`, `openReleasePage(page)` | `update:answer`, `update:skip`, `update:dismiss`, `update:open` | send | the stripe's buttons (9.6); main opens only a KeeStore release page |
 | `sshStatus()`, `sshKeyInfo(file, passphrase?)`, `sshAdd(doc, file, passphrase, options)`, `sshRemove(file, passphrase?)` | `ssh:status`, `ssh:info`, `ssh:add`, `ssh:remove` | invoke | the passphrase of info and remove is needed only for an encrypted PEM key (12.4) |
 | `sshRelease(doc)` | `ssh:release` | send | removes the keys added for a database |
 | `touchIdAvailable()`, `touchIdKeep(doc, secret, at)`, `touchIdReady(doc)`, `touchIdOpen(doc)` | `touch:available`, `touch:keep`, `touch:ready`, `touch:open` | invoke | |
@@ -135,6 +138,7 @@ A rebuild conforms when:
 | `onLockRequest` | `app:lock` | event | `idle`, `sleep`, `screen-lock` |
 | `onOpenFile` | `app:open-file` | event | path |
 | `onSettingsChanged` | `settings:changed` | event | settings |
+| `onUpdateNotice` | `update:notice` | event | the stripe's state |
 | `onBrowserRequest` | `browser:request` | event | `{ id, action, message, connections }` |
 | `onFileChanged` | `db:changed` | event | location |
 | `onClipboardClear` | `clipboard:clear-at` | event | `{ until, total }` or null |

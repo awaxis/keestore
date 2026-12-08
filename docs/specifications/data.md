@@ -38,6 +38,9 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `panelTotp` | boolean | `true` | one-time codes in the search panel (14.6) |
 | `confirmOpenFile` | boolean | `true` | ask before opening an attachment in another application (12.1, 3.8) |
 | `matchWindowTitles` | boolean | `false` | the search panel also matches window titles with entry titles and hosts (14.6) |
+| `updateCheck` | boolean \| `null` | `null` | check for updates once a day (3.9); `null` until the user answers the update stripe's question (9.6); any other value counts as `null` |
+| `updateCheckedAt` | number (ms) | `0` | when the last check succeeded; set by the main process only |
+| `updateSkipped` | string | `''` | the version the user skipped, 64 characters at most; set by the main process only |
 
 Writes are serialized, one at a time. Each goes to `settings.json.tmp`, is flushed to disk, then renamed over the file, so the file is always complete. A change rebuilds the menu, applies the theme and language, registers the search panel's shortcut, and starts or stops the browser server. Changes made by the main process (menu, recent files) are sent to the window.
 

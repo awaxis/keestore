@@ -43,10 +43,10 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.12.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.12.0-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.12.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.12.0_amd64.deb` | `sudo apt install ./keestore_1.12.0_amd64.deb` |
-| Linux (any) | `KeeStore-1.12.0.AppImage` | `chmod +x KeeStore-1.12.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.13.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.13.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.13.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.13.0_amd64.deb` | `sudo apt install ./keestore_1.13.0_amd64.deb` |
+| Linux (any) | `KeeStore-1.13.0.AppImage` | `chmod +x KeeStore-1.13.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 

@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.12.0** (tag `v1.12.0`).
+Reference version: **1.13.0** (tag `v1.13.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -25,7 +25,7 @@ KeeStore is a desktop password manager for macOS, Windows and Linux. It opens an
 Principles, in order of priority:
 
 1. **Never lose data.** Writes are atomic, changes made elsewhere are merged before saving, edits keep the previous version, and unsaved work is never dropped silently.
-2. **Secrets stay local.** The app makes no network request, except to the site of an entry when the user clicks **Load from URL** (3.5). Secrets never reach the settings file.
+2. **Secrets stay local.** The app makes no network request, except to the site of an entry when the user clicks **Load from URL** (3.5), and the update check, which asks GitHub for the latest version only when the user allowed it or asked (3.9). Secrets never reach the settings file.
 3. **Compatible.** A database used in KeeStore still works in KeePass, KeePassXC, MacPass, KeeWeb and mobile apps.
 4. **Simple three-pane interface**: groups, entries, inspector. One click on a group shows its entries *and* its details. Details are read-only until the user chooses **Edit**.
 5. **Native conventions** on each operating system: menus, shortcuts, theme, native context menus and file dialogs.
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.12.0 |
+| Role | Component | Version in 1.13.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -61,12 +61,12 @@ src/main/browser/host.ts       native messaging relay (no window); relayLaunch.t
 src/main/browser/transport.ts  socket location and message framing
 src/main/browser/server.ts     encrypted protocol server
 src/main/browser/install.ts    registration with the browsers
-src/main/autotype.ts       runs an auto-type; quickUnlock.ts: Touch ID; siteIcon.ts, siteIconNet.ts: icon from the URL; openedFiles.ts: attachments opened elsewhere
+src/main/autotype.ts       runs an auto-type; quickUnlock.ts: Touch ID; siteIcon.ts, siteIconNet.ts: icon from the URL; updateCheck.ts, updateNet.ts: the update check; openedFiles.ts: attachments opened elsewhere
 src/main/panel.ts          the search panel's window, global shortcut and relay to the main window
 src/main/native/           calls to the system through koffi: typing, pasteboard, Touch ID, the title of the window in front
 src/main/ssh/              SSH keys (OpenSSH and PEM) and the client of the SSH agents
 src/preload/               the API exposed to the window (index.ts) and to the search panel (panel.ts)
-src/shared/api.ts          types, default settings and sanitizers used by both sides; panel.ts: the search panel's; attachments.ts: what is shown and opened
+src/shared/api.ts          types, default settings and sanitizers used by both sides; panel.ts: the search panel's; attachments.ts: what is shown and opened; updates.ts: versions, GitHub's answer and release notes
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
 src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, generatorPresets, itemData, diskDiff, panel, groupPath, tags, fieldNames, windowMatch (with regexRunner and regexWorker)
 src/renderer/src/store.ts  application state and every user action
@@ -126,7 +126,7 @@ Electron fuses: `runAsNode` off, Node options variable off, Node inspect argumen
 
 ### 3.5 Icon from the URL
 
-The only network request, made by the main process when the user clicks **Load from URL**. The window gives a URL and receives an image; its Content Security Policy does not change.
+A network request made by the main process when the user clicks **Load from URL**; the only other one is the update check (3.9). The window gives a URL and receives an image; its Content Security Policy does not change.
 
 - Only the origin of the URL is requested, without its path, query, user name or password, and never an icon service. A separate in-memory session: no cookies, credentials, cache or referrer, and a neutral user agent. Certificate errors are refused.
 - Looked for: the icons declared by the home page, the Apple touch icon, then `/favicon.ico`. The best is the smallest of at least 64 px, otherwise the largest.
@@ -145,6 +145,15 @@ Secrets are never passed on a command line or through the clipboard. The sequenc
 ### 3.8 Attachments opened elsewhere
 
 Opening an attachment in another application (12.1) writes it to a temporary file: in a folder of the system's temporary folder named after a hash of the user data folder, one subfolder per file, readable only by the user (folders 700, files 600), with a name made safe for every system. The files of a database are deleted when it is locked or closed, all of them when KeeStore quits, and what a crash left at the next start. Programs and scripts (by their extension, also after trailing dots or spaces and with a stream name) are never written or opened, on any system. By default KeeStore asks first. The built-in preview writes nothing: the content stays in memory, text is shown as plain text, and media are played from `blob:` addresses.
+
+### 3.9 Update check
+
+The only network request besides 3.5. Made by the main process, never by the window, whose Content Security Policy does not change.
+
+- When: 30 seconds after launch, then at most once a day while KeeStore runs, only if **Check for updates once a day** is on (off until the user answers the question of the update stripe, 9.6); and at once when the user chooses **Check for Updates…**, whatever the setting. A clock moved back counts as a day passed.
+- What: one `GET https://api.github.com/repos/awaxis/keestore/releases/latest`, which lists published releases only. Nothing about the databases or settings is sent. A separate in-memory session: no cookies, credentials, cache or referrer; User-Agent `KeeStore`; https only, certificate errors refused, redirects refused, 10 seconds, 1 MB.
+- The answer must be JSON with a tag `vX.Y.Z` (a pre-release suffix is ignored when comparing) and a release page starting with `https://github.com/awaxis/keestore/releases/`. Anything else is a failure: silent for the automatic check, shown for the menu command.
+- KeeStore downloads and installs nothing. **Download…** opens the release page in the browser, and only an address with that prefix. The release notes are shown as text (headings, list items, bold, code); links, images and HTML stay as the text they were written with.
 
 ## 21. Limits
 
@@ -184,5 +193,5 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 Not included. The first two are on the roadmap:
 
 - a global auto-type shortcut that finds the entry by window title (the search panel, 14.6, finds it by search), and auto-type under Wayland;
-- signed and notarized releases, automatic updates;
+- signed and notarized releases, downloading and installing updates inside KeeStore (it only tells about them, 3.9);
 - KDB (KeePass 1) files, a tray or menu bar icon keeping KeeStore running without its window, editing in the search panel, plugins, synchronization services, hardware keys, passkeys for desktop applications, Windows Hello and Linux fingerprint readers, sharing, importing other formats, ready-made templates, templates from another database, Apple Silicon and universal macOS builds, languages other than English and French.

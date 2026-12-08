@@ -11,7 +11,7 @@ Part of the [specifications](../SPECIFICATIONS.md).
 - One window: 1100 × 720 the first time, minimum 760 × 480, shown when ready. Its title is "KeeStore" with no database, otherwise the file name, followed by " — Edited" when the active database has unsaved changes. On macOS the window's edited mark is set if *any* tab has unsaved changes.
 - **Size and position** are saved half a second after the window stops moving or resizing, when it closes and on quit, and restored when a window is created. Maximized is restored too (on macOS a zoomed window is an ordinary size); full screen and minimized are not, and leave the saved state as it was. The window goes exactly where it was, even across screens or partly off one. It is centered on the primary screen, and reduced to it if larger, when less than 100 px of its width is on a screen, its top is above a screen or within 100 px of its bottom, or it is larger than all screens together (10 px of tolerance for invisible borders). Under Wayland, apps cannot know or set their position: only the size is restored.
 - With "Reopen the last database on launch", the unlock view of the most recent file is shown at launch only. A file opened from the system or the command line wins; a missing file shows the welcome view without an error.
-- Startup order: deny permissions, load settings, register IPC, build the menu, create the window, register the search panel's shortcut, start the lock monitor, start the browser server if enabled, refresh browser registrations (packaged builds only). On Windows, packaged builds add the task **Search Panel** to the taskbar menu. Global shortcuts are released on quit.
+- Startup order: deny permissions, load settings, register IPC, build the menu, create the window, register the search panel's shortcut, start the lock monitor, start the browser server if enabled, start the update check (3.9), refresh browser registrations (packaged builds only). On Windows, packaged builds add the task **Search Panel** to the taskbar menu. Global shortcuts are released on quit.
 - **Closing the window** with unsaved changes asks: "Some databases have unsaved changes." with **Cancel** (default) and **Discard Changes**. An edit in progress counts as an unsaved change.
 - Closing the last window quits, except on macOS, where the app stays and clicking the Dock icon, or choosing a recent file, opens a window again. Closing the main window also closes the search panel. The Dock menu of macOS has **Search Panel**.
 - **Quit** is held while a copied secret must be cleared, settings are being written or SSH keys are being removed (3 seconds at most), then resumes. SIGINT, SIGTERM and SIGHUP quit in the same way. If the user cancels that quit, the next one is held again in the same way.
@@ -120,6 +120,18 @@ A stripe above the panes, wherever the toolbar is, for the active tab: 28 px hig
 - Not shown on a locked database, nor for a draft alone (the tinted inspector shows it). Expanding or collapsing groups is not a change.
 - **Save** and **Retry** save as ⌘/Ctrl+S does, applying a draft first.
 - × hides it for that tab. It comes back at the next applied change, or 10 minutes later if the database is still unsaved, and after a failure. Each tab keeps its own state. A save, by any means, hides it.
+
+### 9.6 Update stripe
+
+A stripe like 9.5, light blue (colors `update-bg`, `update-text`, `update-border`, 19), for the whole app: at the top of the welcome and unlock views, and in the main view under the unsaved changes stripe when both show. Its buttons do not take the keyboard focus.
+
+| Shown when | Icon, text | Buttons |
+|---|---|---|
+| The user has not answered yet (first launch, or a copy older than the setting) | circled i, "Check for updates once a day? KeeStore asks GitHub for the latest version; nothing about your databases is sent." | **Check Once a Day**, **Not Now**; × counts as Not Now |
+| A check found a newer version (3.9) | download, "KeeStore *x.y.z* is available." | **What's New** (16), **Download…** (opens the release page), **Skip This Version**; × ("Later") |
+
+- The answer to the question is stored, and the question is never asked again; **Check Once a Day** checks at once. The setting can be changed in Settings → General.
+- A skipped version is not offered again by the automatic check; a newer one is. × hides the stripe until the next launch, or until a check finds another version.
 
 ## 10. Sidebar
 
@@ -427,7 +439,7 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 
 **Settings**, 720 px wide and 620 high (less on a smaller window), the same size in every category: the four categories in a sidebar on the left, each an icon with its name under it (icons only below 640 px of width, the names as tooltips), and the page on the right, scrolling on its own and opened at its top; applied immediately, **Done**:
 
-- *General:* Language (System, English, Français); Theme (System, Light, Dark), as dropdown lists (the toolbar's position and buttons are in the View menu and the toolbar's context menu, 9.1); Reopen the last database on launch; Save automatically (Off, After each change; 8.5), a dropdown list; *Search panel* (14.6): "Shortcut, from any application", a button showing the shortcut that records the next one pressed ("Type the shortcut…"; Esc or Tab stop), **Default** and **None**. The key is read from its place on the keyboard, so that ⌥ does not change it. Refused: a key without ⌘/Ctrl or Alt ("Use a key with ⌘, ⌃ or Alt.", Ctrl on Windows and Linux) and shortcuts the systems keep, such as ⌘Space, Alt+Space, Alt+Tab or Alt+F4 ("The system uses this shortcut. Choose another one."); Show one-time codes in the search panel (on by default); Match window titles with entry titles (off by default; 14.6); Ask before opening an attachment in another application (on by default; 12.1).
+- *General:* Language (System, English, Français); Theme (System, Light, Dark), as dropdown lists (the toolbar's position and buttons are in the View menu and the toolbar's context menu, 9.1); Reopen the last database on launch; Save automatically (Off, After each change; 8.5), a dropdown list; *Search panel* (14.6): "Shortcut, from any application", a button showing the shortcut that records the next one pressed ("Type the shortcut…"; Esc or Tab stop), **Default** and **None**. The key is read from its place on the keyboard, so that ⌥ does not change it. Refused: a key without ⌘/Ctrl or Alt ("Use a key with ⌘, ⌃ or Alt.", Ctrl on Windows and Linux) and shortcuts the systems keep, such as ⌘Space, Alt+Space, Alt+Tab or Alt+F4 ("The system uses this shortcut. Choose another one."); Show one-time codes in the search panel (on by default); Match window titles with entry titles (off by default; 14.6); Ask before opening an attachment in another application (on by default; 12.1); Check for updates once a day (off by default, tooltip "Asks GitHub for the latest version. Nothing about your databases is sent."; 3.9, 9.6).
 - *Security:* Clear copied passwords after (10, 20, 30, 60, 120 seconds, Never); Clear the clipboard on quit; on macOS, Keep copied passwords on this Mac, and Unlock with Touch ID where available; Lock after the computer is idle for (1, 5, 10, 15, 30, 60 minutes, Never); Lock when the computer sleeps or the screen locks; Remember the key file of each database; **Forget All Key File Locations** with the number stored.
 - *Browser:* Fill logins in the browser with the KeePassXC-Browser extension; when on, a checkbox per installed browser, with a note if KeePassXC, or another copy of KeeStore with another data folder (18.1), is registered for it; **Forget All Decisions** with the number remembered, and "Your answers are remembered on this computer only. They are never written to the database."; a note on several open databases.
 - *SSH Agent:* Give the SSH keys of entries to the SSH agent; on Windows, Agent (Windows OpenSSH, Pageant (PuTTY), Both; 12.4); when on, the state of the connection, each agent named when there are two.
@@ -443,21 +455,25 @@ Dialogs are modal, inside the window, 400 px wide (wide: 520), 70 px from the to
 
 **Save the database?** on closing or locking: **Cancel**, **Discard Changes**, **Save**. If saving fails the action is abandoned.
 
+**What's New** (update check, 3.9), wide, titled "KeeStore *x.y.z*": the release notes as text, at most half the window's height and scrolling on their own, with headings, list items, paragraphs, bold and code; links, images and HTML stay as written text. "This release has no notes." when empty. **Close** and **Download…** (default), which opens the release page and closes the dialog.
+
+**Check for Updates…** always answers: a newer version opens What's New, even if it was skipped; otherwise a dialog titled "Check for Updates" says "KeeStore *x.y.z* is the latest version." or "KeeStore could not check for updates: *reason*" (Appendix C), with **Close**.
+
 ## 17. Menus and keyboard
 
 `⌘/Ctrl` means ⌘ on macOS and Ctrl elsewhere.
 
 | Menu | Items |
 |---|---|
-| KeeStore (macOS) | About KeeStore — Settings… ⌘, — Hide, Hide Others, Show All — Quit |
+| KeeStore (macOS) | About KeeStore · Check for Updates… — Settings… ⌘, — Hide, Hide Others, Show All — Quit |
 | File | New Database… ⌘/Ctrl+Shift+N · Open Database… ⌘/Ctrl+O · Open Recent ▸ — Save ⌘/Ctrl+S · Save As… ⌘/Ctrl+Shift+S — Database Settings… ⌘/Ctrl+Shift+, — Lock Database ⌘/Ctrl+L · Close Database ⌘/Ctrl+W — (Windows, Linux: Settings… Ctrl+, · Quit) |
 | Edit | Undo ⌘/Ctrl+Z, Redo (macOS: ⇧⌘Z; else Ctrl+Y) (17.1) — Cut, Copy, Paste, Select All — Find ⌘/Ctrl+F |
 | Entry | Add Entry ⌘/Ctrl+N · Add from Template ▸ (12.5) · Add Group ⌘/Ctrl+Alt+N · Edit ⌘/Ctrl+E · Duplicate ⌘/Ctrl+D · Move Up ⌘/Ctrl+Alt+↑ · Move Down ⌘/Ctrl+Alt+↓ (groups, 10.2) · Delete (⌘Backspace, or Delete) — Copy Entry or Group ⌘/Ctrl+Alt+C · Paste Entry or Group — Copy Username ⌘/Ctrl+B · Copy Password ⌘/Ctrl+Shift+C · Copy One-Time Code ⌘/Ctrl+T · Copy URL ⌘/Ctrl+U · Auto-Type ⌘/Ctrl+Shift+V — Password Generator… ⌘/Ctrl+G |
 | View | Toggle Inspector ⌘/Ctrl+I · Toolbar ▸ (styles, positions, as radio items) — Actual Size, Zoom In, Zoom Out — Toggle Full Screen (macOS: ⌃⌘F) (development: Reload, Developer Tools) |
 | Window | Minimize, Zoom — Show Next Database Ctrl+Tab · Show Previous Database Ctrl+Shift+Tab — Search Panel (its global shortcut, shown only) — (macOS: Bring All to Front) |
-| Help (Windows, Linux) | About KeeStore |
+| Help (Windows, Linux) | Check for Updates… — About KeeStore |
 
-**About KeeStore** opens a dialog on every system, not Electron's panel: the icon, "KeeStore", "Version *n*" (the app's version), "Free software under the MIT license.", a **Project page** link that opens in the browser, and **Close**.
+**About KeeStore** opens a wide dialog on every system, not Electron's panel: the icon (48 px), "KeeStore", "Version *n*" (the app's version), "A cross-platform KeePass-compatible password manager, runs on macOS, Windows and Linux.", "Free software under the MIT license.", a **keestore.app** link (https://keestore.app) that opens in the browser, a **Credits** section, and **Close**. Credits list, each name a link followed by what it brings: Font Awesome Free, kdbxweb, hash-wasm, koffi, bcrypt-pbkdf, TweetNaCl.js, KeePassXC-Browser and MacPass (which inspired the layout; KeeStore shares no code with it). The list is at most 92 px high and scrolls on its own, so the dialog fits a 620 px window.
 
 On macOS, Toggle Full Screen is an ordinary item, not Electron's role: macOS adds a second item to the role's and does not always hide one of them.
 
@@ -507,11 +523,14 @@ System fonts, 13 px. Monospace for passwords and UUIDs. Text is not selectable e
 | danger | `#d0322c` | `#ff5a52` |
 | warning | `#c26a00` | `#f0a030` |
 | stripe-bg / stripe-text / stripe-border (9.5) | `#fff3d6` / `#6b4100` / `#ecc770` | `#3d2f12` / `#f5d38c` / `#6b521c` |
+| update-bg / update-text / update-border (9.6) | `#dcecfd` / `#0b3d73` / `#9cc3ef` | `#13304f` / `#a9cdf5` / `#24527f` |
 | badge | `#8e8e93` | `#6e6e73` |
 | hover / pressed | black 7% / 12% | white 9% / 16% |
 | shadow | `0 10px 40px` black 25% | `0 10px 40px` black 60% |
 
 Strength colors: danger, warning, `#7cb342`, `#2e9d4b`.
+
+Scrollbars, 10 px, show only their handle: the track and the corner are transparent. The handle is gray at 45% (70% under the mouse), with radius 5 and 2 px of space around it. The search panel hides its scrollbar.
 
 Sizes: buttons 24 px high (large 30) with radius 6; fields at least 24 px with radius 5 and a 3 px accent focus ring at 30%; dialogs radius 12, with button rows that wrap; tree rows 24 px with radius 5; tabs 26 px, 260 wide at most; toolbar buttons at least 56 wide with a 36 × 24 icon area. The backdrop is black at 25%. Segmented controls fill the chosen segment with the accent. Editing tints the inspector with 5% accent.
 
@@ -580,4 +599,5 @@ An unknown index shows icon 0. The icons follow the meaning of the KeePass icon 
 | Saving | The database keeps changing elsewhere. Try again in a moment. |
 | Storage | KeeStore can’t open *location*. |
 | Undo | Changes made elsewhere were merged: earlier changes can no longer be undone. |
+| Update check | KeeStore *x.y.z* is the latest version. · KeeStore could not check for updates: *reason*, where *reason* is GitHub did not answer in time. · GitHub answered with error *n*. · No connection to GitHub (*error*). · GitHub’s answer could not be read. |
 | Dropped files | *n* files attached to *title* · Folders can’t be attached: drop files. · Folders were left out. · Another entry is being edited: click Done or Cancel first. |
