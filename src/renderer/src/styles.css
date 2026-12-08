@@ -2215,6 +2215,34 @@ button.custom-label.renamable:hover {
   font-weight: 600;
   margin-top: 8px;
 }
+.modal.about .about-description {
+  margin-top: 8px;
+}
+.modal.about .about-credits {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  font-size: 12px;
+}
+.modal.about .about-credits h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+.modal.about .about-credits ul {
+  margin: 0;
+  padding: 6px 8px 6px 24px;
+  max-height: 92px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-dim);
+}
+.modal.about .about-credits li {
+  margin: 1px 0;
+}
 
 /* The search panel's shortcut in Preferences: click, then type it. */
 .shortcut-field {

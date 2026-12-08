@@ -1271,19 +1271,46 @@ function AutoTypePermission(): ReactNode {
   )
 }
 
+/** What KeeStore builds on, as in the README's credits: name, address, what it gives. */
+const CREDITS: [string, string, () => string][] = [
+  ['Font Awesome Free', 'https://fontawesome.com', () => t('about.credit.icons')],
+  ['kdbxweb', 'https://github.com/keeweb/kdbxweb', () => t('about.credit.kdbx')],
+  ['hash-wasm', 'https://github.com/Daninet/hash-wasm', () => t('about.credit.argon2')],
+  ['koffi', 'https://koffi.dev', () => t('about.credit.koffi')],
+  ['bcrypt-pbkdf', 'https://github.com/joyent/node-bcrypt-pbkdf', () => t('about.credit.bcrypt')],
+  ['TweetNaCl.js', 'https://github.com/dchest/tweetnacl-js', () => t('about.credit.nacl')],
+  ['KeePassXC-Browser', 'https://github.com/keepassxreboot/keepassxc-browser', () => t('about.credit.browser')],
+  ['MacPass', 'https://github.com/MacPass/MacPass', () => t('about.credit.macpass')]
+]
+
 /** About KeeStore: the application menu on macOS, the Help menu elsewhere. */
 function About(): ReactNode {
   return (
-    <Dialog title={t('menu.about', { app: 'KeeStore' })} className="about">
-      <Logo size={64} />
+    <Dialog title={t('menu.about', { app: 'KeeStore' })} className="about" wide>
+      <Logo size={48} />
       <p className="about-name">KeeStore</p>
       <p>{t('about.version', { version: window.keestore.version })}</p>
+      <p className="about-description">{t('about.description')}</p>
       <p>{t('about.license')}</p>
       <p>
         <a href={PROJECT_URL} target="_blank" rel="noreferrer">
           {t('about.website')}
         </a>
       </p>
+      <section className="about-credits">
+        <h3>{t('about.credits')}</h3>
+        <ul>
+          {CREDITS.map(([name, url, what]) => (
+            <li key={name}>
+              <a href={url} target="_blank" rel="noreferrer">
+                {name}
+              </a>
+              {' — '}
+              {what()}
+            </li>
+          ))}
+        </ul>
+      </section>
       <div className="modal-buttons">
         <span className="spacer" />
         <button className="button primary" onClick={close} autoFocus>

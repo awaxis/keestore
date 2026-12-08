@@ -14,49 +14,28 @@ Preserve your existing databases and workflow, but with a better experience.
 
 ## Features
 
-- Open, create, lock and save KDBX databases with a password, a key file, or both
-- Several databases open at once, each in its own tab. Each tab keeps its own selection and search, and you can copy entries and groups from one database to another
-- Works with databases in a synced folder (iCloud Drive, Dropbox, OneDrive, Google Drive, Nextcloud…): when another computer changes the file, KeeStore merges those changes in, and keeps any edits you haven't saved yet. Saving merges first too, so nobody's changes are lost
-- Saving never overwrites changes saved elsewhere in the meantime: KeeStore merges them and saves again
-- A database file you can't write to opens read only: you can look, search, copy and auto-type, and Save As keeps a copy you can change
+- Open, create, lock and save KDBX databases with a password, a key file, or both. Several databases open at once, each in its own tab. Each tab keeps its own selection and search, and you can copy entries and groups from one database to another
+- Works with databases in a synced folder (iCloud Drive, Dropbox, OneDrive, Google Drive, Nextcloud…): when another computer changes the file, KeeStore merges those changes in, and keeps any edits you haven't saved yet. Saving merges first too, so nobody's changes are lost. Saving never overwrites changes saved elsewhere in the meantime: KeeStore merges them and saves again
 - Undo and redo (⌘/Ctrl+Z) of edits, additions, deletions and moves of entries and groups. Undoing an edit keeps every version in the history
-- New databases use KDBX 4 with Argon2id (64 MiB, 4 iterations)
-- Export a group, with its subgroups, to a new database protected by its own master key
-- Standard icons that match those of other KeePass apps, all on one page with your custom icons below them
-- Custom icons: shows the icons other apps store in the database (KeePassXC's website icons, for example), and lets you add your own from an image file
 - Entry history: view any earlier version of an entry, restore it (the current version is kept in the history), or delete it
-- Several URLs per entry: the browser extension and searches look at all of them
-- The inspector shows the full path of an entry's group (General › Business › IT); click a group to go to it
-- Tags as chips: type a comma or Enter to add one, pick from the tags the database already has, click a tag to change it
-- Entry colors: give an entry a text color and a background color (Custom tab) to make it stand out in the list. They are the colors KeePass and KeePassXC use, so they show there too
-- Drop files on an entry, in the list or the inspector, to attach them, without opening an edit. Attachments are meant for small files, such as keys and certificates: KeeStore asks first above 1 MB
-- Custom fields keep their line breaks, get a name of their own as you add them, suggest the names the database already uses, and ask before being removed
-- Attachments: preview text, images, audio and video inside KeeStore, open a file in its usual application (it is deleted when you lock or close the database), or save it. A paper clip in the entry list shows which entries have attachments
-- Links in notes open in your browser, and notes can be shown in a fixed-width font. **Preview** shows long notes in a larger window
-- Select several entries or groups to move or delete them, or several entries to copy them
-- Put groups in the order you want: drag a group above, below or into another one, or use Move Up and Move Down (⌘/Ctrl+Alt+↑ and ↓). Other KeePass apps show the same order
-- The inspector stays on the tab you chose (General, Custom, Files…) as you go from entry to entry
-- The sidebar has two parts that scroll on their own, Searches & Tags and the groups, with a divider you can drag between them
-- An **Actions** button on the toolbar opens the menu of the selected entry or group, the same as a right-click, and a **Database** button opens the database settings
+- Export a group, with its subgroups, to a new database protected by its own master key
 - Entry templates: choose a group of templates, and create entries from them in the selected group. Templates made with KeePass's KPEntryTemplates plugin keep their field order, labels and dividers
-- The groups you expand or collapse are saved with the next change to the database
-- In English and French, following the system's language or your choice. The language changes at once, without a restart
-- Settings in four categories: General, Security, Browser, SSH Agent. In every dialog, the title and the buttons stay in sight while the content scrolls, and × closes it
-- Database settings: name, description, default username, master key (password and/or key file), encryption (AES-256 or ChaCha20), key derivation (Argon2id, Argon2d or AES-KDF, with an unlock-time test), upgrade from KDBX 3.1, recycle bin, templates group and history limits
+- Several URLs per entry: the browser extension and searches look at all of them
+- Attachments: preview text, images, audio and video inside KeeStore, open a file in its usual application (it is deleted when you lock or close the database), or save it
+- One-time codes (TOTP, including Steam): set up from a secret key or an `otpauth://` address, shown with a countdown and copied with one click. While editing, the entry shows the code at once, so you can give a site its first code before saving; the settings are in a popup. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
+- Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most. Presets are kept in the database, so they follow it to every computer where KeeStore opens it. A password generated for the browser stays in the generator's "Not Saved Yet" list until a login holds it, so you can save it as an entry if the browser doesn't
 - Browser integration with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) extension (see below)
 - Passkeys: create and use passkeys on websites through the browser extension. They are stored in your database the way KeePassXC stores them, so other KeePass apps can use them too
-- Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most. Presets are kept in the database, so they follow it to every computer where KeeStore opens it. A password generated for the browser stays in the generator's "Not Saved Yet" list until a login holds it, so you can save it as an entry if the browser doesn't
-- One-time codes (TOTP, including Steam): set up from a secret key or an `otpauth://` address, shown with a countdown and copied with one click. While editing, the entry shows the code at once, so you can give a site its first code before saving; the settings are in a popup. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
-- Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default). A countdown shows the time left, and a click on it clears the clipboard at once. On macOS, they stay on this Mac
 - Auto-type: types the username and password into the application behind KeeStore, on macOS, Windows and Linux (X11), with sequences per entry or group, and windows per entry: give a window title (`*` for any text) and the search panel finds the entry as soon as you open it over that window
 - Search panel: a shortcut from any application (⌥⌘K on macOS, Ctrl+Alt+K on Windows and Linux) brings up a small search box over the application you are in. Type a few letters, press Enter to auto-type the entry into that application, or copy its fields with the buttons under the results. Entries with a one-time code show it on their row, with its countdown: click it to copy. It works from the keyboard alone: Tab goes from the searches to the tags, the results and the actions, ← → choose in a row, Enter uses it
-- A stripe under the toolbar reminds you when a database has unsaved changes, with a Save button. Or let KeeStore save on its own after each change (Settings > General > Save automatically): the Save button then shows Saved, Saving… or Not Saved
-- SSH keys kept in entries and given to the system's SSH agent while the database is unlocked, with the settings of KeePassXC and KeeAgent: on macOS and Linux the agent of `SSH_AUTH_SOCK`, on Windows the OpenSSH agent, Pageant (PuTTY), or both. Keys in the OpenSSH format or in PEM (`BEGIN RSA PRIVATE KEY`, PKCS#8, `BEGIN EC PRIVATE KEY`)
-- Unlock again with Touch ID on macOS, during a session
 - Searches for expired entries, weak passwords, one-time codes, SSH keys and passkeys, with a warning when entries have expired
-- Load an entry's icon from its site, only when you ask
-- Can reopen the last database on launch
+- SSH keys kept in entries and given to the system's SSH agent while the database is unlocked, with the settings of KeePassXC and KeeAgent: on macOS and Linux the agent of `SSH_AUTH_SOCK`, on Windows the OpenSSH agent, Pageant (PuTTY), or both. Keys in the OpenSSH format or in PEM (`BEGIN RSA PRIVATE KEY`, PKCS#8, `BEGIN EC PRIVATE KEY`)
+- Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default). A countdown shows the time left, and a click on it clears the clipboard at once. On macOS, they stay on this Mac
 - Auto-lock after idle time, on sleep and when the screen locks
+- Unlock again with Touch ID on macOS, during a session
+- Can reopen the last database on launch
+- Let KeeStore save on its own after each change (Settings > General > Save automatically): the Save button then shows the save operations. Or, save manually, a stripe under the toolbar reminds you when a database has unsaved changes, with a Save button. Saving never overwrites changes saved elsewhere in the meantime: KeeStore merges them and saves again
+- In English and French, following the system's language or your choice. The language changes at once, without a restart
 
 ## Installing
 

@@ -191,8 +191,8 @@ export const defaultSettings: Settings = {
   matchWindowTitles: false
 }
 
-/** The project's page, shown in About. */
-export const PROJECT_URL = 'https://tree.awaxis.me/awaxis/keestore'
+/** The app's website, shown in About. */
+export const PROJECT_URL = 'https://keestore.app'
 
 export type MenuCommand =
   | 'undo'
