@@ -25,6 +25,9 @@
   --stripe-bg: #fff3d6;
   --stripe-border: #ecc770;
   --stripe-text: #6b4100;
+  --update-bg: #dcecfd;
+  --update-border: #9cc3ef;
+  --update-text: #0b3d73;
   --badge: #8e8e93;
   --hover: rgba(0, 0, 0, 0.07);
   --pressed: rgba(0, 0, 0, 0.12);
@@ -56,6 +59,9 @@
     --stripe-bg: #3d2f12;
     --stripe-border: #6b521c;
     --stripe-text: #f5d38c;
+    --update-bg: #13304f;
+    --update-border: #24527f;
+    --update-text: #a9cdf5;
     --badge: #6e6e73;
     --hover: rgba(255, 255, 255, 0.09);
     --pressed: rgba(255, 255, 255, 0.16);
@@ -297,6 +303,50 @@ textarea:focus {
 }
 .unsaved-stripe .icon-button {
   color: var(--stripe-text);
+}
+
+/* A newer version, or the first-launch question (CR-022). Below the unsaved-changes stripe. */
+.update-stripe {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  background: var(--update-bg);
+  border-bottom: 1px solid var(--update-border);
+  color: var(--update-text);
+}
+.update-stripe .button {
+  height: 20px;
+  padding: 0 10px;
+}
+.update-stripe .icon-button {
+  color: var(--update-text);
+}
+
+.modal.update-notes .update-notes-body {
+  max-height: 50vh;
+  overflow-y: auto;
+  user-select: text;
+}
+.modal.update-notes .update-notes-body h3 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+.modal.update-notes .update-notes-body h3:first-child {
+  margin-top: 0;
+}
+.modal.update-notes .update-notes-body ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+.modal.update-notes .update-notes-body p {
+  margin: 4px 0;
+}
+.modal.update-notes .update-notes-body code {
+  font-family: var(--mono);
+  font-size: 12px;
 }
 
 .panes {
@@ -1121,7 +1171,7 @@ button.custom-label.renamable:hover {
 }
 .color-code {
   flex: 1;
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--mono);
   font-size: 12px;
 }
 .color-code.placeholder {
@@ -1880,6 +1930,14 @@ button.custom-label.renamable:hover {
 }
 .app-body {
   flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.app-body > .main,
+.app-body > .start-view {
+  flex: 1;
+  height: auto;
   min-height: 0;
 }
 .tab-bar {

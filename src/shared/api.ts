@@ -1,4 +1,5 @@
 import type { ClipboardClear } from './clipboardClear'
+import type { UpdateNotice, UpdateResult } from './updates'
 import type { TypeResult, TypeStep } from './autotype'
 import type { LanguageSetting } from './i18n'
 import type { WindowState } from './windowState'
@@ -158,6 +159,12 @@ export interface Settings {
   confirmOpenFile: boolean
   /** The search panel also finds entries whose title or URL host the window's title holds (CR-030). */
   matchWindowTitles: boolean
+  /** Check for updates once a day (CR-022). Null until the user has answered the question in the stripe. */
+  updateCheck: boolean | null
+  /** When the last check succeeded (ms). Managed by the main process. */
+  updateCheckedAt: number
+  /** The version the user chose to skip, '' for none. Managed by the main process. */
+  updateSkipped: string
 }
 
 export const defaultSettings: Settings = {
@@ -188,7 +195,10 @@ export const defaultSettings: Settings = {
   panelShortcut: null,
   panelTotp: true,
   confirmOpenFile: true,
-  matchWindowTitles: false
+  matchWindowTitles: false,
+  updateCheck: null,
+  updateCheckedAt: 0,
+  updateSkipped: ''
 }
 
 /** The app's website, shown in About. */
@@ -198,6 +208,7 @@ export type MenuCommand =
   | 'undo'
   | 'redo'
   | 'about'
+  | 'check-updates'
   | 'new-database'
   | 'open-database'
   | 'save'
@@ -319,6 +330,17 @@ export interface KeeStoreApi {
   /** Downloads the icon of the site an entry's URL belongs to. Null if there is none, or if it was cancelled. */
   loadSiteIcon(url: string): Promise<ArrayBuffer | null>
   cancelSiteIcon(): void
+  /** Update check (CR-022). What the stripe shows now. */
+  updateNotice(): Promise<UpdateNotice>
+  /** Check for Updates…: asks GitHub at once. Never rejects; a failure is in the result. */
+  checkForUpdates(): Promise<UpdateResult>
+  /** The answer to "Check for updates once a day?". */
+  answerUpdateCheck(check: boolean): void
+  skipUpdate(version: string): void
+  /** ×: the stripe stays hidden until the next launch. */
+  dismissUpdate(): void
+  /** Download…: opens the release page in the browser. */
+  openReleasePage(page: string): void
   sshStatus(): Promise<SshStatus>
   /** Reads a private key's public part. Rejects if it isn't one KeeStore handles. */
   /** `passphrase`: the entry's password, needed only for an encrypted PEM key (CR-042). */
@@ -365,6 +387,7 @@ export interface KeeStoreApi {
   onOpenFile(cb: (path: string) => void): () => void
   /** Settings changed from the main process (for example from the View menu). */
   onSettingsChanged(cb: (settings: Settings) => void): () => void
+  onUpdateNotice(cb: (notice: UpdateNotice) => void): () => void
   /** Requests from the browser extension. Answer each with replyToBrowser. */
   onBrowserRequest(cb: (request: BrowserRequest) => void): () => void
   replyToBrowser(id: number, reply: BrowserReply): void

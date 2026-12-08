@@ -10,6 +10,7 @@ import { startBrowserBridge } from './browserBridge'
 import { startPanelBridge } from './panelBridge'
 import { Toolbar } from './components/Toolbar'
 import { UnsavedStripe } from './components/UnsavedStripe'
+import { UpdateStripe, checkForUpdates, startUpdateNotices } from './components/UpdateStripe'
 import { focusSearchEvent } from './components/SearchBox'
 import {
   addEntry,
@@ -122,6 +123,7 @@ function MainView(): ReactNode {
     <div className={`main toolbar-at-${settings.toolbarPosition}${draft ? ' is-editing' : ''}`}>
       {settings.toolbarPosition === 'top' && toolbar}
       <UnsavedStripe />
+      <UpdateStripe />
       <div className="panes">
         <div style={{ width: sidebar }} className="pane-fixed">
           <GroupTree />
@@ -164,6 +166,8 @@ function runMenuCommand(cmd: MenuCommand): void {
       return useStore.setState({ modal: { type: 'preferences' } })
     case 'about':
       return useStore.setState({ modal: { type: 'about' } })
+    case 'check-updates':
+      return void checkForUpdates()
     case 'password-generator':
       return useStore.setState({ modal: { type: 'generator' } })
     case 'close-database':
@@ -244,7 +248,8 @@ export default function App(): ReactNode {
       api.onClipboardClear((clipboardClear) => useStore.setState({ clipboardClear })),
       startBrowserBridge(),
       startPanelBridge(),
-      api.onFileChanged(fileChanged)
+      api.onFileChanged(fileChanged),
+      startUpdateNotices()
     ]
 
     const onKey = (e: KeyboardEvent): void => {
@@ -286,6 +291,7 @@ export default function App(): ReactNode {
     <div className={`app${view === 'main' && toolbarAtBottom ? ' toolbar-at-bottom' : ''}`}>
       <TabBar />
       <div className="app-body">
+        {view !== 'main' && <UpdateStripe />}
         {view === 'welcome' && <WelcomeView />}
         {view === 'unlock' && <UnlockView />}
         {view === 'main' && <MainView />}

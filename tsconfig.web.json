@@ -15,5 +15,5 @@
     "paths": { "@shared/*": ["./src/shared/*"] }
   },
   "include": ["src/renderer/src/**/*", "src/preload/*.d.ts", "src/shared/**/*", "tests/**/*"],
-  "exclude": ["tests/site-icon.test.ts", "tests/ssh-agent.test.ts", "tests/ssh-windows.test.ts", "tests/native.test.ts", "tests/quick-unlock.test.ts", "tests/autotype-main.test.ts", "tests/typing-native.test.ts", "tests/koffi.test.ts", "tests/after-pack.test.ts", "tests/windows-relay.test.ts", "tests/registry.test.ts", "tests/browser-hosts.test.ts", "tests/relay-launch.test.ts", "tests/attachments.test.ts", "tests/storage.test.ts"]
+  "exclude": ["tests/site-icon.test.ts", "tests/ssh-agent.test.ts", "tests/ssh-windows.test.ts", "tests/native.test.ts", "tests/quick-unlock.test.ts", "tests/autotype-main.test.ts", "tests/typing-native.test.ts", "tests/koffi.test.ts", "tests/after-pack.test.ts", "tests/windows-relay.test.ts", "tests/registry.test.ts", "tests/browser-hosts.test.ts", "tests/relay-launch.test.ts", "tests/attachments.test.ts", "tests/storage.test.ts", "tests/updates.test.ts"]
 }

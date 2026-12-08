@@ -60,7 +60,7 @@ The 1.0 releases are not signed yet, so your system warns you the first time:
 
 ### Updating
 
-KeeStore doesn't update itself yet. Download the new version and install it over the old one; your settings and databases are kept.
+KeeStore doesn't install updates itself. With **Check for updates once a day** on (Settings → General; KeeStore asks once at first launch), or with **Check for Updates…** in the menu, a blue stripe tells you when a new version is out: **What's New** shows its notes, **Download…** opens its release page. Install the new version over the old one; your settings and databases are kept.
 
 ### Uninstalling
 
@@ -196,7 +196,7 @@ tests/          Vitest tests
 
 - The window runs sandboxed with context isolation, no Node.js access, a strict Content Security Policy and no remote content. It cannot navigate away or open new windows.
 - Decryption happens in the window, using [kdbxweb](https://github.com/keeweb/kdbxweb) with Argon2 from [hash-wasm](https://github.com/Daninet/hash-wasm). The main process only reads and writes files. It refuses any path the user did not choose in a dialog, open from the OS, or have in the recent-files list.
-- KeeStore makes no network request, except to an entry's own site when you click **Load from URL**.
+- KeeStore makes no network request, except to an entry's own site when you click **Load from URL**, and the update check. The update check is off until you turn it on, or runs when you choose **Check for Updates…**: one request to GitHub's public API for the latest release, sent from the main process without cookies or a referrer, with the User-Agent `KeeStore`. Nothing about your databases or settings is sent; GitHub sees your IP address, as with any download.
 - Saves are atomic: KeeStore writes a temporary file, then renames it over the database.
 - Settings (`settings.json` in the app's data folder) hold no secrets, but they do list recent files, remembered key file locations and recent searches, in plain text. Remembered browser decisions are stored as hashes that don't reveal the site or the login. Clear them in Settings and from the sidebar's right-click menu.
 - Passwords are stored in memory as kdbxweb `ProtectedValue`s. JavaScript strings cannot be wiped from memory, so unlocked secrets can stay in the process until garbage collection. Lock the database when you step away.
@@ -204,7 +204,7 @@ tests/          Vitest tests
 ## Roadmap
 
 - A global auto-type shortcut that finds the entry by window title. Under Wayland, Linux restricts typing into other apps, so support there will be limited.
-- Signed and notarized releases, and auto-update
+- Signed and notarized releases, and installing updates from KeeStore
 
 ## Credits and licence
 

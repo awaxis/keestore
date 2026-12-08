@@ -18,6 +18,7 @@ import { KeepsChangingError, writeChecked } from './saveFlow'
 import * as U from './undo'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
+import type { Release } from '@shared/updates'
 
 export type Focus = 'group' | 'entry'
 
@@ -29,6 +30,9 @@ export type Modal =
   | { type: 'generator'; onUse?: (pw: string) => void }
   | { type: 'preferences' }
   | { type: 'about' }
+  /** Update check (CR-022): the notes of a newer release, and the answer to Check for Updates…. */
+  | { type: 'update-notes'; release: Release }
+  | { type: 'update-result'; text: string }
   | { type: 'database-settings' }
   | { type: 'autotype-permission' }
   | { type: 'export-group'; groupId: string }

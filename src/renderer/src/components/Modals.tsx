@@ -33,6 +33,7 @@ import { DatabaseSettings } from './DatabaseSettings'
 import { AttachmentOpen, AttachmentPreview } from './AttachmentDialogs'
 import { NotesPreview } from './Notes'
 import { Logo } from '../views/StartViews'
+import { ReleaseNotes, UpdateResultDialog } from './UpdateStripe'
 import {
   DEFAULT_PRESET_ID,
   GENERATOR_MAX_LENGTH,
@@ -973,6 +974,10 @@ function Preferences(): ReactNode {
                 <input type="checkbox" checked={settings.confirmOpenFile} onChange={(e) => void updateSettings({ confirmOpenFile: e.target.checked })} />
                 {t('prefs.confirmOpenFile')}
               </label>
+              <label className="checkbox" title={t('prefs.updateCheckTip')}>
+                <input type="checkbox" checked={settings.updateCheck === true} onChange={(e) => void updateSettings({ updateCheck: e.target.checked })} />
+                {t('prefs.updateCheck')}
+              </label>
             </div>
           )}
           {tab === 'security' && (
@@ -1339,6 +1344,10 @@ export function Modals(): ReactNode {
       return <Preferences />
     case 'about':
       return <About />
+    case 'update-notes':
+      return <ReleaseNotes release={modal.release} />
+    case 'update-result':
+      return <UpdateResultDialog text={modal.text} />
     case 'database-settings':
       return <DatabaseSettings />
     case 'autotype-permission':

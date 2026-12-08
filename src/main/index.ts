@@ -20,6 +20,9 @@ import { NativeLibraryError } from './native/koffi'
 import { touchId, touchIdAvailable } from './native/touchId'
 import { MAX_SECRET, QuickUnlock } from './quickUnlock'
 import { cancelSiteIcon, loadSiteIcon } from './siteIconNet'
+import { UpdateChecker } from './updateCheck'
+import { fetchLatestRelease } from './updateNet'
+import { RELEASE_PAGE_PREFIX, UpdateError } from '../shared/updates'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
 import { SearchPanel } from './panel'
 import { onWayland } from './native/typingX11'
@@ -110,6 +113,9 @@ async function loadSettings(): Promise<void> {
     settings.panelTotp = settings.panelTotp !== false
     settings.confirmOpenFile = settings.confirmOpenFile !== false
     settings.matchWindowTitles = settings.matchWindowTitles === true
+    if (typeof settings.updateCheck !== 'boolean') settings.updateCheck = null
+    if (!Number.isFinite(settings.updateCheckedAt) || settings.updateCheckedAt < 0) settings.updateCheckedAt = 0
+    if (typeof settings.updateSkipped !== 'string' || settings.updateSkipped.length > 64) settings.updateSkipped = ''
     if (settings.autoSave !== 'change') settings.autoSave = 'off'
     settings.sshAgent = settings.sshAgent === true
     if (!isWindowsAgent(settings.sshWindowsAgent)) settings.sshWindowsAgent = defaultSettings.sshWindowsAgent
@@ -156,6 +162,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.panelTotp === 'boolean') out.panelTotp = patch.panelTotp
   if (typeof patch.confirmOpenFile === 'boolean') out.confirmOpenFile = patch.confirmOpenFile
   if (typeof patch.matchWindowTitles === 'boolean') out.matchWindowTitles = patch.matchWindowTitles
+  if (typeof patch.updateCheck === 'boolean') out.updateCheck = patch.updateCheck
   if (patch.autoSave === 'off' || patch.autoSave === 'change') out.autoSave = patch.autoSave
   if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep
   if (Number.isFinite(patch.clipboardClearSeconds)) out.clipboardClearSeconds = Math.max(0, Math.min(600, Math.round(patch.clipboardClearSeconds!)))
@@ -190,6 +197,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
 /** Applies a settings change, saves it, and refreshes the menu checkmarks. */
 async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   const agentBefore = settings.sshWindowsAgent
+  const updateCheckBefore = settings.updateCheck === true
   settings = { ...settings, ...sanitizeSettings(patch ?? {}) }
   // Also switches menus, dialogs and the title bar, and the window's prefers-color-scheme.
   // Another agent on Windows: the keys leave the old one, as when the feature is turned off.
@@ -203,8 +211,42 @@ async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   panel.applyShortcut()
   buildMenu()
   applyBrowserIntegration()
+  updates.settingsChanged(updateCheckBefore)
   return settings
 }
+
+/** Why a check failed, in the user's words. */
+function updateErrorText(err: unknown): string {
+  if (!(err instanceof UpdateError)) return err instanceof Error ? err.message : String(err)
+  switch (err.code) {
+    case 'timeout':
+      return t('update.error.timeout')
+    case 'status':
+      return t('update.error.status', { status: err.message })
+    case 'network':
+      return t('update.error.network', { error: err.message })
+    case 'tooLarge':
+    case 'unreadable':
+    case 'noVersion':
+    case 'badPage':
+    case 'redirect':
+      return t('update.error.answer')
+  }
+}
+
+/** Update check (CR-022): the only request besides Load from URL, made only when asked or allowed. */
+const updates = new UpdateChecker({
+  version: app.getVersion(),
+  settings: () => settings,
+  save: (patch) => {
+    settings = { ...settings, ...patch }
+    void saveSettings()
+    if ('updateCheck' in patch) send('settings:changed', settings)
+  },
+  fetch: fetchLatestRelease,
+  notify: (notice) => send('update:notice', notice),
+  describe: updateErrorText
+})
 
 /** A settings change made from the menu: the window has to hear about it. */
 function updateSettingsFromMenu(patch: Partial<Settings>): void {
@@ -438,6 +480,7 @@ function buildMenu(): void {
             label: app.name,
             submenu: [
               cmd('about', t('menu.about', { app: app.name })),
+              cmd('check-updates', t('menu.checkUpdates')),
               { type: 'separator' },
               cmd('preferences', t('settingsMore'), 'Cmd+,'),
               { type: 'separator' },
@@ -580,7 +623,7 @@ function buildMenu(): void {
       ]
     },
     // On macOS, About is in the application menu.
-    ...(isMac ? [] : [{ label: t('menu.help'), submenu: [cmd('about', t('menu.about', { app: app.name }))] }])
+    ...(isMac ? [] : [{ label: t('menu.help'), submenu: [cmd('check-updates', t('menu.checkUpdates')), { type: 'separator' as const }, cmd('about', t('menu.about', { app: app.name }))] }])
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
   if (isMac) app.dock?.setMenu(Menu.buildFromTemplate([panelMenuItem()]))
@@ -829,6 +872,19 @@ function registerIpc(): void {
     return data && toArrayBuffer(Buffer.from(data))
   })
   ipcMain.on('icon:cancel', cancelSiteIcon)
+  ipcMain.handle('update:notice', () => updates.notice())
+  ipcMain.handle('update:check', () => updates.manual())
+  ipcMain.on('update:answer', (_e, check: unknown) => {
+    if (typeof check === 'boolean') updates.answer(check)
+  })
+  ipcMain.on('update:skip', (_e, version: unknown) => {
+    if (typeof version === 'string' && version.length <= 64) updates.skip(version)
+  })
+  ipcMain.on('update:dismiss', () => updates.dismiss())
+  // Only a KeeStore release page: never an address the answer could have pointed elsewhere.
+  ipcMain.on('update:open', (_e, page: unknown) => {
+    if (typeof page === 'string' && page.startsWith(RELEASE_PAGE_PREFIX) && !/[\s"<>\\]/.test(page)) void shell.openExternal(page)
+  })
 
   const sshOn = (): void => {
     if (!settings.sshAgent) throw new Error(t('ssh.off'))
@@ -1125,6 +1181,7 @@ if (nativeHost) {
       app.setUserTasks([{ program: process.execPath, arguments: PANEL_ARG, title: t('menu.searchPanel'), description: t('panel.taskText'), iconPath: process.execPath, iconIndex: 0 }])
     startLockMonitor()
     applyBrowserIntegration()
+    updates.start()
     // Keep the registered program path current if KeeStore was moved or updated. (Not for
     // development copies: the manifests are shared, and a test profile must not take them over.)
     if (app.isPackaged) void refreshBrowserHosts()

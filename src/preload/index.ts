@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { ClipboardClear } from '../shared/clipboardClear'
 import type { BrowserRequest, KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
 import type { PanelRequest } from '../shared/panel'
+import type { UpdateNotice } from '../shared/updates'
 
 const LOCALE_ARG = '--keestore-locale='
 const VERSION_ARG = '--keestore-version='
@@ -33,6 +34,12 @@ const api: KeeStoreApi = {
   openImageDialog: () => ipcRenderer.invoke('dialog:open-image'),
   loadSiteIcon: (url) => ipcRenderer.invoke('icon:load', url),
   cancelSiteIcon: () => ipcRenderer.send('icon:cancel'),
+  updateNotice: () => ipcRenderer.invoke('update:notice'),
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  answerUpdateCheck: (check) => ipcRenderer.send('update:answer', check),
+  skipUpdate: (version) => ipcRenderer.send('update:skip', version),
+  dismissUpdate: () => ipcRenderer.send('update:dismiss'),
+  openReleasePage: (page) => ipcRenderer.send('update:open', page),
   sshStatus: () => ipcRenderer.invoke('ssh:status'),
   sshKeyInfo: (file, passphrase) => ipcRenderer.invoke('ssh:info', file, passphrase),
   sshAdd: (doc, file, passphrase, options) => ipcRenderer.invoke('ssh:add', doc, file, passphrase, options),
@@ -60,6 +67,7 @@ const api: KeeStoreApi = {
   onLockRequest: (cb) => subscribe<LockReason>('app:lock', cb),
   onOpenFile: (cb) => subscribe<string>('app:open-file', cb),
   onSettingsChanged: (cb) => subscribe<Settings>('settings:changed', cb),
+  onUpdateNotice: (cb) => subscribe<UpdateNotice>('update:notice', cb),
   onBrowserRequest: (cb) => subscribe<BrowserRequest>('browser:request', cb),
   replyToBrowser: (id, reply) => ipcRenderer.send('browser:reply', id, reply),
   getBrowserHosts: () => ipcRenderer.invoke('browser:hosts'),
