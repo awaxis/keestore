@@ -81,7 +81,8 @@ beforeAll(async () => {
   process.env.SSH_AUTH_SOCK = sock
   agent = spawn('ssh-agent', ['-D', '-a', sock], { stdio: 'ignore' })
   for (let i = 0; i < 100 && !existsSync(sock); i++) await new Promise((r) => setTimeout(r, 50))
-})
+  // About twenty ssh-keygen runs (RSA, 400 bcrypt rounds): slow on a loaded build server.
+}, 120_000)
 afterEach(async () => {
   if (!openssh) return
   await keeper.releaseAll()
