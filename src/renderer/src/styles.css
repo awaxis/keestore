@@ -1923,6 +1923,27 @@ button.custom-label.renamable:hover {
 
 /* ---------------------------------------------------------------- app shell and database tabs */
 
+/* Scrollbars: no track, only the handle, so a scrolling list keeps its background. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.45);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: 5px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.7);
+  background-clip: padding-box;
+}
+
 .app {
   display: flex;
   flex-direction: column;
