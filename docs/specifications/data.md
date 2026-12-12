@@ -15,6 +15,7 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `toolbarPosition` | `top` \| `bottom` | `top` | |
 | `toolbarStyle` | `icons-text` \| `icons` \| `hidden` | `icons-text` | |
 | `showInspector` | boolean | `true` | |
+| `inspectorPosition` | `right` \| `bottom` | `right` | the inspector right of the list or under it (9) |
 | `reopenLast` | boolean | `false` | see 4 |
 | `autoSave` | `off` \| `change` | `off` | see 8.5; an invalid value counts as `off` |
 | `clipboardClearSeconds` | integer | 30 | 0–600; 0 = never |
@@ -54,6 +55,7 @@ Layout preferences only; failures are ignored. In `localStorage`:
 |---|---|
 | `keestore.sidebar` | sidebar width, default 220 |
 | `keestore.inspector` | inspector width, default 320 |
+| `keestore.inspectorHeight` | inspector height under the list, default 300 |
 | `keestore.columns` | `{ widths, hidden, fit }` |
 | `keestore.searchOptions` | search options |
 | `keestore.sidebarSections` | collapsed state: `{ searches, tags }`, and `predefined`: the predefined searches are hidden (`section`, from before 1.10.0, is ignored) |
@@ -63,7 +65,7 @@ In `sessionStorage`: `keestore.prefTab`, the last Settings tab.
 
 ### 5.3 Stored in the database
 
-Database custom data: pinned searches (`KeeStore.PinnedSearches`), generator presets (`KeeStore.GeneratorPresets`, 15.2) and browser connections (18.5). Entry and group custom data: `KeeStore_NotesMonospace` = `true` when the notes are in monospace (12.1), removed when not; KDBX 4 only. Nothing else is specific to KeeStore.
+Database custom data: pinned searches with their optional names (`KeeStore.PinnedSearches`, 14.4), generator presets (`KeeStore.GeneratorPresets`, 15.2) and browser connections (18.5). Entry and group custom data: `KeeStore_NotesMonospace` = `true` when the notes are in monospace (12.1), removed when not; KDBX 4 only. Nothing else is specific to KeeStore.
 
 ## 6. Database format and operations
 

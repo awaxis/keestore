@@ -36,7 +36,7 @@ The database layer is tested without the interface, using a small key derivation
 - **Multiple selection:** adding, ranges, all, rows that cannot be selected or are no longer shown, items handled once.
 - **Window state:** exact restoration, screen gone, title bar out of reach, too large, cleaning.
 - **Generator:** length, sets, additional characters, only additional characters, preset cleaning.
-- **One-time passwords:** RFC 6238 vectors for the three algorithms, Steam, countdown, every convention, refusals, round trips, keeping the convention and the address, removal, unreadable fields.
+- **One-time passwords:** RFC 6238 vectors for the three algorithms, Steam, countdown, every convention, refusals, round trips, keeping the convention and the address, removal, unreadable fields; the text of a QR code (12.6): an address with its settings, the defaults, and the refusals (HOTP, authenticator export, other text, a bare secret, a bad secret).
 - **Search:** parsing, all terms, fields, prefixes, tags, protected fields, case, regular expressions, history, group, bin excluded, tag counts, pinned, recent.
 - **Merge and export:** changes on both sides, custom data of entries, groups and history versions, changed master key, export with attachments and icons, emptying the bin, copying between databases.
 - **File put back to an older version:** every kind of change kept and reported, history, ordinary changes not reported, times to the second.
@@ -62,7 +62,7 @@ The database layer is tested without the interface, using a small key derivation
 - **Unsaved changes and auto-save:** what the stripe shows and when, the auto-save conditions, the timers of a tab.
 - **Generator presets in the database:** stored and read with the checks of the settings, nothing written on opening, three-way merge preset by preset and of the start preset.
 - **Group path:** from the root's child, the root alone, collapsing, the text in the search panel.
-- **Tags:** splitting, duplicates whatever the case, inserting where the text is, editing a chip, suggestions.
+- **Tags:** splitting, duplicates whatever the case, inserting where the text is, editing a chip, suggestions; adding and removing a tag on several entries (13.1): unchanged entries, history, one undo step; pinned search names, and naming a search that is not pinned.
 - **Attachments:** text decoding and its limit, control characters, binary files, media by extension, programs refused whatever their spelling, safe file names, private folders and files, deletion per database, at quit and after a crash.
 - **Window associations:** wildcard and regular expression patterns, invalid and too long ones, a time limit, the KDBX round trip with and without a sequence, history and merge, the entries offered and the sequence typed, the setting, and the window title never in what the panel gets.
 - **Entry colors:** saved and read back as `#RRGGBB`, cleared, an unreadable value kept and ignored, history and merge, black or white text on a background.
@@ -118,6 +118,7 @@ A rebuild conforms when:
 | `copySecret(text)` / `copyText(text)` | `clipboard:copy-secret` / `clipboard:copy-text` | invoke | |
 | `clearSecret()` / `getClipboardClear()` | `clipboard:clear-secret` / `clipboard:get-clear-at` | invoke | boolean / `{ until, total }` or null |
 | `checkClipboard()` | `clipboard:check` | send | after an ordinary copy |
+| `clipboardHasImage()` / `clipboardImage()` | `clipboard:has-image` / `clipboard:image` | invoke | whether the clipboard holds a PNG image / that image as PNG bytes, or null; only for Paste QR Code (12.6) |
 | `loadSiteIcon(url)` / `cancelSiteIcon()` | `icon:load` / `icon:cancel` | invoke / send | bytes or null |
 | `updateNotice()` / `checkForUpdates()` | `update:notice` / `update:check` | invoke | the stripe's state (`{ kind: 'ask' }`, `{ kind: 'available', release }` or null) / `{ status: 'available', release }`, `{ status: 'latest', version }` or `{ status: 'failed', error }` (3.9) |
 | `answerUpdateCheck(check)`, `skipUpdate(version)`, `dismissUpdate()`, `openReleasePage(page)` | `update:answer`, `update:skip`, `update:dismiss`, `update:open` | send | the stripe's buttons (9.6); main opens only a KeeStore release page |
