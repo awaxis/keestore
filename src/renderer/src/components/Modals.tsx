@@ -105,7 +105,7 @@ function useMovable(): { offset: Offset; dialog: RefObject<HTMLDivElement | null
   }
 }
 
-export function Dialog(props: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean; className?: string }): ReactNode {
+export function Dialog(props: { title: string; icon?: GlyphName; children: ReactNode; onClose?: () => void; wide?: boolean; className?: string }): ReactNode {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
@@ -134,6 +134,7 @@ export function Dialog(props: { title: string; children: ReactNode; onClose?: ()
         aria-label={props.title}
       >
         <div className="modal-head" {...title}>
+          {props.icon && <span><Glyph name={props.icon} size={24} /></span>}
           <h2>{props.title}</h2>
           {/* Does what Esc does. Its own hit area: pressing it doesn't start a drag. */}
           <button
@@ -678,7 +679,7 @@ export function Generator({ onUse, onClose, title }: { onUse?: (pw: string) => v
   ] as const
 
   return (
-    <Dialog title={title ?? t('gen.title')} onClose={done} className="generator-dialog">
+    <Dialog title={title ?? t('gen.title')} icon="dice" onClose={done} className="generator-dialog">
       <div className="generator">
         <div className="preset-sidebar">
           <div className="preset-list" role="listbox" aria-label={t('gen.presets')}>
@@ -1003,7 +1004,7 @@ function Preferences(): ReactNode {
   const [touchId, setTouchId] = useState(false)
   useEffect(() => void window.keestore.touchIdAvailable().then(setTouchId), [])
   return (
-    <Dialog title={t('settings')} className="settings-dialog">
+    <Dialog title={t('settings')} icon="gear" className="settings-dialog">
       <div className="pref-layout">
         <div className="pref-tabs" role="tablist" aria-orientation="vertical">
           {PREF_TABS.map(([id, icon]) => (
@@ -1386,7 +1387,7 @@ const CREDITS: [string, string, () => string][] = [
 /** About KeeStore: the application menu on macOS, the Help menu elsewhere. */
 function About(): ReactNode {
   return (
-    <Dialog title={t('menu.about', { app: 'KeeStore' })} className="about" wide>
+    <Dialog title={t('menu.about', { app: 'KeeStore' })} icon="info" className="about" wide>
       <Logo size={48} />
       <p className="about-name">KeeStore</p>
       <p>{t('about.version', { version: window.keestore.version })}</p>

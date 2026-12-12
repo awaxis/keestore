@@ -156,7 +156,7 @@ export function DatabaseSettings(): ReactNode {
   ]
 
   return (
-    <Dialog title={t('db.title')} wide className="tabbed-dialog">
+    <Dialog title={t('db.title')} wide icon="database" className="tabbed-dialog">
       {/* Tabs fixed on top, only the page below scrolls (CR-032). */}
       <div className="dialog-tabs" role="tablist">
         {tabs.map(([id, label, icon]) => (

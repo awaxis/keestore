@@ -138,7 +138,7 @@ export function Toolbar(): ReactNode {
           onClick={() => useStore.setState({ modal: { type: 'generator' } })}
           dot={notSaved > 0}
         />
-        <ToolButton icon="options" label={t('settings')} title={`${t('settings')} (${mod},)`} onClick={() => useStore.setState({ modal: { type: 'preferences' } })} />
+        <ToolButton icon="gear" label={t('settings')} title={`${t('settings')} (${mod},)`} onClick={() => useStore.setState({ modal: { type: 'preferences' } })} />
         <ToolButton
           icon="database"
           label={t('toolbar.database')}

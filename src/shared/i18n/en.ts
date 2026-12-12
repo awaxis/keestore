@@ -138,7 +138,7 @@ export const en = {
   'menu.hideToolbar': 'Hide Toolbar',
   'menu.toolbarTop': 'Toolbar at Top',
   'menu.toolbarBottom': 'Toolbar at Bottom',
-  'menu.resetZoom': 'Actual Size',
+  'menu.resetZoom': 'Reset Zoom',
   'menu.zoomIn': 'Zoom In',
   'menu.zoomOut': 'Zoom Out',
   'menu.fullScreen': 'Toggle Full Screen',

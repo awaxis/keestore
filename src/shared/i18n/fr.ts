@@ -139,7 +139,7 @@ export const fr: Dictionary = {
   'menu.hideToolbar': 'Masquer la barre',
   'menu.toolbarTop': 'Barre d’outils en haut',
   'menu.toolbarBottom': 'Barre d’outils en bas',
-  'menu.resetZoom': 'Taille réelle',
+  'menu.resetZoom': 'Réinitialiser le zoom',
   'menu.zoomIn': 'Zoom avant',
   'menu.zoomOut': 'Zoom arrière',
   'menu.fullScreen': 'Activer ou quitter le plein écran',

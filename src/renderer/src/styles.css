@@ -392,6 +392,7 @@ textarea:focus {
 /* Under the list, the icons stay together on the left instead of spreading over the width. */
 .inspector-at-bottom .inspector-tabs {
   justify-content: flex-start;
+  padding-bottom: 4px;
 }
 .inspector-at-bottom .inspector-tabs .tab-button {
   flex: none;
@@ -939,6 +940,8 @@ body.resizing-rows * {
   display: flex;
   justify-content: center;
   margin: 0 10px 6px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 2px;
 }
 /* A fixed width, the row centred: the buttons don't spread over a wide pane; they shrink on a narrow one. */
 .tab-button {
