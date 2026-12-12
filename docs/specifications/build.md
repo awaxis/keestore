@@ -2,6 +2,14 @@
 
 Part of the [specifications](../SPECIFICATIONS.md).
 
+**Git flow and versions:**
+
+- **Main and snapshots:** `main` holds the next release. Its version is the next minor version with a `-snapshot` suffix, for example `1.14.0-snapshot`. Builds made between releases (manual CI runs) can then be told apart from the release. In SemVer, `1.14.0-snapshot` comes before `1.14.0`.
+- **Changes:** each CR or bug gets its own branch from `main`, for example `cr-056-qr-paste`. Push the branch so it can be continued from another computer. Pull with `--ff-only` before continuing on it, and rebase local commits if the branch has moved on in the meantime. When the change is done, `main` is fast-forwarded to the branch and the branch is deleted.
+- **Release:** on `main`, set the version to the release (`1.14.0`) and commit it with `docs/release-notes/v1.14.0.md`. Tag that commit `v1.14.0`, then set the version to the next snapshot (`1.15.0-snapshot`) and commit. A `release/*` branch is optional: use one only to stabilise a release candidate while features keep landing on `main`.
+- **Hotfix:** create a `hotfix/*` branch from the release tag, for example `v1.14.0`, and set the version to the next patch (`1.14.1`). Commit the fix and tag `v1.14.1`. Then cherry-pick the fix onto `main`, so the next minor release includes it; the snapshot version on `main` is left unchanged.
+- **Caveat:** dpkg may treat `1.14.0-snapshot` as newer than `1.14.0`, because of the hyphen. Check this before installing snapshot `.deb` packages over releases.
+
 ## 20. Build, packaging and tests
 
 | Command | Effect |
