@@ -7,6 +7,8 @@ import type { PanelReply, PanelRequest, PanelResult, PanelState, PanelTotp, Pane
 
 export type Theme = 'system' | 'light' | 'dark'
 export type ToolbarPosition = 'top' | 'bottom'
+/** Where the inspector goes: right of the list, or under it (CR-055). */
+export type InspectorPosition = 'right' | 'bottom'
 export type ToolbarStyle = 'icons-text' | 'icons' | 'hidden'
 /** When databases are saved without asking: never, or a moment after each applied change (CR-025). */
 export type AutoSave = 'off' | 'change'
@@ -114,6 +116,7 @@ export interface Settings {
   theme: Theme
   language: LanguageSetting
   toolbarPosition: ToolbarPosition
+  inspectorPosition: InspectorPosition
   toolbarStyle: ToolbarStyle
   showInspector: boolean
   /** Show the last database, ready to unlock, when KeeStore starts. */
@@ -171,6 +174,7 @@ export const defaultSettings: Settings = {
   theme: 'system',
   language: 'system',
   toolbarPosition: 'top',
+  inspectorPosition: 'right',
   toolbarStyle: 'icons-text',
   showInspector: true,
   reopenLast: false,

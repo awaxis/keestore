@@ -117,6 +117,7 @@ async function loadSettings(): Promise<void> {
     if (!Number.isFinite(settings.updateCheckedAt) || settings.updateCheckedAt < 0) settings.updateCheckedAt = 0
     if (typeof settings.updateSkipped !== 'string' || settings.updateSkipped.length > 64) settings.updateSkipped = ''
     if (settings.autoSave !== 'change') settings.autoSave = 'off'
+    if (settings.inspectorPosition !== 'bottom') settings.inspectorPosition = 'right'
     settings.sshAgent = settings.sshAgent === true
     if (!isWindowsAgent(settings.sshWindowsAgent)) settings.sshWindowsAgent = defaultSettings.sshWindowsAgent
     settings.touchId = settings.touchId === true
@@ -156,6 +157,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (isTheme(patch.theme)) out.theme = patch.theme
   if (isLanguageSetting(patch.language)) out.language = patch.language
   if (patch.toolbarPosition === 'top' || patch.toolbarPosition === 'bottom') out.toolbarPosition = patch.toolbarPosition
+  if (patch.inspectorPosition === 'right' || patch.inspectorPosition === 'bottom') out.inspectorPosition = patch.inspectorPosition
   if (patch.toolbarStyle === 'icons-text' || patch.toolbarStyle === 'icons' || patch.toolbarStyle === 'hidden') out.toolbarStyle = patch.toolbarStyle
   if (typeof patch.showInspector === 'boolean') out.showInspector = patch.showInspector
   if (typeof patch.reopenLast === 'boolean') out.reopenLast = patch.reopenLast
@@ -555,6 +557,20 @@ function buildMenu(): void {
       label: t('menu.view'),
       submenu: [
         cmd('toggle-inspector', t('menu.toggleInspector'), 'CmdOrCtrl+I'),
+        ...(
+          [
+            ['right', t('menu.inspectorRight')],
+            ['bottom', t('menu.inspectorBottom')]
+          ] as const
+        ).map(
+          ([position, label]): MenuItemConstructorOptions => ({
+            label,
+            type: 'radio',
+            checked: settings.inspectorPosition === position,
+            click: () => updateSettingsFromMenu({ inspectorPosition: position })
+          })
+        ),
+        { type: 'separator' },
         {
           label: t('menu.toolbar'),
           submenu: [

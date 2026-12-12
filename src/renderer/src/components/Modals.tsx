@@ -1033,6 +1033,15 @@ function Preferences(): ReactNode {
                 ]}
                 onChange={(theme) => void updateSettings({ theme })}
               />
+              <Choice
+                label={t('prefs.inspectorPosition')}
+                value={settings.inspectorPosition}
+                options={[
+                  ['right', t('prefs.inspectorRight')],
+                  ['bottom', t('prefs.inspectorBottom')]
+                ]}
+                onChange={(inspectorPosition) => void updateSettings({ inspectorPosition })}
+              />
               <label className="checkbox">
                 <input type="checkbox" checked={settings.reopenLast} onChange={(e) => void updateSettings({ reopenLast: e.target.checked })} />
                 {t('prefs.reopen')}

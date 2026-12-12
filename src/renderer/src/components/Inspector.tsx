@@ -1,6 +1,6 @@
 import { isExecutable } from '@shared/attachments'
 import { formatDate, formatDecimal, t } from '@shared/i18n'
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { DEFAULT_SEQUENCE, inheritedSequence } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
 import { readDropped, useFileDrop } from '../fileDrop'
@@ -310,6 +310,7 @@ function Tabs<T extends string>(props: { tabs: { id: T; label: string; icon: Gly
             {t.warning && <span className="tool-dot tab-warning" />}
           </span>
           <span className="tab-label">{t.label}</span>
+          {!!t.count && <span className="tab-badge tab-badge-end">{t.count}</span>}
         </button>
       ))}
     </div>
@@ -331,6 +332,26 @@ function ReadAutoType({ entry, draft, brief }: { entry: K.Entry; draft: K.EntryD
       {draft.autoType && <ReadWindows windows={draft.windows} />}
     </>
   )
+}
+
+/**
+ * The inspector's width from which Notes and the dates get their own column (CR-055): wider than the fields' 760 px
+ * and the body's padding. The tab's content then shrinks to 60 % and the column takes 40 %.
+ */
+const SIDE_COLUMN_FROM = 760 + 28
+
+/** The width of an element, followed as it changes. */
+function useWidth(): [RefObject<HTMLDivElement | null>, number] {
+  const ref = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const observer = new ResizeObserver(() => setWidth(el.clientWidth))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  return [ref, width]
 }
 
 type EntryTab = 'general' | 'custom' | 'autotype' | 'passkey' | 'ssh' | 'files' | 'history'
@@ -375,6 +396,27 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
   const [justAdded, setJustAdded] = useState<number | null>(null)
   if (!editing && justAdded !== null) setJustAdded(null)
   const fieldNames = useMemo(() => (editing && db ? fieldNamesInUse(db) : []), [editing, db, rev])
+  // Under the list and wide enough (CR-055): Notes and the dates go to a column of their own, whatever the tab.
+  const atBottom = useStore((s) => s.settings.inspectorPosition === 'bottom')
+  const [bodyRef, bodyWidth] = useWidth()
+  const side = atBottom && bodyWidth >= SIDE_COLUMN_FROM
+  const notesField = editing ? (
+    <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
+  ) : (
+    <ReadField label={t('notes')} value={d.notes} monospace={d.notesMonospace} multiline onPreview={() => previewNotes(d.title, d.notes, d.notesMonospace)} />
+  )
+  const audit = (
+    <div className="meta-grid">
+      <span>{t('created')}</span>
+      <span>{fmt(entry.times.creationTime)}</span>
+      <span>{t('modified')}</span>
+      <span>{fmt(entry.times.lastModTime)}</span>
+      <span>{t('uuid')}</span>
+      <span className="monospace selectable uuid" title={K.formatUuid(entry.uuid)}>
+        {K.formatUuid(entry.uuid)}
+      </span>
+    </div>
+  )
 
   return (
     <>
@@ -401,7 +443,8 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
           { id: 'history', label: t('history'), icon: 'recent', count: entry.history.length }
         ]}
       />
-      <div className="inspector-body">
+      <div className={`inspector-body${side ? ' with-side' : ''}`} ref={bodyRef}>
+        <div className="inspector-main">
         {tab === 'general' &&
           (editing ? (
             <>
@@ -413,7 +456,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               <UrlsEdit draft={d} />
               <TagsEdit tags={d.tags} onChange={(tags) => set({ tags })} />
               <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
-              <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
+              {!side && notesField}
             </>
           ) : (
             <>
@@ -440,15 +483,8 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                   <div className={`field-value${K.isExpired(entry) ? ' expired-text' : ''}`}>{fmt(d.expiryTime)}</div>
                 </div>
               )}
-              <ReadField label={t('notes')} value={d.notes} monospace={d.notesMonospace} multiline onPreview={() => previewNotes(d.title, d.notes, d.notesMonospace)} />
-              <div className="meta-grid">
-                <span>{t('created')}</span>
-                <span>{fmt(entry.times.creationTime)}</span>
-                <span>{t('modified')}</span>
-                <span>{fmt(entry.times.lastModTime)}</span>
-                <span>{t('uuid')}</span>
-                <span className="monospace selectable uuid" title={K.formatUuid(entry.uuid)}>{K.formatUuid(entry.uuid)}</span>
-              </div>
+              {!side && notesField}
+              {!side && audit}
             </>
           ))}
 
@@ -566,6 +602,13 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
         {tab === 'ssh' && <SshTab entry={entry} draft={d} editing={editing} />}
 
         {tab === 'history' && <HistoryTab entry={entry} editing={editing} />}
+        </div>
+        {side && (
+          <aside className="inspector-side">
+            {notesField}
+            {audit}
+          </aside>
+        )}
       </div>
     </>
   )

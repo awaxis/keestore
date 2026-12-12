@@ -1,5 +1,6 @@
-import { useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import type { MenuCommand } from '@shared/api'
+import { t } from '@shared/i18n'
 import { EntryTable } from './components/EntryTable'
 import { GroupTree } from './components/GroupTree'
 import { Inspector } from './components/Inspector'
@@ -102,25 +103,89 @@ function Splitter(props: { width: number; side: 'left' | 'right'; onResize: (w: 
   return <div className="splitter" role="separator" aria-orientation="vertical" onPointerDown={onPointerDown} />
 }
 
+/**
+ * The divider between the list and the inspector under it (CR-055): dragging it up makes the inspector taller.
+ * The arrow keys move it too.
+ */
+function RowSplitter(props: { height: number; onResize: (h: number) => void }): ReactNode {
+  const onPointerDown = (e: ReactPointerEvent): void => {
+    e.preventDefault()
+    const startY = e.clientY
+    const startHeight = props.height
+    const target = e.currentTarget as HTMLElement
+    target.setPointerCapture(e.pointerId)
+    document.body.classList.add('resizing-rows')
+    const move = (ev: PointerEvent): void => props.onResize(startHeight - (ev.clientY - startY))
+    const up = (): void => {
+      document.body.classList.remove('resizing-rows')
+      target.removeEventListener('pointermove', move)
+      target.removeEventListener('pointerup', up)
+    }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('pointerup', up)
+  }
+  const onKeyDown = (e: ReactKeyboardEvent): void => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+    e.preventDefault()
+    props.onResize(props.height + (e.key === 'ArrowUp' ? 16 : -16))
+  }
+  return (
+    <div
+      className="splitter horizontal"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label={t('splitter.inspectorHeight')}
+      title={t('splitter.inspectorHeight')}
+      tabIndex={0}
+      onPointerDown={onPointerDown}
+      onKeyDown={onKeyDown}
+    />
+  )
+}
+
+/** The height of an element, followed as it changes. */
+function useHeight(): [RefObject<HTMLDivElement | null>, number] {
+  const ref = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const observer = new ResizeObserver(() => setHeight(el.clientHeight))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  return [ref, height]
+}
+
 const MIN_SIDEBAR = 150
 const MIN_LIST = 260
 const MIN_INSPECTOR = 260
+/** Under the list (CR-055): the heights each keeps; when the window is too short, the inspector gives way first. */
+const MIN_LIST_HEIGHT = 160
+const MIN_INSPECTOR_HEIGHT = 180
+const SHORTEST_INSPECTOR = 80
 
 function MainView(): ReactNode {
   const { settings, draft } = useStore()
   const [sidebarPref, setSidebar] = usePaneWidth('keestore.sidebar', 220)
   const [inspectorPref, setInspector] = usePaneWidth('keestore.inspector', 320)
+  const [inspectorHeightPref, setInspectorHeight] = usePaneWidth('keestore.inspectorHeight', 300)
+  const [columnRef, columnHeight] = useHeight()
   const windowWidth = useWindowWidth()
   const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(Math.max(min, max), v))
+  const atBottom = settings.inspectorPosition === 'bottom'
 
   // The panes may take any width as long as the entry list keeps MIN_LIST pixels.
-  const inspectorSpace = settings.showInspector ? Math.min(inspectorPref, windowWidth - MIN_SIDEBAR - MIN_LIST) : 0
+  const inspectorSpace = settings.showInspector && !atBottom ? Math.min(inspectorPref, windowWidth - MIN_SIDEBAR - MIN_LIST) : 0
   const sidebar = clamp(sidebarPref, MIN_SIDEBAR, windowWidth - MIN_LIST - inspectorSpace)
   const inspector = clamp(inspectorPref, MIN_INSPECTOR, windowWidth - sidebar - MIN_LIST)
+  // Under the list: the list keeps its minimum; the inspector shrinks below its own before the list does.
+  const roomBelow = Math.max(SHORTEST_INSPECTOR, columnHeight - MIN_LIST_HEIGHT)
+  const inspectorHeight = Math.min(Math.max(inspectorHeightPref, MIN_INSPECTOR_HEIGHT), roomBelow)
   const toolbar = <Toolbar />
 
   return (
-    <div className={`main toolbar-at-${settings.toolbarPosition}${draft ? ' is-editing' : ''}`}>
+    <div className={`main toolbar-at-${settings.toolbarPosition} inspector-at-${settings.inspectorPosition}${draft ? ' is-editing' : ''}`}>
       {settings.toolbarPosition === 'top' && toolbar}
       <UnsavedStripe />
       <UpdateStripe />
@@ -129,10 +194,18 @@ function MainView(): ReactNode {
           <GroupTree />
         </div>
         <Splitter width={sidebar} side="left" onResize={(w) => setSidebar(clamp(w, MIN_SIDEBAR, windowWidth - MIN_LIST - inspectorSpace))} />
-        <div className="pane-flex">
+        <div className={`pane-flex${atBottom ? ' pane-column' : ''}`} ref={columnRef}>
           <EntryTable />
+          {atBottom && settings.showInspector && (
+            <>
+              <RowSplitter height={inspectorHeight} onResize={(h) => setInspectorHeight(clamp(h, MIN_INSPECTOR_HEIGHT, roomBelow))} />
+              <div style={{ height: inspectorHeight }} className="pane-bottom">
+                <Inspector />
+              </div>
+            </>
+          )}
         </div>
-        {settings.showInspector && (
+        {settings.showInspector && !atBottom && (
           <>
             <Splitter width={inspector} side="right" onResize={(w) => setInspector(clamp(w, MIN_INSPECTOR, windowWidth - sidebar - MIN_LIST))} />
             <div style={{ width: inspector }} className="pane-fixed">

@@ -369,6 +369,110 @@ textarea:focus {
   flex: 1;
   min-width: 0;
 }
+/* The inspector under the list (CR-055): the list keeps the rest of the height, its status bar stays with it. */
+.pane-column {
+  flex-direction: column;
+  min-height: 0;
+}
+.pane-column > * {
+  min-height: 0;
+}
+.pane-bottom {
+  flex: none;
+  display: flex;
+  min-height: 0;
+}
+.pane-bottom > * {
+  flex: 1;
+  min-width: 0;
+}
+.inspector-at-bottom .inspector {
+  container-type: inline-size;
+}
+/* Under the list, the icons stay together on the left instead of spreading over the width. */
+.inspector-at-bottom .inspector-tabs {
+  justify-content: flex-start;
+}
+.inspector-at-bottom .inspector-tabs .tab-button {
+  flex: none;
+  width: 48px;
+}
+/* Wide enough: the tabs show their names next to the icons. */
+@container (min-width: 620px) {
+  .inspector-tabs {
+    justify-content: flex-start;
+    gap: 4px;
+  }
+  /* The hover and chosen backgrounds cover the whole button, label and count included. */
+  .inspector-at-bottom .inspector-tabs .tab-button {
+    width: auto;
+    gap: 2px;
+    padding: 0 10px 0 0;
+    border-radius: 6px;
+  }
+  .inspector-at-bottom .tab-button:hover {
+    background: var(--hover);
+  }
+  .inspector-at-bottom .tab-button.on {
+    color: var(--accent);
+    background: var(--pressed);
+  }
+  /* The button carries the background: none of its own on the icon. */
+  .inspector-at-bottom .tab-button .tab-icon,
+  .inspector-at-bottom .tab-button:hover .tab-icon,
+  .inspector-at-bottom .tab-button.on .tab-icon {
+    background: none;
+  }
+  .inspector-tabs .tab-label {
+    display: inline;
+    font-size: 12px;
+  }
+  /* The count after the label instead of on the icon. */
+  .inspector-tabs .tab-icon .tab-badge {
+    display: none;
+  }
+  .inspector-tabs .tab-badge-end {
+    display: inline-block;
+    position: static;
+    margin-left: 6px;
+  }
+}
+.tab-badge-end {
+  display: none;
+}
+/* Lines stay readable on a wide window. */
+.inspector-at-bottom .inspector-main > * {
+  width: 100%;
+  max-width: 760px;
+}
+/* Wider than the fields' 760 px: Notes and the dates in a column of their own, whatever the tab, sharing 60/40 (CR-055). */
+.inspector-main {
+  display: contents;
+}
+.inspector-body.with-side {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 28px;
+}
+.with-side > .inspector-main {
+  flex: 3 1 0;
+  max-width: 760px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.inspector-side {
+  flex: 2 1 0;
+  min-width: 0;
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 20px;
+  border-left: 1px solid var(--border);
+}
 .splitter {
   flex: none;
   width: 1px;
@@ -833,10 +937,12 @@ body.resizing-rows * {
 .inspector-tabs {
   flex: none;
   display: flex;
+  justify-content: center;
   margin: 0 10px 6px;
 }
+/* A fixed width, the row centred: the buttons don't spread over a wide pane; they shrink on a narrow one. */
 .tab-button {
-  flex: 1;
+  flex: 0 1 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -853,6 +959,7 @@ body.resizing-rows * {
   align-items: center;
   justify-content: center;
   width: 36px;
+  max-width: 100%;
   height: 26px;
   border-radius: 6px;
 }
