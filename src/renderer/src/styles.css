@@ -829,14 +829,66 @@ body.resizing-rows * {
   display: flex;
   gap: 6px;
 }
-.inspector > .segmented {
-  margin: 0 14px 6px;
-  align-self: stretch;
+/* The inspector's tabs (CR-054): icon buttons like the toolbar's, the chosen one drawn pressed. */
+.inspector-tabs {
+  flex: none;
   display: flex;
+  margin: 0 10px 6px;
 }
-.inspector > .segmented button {
+.tab-button {
   flex: 1;
+  display: flex;
+  align-items: center;
   justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+}
+.tab-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 26px;
+  border-radius: 6px;
+}
+.tab-button:hover .tab-icon {
+  background: var(--hover);
+}
+.tab-button.on .tab-icon {
+  color: var(--accent);
+  background: var(--pressed);
+}
+/* A count, at the icon's corner. */
+.tab-badge {
+  position: absolute;
+  top: -3px;
+  right: -2px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--badge);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+}
+/* A problem in the tab's content, at the other corner. */
+.tab-warning {
+  top: -1px;
+  left: 2px;
+  right: auto;
+}
+/* Labels come with the inspector under the list (CR-055). */
+.tab-label {
+  display: none;
 }
 .inspector-body {
   flex: 1;
@@ -1556,11 +1608,6 @@ button.custom-label.renamable:hover {
   flex: none;
   display: inline-flex;
   opacity: 0.6;
-}
-.passkey-divider {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 .passkey-head {
   display: flex;

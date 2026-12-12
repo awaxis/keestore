@@ -10,7 +10,7 @@ import { arrangeFields, hidesMeta, templateLayout, templateOf } from '../kdbx/te
 import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
 import { draftPasskey, isPasskeyField, PASSKEY_TAG, type PasskeyInfo } from '../kdbx/passkey'
 import { isUrlField } from '../kdbx/urls'
-import { Glyph, ItemIcon } from './Icons'
+import { Glyph, ItemIcon, type GlyphName } from './Icons'
 import { CustomFieldEdit, FieldNamesList } from './CustomFieldEdit'
 import { fieldNamesInUse, nextFieldName } from '../kdbx/fieldNames'
 import { ColorsEdit, ReadColors } from './EntryColors'
@@ -86,9 +86,6 @@ function PasskeyFields({ info, onRemove }: { info: PasskeyInfo; onRemove?: () =>
   const [confirming, setConfirming] = useState(false)
   return (
     <div className="passkey-fields">
-      <div className="custom-divider passkey-divider">
-        <Glyph name="passkey" size={14} /> {t('passkey.title')}
-      </div>
       <ReadField label={t('passkey.site')} value={info.relyingParty} />
       <ReadField label={t('username')} value={info.username} />
       <ReadField label={t('passkey.credentialId')} value={info.credentialId} monospace copy={false} />
@@ -289,13 +286,30 @@ function Header(props: {
   )
 }
 
-function Tabs<T extends string>(props: { tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (t: T) => void }): ReactNode {
+/**
+ * The inspector's tabs as icon buttons, drawn like the toolbar's (CR-054): the name in the tooltip, a count as a badge,
+ * a warning mark when the tab's content has a problem. The labels are hidden in this layout.
+ */
+function Tabs<T extends string>(props: { tabs: { id: T; label: string; icon: GlyphName; count?: number; warning?: string }[]; value: T; onChange: (t: T) => void }): ReactNode {
   return (
-    <div className="segmented" role="tablist">
+    <div className="inspector-tabs" role="tablist">
       {props.tabs.map((t) => (
-        <button key={t.id} role="tab" aria-selected={t.id === props.value} className={t.id === props.value ? 'on' : ''} onClick={() => props.onChange(t.id)}>
-          {t.label}
-          {!!t.count && <span className="tab-count">{t.count}</span>}
+        <button
+          key={t.id}
+          role="tab"
+          aria-selected={t.id === props.value}
+          aria-label={t.label}
+          title={t.warning ? `${t.label}: ${t.warning}` : t.label}
+          className={`tab-button${t.id === props.value ? ' on' : ''}`}
+          onClick={() => props.onChange(t.id)}
+          onMouseDown={(e) => e.preventDefault() /* keep keyboard focus where it was */}
+        >
+          <span className="tab-icon">
+            <Glyph name={t.icon} size={18} />
+            {!!t.count && <span className="tab-badge">{t.count}</span>}
+            {t.warning && <span className="tool-dot tab-warning" />}
+          </span>
+          <span className="tab-label">{t.label}</span>
         </button>
       ))}
     </div>
@@ -304,18 +318,22 @@ function Tabs<T extends string>(props: { tabs: { id: T; label: string; count?: n
 
 // ---------------------------------------------------------------- entry
 
-/** Only what differs from the usual. */
-function ReadAutoType({ draft }: { draft: K.EntryDraft }): ReactNode {
-  if (!draft.autoType) return <ReadField label={t('group.autotype')} value={t('group.disabled')} copy={false} />
+/**
+ * The Autotype tab, read-only (CR-054): on or off, the sequence (the entry's own or the one it inherits), the windows.
+ * `brief` (a version in the history): only what differs from the usual.
+ */
+function ReadAutoType({ entry, draft, brief }: { entry: K.Entry; draft: K.EntryDraft; brief?: boolean }): ReactNode {
+  const sequence = brief ? draft.autoTypeSeq : draft.autoTypeSeq || inheritedSequence(entry)
   return (
     <>
-      {draft.autoTypeSeq && <ReadField label={t('autotype.sequence')} value={draft.autoTypeSeq} copy={false} />}
-      <ReadWindows windows={draft.windows} />
+      {(!brief || !draft.autoType) && <ReadField label={t('group.autotype')} value={draft.autoType ? t('group.enabled') : t('group.disabled')} copy={false} />}
+      {draft.autoType && sequence && <ReadField label={t('autotype.sequence')} value={sequence} monospace copy={false} />}
+      {draft.autoType && <ReadWindows windows={draft.windows} />}
     </>
   )
 }
 
-type EntryTab = 'general' | 'custom' | 'ssh' | 'files' | 'history'
+type EntryTab = 'general' | 'custom' | 'autotype' | 'passkey' | 'ssh' | 'files' | 'history'
 
 /** The tab last chosen: another entry opens on it too, for the session. */
 let lastEntryTab: EntryTab = 'general'
@@ -327,9 +345,13 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
     setChosen(tab)
   }
   const ssh = useStore((s) => s.settings.sshAgent)
-  const tab = chosen === 'ssh' && !ssh ? 'general' : chosen
   const editing = !!draft
   const d = draft ?? K.entryDraft(entry)
+  const passkey = draftPasskey(d.custom)
+  // While editing, the tab stays after Remove until Done, so the change can be seen.
+  const passkeyTab = !!passkey || (editing && !!draftPasskey(K.customFields(entry)))
+  // A tab this entry doesn't have shows General; the choice stays for the next entry.
+  const tab = (chosen === 'ssh' && !ssh) || (chosen === 'passkey' && !passkeyTab) ? 'general' : chosen
   const set = (p: Partial<K.EntryDraft>): void => updateDraft<K.EntryDraft>(p)
   const group = entry.parentGroup
   const totp = readTotp(d.custom)
@@ -346,7 +368,8 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
   const noMeta = hidesMeta(entry)
   const isMeta = (f: K.CustomField): boolean => noMeta && !f.typed && K.isMetaField(f.key)
   const shownHere = (f: K.CustomField): boolean => !f.url && !handled.has(f.key) && !isMeta(f) && !isPasskeyField(f.key)
-  const passkey = draftPasskey(d.custom)
+  const totpProblem = K.invalidTotp(d) ? t('inspector.totpInvalid') : undefined
+  const windowsProblem = windowsBlocked(d.windows)
   const arranged = arrangeFields(layout, d.custom, shownHere)
   // The field just added starts with its name being edited.
   const [justAdded, setJustAdded] = useState<number | null>(null)
@@ -363,17 +386,19 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
         editing={editing}
         iconUrl={d.url}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
-        blocked={K.invalidTotp(d) ? t('inspector.totpInvalid') : windowsBlocked(d.windows)}
+        blocked={totpProblem ?? windowsProblem}
       />
       <Tabs<EntryTab>
         value={tab}
         onChange={setTab}
         tabs={[
-          { id: 'general', label: t('general') },
-          { id: 'custom', label: t('inspector.custom'), count: d.custom.filter(shownHere).length },
-          ...(ssh ? [{ id: 'ssh' as const, label: t('ssh.tab') }] : []),
-          { id: 'files', label: t('files'), count: d.attachments.length },
-          { id: 'history', label: t('history'), count: entry.history.length }
+          { id: 'general', label: t('general'), icon: 'id-card', warning: totpProblem },
+          { id: 'custom', label: t('inspector.custom'), icon: 'custom-fields', count: d.custom.filter(shownHere).length },
+          { id: 'autotype', label: t('group.autotype'), icon: 'keyboard', warning: windowsProblem },
+          ...(passkeyTab ? [{ id: 'passkey' as const, label: t('passkey.title'), icon: 'passkey' as const }] : []),
+          ...(ssh ? [{ id: 'ssh' as const, label: t('ssh.tab'), icon: 'terminal' as const }] : []),
+          { id: 'files', label: t('files'), icon: 'paperclip', count: d.attachments.length },
+          { id: 'history', label: t('history'), icon: 'recent', count: entry.history.length }
         ]}
       />
       <div className="inspector-body">
@@ -386,23 +411,7 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               <TotpEdit draft={d} />
               <EditField label={t('history.url')} value={d.url} onChange={(url) => set({ url })} placeholder="https://" />
               <UrlsEdit draft={d} />
-              {passkey && (
-                <PasskeyFields
-                  info={passkey}
-                  onRemove={() => set({ custom: d.custom.filter((f) => !isPasskeyField(f.key)), tags: d.tags.filter((x) => x !== PASSKEY_TAG) })}
-                />
-              )}
               <TagsEdit tags={d.tags} onChange={(tags) => set({ tags })} />
-              <div className="field">
-                <label className="checkbox">
-                  <input type="checkbox" checked={d.autoType} onChange={(e) => set({ autoType: e.target.checked })} />
-                  {t('group.autotype')}
-                </label>
-              </div>
-              {d.autoType && <SequenceEdit label={t('autotype.sequence')} value={d.autoTypeSeq} inherited={inheritedSequence(entry)} custom={d.custom.filter((f) => !isMeta(f))} onChange={(autoTypeSeq) => set({ autoTypeSeq })} />}
-              {d.autoType && (
-                <WindowsEdit windows={d.windows} sequence={d.autoTypeSeq || inheritedSequence(entry)} custom={d.custom.filter((f) => !isMeta(f))} onChange={(windows) => set({ windows })} />
-              )}
               <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
               <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
             </>
@@ -411,7 +420,6 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               <ReadField label={t('username')} value={d.username} />
               <ReadField label={t('password')} value={d.password} secret />
               {totp && <TotpField entry={entry} totp={totp} />}
-              {passkey && <PasskeyFields info={passkey} />}
               {d.tags.length > 0 && (
                 <div className="field">
                   <div className="field-label">{t('tags')}</div>
@@ -426,7 +434,6 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
               )}
               <ReadField label={t('history.url')} value={d.url} link />
               <ReadUrls fields={d.custom} link />
-              <ReadAutoType draft={d} />
               {d.expires && (
                 <div className="field">
                   <div className="field-label">{t('expires')}</div>
@@ -443,6 +450,34 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                 <span className="monospace selectable uuid" title={K.formatUuid(entry.uuid)}>{K.formatUuid(entry.uuid)}</span>
               </div>
             </>
+          ))}
+
+        {tab === 'autotype' &&
+          (editing ? (
+            <>
+              <div className="field">
+                <label className="checkbox">
+                  <input type="checkbox" checked={d.autoType} onChange={(e) => set({ autoType: e.target.checked })} />
+                  {t('group.autotype')}
+                </label>
+              </div>
+              {d.autoType && <SequenceEdit label={t('autotype.sequence')} value={d.autoTypeSeq} inherited={inheritedSequence(entry)} custom={d.custom.filter((f) => !isMeta(f))} onChange={(autoTypeSeq) => set({ autoTypeSeq })} />}
+              {d.autoType && (
+                <WindowsEdit windows={d.windows} sequence={d.autoTypeSeq || inheritedSequence(entry)} custom={d.custom.filter((f) => !isMeta(f))} onChange={(windows) => set({ windows })} />
+              )}
+            </>
+          ) : (
+            <ReadAutoType entry={entry} draft={d} />
+          ))}
+
+        {tab === 'passkey' &&
+          (passkey ? (
+            <PasskeyFields
+              info={passkey}
+              onRemove={editing ? () => set({ custom: d.custom.filter((f) => !isPasskeyField(f.key)), tags: d.tags.filter((x) => x !== PASSKEY_TAG) }) : undefined}
+            />
+          ) : (
+            <div className="empty-note">{t('passkey.removed')}</div>
           ))}
 
         {tab === 'files' && (
@@ -604,7 +639,7 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
       <ReadField label={t('password')} value={v.password} secret />
       <ReadField label={t('history.url')} value={v.url} />
       <ReadUrls fields={v.custom} />
-      <ReadAutoType draft={v} />
+      <ReadAutoType entry={entry} draft={v} brief />
       <ReadField label={t('notes')} value={v.notes} monospace={v.notesMonospace} multiline />
       {draftPasskey(v.custom) && <ReadField label={t('passkey.title')} value={draftPasskey(v.custom)!.relyingParty} />}
       {v.custom.filter((f) => !f.url && !isPasskeyField(f.key) && !(hidesMeta(version) && K.isMetaField(f.key))).map((f) => (

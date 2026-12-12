@@ -94,6 +94,32 @@ function SmallDisk(): ReactNode {
 
 /** Line icons for toolbar buttons (24×24, stroke = currentColor). */
 const paths: Record<string, ReactNode> = {
+  /** The inspector's tabs (CR-054): General, Custom, Autotype and SSH. */
+  'id-card': (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <circle cx="8.5" cy="10.5" r="2" />
+      <path d="M5.5 16c.6-1.5 1.7-2.3 3-2.3s2.4.8 3 2.3M14 10h4M14 13.5h4" />
+    </>
+  ),
+  'custom-fields': (
+    <>
+      <path d="M4 6h12M4 11h8M4 16h5" />
+      <path d="M13 20l.6-2.6 5.6-5.6 2 2-5.6 5.6z" />
+    </>
+  ),
+  keyboard: (
+    <>
+      <rect x="2.5" y="6.5" width="19" height="11" rx="2" />
+      <path d="M6 10h.5M9.5 10h.5M13 10h.5M16.5 10h1M6 13.5h.5M17 13.5h.5M9 14h5.5" />
+    </>
+  ),
+  terminal: (
+    <>
+      <rect x="3" y="4.5" width="18" height="15" rx="2" />
+      <path d="M7 10l3 2.5L7 15M12.5 15H17" />
+    </>
+  ),
   'add-entry': (
     <>
       <circle cx="9" cy="7" r="3.2" />

@@ -375,6 +375,7 @@ export const fr: Dictionary = {
   'passkey.remove': 'Retirer la clé d’accès…',
   'passkey.removeText': 'Une fois enregistré, {site} n’acceptera plus cette clé d’accès. Pour en créer une nouvelle, connectez-vous au site autrement.',
   'passkey.removeConfirm': 'Retirer',
+  'passkey.removed': 'Clé d’accès retirée : cliquez sur Terminé pour garder la modification, ou sur Annuler pour la récupérer.',
   'history.autotype': 'saisie automatique',
   'history.files': 'fichiers',
   'history.colors': 'couleurs',

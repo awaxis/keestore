@@ -374,6 +374,7 @@ export const en = {
   'passkey.remove': 'Remove Passkey…',
   'passkey.removeText': 'Once you save, {site} will no longer accept this passkey. To make a new one, sign in to the site another way.',
   'passkey.removeConfirm': 'Remove',
+  'passkey.removed': 'Passkey removed: click Done to keep the change, or Cancel to get it back.',
   'history.autotype': 'autotype',
   'history.files': 'files',
   'history.colors': 'colors',
