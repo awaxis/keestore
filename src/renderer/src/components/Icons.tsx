@@ -120,6 +120,15 @@ const paths: Record<string, ReactNode> = {
       <path d="M7 10l3 2.5L7 15M12.5 15H17" />
     </>
   ),
+  /** Paste QR Code in the one-time password dialog (CR-056). */
+  qrcode: (
+    <>
+      <rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1" />
+      <rect x="14" y="3.5" width="6.5" height="6.5" rx="1" />
+      <rect x="3.5" y="14" width="6.5" height="6.5" rx="1" />
+      <path d="M6.75 6.75h.01M17.25 6.75h.01M6.75 17.25h.01M14 14h2.5v2.5M20.5 14v.01M14 20.5h.01M17.25 17.25h3.25v3.25h-3.25z" />
+    </>
+  ),
   'add-entry': (
     <>
       <circle cx="9" cy="7" r="3.2" />

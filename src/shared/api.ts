@@ -376,6 +376,10 @@ export interface KeeStoreApi {
   /** When the copied secret will be cleared, to show it. Null if there is nothing to show. */
   getClipboardClear(): Promise<ClipboardClear | null>
   onClipboardClear(cb: (clear: ClipboardClear | null) => void): () => void
+  /** Whether the clipboard holds an image, for the Paste QR Code button (CR-056). Says nothing else. */
+  clipboardHasImage(): Promise<boolean>
+  /** The clipboard's image as PNG, read only when the user asks to paste a QR code. Null if there is none. */
+  clipboardImage(): Promise<Uint8Array | null>
   /**
    * `browserDoc` names the database that answers the browser extension (the active tab, or
    * the first unlocked one), so the extension can be told when it changes.

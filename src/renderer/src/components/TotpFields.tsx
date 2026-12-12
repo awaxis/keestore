@@ -1,10 +1,13 @@
 import { t } from '@shared/i18n'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type DOMAttributes, type DragEvent, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
 import * as T from '../kdbx/totp'
+import { imageIn, readQrImage } from '../qrImage'
 import { copyTotp, copyTotpCode, updateDraft } from '../store'
 import { Dialog } from './Modals'
 import { Glyph } from './Icons'
+
+const mod = window.keestore.platform === 'darwin' ? '⌘' : 'Ctrl+'
 
 /** The current code of a one-time password and its seconds left, kept up to date. */
 function useTotpCode(totp: T.Totp): { code: string; left: number } {
@@ -106,9 +109,31 @@ function TotpSettings({ draft, onClose }: { draft: K.EntryDraft; onClose: () => 
   const totp = T.readTotp(edited.custom)
   const invalid = K.invalidTotp(edited)
   const had = !!T.readTotp(draft.custom)
+  const qr = useQrPaste((found) =>
+    setLocal((l) => ({ custom: T.writeTotp(l.custom, found, draft.title, draft.username), totpText: T.encodeBase32(found.secret) }))
+  )
   return (
     <Dialog title={t('totp.title')} onClose={onClose} className="totp-dialog">
-      <TotpForm draft={edited} onChange={(p) => setLocal((l) => ({ ...l, ...p }))} autoFocus={!had} />
+      <div className={`totp-drop${qr.dropping ? ' dropping' : ''}`} {...qr.dropHandlers}>
+        <TotpForm
+          draft={edited}
+          onChange={(p) => {
+            qr.clear()
+            setLocal((l) => ({ ...l, ...p }))
+          }}
+          autoFocus={!had}
+        />
+        <div className="totp-qr">
+          <button className="button" disabled={!qr.hasImage || qr.busy} title={t('totp.pasteQrHint', { paste: `${mod}V` })} onClick={qr.pasteFromButton}>
+            <Glyph name="qrcode" size={14} /> {t('totp.pasteQr')}
+          </button>
+          {qr.message && (
+            <span className={qr.message.ok ? 'totp-qr-done' : 'error'} role="status">
+              {qr.message.text}
+            </span>
+          )}
+        </div>
+      </div>
       {totp && !invalid && (
         <div className="field">
           <div className="field-label">{t('totp.code')}</div>
@@ -144,6 +169,117 @@ function TotpSettings({ draft, onClose }: { draft: K.EntryDraft; onClose: () => 
       </div>
     </Dialog>
   )
+}
+
+/** What a refused QR code is told (CR-056). */
+const refusals: Record<T.QrRefusal, () => string> = {
+  other: () => t('totp.qrRefused.other'),
+  hotp: () => t('totp.qrRefused.hotp'),
+  migration: () => t('totp.qrRefused.migration')
+}
+
+/** The settings a QR code brought, said in a few words: "6 digits, every 30 seconds". */
+function describeTotp(totp: T.Totp): string {
+  const parts = [t(totp.steam ? 'totp.nCharacters' : 'totp.nDigits', { n: totp.digits }), t('totp.every', { n: totp.period })]
+  if (!totp.steam && totp.algorithm !== 'SHA-1') parts.push(totp.algorithm)
+  return parts.join(', ')
+}
+
+/**
+ * Reading a QR code from an image (CR-056): pasted with ⌘V / Ctrl+V while the dialog is open, dropped
+ * on it, or taken from the clipboard with the Paste QR Code button. The image is only read here, in
+ * memory; the window learns nothing else about the clipboard.
+ */
+function useQrPaste(onFound: (totp: T.Totp) => void): {
+  hasImage: boolean
+  busy: boolean
+  dropping: boolean
+  message: { ok: boolean; text: string } | null
+  clear: () => void
+  pasteFromButton: () => void
+  dropHandlers: Pick<DOMAttributes<HTMLDivElement>, 'onDragOver' | 'onDragLeave' | 'onDrop'>
+} {
+  const [hasImage, setHasImage] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [dropping, setDropping] = useState(false)
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const found = useRef(onFound)
+  found.current = onFound
+
+  const read = useRef(async (image: Blob): Promise<void> => {
+    setBusy(true)
+    try {
+      const text = await readQrImage(image)
+      if (!text) return setMessage({ ok: false, text: t('totp.qrNone') })
+      const result = T.totpFromQr(text)
+      if ('refused' in result) return setMessage({ ok: false, text: refusals[result.refused]() })
+      found.current(result.totp)
+      setMessage({ ok: true, text: t('totp.qrRead', { settings: describeTotp(result.totp) }) })
+    } catch {
+      setMessage({ ok: false, text: t('totp.qrUnreadable') })
+    } finally {
+      setBusy(false)
+    }
+  }).current
+
+  // Whether the button can be used: asked when the dialog opens, then every second, since a
+  // screenshot can be copied while KeeStore stays in front.
+  useEffect(() => {
+    let current = true
+    const check = (): void => void window.keestore.clipboardHasImage().then((has) => current && setHasImage(has))
+    check()
+    const timer = setInterval(check, 1000)
+    return () => {
+      current = false
+      clearInterval(timer)
+    }
+  }, [])
+
+  // ⌘V / Ctrl+V anywhere in the dialog. Text is left to the field it is pasted in.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent): void => {
+      const image = imageIn(e.clipboardData)
+      if (!image) return
+      e.preventDefault()
+      void read(image)
+    }
+    document.addEventListener('paste', onPaste)
+    return () => document.removeEventListener('paste', onPaste)
+  }, [read])
+
+  const hasFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer.types).includes('Files')
+  return {
+    hasImage,
+    busy,
+    dropping,
+    message,
+    clear: () => setMessage(null),
+    pasteFromButton: () =>
+      void window.keestore.clipboardImage().then((png) =>
+        png ? read(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })) : setMessage({ ok: false, text: t('totp.qrNone') })
+      ),
+    dropHandlers: {
+      onDragOver: (e) => {
+        if (!hasFiles(e)) return
+        e.preventDefault()
+        e.stopPropagation()
+        e.dataTransfer.dropEffect = 'copy'
+        setDropping(true)
+      },
+      onDragLeave: (e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+      },
+      onDrop: (e) => {
+        if (!hasFiles(e)) return
+        e.preventDefault()
+        e.stopPropagation()
+        setDropping(false)
+        const image = imageIn(e.dataTransfer)
+        if (image) void read(image)
+        else setMessage({ ok: false, text: t('totp.qrNotImage') })
+      }
+    }
+  }
 }
 
 /** The secret and the settings of a one-time password. */

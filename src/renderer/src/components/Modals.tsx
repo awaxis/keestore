@@ -1378,6 +1378,7 @@ const CREDITS: [string, string, () => string][] = [
   ['koffi', 'https://koffi.dev', () => t('about.credit.koffi')],
   ['bcrypt-pbkdf', 'https://github.com/joyent/node-bcrypt-pbkdf', () => t('about.credit.bcrypt')],
   ['TweetNaCl.js', 'https://github.com/dchest/tweetnacl-js', () => t('about.credit.nacl')],
+  ['jsQR', 'https://github.com/cozmo/jsQR', () => t('about.credit.qr')],
   ['KeePassXC-Browser', 'https://github.com/keepassxreboot/keepassxc-browser', () => t('about.credit.browser')],
   ['MacPass', 'https://github.com/MacPass/MacPass', () => t('about.credit.macpass')]
 ]

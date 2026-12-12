@@ -148,6 +148,21 @@ export function parseTotp(text: string): Totp | null {
   return make(decodeBase32(t), defaults.period, defaults.digits, defaults.algorithm)
 }
 
+/** Why the text of a QR code can't set up a one-time password (CR-056). */
+export type QrRefusal = 'hotp' | 'migration' | 'other'
+
+/**
+ * What a QR code holds: a one-time password when it is an otpauth://totp (or steam) address with a
+ * readable secret; otherwise why not. Counter codes and authenticator app exports are named apart.
+ */
+export function totpFromQr(text: string): { totp: Totp; uri: string } | { refused: QrRefusal } {
+  const uri = text.trim()
+  if (/^otpauth-migration:/i.test(uri)) return { refused: 'migration' }
+  if (/^otpauth:\/\/hotp\b/i.test(uri)) return { refused: 'hotp' }
+  const totp = URI.test(uri) ? parseUri(uri) : null
+  return totp ? { totp, uri } : { refused: 'other' }
+}
+
 function readTimeOtp(get: (key: string) => string): Totp | null {
   const [utf8, hex, base32, base64] = TIME_SECRETS.map(get)
   const secret = base32 ? decodeBase32(base32) : hex ? decodeHex(hex) : base64 ? decodeBase64(base64) : utf8 ? new TextEncoder().encode(utf8) : null

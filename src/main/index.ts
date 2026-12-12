@@ -967,6 +967,14 @@ function registerIpc(): void {
   ipcMain.on('clipboard:check', () => void checkClipboard())
   ipcMain.handle('clipboard:get-clear-at', () => shownClear)
   ipcMain.handle('clipboard:copy-secret', (_e, text: string) => copySecret(String(text)))
+  // CR-056: the one-time password dialog only learns whether there is an image, and gets it on request.
+  ipcMain.handle('clipboard:has-image', () => clipboard.has('image/png'))
+  ipcMain.handle('clipboard:image', async () => {
+    for (const item of await clipboard.read()) {
+      if (item.types.includes('image/png')) return new Uint8Array(await (await item.getType('image/png')).arrayBuffer())
+    }
+    return null
+  })
 
   ipcMain.on('menu:templates', (_e, items: unknown, enabled: unknown) => {
     templates = Array.isArray(items) ? { items, enabled: enabled === true } : null
