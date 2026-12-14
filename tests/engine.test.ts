@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import type { DocInfo, EngineReply, EntryRow, EntryView, GroupView } from '../src/shared/engine'
+import type { DocInfo, EngineReply, EntryRow, EntryView, GroupView, SidebarView } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
 import { addCustomIcon, addEntry, addGroup, createDatabase, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
 import { PK } from '../src/renderer/src/kdbx/passkey'
+import { defaultSearchOptions, pinSearch } from '../src/renderer/src/kdbx/search'
 
 const fastKdf = { memoryMiB: 1, iterations: 2, parallelism: 1 }
 
@@ -237,5 +238,32 @@ describe('vault engine: the entry list (part 2, area 2)', () => {
     const gone = 'BBBBBBBBBBBBBBBBBBBBBB=='
     expect((await ask(vault, { action: 'entries', doc: 'd', group: gone, query: '', options: {} })).value).toEqual([])
     expect((await ask<EntryRow[]>(vault, { action: 'entries', doc: 'd', group: gone, query: 'old', options: {} })).value!.map((r) => r.title)).toEqual(['Old'])
+  })
+})
+
+describe('vault engine: searches and tags (part 2, area 3)', () => {
+  it('gives the counts when asked, the pinned searches and the tags outside the bin', async () => {
+    const db = createDatabase('Side', 'pw', null, fastKdf)
+    const root = db.getDefaultGroup()
+    const a = addEntry(db, root)
+    a.tags = ['Work', 'home']
+    a.times.expires = true
+    a.times.expiryTime = new Date(Date.now() - 1000)
+    const b = addEntry(db, root)
+    b.tags = ['work']
+    const c = addEntry(db, root)
+    c.tags = ['binned']
+    removeItem(db, c)
+    pinSearch(db, 'tag:Work', { ...defaultSearchOptions, caseSensitive: true })
+    const vault = new Vault(undefined, { get: () => ({ db, name: 'x' }), list: () => [] })
+    const view = (await ask<SidebarView>(vault, { action: 'sidebar', doc: 'd', counts: true })).value!
+    expect(view.counts).toMatchObject({ 'is:expired': 1, 'has:totp': 0 })
+    expect(view.tags).toEqual([
+      { tag: 'home', count: 1 },
+      { tag: 'Work', count: 2 }
+    ])
+    expect(view.pinned).toEqual([{ query: 'tag:Work', options: { ...defaultSearchOptions, caseSensitive: true } }])
+    expect((await ask<SidebarView>(vault, { action: 'sidebar', doc: 'd', counts: false })).value!.counts).toBeNull()
+    expect(checkRequest({ action: 'sidebar', doc: 'd', counts: 'yes' })).toBeNull()
   })
 })

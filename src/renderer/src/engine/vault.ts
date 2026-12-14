@@ -2,9 +2,9 @@
  * The vault engine's databases (CR-057): it unlocks them, keeps them, and answers what a window may
  * see. Nothing here touches the page or the network: the engine's page only passes messages in and out.
  */
-import type { DocInfo, EngineErrorCode, EngineReply } from '@shared/engine'
+import type { DocInfo, EngineErrorCode, EngineReply, SidebarView } from '@shared/engine'
 import { findEntry, findGroup, isInside, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
-import { expiredCount, searchEntries } from '../kdbx/search'
+import { allTags, conditionCounts, expiredCount, pinnedSearches, searchEntries } from '../kdbx/search'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
 import { entryRow, entryView, groupViews } from './views'
 
@@ -122,6 +122,15 @@ export class Vault {
       }
       case 'expired':
         return expiredCount(this.doc(r.doc).db)
+      case 'sidebar': {
+        const { db } = this.doc(r.doc)
+        const view: SidebarView = {
+          counts: r.counts ? conditionCounts(db) : null,
+          pinned: pinnedSearches(db).map((p) => ({ ...p, options: { ...p.options } })),
+          tags: allTags(db)
+        }
+        return view
+      }
       case 'entry': {
         const { db } = this.doc(r.doc)
         const entry = findEntry(db, r.entry)

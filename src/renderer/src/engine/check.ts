@@ -41,6 +41,7 @@ const shapes: Record<EngineAction, Shape> = {
   entries: { doc: isId, group: orNull(isId), query: text(LIMITS.query), options: isOptions },
   rows: { doc: isId, ids: idList, group: orNull(isId) },
   expired: { doc: isId },
+  sidebar: { doc: isId, counts: (v) => typeof v === 'boolean' },
   entry: { doc: isId, entry: isId },
   reveal: { doc: isId, entry: isId, field: text(LIMITS.field) }
 }

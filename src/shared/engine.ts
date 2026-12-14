@@ -28,6 +28,8 @@ export type EngineRequest =
   | { action: 'rows'; doc: string; ids: string[]; group: string | null }
   /** How many entries have expired: outside the recycle bin and groups left out of searches. */
   | { action: 'expired'; doc: string }
+  /** The sidebar's searches and tags. `counts`: also count the predefined searches (when they are shown). */
+  | { action: 'sidebar'; doc: string; counts: boolean }
   | { action: 'entry'; doc: string; entry: string }
   /** The value of one hidden field, on an explicit action of the user (eye button, edit). */
   | { action: 'reveal'; doc: string; entry: string; field: string }
@@ -50,6 +52,16 @@ export interface DocInfo {
   name: string
   /** The database's own name, from its settings. */
   title: string
+}
+
+/** The top pane of the sidebar (CR-057 part 2). */
+export interface SidebarView {
+  /** Entries matching each predefined search ('is:expired', 'has:totp', ...), or null when not asked. */
+  counts: Record<string, number> | null
+  /** The searches pinned in the database. `options`: normalized search options. */
+  pinned: { query: string; name?: string; options: Record<string, unknown> }[]
+  /** Every tag outside the recycle bin, with its number of entries, sorted. */
+  tags: { tag: string; count: number }[]
 }
 
 export interface GroupView {

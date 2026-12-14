@@ -1,6 +1,7 @@
 import { t } from '@shared/i18n'
-import { useMemo, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
+import { useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import type { ContextMenuItem } from '@shared/api'
+import type { SidebarView } from '@shared/engine'
 import * as Q from '../kdbx/search'
 import {
   askRemoveTagEverywhere,
@@ -14,6 +15,7 @@ import {
   useStore
 } from '../store'
 import { useExpired } from '../useExpired'
+import { useVault } from '../vaultLink'
 import { Glyph, type GlyphName } from './Icons'
 import { DRAG_TYPE, GROUPS_TYPE } from './GroupTree'
 
@@ -139,16 +141,21 @@ async function menu(items: ContextMenuItem[], actions: Record<string, () => void
  * searches (kept on this computer), and every tag. Clicking one runs that search.
  */
 export function SearchesAndTags(): ReactNode {
-  const { db, search } = useStore()
-  const rev = useStore((s) => s.rev)
+  const { docId, search } = useStore()
   const held = useStore((s) => s.held)
   const headingDrop = useEntryDrop((ids) => dropOnTag(ids, null))
   const expired = useExpired()
   useStore((s) => s.settings.recentSearches)
   const [collapsed, setCollapsedState] = useState(loadCollapsed)
   const hidden = collapsed.predefined
-  const counts = useMemo(() => (db && !hidden ? Q.conditionCounts(db) : null), [db, rev, expired, hidden])
-  if (!db) return null
+  // Asked again on every change of the databases, and as entries expire (the counts).
+  const asked = useVault<SidebarView>(docId ? { action: 'sidebar', doc: docId, counts: !hidden } : null, expired)
+  // Showing or hiding the predefined searches asks again: the pane stays meanwhile.
+  const last = useRef<{ doc: string; view: SidebarView } | null>(null)
+  if (asked && docId) last.current = { doc: docId, view: asked }
+  const view = asked ?? (last.current?.doc === docId ? last.current.view : undefined)
+  if (!view) return null
+  const counts = view.counts as Record<Q.Condition, number> | null
 
   const toggle = (part: Part): void => {
     const next = { ...collapsed, [part]: !collapsed[part] }
@@ -161,12 +168,12 @@ export function SearchesAndTags(): ReactNode {
   }
 
   const current = search.trim()
-  const pinned = Q.pinnedSearches(db)
+  const pinned = view.pinned.map((p) => ({ ...p, options: Q.normalizeSearchOptions(p.options) }))
   const pinnedQueries = new Set(pinned.map((p) => p.query))
   const recent = recentSearches()
     .filter((q) => !pinnedQueries.has(q) && (hidden || !PREDEFINED.some(([c]) => c === q)))
     .slice(0, RECENT_SHOWN)
-  const tags = Q.allTags(db)
+  const tags = [...view.tags]
   // A tag just removed from its last entries stays while the list still shows them (CR-053).
   if (held?.tag && !tags.some((c) => c.tag.toLowerCase() === held.tag!.toLowerCase())) {
     tags.push({ tag: held.tag, count: 0 })
