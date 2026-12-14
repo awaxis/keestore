@@ -2123,9 +2123,8 @@ button.custom-label.renamable:hover {
   flex: none;
   display: flex;
   gap: 1px;
-  padding: 0 6px;
+  padding: 0 2px;
   background: var(--toolbar-border);
-  border-bottom: 1px solid var(--toolbar-border);
 }
 .doc-tab {
   position: relative;
@@ -2142,6 +2141,7 @@ button.custom-label.renamable:hover {
   color: var(--text-dim);
   background: color-mix(in srgb, var(--toolbar) 80%, var(--toolbar-border));
   cursor: default;
+  border-bottom: 1px solid var(--toolbar-border);
 }
 .doc-tab:hover:not(.active) {
   background: color-mix(in srgb, var(--toolbar) 65%, var(--toolbar-border));
@@ -2149,6 +2149,7 @@ button.custom-label.renamable:hover {
 .doc-tab.active {
   color: var(--text);
   background: var(--toolbar);
+  border-bottom: 1px var(--toolbar);
 }
 .doc-tab-name {
   overflow: hidden;

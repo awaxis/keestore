@@ -6,7 +6,10 @@ import type { EngineAction, EngineRequest } from '@shared/engine'
 import { normalizeSearchOptions, type SearchOptions } from '../kdbx/search'
 
 /** A request as the engine uses it: search options normalized. */
-export type CheckedRequest = Exclude<EngineRequest, { action: 'entries' }> | (Omit<Extract<EngineRequest, { action: 'entries' }>, 'options'> & { options: SearchOptions })
+export type CheckedRequest =
+  | Exclude<EngineRequest, { action: 'entries' | 'pin' }>
+  | (Omit<Extract<EngineRequest, { action: 'entries' }>, 'options'> & { options: SearchOptions })
+  | (Omit<Extract<EngineRequest, { action: 'pin' }>, 'options'> & { options: SearchOptions })
 
 /** Limits of what a request may carry. A database bigger than this isn't opened through the engine. */
 export const LIMITS = {
@@ -120,6 +123,25 @@ const shapes: Record<EngineAction, Shape> = {
   newGroup: { doc: isId, parent: orNull(isId) },
   discard: { doc: isId, id: isId },
   attach: { doc: isId, entry: isId, files },
+  delete: { doc: isId, kind: isKind, ids: idList },
+  emptyBin: { doc: isId },
+  move: { doc: isId, kind: isKind, ids: idList, target: isId, place: (v) => v === 'before' || v === 'after' || v === 'into' },
+  moveGroupBy: { doc: isId, group: isId, delta: (v) => v === -1 || v === 1 },
+  retag: { doc: isId, ids: idList, add: list(text(LIMITS.field)), remove: list(text(LIMITS.field)) },
+  tagged: { doc: isId, tag: text(LIMITS.field) },
+  pin: { doc: isId, query: text(LIMITS.query), options: isOptions },
+  namePin: { doc: isId, query: text(LIMITS.query), name: text(LIMITS.name) },
+  copyItems: { doc: isId, kind: isKind, ids: idList },
+  paste: { doc: isId, group: orNull(isId) },
+  duplicate: { doc: isId, kind: isKind, id: isId },
+  addIcon: { doc: isId, data: bytes(LIMITS.keyFile), name: text(LIMITS.name), reuse: bool },
+  deleteIcon: { doc: isId, id: isId },
+  iconUsage: { doc: isId, id: isId },
+  restoreVersion: { doc: isId, entry: isId, index: isIndex },
+  deleteVersion: { doc: isId, entry: isId, index: isIndex },
+  makeTemplate: { doc: isId, entry: isId, keep: bool },
+  undo: { doc: isId, redo: bool },
+  undoLabels: { doc: isId },
   deletesPermanently: { doc: isId, kind: isKind, ids: idList }
 }
 
@@ -133,6 +155,7 @@ export function checkRequest(raw: unknown): CheckedRequest | null {
   const keys = Object.keys(raw).filter((k) => k !== 'action')
   if (keys.length !== Object.keys(shape).length) return null
   for (const k of keys) if (!Object.hasOwn(shape, k) || !shape[k](raw[k])) return null
+  if (raw.action === 'pin') return { ...(raw as unknown as Extract<EngineRequest, { action: 'pin' }>), options: normalizeSearchOptions(raw.options) }
   if (raw.action === 'entries') return { ...(raw as unknown as Extract<EngineRequest, { action: 'entries' }>), options: normalizeSearchOptions(raw.options) }
   return raw as unknown as CheckedRequest
 }

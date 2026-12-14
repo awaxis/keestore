@@ -126,6 +126,43 @@ export type EngineRequest =
   | { action: 'discard'; doc: string; id: string }
   /** Files attached to an entry at once, as one step to undo (CR-051). */
   | { action: 'attach'; doc: string; entry: string; files: { name: string; data: ArrayBuffer }[] }
+  // Changes: each is one step to undo, unless said otherwise.
+  /** Deletes entries or groups: to the recycle bin, or for good from inside it. Answers the group shown after. */
+  | { action: 'delete'; doc: string; kind: 'entry' | 'group'; ids: string[] }
+  /** Empties the recycle bin, for good (not undone). Answers how many items went. */
+  | { action: 'emptyBin'; doc: string }
+  /** Moves entries into a group, or groups before, after or into one (CR-038). Answers whether anything moved. */
+  | { action: 'move'; doc: string; kind: 'entry' | 'group'; ids: string[]; target: string; place: 'before' | 'after' | 'into' }
+  /** Moves a group one place up (-1) or down (1) among its siblings. */
+  | { action: 'moveGroupBy'; doc: string; group: string; delta: -1 | 1 }
+  /** Adds and removes tags on entries outside the recycle bin, as one step (CR-053). Answers how many changed. */
+  | { action: 'retag'; doc: string; ids: string[]; add: string[]; remove: string[] }
+  /** The entries outside the recycle bin that have a tag. */
+  | { action: 'tagged'; doc: string; tag: string }
+  /** Pins a search, or unpins it if pinned (not undone). Answers whether it is pinned now. */
+  | { action: 'pin'; doc: string; query: string; options: Record<string, unknown> }
+  /** Names a pinned search; '' shows its query again (CR-053, not undone). */
+  | { action: 'namePin'; doc: string; query: string; name: string }
+  /** Copies entries or a group inside KeeStore: the vault keeps a copy, never the system clipboard. Answers how many. */
+  | { action: 'copyItems'; doc: string; kind: 'entry' | 'group'; ids: string[] }
+  /** Pastes what was copied into a group (the root if it is in the recycle bin). */
+  | { action: 'paste'; doc: string; group: string | null }
+  /** Duplicates an entry or a group. Answers the copy's id, or null (the root and the recycle bin aren't copied). */
+  | { action: 'duplicate'; doc: string; kind: 'entry' | 'group'; id: string }
+  /** Adds a custom icon (not undone). `reuse`: the icon that is this very image, if there is one. Answers its id. */
+  | { action: 'addIcon'; doc: string; data: ArrayBuffer; name: string; reuse: boolean }
+  /** Removes a custom icon; the items using it go back to their standard icon (not undone). */
+  | { action: 'deleteIcon'; doc: string; id: string }
+  /** How many entries and groups use a custom icon. */
+  | { action: 'iconUsage'; doc: string; id: string }
+  | { action: 'restoreVersion'; doc: string; entry: string; index: number }
+  | { action: 'deleteVersion'; doc: string; entry: string; index: number }
+  /** Makes a template of an entry (`keep`: of a copy of it). Answers the template's id and group, or null. */
+  | { action: 'makeTemplate'; doc: string; entry: string; keep: boolean }
+  /** Undoes the last change, or redoes the last undone one (CR-048). */
+  | { action: 'undo'; doc: string; redo: boolean }
+  /** What Undo and Redo would do, for the Edit menu. */
+  | { action: 'undoLabels'; doc: string }
   /** Whether deleting these items removes them for good, rather than moving them to the recycle bin. */
   | { action: 'deletesPermanently'; doc: string; kind: 'entry' | 'group'; ids: string[] }
 
@@ -176,6 +213,8 @@ export interface GroupView {
 
 export interface CustomIconView {
   id: string
+  /** Its name in the database, '' for none. */
+  name: string
   data: ArrayBuffer
 }
 
@@ -282,6 +321,20 @@ export interface Added<D> {
   /** Where it went. */
   group: string
   draft: D
+}
+
+/** What was pasted. */
+export interface Pasted {
+  kind: 'entry' | 'group'
+  ids: string[]
+  /** Where it went. */
+  group: string
+}
+
+/** After an undo or a redo: whether there was one, and what to show (its group's ancestors are opened). */
+export interface Undone {
+  done: boolean
+  shown: { kind: 'entry' | 'group'; id: string; group: string; ancestors: string[] } | null
 }
 
 /** The current code of a one-time password. */

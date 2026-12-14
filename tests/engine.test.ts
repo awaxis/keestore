@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import type { Added, DocInfo, EngineReply, EntryDraft, EntryRow, EntryView, GroupDetails, GroupDraft, GroupView, SidebarView } from '../src/shared/engine'
+import type { Added, DocInfo, EngineReply, EntryDraft, EntryRow, EntryView, GroupDetails, GroupDraft, GroupView, Pasted, SidebarView, Undone } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
 import { addCustomIcon, addEntry, addGroup, createDatabase, findEntry as findEntryIn, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
@@ -470,5 +470,187 @@ describe('vault engine: editing (part 2, area 5)', () => {
     expect([...e.binaries.keys()]).toEqual(['a.txt'])
     U.undoStep(doc)
     expect(e.binaries.size).toBe(0)
+  })
+})
+
+describe('vault engine: other changes and undo (part 2, area 6)', () => {
+  function changeable(): { vault: Vault; db: ReturnType<typeof createDatabase>; doc: string; set: (d: ReturnType<typeof createDatabase> | undefined) => void } {
+    let db: ReturnType<typeof createDatabase> | undefined = createDatabase('Change', 'pw', null, fastKdf)
+    const first = db
+    const doc = 'doc-' + ++seq
+    const vault = new Vault(undefined, { get: (id) => (id === doc && db ? { db, name: 'x' } : undefined), list: () => [] })
+    return { vault, db: first, doc, set: (d) => (db = d) }
+  }
+  const titled = (db: ReturnType<typeof createDatabase>, group: kdbxweb.KdbxGroup, title: string): kdbxweb.KdbxEntry => {
+    const e = addEntry(db, group)
+    e.fields.set('Title', title)
+    return e
+  }
+
+  it('deletes into the recycle bin, undoes it, and empties the bin', async () => {
+    const { vault, db, doc } = changeable()
+    const root = db.getDefaultGroup()
+    const g = addGroup(db, root)
+    const a = titled(db, g, 'A')
+    expect((await ask(vault, { action: 'delete', doc, kind: 'entry', ids: [a.uuid.id] })).value).toBe(g.uuid.id)
+    expect(a.parentGroup).toBe(recycleBin(db))
+    expect((await ask<{ undo: string | null }>(vault, { action: 'undoLabels', doc })).value!.undo).not.toBeNull()
+    const undone = (await ask<Undone>(vault, { action: 'undo', doc, redo: false })).value!
+    expect(undone).toMatchObject({ done: true, shown: { kind: 'entry', id: a.uuid.id, group: g.uuid.id, ancestors: [root.uuid.id] } })
+    expect(a.parentGroup).toBe(g)
+    expect((await ask<Undone>(vault, { action: 'undo', doc, redo: true })).value!.done).toBe(true)
+    expect((await ask(vault, { action: 'emptyBin', doc })).value).toBe(1)
+    expect(findEntryIn(db, a.uuid.id)).toBeUndefined()
+    // Nothing more to undo or redo: said so.
+    U.forget(doc)
+    expect((await ask<Undone>(vault, { action: 'undo', doc, redo: false })).value).toEqual({ done: false, shown: null })
+    // The root and the recycle bin aren't deleted.
+    expect((await ask(vault, { action: 'delete', doc, kind: 'group', ids: [root.uuid.id] })).value).toBeNull()
+  })
+
+  it('moves entries and groups, and a group up or down', async () => {
+    const { vault, db, doc } = changeable()
+    const root = db.getDefaultGroup()
+    const x = addGroup(db, root)
+    const y = addGroup(db, root)
+    const a = titled(db, x, 'A')
+    expect((await ask(vault, { action: 'move', doc, kind: 'entry', ids: [a.uuid.id], target: y.uuid.id, place: 'into' })).value).toBe(true)
+    expect(a.parentGroup).toBe(y)
+    // Already there: nothing to do.
+    expect((await ask(vault, { action: 'move', doc, kind: 'entry', ids: [a.uuid.id], target: y.uuid.id, place: 'into' })).value).toBe(false)
+    expect((await ask(vault, { action: 'move', doc, kind: 'group', ids: [y.uuid.id], target: x.uuid.id, place: 'into' })).value).toBe(true)
+    expect(y.parentGroup).toBe(x)
+    // Into itself: refused.
+    expect((await ask(vault, { action: 'move', doc, kind: 'group', ids: [x.uuid.id], target: y.uuid.id, place: 'into' })).value).toBe(false)
+    U.undoStep(doc)
+    expect(y.parentGroup).toBe(root)
+    const order = (): string[] => root.groups.map((g) => g.uuid.id)
+    const before = order()
+    expect((await ask(vault, { action: 'moveGroupBy', doc, group: y.uuid.id, delta: -1 })).value).toBe(true)
+    expect(order()).not.toEqual(before)
+    U.undoStep(doc)
+    expect(order()).toEqual(before)
+    expect(await ask(vault, { action: 'moveGroupBy', doc, group: y.uuid.id, delta: 2 })).toMatchObject({ ok: false, error: 'bad-request' })
+  })
+
+  it('adds and removes tags as one step, outside the recycle bin, and finds the entries with a tag', async () => {
+    const { vault, db, doc } = changeable()
+    const root = db.getDefaultGroup()
+    const a = titled(db, root, 'A')
+    const b = titled(db, root, 'B')
+    const c = titled(db, root, 'C')
+    removeItem(db, c)
+    expect((await ask(vault, { action: 'retag', doc, ids: [a.uuid.id, b.uuid.id, c.uuid.id], add: ['work'], remove: [] })).value).toBe(2)
+    expect(c.tags).toEqual([])
+    expect((await ask(vault, { action: 'tagged', doc, tag: 'WORK' })).value).toEqual([a.uuid.id, b.uuid.id])
+    expect((await ask(vault, { action: 'retag', doc, ids: [a.uuid.id], add: ['work'], remove: [] })).value).toBe(0)
+    U.undoStep(doc)
+    expect(a.tags).toEqual([])
+    expect(b.tags).toEqual([])
+  })
+
+  it('pins, names and unpins a search', async () => {
+    const { vault, db, doc } = changeable()
+    expect((await ask(vault, { action: 'pin', doc, query: ' mail ', options: { caseSensitive: true, evil: 1 } })).value).toBe(true)
+    expect((await ask(vault, { action: 'namePin', doc, query: 'mail', name: 'Mail' })).value).toBe(true)
+    const pinned = (await ask<SidebarView>(vault, { action: 'sidebar', doc, counts: false })).value!.pinned
+    expect(pinned).toMatchObject([{ query: 'mail', name: 'Mail', options: { caseSensitive: true } }])
+    expect(pinned[0].options).not.toHaveProperty('evil')
+    expect((await ask(vault, { action: 'pin', doc, query: 'mail', options: {} })).value).toBe(false)
+    expect((await ask(vault, { action: 'namePin', doc, query: 'mail', name: 'x' })).value).toBe(false)
+  })
+
+  it('copies and pastes within a database and to another, duplicates, and forgets the copy when its database goes', async () => {
+    const one = changeable()
+    const root = one.db.getDefaultGroup()
+    const a = titled(one.db, root, 'A')
+    const icon = addCustomIcon(one.db, new Uint8Array([1, 2, 3]).buffer as ArrayBuffer, 'dot')
+    a.customIcon = new kdbxweb.KdbxUuid(icon)
+    a.fields.set('Password', kdbxweb.ProtectedValue.fromString('copied-secret'))
+    expect((await ask(one.vault, { action: 'copyItems', doc: one.doc, kind: 'entry', ids: [a.uuid.id] })).value).toBe(1)
+    expect((await ask(one.vault, { action: 'copyItems', doc: one.doc, kind: 'group', ids: [root.uuid.id] })).value).toBe(0)
+    const pasted = (await ask<Pasted>(one.vault, { action: 'paste', doc: one.doc, group: null })).value!
+    expect(pasted).toMatchObject({ kind: 'entry', group: root.uuid.id })
+    expect(findEntryIn(one.db, pasted.ids[0])!.fields.get('Title')).toBe('A')
+    U.undoStep(one.doc)
+    expect(findEntryIn(one.db, pasted.ids[0])?.parentGroup).toBe(recycleBin(one.db))
+
+    // To another database open in the same vault: its custom icon comes along.
+    const other = createDatabase('Other', 'pw', null, fastKdf)
+    const vault = new Vault(undefined, {
+      get: (id) => (id === 'one' ? { db: one.db, name: 'one' } : id === 'two' ? { db: other, name: 'two' } : undefined),
+      list: () => []
+    })
+    expect((await ask(vault, { action: 'copyItems', doc: 'one', kind: 'entry', ids: [a.uuid.id] })).value).toBe(1)
+    const there = (await ask<Pasted>(vault, { action: 'paste', doc: 'two', group: null })).value!
+    const copy = findEntryIn(other, there.ids[0])!
+    expect(other.meta.customIcons.has(copy.customIcon!.id)).toBe(true)
+    // Pasted into the recycle bin: into the root instead.
+    const binned = addGroup(other, other.getDefaultGroup())
+    removeItem(other, binned)
+    expect((await ask<Pasted>(vault, { action: 'paste', doc: 'two', group: binned.uuid.id })).value!.group).toBe(other.getDefaultGroup().uuid.id)
+
+    const dup = (await ask<string>(one.vault, { action: 'duplicate', doc: one.doc, kind: 'entry', id: a.uuid.id })).value!
+    expect(findEntryIn(one.db, dup)?.parentGroup).toBe(root)
+    expect((await ask(one.vault, { action: 'duplicate', doc: one.doc, kind: 'group', id: root.uuid.id })).value).toBeNull()
+
+    // Locked: the copy is gone, even once unlocked again.
+    one.set(undefined)
+    one.set(createDatabase('Change', 'pw', null, fastKdf))
+    expect((await ask(one.vault, { action: 'paste', doc: one.doc, group: null })).value).toBeNull()
+  })
+
+  it('adds, reuses and deletes custom icons, and counts their use', async () => {
+    const { vault, db, doc } = changeable()
+    const png = new Uint8Array([9, 9, 9]).buffer as ArrayBuffer
+    const id = (await ask<string>(vault, { action: 'addIcon', doc, data: png, name: 'nine', reuse: true })).value!
+    expect((await ask(vault, { action: 'addIcon', doc, data: png, name: 'again', reuse: true })).value).toBe(id)
+    expect((await ask(vault, { action: 'addIcon', doc, data: png, name: 'again', reuse: false })).value).not.toBe(id)
+    expect((await ask<{ id: string; name: string }[]>(vault, { action: 'icons', doc })).value![0]).toMatchObject({ id, name: 'nine' })
+    const e = titled(db, db.getDefaultGroup(), 'E')
+    e.customIcon = new kdbxweb.KdbxUuid(id)
+    expect((await ask(vault, { action: 'iconUsage', doc, id })).value).toBe(1)
+    expect((await ask(vault, { action: 'deleteIcon', doc, id })).value).toBe(true)
+    expect(db.meta.customIcons.has(id)).toBe(false)
+  })
+
+  it('restores and deletes versions, makes templates, each a step to undo', async () => {
+    const { vault, db, doc } = changeable()
+    const e = titled(db, db.getDefaultGroup(), 'Old')
+    pushHistory(e)
+    e.fields.set('Title', 'New')
+    expect((await ask(vault, { action: 'restoreVersion', doc, entry: e.uuid.id, index: 0 })).value).toBe(true)
+    expect(e.fields.get('Title')).toBe('Old')
+    U.undoStep(doc)
+    expect(e.fields.get('Title')).toBe('New')
+    expect(await ask(vault, { action: 'restoreVersion', doc, entry: e.uuid.id, index: 5 })).toMatchObject({ ok: false, error: 'unknown-item' })
+    // An undone edit is an edit too: its values went into the history.
+    const versions = e.history.length
+    const first = e.history[0]
+    expect((await ask(vault, { action: 'deleteVersion', doc, entry: e.uuid.id, index: 0 })).value).toBe(true)
+    expect(e.history).toHaveLength(versions - 1)
+    U.undoStep(doc)
+    expect(e.history[0]).toBe(first)
+
+    // No templates group: nothing made.
+    expect((await ask(vault, { action: 'makeTemplate', doc, entry: e.uuid.id, keep: true })).value).toBeNull()
+    db.meta.entryTemplatesGroup = addGroup(db, db.getDefaultGroup()).uuid
+    const copy = (await ask<{ id: string; group: string }>(vault, { action: 'makeTemplate', doc, entry: e.uuid.id, keep: true })).value!
+    expect(copy.id).not.toBe(e.uuid.id)
+    expect(db.meta.entryTemplatesGroup?.id).toBe(copy.group)
+    const moved = (await ask<{ id: string; group: string }>(vault, { action: 'makeTemplate', doc, entry: e.uuid.id, keep: false })).value!
+    expect(moved).toEqual({ id: e.uuid.id, group: copy.group })
+    U.undoStep(doc)
+    expect(e.parentGroup).toBe(db.getDefaultGroup())
+  })
+
+  it('refuses malformed change requests', async () => {
+    const { vault, doc } = changeable()
+    const bad = (r: Record<string, unknown>): Promise<unknown> => ask(vault, { doc, ...r })
+    expect(await bad({ action: 'move', kind: 'entry', ids: [], target: 'x', place: 'beside' })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await bad({ action: 'retag', ids: [], add: [1], remove: [] })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await bad({ action: 'undo', redo: 'yes' })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await bad({ action: 'addIcon', data: 'not bytes', name: '', reuse: false })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await bad({ action: 'paste', group: null, extra: 1 })).toMatchObject({ ok: false, error: 'bad-request' })
   })
 })

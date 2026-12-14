@@ -3,10 +3,11 @@
  * see. Nothing here touches the page or the network: the engine's page only passes messages in and out.
  */
 import * as kdbxweb from 'kdbxweb'
-import type { Added, DocInfo, EngineErrorCode, EngineReply, EntryDraft, GroupDraft, SidebarView, TotpView } from '@shared/engine'
+import type { Added, DocInfo, EngineErrorCode, EngineReply, EntryDraft, GroupDraft, Pasted, SidebarView, TotpView, Undone } from '@shared/engine'
 import { t } from '../../../shared/i18n'
-import { applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
-import { allTags, conditionCounts, expiredCount, pinnedSearches, searchEntries } from '../kdbx/search'
+import { addCustomIcon, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
+import { changedTags, hasTag } from '../kdbx/tags'
 import { fieldNamesInUse } from '../kdbx/fieldNames'
 import * as Tpl from '../kdbx/templates'
 import * as U from '../undo'
@@ -39,6 +40,8 @@ export class Vault {
   private readonly docs = new Map<string, Doc>()
   /** New items being edited, not in their database yet (see `newEntry`). Dropped with their database. */
   private readonly pending = new Map<string, { doc: string; db: Kdbx; item: Entry | Group }>()
+  /** Entries or a group copied inside KeeStore (copyItems), with their database: dropped when it closes. */
+  private copied: { doc: string; db: Kdbx; items: (Entry | Group)[] } | null = null
 
   constructor(
     private readonly newId: () => string = () => crypto.randomUUID(),
@@ -72,6 +75,7 @@ export class Vault {
     if (!request) return { id: envelope.id, ok: false, error: 'bad-request' }
     // New items of a database locked or closed since (unlocked again, it is another object) go with it.
     for (const [id, p] of this.pending) if ((this.docs.get(p.doc) ?? this.source?.get(p.doc))?.db !== p.db) this.pending.delete(id)
+    if (this.copied && (this.docs.get(this.copied.doc) ?? this.source?.get(this.copied.doc))?.db !== this.copied.db) this.copied = null
     try {
       return { id: envelope.id, ok: true, value: await this.run(request) }
     } catch (err) {
@@ -128,7 +132,7 @@ export class Vault {
       }
       case 'icons': {
         const { db } = this.doc(r.doc)
-        return [...db.meta.customIcons].map(([id, icon]) => ({ id, data: icon.data }))
+        return customIconList(db)
       }
       case 'entries': {
         const { db } = this.doc(r.doc)
@@ -278,10 +282,181 @@ export class Vault {
         U.record(r.doc, U.entryEdited(db, t('undo.attach'), entry, before))
         return fieldText(entry, StdField.Title)
       }
+      case 'delete': {
+        const { db } = this.doc(r.doc)
+        const items = itemsOf(db, r.kind, r.ids)
+        if (!items.length) return null
+        const parent = items[0].parentGroup
+        U.record(
+          r.doc,
+          U.moving(db, t('undo.delete'), items, () => {
+            for (const item of items) removeItem(db, item)
+          })
+        )
+        return parent?.uuid.id ?? db.getDefaultGroup().uuid.id
+      }
+      case 'emptyBin':
+        return emptyRecycleBin(this.doc(r.doc).db)
+      case 'move': {
+        const { db } = this.doc(r.doc)
+        const target = findGroup(db, r.target)
+        if (!target) return false
+        const all = itemsOf(db, r.kind, r.ids)
+        if (r.kind === 'group') {
+          let placed = false
+          const step = all.length ? U.moving(db, t('undo.move'), all, () => (placed = placeGroups(db, all as Group[], target, r.place))) : null
+          if (placed) U.record(r.doc, step)
+          return placed
+        }
+        const items = all.filter((item) => item.parentGroup !== target)
+        if (!items.length) return false
+        U.record(
+          r.doc,
+          U.moving(db, t('undo.move'), items, () => {
+            for (const item of items) db.move(item, target)
+          })
+        )
+        return true
+      }
+      case 'moveGroupBy': {
+        const { db } = this.doc(r.doc)
+        const group = findGroup(db, r.group)
+        if (!group) return false
+        let moved = false
+        const step = U.moving(db, t('undo.move'), [group], () => (moved = moveGroupBy(db, group, r.delta)))
+        if (moved) U.record(r.doc, step)
+        return moved
+      }
+      case 'retag': {
+        const { db } = this.doc(r.doc)
+        const bin = recycleBin(db)
+        const label = t(r.add.length ? 'undo.addTag' : 'undo.removeTag')
+        const steps: U.Step[] = []
+        for (const entry of r.ids.flatMap((id) => findEntry(db, id) ?? [])) {
+          const next = isInside(entry, bin) ? null : changedTags(entry.tags, r.add, r.remove)
+          if (!next) continue
+          const before = entrySnapshot(entry)
+          setEntryTags(db, entry, next)
+          steps.push(U.entryEdited(db, label, entry, before))
+        }
+        U.record(r.doc, U.together(label, steps))
+        return steps.length
+      }
+      case 'tagged': {
+        const { db } = this.doc(r.doc)
+        const bin = recycleBin(db)
+        return [...db.getDefaultGroup().allEntries()].filter((e) => !isInside(e, bin) && hasTag(e.tags, r.tag)).map((e) => e.uuid.id)
+      }
+      case 'pin': {
+        const { db } = this.doc(r.doc)
+        const q = r.query.trim()
+        if (!q) return false
+        if (isPinned(db, q)) unpinSearch(db, q)
+        else pinSearch(db, q, r.options)
+        return isPinned(db, q)
+      }
+      case 'namePin': {
+        const { db } = this.doc(r.doc)
+        if (!isPinned(db, r.query)) return false
+        namePinnedSearch(db, r.query, r.name)
+        return true
+      }
+      case 'copyItems': {
+        const { db } = this.doc(r.doc)
+        const found = itemsOf(db, r.kind, r.ids)
+        // The root and the recycle bin aren't copied.
+        if (r.kind === 'group' && (r.ids.length !== 1 || !found.length)) return 0
+        this.copied = { doc: r.doc, db, items: found.map((item) => (item instanceof kdbxweb.KdbxGroup ? cloneGroup(item) : cloneEntry(item))) }
+        return found.length
+      }
+      case 'paste': {
+        const { db } = this.doc(r.doc)
+        const clip = this.copied
+        if (!clip?.items.length) return null
+        const target = this.target(db, r.group)
+        // Between databases, attachments and custom icons come along.
+        const copies = clip.items.map((item) =>
+          clip.db !== db ? importItem(db, clip.db, item, target) : item instanceof kdbxweb.KdbxGroup ? cloneGroup(item, target) : cloneEntry(item, target)
+        )
+        U.record(r.doc, U.created(db, t('undo.paste'), copies))
+        const pasted: Pasted = { kind: copies[0] instanceof kdbxweb.KdbxGroup ? 'group' : 'entry', ids: copies.map((c) => c.uuid.id), group: target.uuid.id }
+        return pasted
+      }
+      case 'duplicate': {
+        const { db } = this.doc(r.doc)
+        const item = r.kind === 'entry' ? findEntry(db, r.id) : findGroup(db, r.id)
+        if (!item || item === db.getDefaultGroup() || item === recycleBin(db)) return null
+        const copy = duplicateItem(item)
+        if (!copy) return null
+        U.record(r.doc, U.created(db, t('undo.duplicate'), [copy]))
+        return copy.uuid.id
+      }
+      case 'addIcon': {
+        const { db } = this.doc(r.doc)
+        return (r.reuse ? findCustomIcon(db, r.data) : null) ?? addCustomIcon(db, r.data, r.name)
+      }
+      case 'deleteIcon':
+        removeCustomIcon(this.doc(r.doc).db, r.id)
+        return true
+      case 'iconUsage':
+        return customIconUsage(this.doc(r.doc).db, r.id)
+      case 'restoreVersion': {
+        const { db } = this.doc(r.doc)
+        const entry = this.entry(r.doc, r.entry)
+        if (!entry.history[r.index]) throw new Refusal('unknown-item')
+        const before = entrySnapshot(entry)
+        restoreHistory(db, entry, r.index)
+        U.record(r.doc, U.entryEdited(db, t('undo.restoreVersion'), entry, before))
+        return true
+      }
+      case 'deleteVersion': {
+        const entry = this.entry(r.doc, r.entry)
+        const version = entry.history[r.index]
+        if (!version) throw new Refusal('unknown-item')
+        deleteHistory(entry, r.index)
+        U.record(r.doc, U.versionDeleted(t('undo.deleteVersion'), entry, r.index, version))
+        return true
+      }
+      case 'makeTemplate': {
+        const { db } = this.doc(r.doc)
+        const entry = this.entry(r.doc, r.entry)
+        let template: Entry | undefined
+        if (r.keep) {
+          template = Tpl.copyAsTemplate(db, entry)
+          if (template) U.record(r.doc, U.created(db, t('undo.template'), [template]))
+        } else {
+          // Its values change (a version goes into the history), then it moves to the templates group.
+          const before = entrySnapshot(entry)
+          const at = U.placesOf(db, [entry])
+          template = Tpl.convertToTemplate(db, entry)
+          if (template) U.record(r.doc, U.together(t('undo.template'), [U.entryEdited(db, '', entry, before), U.movedSince(db, '', at)]))
+        }
+        return template?.parentGroup ? { id: template.uuid.id, group: template.parentGroup.uuid.id } : null
+      }
+      case 'undo': {
+        this.doc(r.doc)
+        const shown = r.redo ? U.redoStep(r.doc) : U.undoStep(r.doc)
+        const group = shown ? (shown.kind === 'group' ? (shown.item as Group) : shown.item.parentGroup) : undefined
+        const ancestors: string[] = []
+        for (let g = group?.parentGroup; g; g = g.parentGroup) ancestors.push(g.uuid.id)
+        const undone: Undone = {
+          done: shown !== undefined,
+          shown: shown && group ? { kind: shown.kind, id: shown.item.uuid.id, group: group.uuid.id, ancestors } : null
+        }
+        return undone
+      }
+      case 'undoLabels':
+        return U.nextLabels(r.doc)
       case 'deletesPermanently': {
         const { db } = this.doc(r.doc)
         const items = itemsOf(db, r.kind, r.ids)
         return items.every((item) => deletesPermanently(db, item))
+      }
+      default: {
+        // Every request the checks let through has its case: the compiler says so.
+        const unhandled: never = r
+        void unhandled
+        throw new Refusal('bad-request')
       }
     }
   }

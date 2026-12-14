@@ -18,10 +18,10 @@ import { KeepsChangingError, writeChecked } from './saveFlow'
 import * as U from './undo'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added } from '@shared/engine'
+import type { Added, Pasted, Undone } from '@shared/engine'
 import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { Release } from '@shared/updates'
-import { changedTags, hasTag, parseTags, spelled } from './kdbx/tags'
+import { hasTag, parseTags, spelled } from './kdbx/tags'
 
 export type Focus = 'group' | 'entry'
 
@@ -388,7 +388,7 @@ function closeActiveTab(): void {
   api.sshRelease(docId)
   api.forgetOpenedFiles(docId)
   api.touchIdForget(docId)
-  if (itemClipboard && itemClipboard.source === get().db) itemClipboard = null
+  if (copiedFrom === docId) copiedFrom = null
   if (!openDocs().some((d) => d.id !== docId)) clearGenerated()
   const nextId = tabOrder[Math.min(i, tabOrder.length - 1)]
   if (nextId) {
@@ -401,12 +401,6 @@ function closeActiveTab(): void {
   syncDocumentState()
 }
 
-/** Records a change of the active database, to be undone (CR-048). */
-function step(s: U.Step | null): void {
-  const { docId, readOnly } = get()
-  if (docId && !readOnly) U.record(docId, s)
-}
-
 /** Undo or Redo from the Edit menu: the text being typed, or else the last change to the database (CR-048). */
 export function undoOrRedo(which: 'undo' | 'redo'): void {
   const el = document.activeElement
@@ -415,19 +409,28 @@ export function undoOrRedo(which: 'undo' | 'redo'): void {
     document.execCommand(which)
     return
   }
+  void undoInVault(which)
+}
+
+let undoing = false
+
+async function undoInVault(which: 'undo' | 'redo'): Promise<void> {
   const { db, docId, draft, readOnly, modal } = get()
   // While editing, Cancel gives up the edit.
-  if (!db || !docId || draft || readOnly || modal) return
-  const shown = which === 'undo' ? U.undoStep(docId) : U.redoStep(docId)
-  if (shown === undefined) return
-  if (shown) {
-    const group = shown.kind === 'group' ? (shown.item as K.Group) : shown.item.parentGroup
-    if (group) {
-      for (let g = group.parentGroup; g; g = g.parentGroup) toggleExpanded(g.uuid.id, true)
-      set({ selectedGroupId: group.uuid.id, selectedEntryId: shown.kind === 'entry' ? shown.item.uuid.id : null, multi: null, focus: shown.kind, search: '' })
-    }
+  if (!db || !docId || draft || readOnly || modal || undoing) return
+  undoing = true
+  try {
+    const r = await vaultRequest({ action: 'undo', doc: docId, redo: which === 'redo' })
+    const undone = r.ok ? (r.value as Undone) : null
+    if (!undone?.done) return
+    // The item the step changed is shown, unless another tab came to the front meanwhile.
+    if (!changedBy(docId) || !undone.shown) return
+    const { kind, id, group, ancestors } = undone.shown
+    for (const g of ancestors) toggleExpanded(g, true)
+    set({ selectedGroupId: group, selectedEntryId: kind === 'entry' ? id : null, multi: null, focus: kind, search: '' })
+  } finally {
+    undoing = false
   }
-  touch()
 }
 
 function touch(dirty = true): void {
@@ -439,6 +442,12 @@ function touch(dirty = true): void {
 }
 
 /** A change to a document that may not be the active tab (browser requests, merges). */
+/** A change the vault made to a database: marks it changed. Says whether it is still the active tab. */
+function changedBy(id: string): boolean {
+  touchDoc(id)
+  return get().docId === id
+}
+
 function touchDoc(id: string): void {
   if (id === get().docId) return touch()
   metaOf(id).changes++
@@ -516,7 +525,7 @@ export function syncDocumentState(): void {
   const name = readOnly && db && view !== 'welcome' ? t('titleReadOnly', { name: file }) : file
   // An edit in progress is lost on closing too, so it counts.
   const anyDirty = tabs.some((t) => t.dirty) || editInProgress()
-  api.setUndoLabels(U.nextLabels(docId))
+  void showUndoLabels(docId)
   api.setDocumentState({
     title: dirty ? t('edited', { name }) : name,
     edited: anyDirty,
@@ -530,6 +539,17 @@ export function syncDocumentState(): void {
     watched = key
     api.watchFiles(paths)
   }
+}
+
+let labelsAsked = 0
+
+/** The Undo and Redo menu items name the vault's next steps for the active database. */
+async function showUndoLabels(docId: string | null): Promise<void> {
+  const asked = ++labelsAsked
+  const r = docId ? await vaultRequest({ action: 'undoLabels', doc: docId }) : null
+  // Only the latest answer counts.
+  if (asked !== labelsAsked) return
+  api.setUndoLabels(r?.ok ? (r.value as { undo: string | null; redo: string | null }) : { undo: null, redo: null })
 }
 
 // Edits start and end in many places: keep the main process, which asks before closing, up to date.
@@ -571,27 +591,22 @@ export function markChanged(): void {
 }
 
 /** Makes an old version of an entry current. The current one goes into the history. */
-export function restoreVersion(entryId: string, index: number): void {
+export async function restoreVersion(entryId: string, index: number): Promise<void> {
   if (refusedReadOnly()) return
-  const { db, draft } = get()
-  const entry = db && K.findEntry(db, entryId)
-  if (!db || !entry || draft || !entry.history[index]) return
-  const before = K.entrySnapshot(entry)
-  K.restoreHistory(db, entry, index)
-  step(U.entryEdited(db, t('undo.restoreVersion'), entry, before))
-  touch()
+  const { docId, draft } = get()
+  if (!docId || draft) return
+  const r = await vaultRequest({ action: 'restoreVersion', doc: docId, entry: entryId, index })
+  if (!r.ok) return
+  changedBy(docId)
   showToast(t('toast.restored'))
 }
 
-export function deleteVersion(entryId: string, index: number): void {
+export async function deleteVersion(entryId: string, index: number): Promise<void> {
   if (refusedReadOnly()) return
-  const { db } = get()
-  const entry = db && K.findEntry(db, entryId)
-  const version = entry?.history[index]
-  if (!entry || get().draft || !version) return
-  K.deleteHistory(entry, index)
-  step(U.versionDeleted(t('undo.deleteVersion'), entry, index, version))
-  touch()
+  const { docId, draft } = get()
+  if (!docId || draft) return
+  const r = await vaultRequest({ action: 'deleteVersion', doc: docId, entry: entryId, index })
+  if (r.ok) changedBy(docId)
 }
 
 /** The browser changed a database: save it, unless the user is in the middle of an edit there. */
@@ -1093,7 +1108,7 @@ async function commitDraftOf(id: string): Promise<void> {
 function lockDoc(id: string): void {
   const d = docOf(id)
   if (!d) return
-  if (itemClipboard && itemClipboard.source === d.db) itemClipboard = null
+  if (copiedFrom === id) copiedFrom = null
   api.sshRelease(id)
   api.forgetOpenedFiles(id)
   if (d.db) metaOf(id).tree = T.treeState(d.db, d.expanded)
@@ -1354,24 +1369,22 @@ export function clearRecentSearches(): void {
 }
 
 /** Pins a search (stored in the database) or unpins it. */
-export function togglePinnedSearch(query: string, options = get().searchOptions): void {
+export async function togglePinnedSearch(query: string, options = get().searchOptions): Promise<void> {
   if (refusedReadOnly()) return
-  const { db } = get()
-  const q = query.trim()
-  if (!db || !q) return
-  if (Q.isPinned(db, q)) Q.unpinSearch(db, q)
-  else Q.pinSearch(db, q, options)
-  touch()
+  const { docId } = get()
+  if (!docId || !query.trim()) return
+  const r = await vaultRequest({ action: 'pin', doc: docId, query, options: { ...options } })
+  if (r.ok) changedBy(docId)
 }
 
 /** Names a pinned search, or shows its query again with an empty name (CR-053). Not undone, as pinning isn't. */
-export function namePinnedSearch(query: string, name: string): void {
+export async function namePinnedSearch(query: string, name: string): Promise<void> {
   set({ modal: null })
   if (refusedReadOnly()) return
-  const { db } = get()
-  if (!db || !Q.isPinned(db, query)) return
-  Q.namePinnedSearch(db, query, name)
-  touch()
+  const { docId } = get()
+  if (!docId) return
+  const r = await vaultRequest({ action: 'namePin', doc: docId, query, name })
+  if (r.ok && r.value) changedBy(docId)
 }
 
 // ---------------------------------------------------------------- tags of several entries (CR-053)
@@ -1392,13 +1405,11 @@ const knownTags = (db: K.Kdbx): string[] => Q.allTags(db).map((c) => c.tag)
  * Adds and removes tags on entries, as one edit each and one undo step. Entries in the recycle bin are skipped;
  * an entry being edited refuses it. The list keeps showing what it showed.
  */
-function changeEntryTags(ids: string[], add: string[], remove: string[], label: string, done: (n: number) => string): void {
+async function changeEntryTags(ids: string[], add: string[], remove: string[], done: (n: number) => string): Promise<void> {
   if (refusedReadOnly()) return
-  const { db, draft, search, searchOptions, selectedGroupId } = get()
-  if (!db) return
+  const { db, docId, draft, search, searchOptions, selectedGroupId } = get()
+  if (!db || !docId) return
   if (draft?.kind === 'entry' && ids.includes(draft.id)) return showToast(t('toast.tagsEditing'))
-  const bin = K.recycleBin(db)
-  const entries = ids.flatMap((id) => K.findEntry(db, id) ?? []).filter((e) => !K.isInside(e, bin))
   // What the list shows now: kept until another search, even for entries that no longer match.
   const listed = get().held ?? {
     db,
@@ -1409,19 +1420,12 @@ function changeEntryTags(ids: string[], add: string[], remove: string[], label: 
       : (K.findGroup(db, selectedGroupId)?.entries.map((e) => e.uuid.id) ?? []),
     tag: searchedTag()
   }
-  const steps: U.Step[] = []
-  for (const entry of entries) {
-    const next = changedTags(entry.tags, add, remove)
-    if (!next) continue
-    const before = K.entrySnapshot(entry)
-    K.setEntryTags(db, entry, next)
-    steps.push(U.entryEdited(db, label, entry, before))
-  }
-  if (!steps.length) return showToast(t('toast.tagsUnchanged'))
-  step(U.together(label, steps))
-  set({ held: listed })
-  touch()
-  showToast(done(steps.length))
+  const r = await vaultRequest({ action: 'retag', doc: docId, ids, add, remove })
+  if (!r.ok) return
+  const n = r.value as number
+  if (!n) return showToast(t('toast.tagsUnchanged'))
+  if (changedBy(docId)) set({ held: listed })
+  showToast(done(n))
 }
 
 export function addTagToEntries(ids: string[], typed: string): void {
@@ -1430,22 +1434,22 @@ export function addTagToEntries(ids: string[], typed: string): void {
   const tag = db && parseTags(typed)[0]
   if (!db || !tag) return
   const name = spelled(knownTags(db), tag)
-  changeEntryTags(ids, [name], [], t('undo.addTag'), (n) => t('toast.tagAdded', { tag: name, entries: t('count.entries', { n }) }))
+  void changeEntryTags(ids, [name], [], (n) => t('toast.tagAdded', { tag: name, entries: t('count.entries', { n }) }))
 }
 
 export function removeTagFromEntries(ids: string[], tag: string): void {
   set({ modal: null })
-  changeEntryTags(ids, [], [tag], t('undo.removeTag'), (n) => t('toast.tagRemoved', { tag, entries: t('count.entries', { n }) }))
+  void changeEntryTags(ids, [], [tag], (n) => t('toast.tagRemoved', { tag, entries: t('count.entries', { n }) }))
 }
 
 /** Remove from All Entries… on a tag: asks first, with the number of entries. */
-export function askRemoveTagEverywhere(tag: string): void {
+export async function askRemoveTagEverywhere(tag: string): Promise<void> {
   if (refusedReadOnly()) return
-  const { db } = get()
-  if (!db) return
-  const bin = K.recycleBin(db)
-  const ids = [...db.getDefaultGroup().allEntries()].filter((e) => !K.isInside(e, bin) && hasTag(e.tags, tag)).map((e) => e.uuid.id)
-  if (ids.length) set({ modal: { type: 'confirm-remove-tag', tag, ids } })
+  const { docId } = get()
+  if (!docId) return
+  const r = await vaultRequest({ action: 'tagged', doc: docId, tag })
+  const ids = r.ok ? (r.value as string[]) : []
+  if (ids.length && get().docId === docId && !get().modal) set({ modal: { type: 'confirm-remove-tag', tag, ids } })
 }
 
 /** Entries dropped on a tag in the Tags list, or on the Tags heading (no tag: ask for a new one). */
@@ -1665,26 +1669,15 @@ useStore.subscribe((s, prev) => {
 })
 
 /** Makes a template of an entry, or of a copy of it. */
-export function makeTemplate(entryId: string, keep: boolean): void {
+export async function makeTemplate(entryId: string, keep: boolean): Promise<void> {
   if (refusedReadOnly()) return
   set({ modal: null })
-  const { db } = get()
-  const entry = db && K.findEntry(db, entryId)
-  if (!db || !entry) return
-  let template: K.Entry | undefined
-  if (keep) {
-    template = Tpl.copyAsTemplate(db, entry)
-    if (template) step(U.created(db, t('undo.template'), [template]))
-  } else {
-    // Its values change (a version goes into the history), then it moves to the templates group.
-    const before = K.entrySnapshot(entry)
-    const at = U.placesOf(db, [entry])
-    template = Tpl.convertToTemplate(db, entry)
-    if (template) step(U.together(t('undo.template'), [U.entryEdited(db, '', entry, before), U.movedSince(db, '', at)]))
-  }
-  if (!template) return
-  set({ selectedGroupId: template.parentGroup!.uuid.id, selectedEntryId: template.uuid.id, multi: null, focus: 'entry', search: '' })
-  touch()
+  const { docId } = get()
+  if (!docId) return
+  const r = await vaultRequest({ action: 'makeTemplate', doc: docId, entry: entryId, keep })
+  const made = r.ok ? (r.value as { id: string; group: string } | null) : null
+  if (!made || !changedBy(docId)) return
+  set({ selectedGroupId: made.group, selectedEntryId: made.id, multi: null, focus: 'entry', search: '' })
 }
 
 export function addGroup(): void {
@@ -1732,20 +1725,17 @@ export function requestDelete(): void {
   })
 }
 
-export function confirmDelete(kind: 'entry' | 'group', ids: string[]): void {
+export async function confirmDelete(kind: 'entry' | 'group', ids: string[]): Promise<void> {
   if (refusedReadOnly()) return
-  const { db } = get()
+  const { docId } = get()
   set({ modal: null })
-  if (!db) return
-  const items = K.itemsOf(db, kind, ids)
-  if (!items.length) return
-  const parent = items[0].parentGroup
-  step(U.moving(db, t('undo.delete'), items, () => {
-    for (const item of items) K.removeItem(db, item)
-  }))
+  if (!docId) return
+  const r = await vaultRequest({ action: 'delete', doc: docId, kind, ids })
+  // The group the first of them was in.
+  const parent = r.ok ? (r.value as string | null) : null
+  if (!parent || !changedBy(docId)) return
   if (kind === 'entry') set({ selectedEntryId: null, multi: null, focus: 'entry' })
-  else set({ selectedGroupId: parent?.uuid.id ?? db.getDefaultGroup().uuid.id, multi: null, focus: 'group' })
-  touch()
+  else set({ selectedGroupId: parent, multi: null, focus: 'group' })
 }
 
 export function requestEmptyBin(): void {
@@ -1757,58 +1747,43 @@ export function requestEmptyBin(): void {
   set({ modal: { type: 'empty-bin' } })
 }
 
-export function confirmEmptyBin(): void {
+export async function confirmEmptyBin(): Promise<void> {
   if (refusedReadOnly()) return
-  const { db, selectedEntryId } = get()
+  const { docId } = get()
   set({ modal: null })
-  if (!db) return
-  const n = K.emptyRecycleBin(db)
-  if (selectedEntryId && !K.findEntry(db, selectedEntryId)) set({ selectedEntryId: null })
-  touch()
-  showToast(t('toast.deleted', { n }))
+  if (!docId) return
+  const r = await vaultRequest({ action: 'emptyBin', doc: docId })
+  if (!r.ok) return
+  if (changedBy(docId)) {
+    // The selected entry may have been in it.
+    const { db, selectedEntryId } = get()
+    if (db && selectedEntryId && !K.findEntry(db, selectedEntryId)) set({ selectedEntryId: null })
+  }
+  showToast(t('toast.deleted', { n: r.value as number }))
 }
 
 /** Moves entries into a group, or groups before, after or into one (CR-038). */
 export function moveItems(kind: 'entry' | 'group', ids: string[], targetGroupId: string, place: K.Place = 'into'): void {
   if (refusedReadOnly()) return
-  const { db } = get()
-  const target = db && K.findGroup(db, targetGroupId)
-  if (!db || !target) return
-  const all = K.itemsOf(db, kind, ids)
-  if (kind === 'group') {
-    if (!all.length) return
-    guard(() => {
-      let placed = false
-      const s = U.moving(db, t('undo.move'), all, () => (placed = K.placeGroups(db, all as K.Group[], target, place)))
-      if (!placed) return
-      step(s)
-      touch()
-    })
-    return
-  }
-  const items = all.filter((item) => item.parentGroup !== target)
-  if (!items.length) return
-  guard(() => {
-    step(U.moving(db, t('undo.move'), items, () => {
-      for (const item of items) db.move(item, target)
-    }))
-    touch()
+  const { docId } = get()
+  if (!docId || !ids.length) return
+  guard(async () => {
+    const r = await vaultRequest({ action: 'move', doc: docId, kind, ids, target: targetGroupId, place })
+    if (r.ok && r.value) changedBy(docId)
   })
 }
 
 /** Moves the selected group one place up or down among its siblings (CR-038). */
 export function moveGroupStep(delta: -1 | 1, id?: string): void {
   if (refusedReadOnly()) return
-  const { db, selectedGroupId, multi, focus } = get()
+  const { docId, selectedGroupId, multi, focus } = get()
   if (!id && (focus !== 'group' || multi)) return
-  const group = db && K.findGroup(db, id ?? selectedGroupId)
-  if (!db || !group) return
-  guard(() => {
-    let moved = false
-    const s = U.moving(db, t('undo.move'), [group], () => (moved = K.moveGroupBy(db, group, delta)))
-    if (!moved) return
-    step(s)
-    touch()
+  if (!docId) return
+  guard(async () => {
+    const group = id ?? selectedGroupId
+    if (!group) return
+    const r = await vaultRequest({ action: 'moveGroupBy', doc: docId, group, delta })
+    if (r.ok && r.value) changedBy(docId)
   })
 }
 
@@ -1922,25 +1897,12 @@ export { errorMessage }
 // ---------------------------------------------------------------- copy, paste, duplicate
 
 /**
- * Entries and groups copied inside KeeStore. It holds a detached snapshot taken at copy
- * time, never touches the system clipboard, and is cleared when the database locks or closes.
+ * Entries and groups copied inside KeeStore: the vault keeps a detached snapshot taken at copy time, never on the
+ * system clipboard. The window only knows which database they came from: forgotten when it locks or closes.
  */
-let itemClipboard: ({ kind: 'entry'; items: K.Entry[] } | { kind: 'group'; items: K.Group[] }) & { source: K.Kdbx } | null = null
+let copiedFrom: string | null = null
 
-export const hasCopiedItem = (): boolean => itemClipboard !== null
-
-type Current = { kind: 'entry'; item: K.Entry } | { kind: 'group'; item: K.Group }
-
-function currentItem(): Current | null {
-  const { db, focus, selectedEntryId, selectedGroupId } = get()
-  if (!db) return null
-  if (focus === 'entry') {
-    const item = K.findEntry(db, selectedEntryId)
-    return item ? { kind: 'entry', item } : null
-  }
-  const item = K.findGroup(db, selectedGroupId)
-  return item ? { kind: 'group', item } : null
-}
+export const hasCopiedItem = (): boolean => copiedFrom !== null
 
 /** The root group and the recycle bin can't be copied or duplicated. */
 function isSpecialGroup(db: K.Kdbx, g: K.Group): boolean {
@@ -1948,21 +1910,27 @@ function isSpecialGroup(db: K.Kdbx, g: K.Group): boolean {
 }
 
 export function copyItem(): void {
-  guard(() => {
-    const { db } = get()
+  guard(async () => {
+    const { docId, focus, selectedEntryId, selectedGroupId } = get()
+    if (!docId) return
     const multi = activeMulti()
-    if (db && multi?.kind === 'entry') {
-      const items = K.itemsOf(db, 'entry', multi.ids).map((e) => K.cloneEntry(e as K.Entry))
-      itemClipboard = { kind: 'entry', items, source: db }
-      return showToast(t('toast.itemsCopied', { items: t('count.entries', { n: items.length }) }))
-    }
-    if (needsSingle('group')) return
-    const cur = currentItem()
-    if (!db || !cur) return
-    if (cur.kind === 'group' && isSpecialGroup(db, cur.item)) return showToast(t('toast.noCopyGroup'))
-    itemClipboard =
-      cur.kind === 'entry' ? { kind: 'entry', items: [K.cloneEntry(cur.item)], source: db } : { kind: 'group', items: [K.cloneGroup(cur.item)], source: db }
-    showToast(cur.kind === 'entry' ? t('toast.entryCopied') : t('toast.groupCopied'))
+    const what =
+      multi?.kind === 'entry'
+        ? { kind: 'entry' as const, ids: multi.ids }
+        : needsSingle('group')
+          ? null
+          : focus === 'entry'
+            ? selectedEntryId && { kind: 'entry' as const, ids: [selectedEntryId] }
+            : selectedGroupId && { kind: 'group' as const, ids: [selectedGroupId] }
+    if (!what) return
+    const r = await vaultRequest({ action: 'copyItems', doc: docId, ...what })
+    if (!r.ok) return
+    const n = r.value as number
+    // The root group and the recycle bin can't be copied.
+    if (!n) return what.kind === 'group' ? showToast(t('toast.noCopyGroup')) : undefined
+    copiedFrom = docId
+    if (multi) showToast(t('toast.itemsCopied', { items: t('count.entries', { n }) }))
+    else showToast(what.kind === 'entry' ? t('toast.entryCopied') : t('toast.groupCopied'))
   })
 }
 
@@ -1970,46 +1938,42 @@ export function copyItem(): void {
 export function pasteItem(): void {
   if (refusedReadOnly()) return
   if (needsSingle('group')) return
-  guard(() => {
-    const { db, selectedGroupId } = get()
-    const clip = itemClipboard
-    if (!db || !clip) return
-    const selected = K.findGroup(db, selectedGroupId) ?? db.getDefaultGroup()
-    const target = K.isInside(selected, K.recycleBin(db)) ? db.getDefaultGroup() : selected
-    if (clip.kind === 'entry') {
-      // Between databases, attachments and custom icons have to come along.
-      const copies = clip.items.map((e) => (clip.source !== db ? K.importItem(db, clip.source, e, target) : K.cloneEntry(e, target)))
-      step(U.created(db, t('undo.paste'), copies))
-      const ids = copies.map((e) => e.uuid.id)
+  guard(async () => {
+    const { docId, selectedGroupId } = get()
+    if (!docId || !copiedFrom) return
+    const r = await vaultRequest({ action: 'paste', doc: docId, group: selectedGroupId })
+    const pasted = r.ok ? (r.value as Pasted | null) : null
+    if (!pasted) return
+    if (changedBy(docId)) {
+      const { ids, group } = pasted
       const lead = ids[ids.length - 1]
-      set({ selectedGroupId: target.uuid.id, selectedEntryId: lead, multi: ids.length > 1 ? { kind: 'entry', ids, anchor: lead } : null, focus: 'entry', search: '' })
-    } else {
-      const [group] = clip.items
-      const g = clip.source !== db ? K.importItem(db, clip.source, group, target) : K.cloneGroup(group, target)
-      step(U.created(db, t('undo.paste'), [g]))
-      toggleExpanded(target.uuid.id, true)
-      set({ selectedGroupId: g.uuid.id, selectedEntryId: null, focus: 'group', search: '' })
+      if (pasted.kind === 'entry') {
+        set({ selectedGroupId: group, selectedEntryId: lead, multi: ids.length > 1 ? { kind: 'entry', ids, anchor: lead } : null, focus: 'entry', search: '' })
+      } else {
+        toggleExpanded(group, true)
+        set({ selectedGroupId: lead, selectedEntryId: null, focus: 'group', search: '' })
+      }
     }
-    touch()
-    const n = clip.items.length
-    showToast(n > 1 ? t('toast.itemsPasted', { items: t('count.entries', { n }) }) : clip.kind === 'entry' ? t('toast.entryPasted') : t('toast.groupPasted'))
+    const n = pasted.ids.length
+    showToast(n > 1 ? t('toast.itemsPasted', { items: t('count.entries', { n }) }) : pasted.kind === 'entry' ? t('toast.entryPasted') : t('toast.groupPasted'))
   })
 }
 
 export function duplicateItem(): void {
   if (refusedReadOnly()) return
-  guard(() => {
-    const { db, focus } = get()
-    if (needsSingle(focus)) return
-    const cur = currentItem()
-    if (!db || !cur) return
-    if (cur.kind === 'group' && isSpecialGroup(db, cur.item)) return showToast(t('toast.noDuplicateGroup'))
-    const copy = K.duplicateItem(cur.item)
-    if (!copy) return
-    step(U.created(db, t('undo.duplicate'), [copy]))
-    if (cur.kind === 'entry') set({ selectedEntryId: copy.uuid.id, focus: 'entry' })
-    else set({ selectedGroupId: copy.uuid.id, selectedEntryId: null, focus: 'group', search: '' })
-    touch()
+  guard(async () => {
+    const { docId, focus, selectedEntryId, selectedGroupId } = get()
+    if (!docId || needsSingle(focus)) return
+    const kind = focus === 'entry' ? 'entry' : 'group'
+    const id = kind === 'entry' ? selectedEntryId : selectedGroupId
+    if (!id) return
+    const r = await vaultRequest({ action: 'duplicate', doc: docId, kind, id })
+    const copy = r.ok ? (r.value as string | null) : null
+    // The root group and the recycle bin can't be duplicated.
+    if (!copy) return kind === 'group' && r.ok ? showToast(t('toast.noDuplicateGroup')) : undefined
+    if (!changedBy(docId)) return
+    if (kind === 'entry') set({ selectedEntryId: copy, focus: 'entry' })
+    else set({ selectedGroupId: copy, selectedEntryId: null, focus: 'group', search: '' })
   })
 }
 
@@ -2075,28 +2039,26 @@ export async function removeSshKey(file: ArrayBuffer, passphrase: string): Promi
 
 // ---------------------------------------------------------------- custom icons
 
-export function addCustomIcon(data: ArrayBuffer, name: string): string | null {
+/** Adds an image to the database's icons; `reuse`: unless it already has this image, then that one. */
+export async function addCustomIcon(data: ArrayBuffer, name: string, reuse = false): Promise<string | null> {
   if (refusedReadOnly()) return null
-  const { db } = get()
-  if (!db) return null
-  const id = K.addCustomIcon(db, data, name)
-  touch()
-  return id
+  const { docId } = get()
+  if (!docId) return null
+  const r = await vaultRequest({ action: 'addIcon', doc: docId, data, name, reuse })
+  if (!r.ok) return null
+  changedBy(docId)
+  return r.value as string
 }
 
-/** As addCustomIcon, unless the database already has this image: then that one. */
-export function reuseCustomIcon(data: ArrayBuffer, name: string): string | null {
-  const { db } = get()
-  return (db && K.findCustomIcon(db, data)) ?? addCustomIcon(data, name)
-}
-
-export function deleteCustomIcon(id: string): void {
+export async function deleteCustomIcon(id: string): Promise<void> {
   if (refusedReadOnly()) return
-  const { db, draft } = get()
-  if (!db) return
-  K.removeCustomIcon(db, id)
-  if (draft?.data.customIcon === id) set({ draft: { ...draft, data: { ...draft.data, customIcon: null } } as Draft })
-  touch()
+  const { docId } = get()
+  if (!docId) return
+  const r = await vaultRequest({ action: 'deleteIcon', doc: docId, id })
+  if (!r.ok) return
+  const { draft } = get()
+  if (get().docId === docId && draft?.data.customIcon === id) set({ draft: { ...draft, data: { ...draft.data, customIcon: null } } as Draft })
+  changedBy(docId)
 }
 
 // ---------------------------------------------------------------- context menus

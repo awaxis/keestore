@@ -21,7 +21,6 @@ import {
   errorMessage,
   makeTemplate,
   exportGroupToFile,
-  reuseCustomIcon,
   resolveCloseDialog,
   saveGeneratedAsEntry,
   updateSettings,
@@ -36,6 +35,8 @@ import { DatabaseSettings } from './DatabaseSettings'
 import { AttachmentOpen, AttachmentPreview } from './AttachmentDialogs'
 import { NotesPreview } from './Notes'
 import { Logo } from '../views/StartViews'
+import { useVault } from '../vaultLink'
+import type { CustomIconView } from '@shared/engine'
 import { ReleaseNotes, UpdateResultDialog } from './UpdateStripe'
 import * as Q from '../kdbx/search'
 import {
@@ -1202,8 +1203,8 @@ function iconHost(url: string): string | null {
 }
 
 function IconPicker(props: { current: number; currentCustom: string | null; url?: string; onPick: (n: number, customIcon: string | null) => void }): ReactNode {
-  const db = useStore((s) => s.db)
-  useStore((s) => s.rev) // re-render when icons are added or removed
+  const docId = useStore((s) => s.docId)
+  const list = useVault<CustomIconView[]>(docId ? { action: 'icons', doc: docId } : null)
   const [confirming, setConfirming] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -1215,12 +1216,12 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
       window.keestore.cancelSiteIcon()
     }
   }, [])
-  if (!db) return null
-  const custom = K.customIconList(db)
-  const host = iconHost(props.url ?? '')
-
   // A click chooses; OK (or a double-click) applies the choice (CR-049).
   const [chosen, setChosen] = useState<{ n: number; custom: string | null }>({ n: props.current, custom: props.currentCustom })
+  const usage = useVault<number>(docId && confirming ? { action: 'iconUsage', doc: docId, id: confirming } : null) ?? 0
+  if (!docId) return null
+  const custom = list ?? []
+  const host = iconHost(props.url ?? '')
   const apply = (n: number, customIcon: string | null): void => {
     props.onPick(n, customIcon)
     close()
@@ -1232,7 +1233,7 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
       const file = await window.keestore.openImageDialog()
       if (!file) return
       const png = await toIconPng(file.data)
-      const id = addCustomIcon(png, file.name.replace(/\.[^.]+$/, ''))
+      const id = await addCustomIcon(png, file.name.replace(/\.[^.]+$/, ''))
       if (id) setChosen({ n: props.current, custom: id })
     } catch (err) {
       setError(errorMessage(err))
@@ -1249,16 +1250,14 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
       if (!data) return setError(t('icons.none', { host }))
       const png = await toIconPng(data)
       if (!open.current) return
-      const id = reuseCustomIcon(png, host)
-      if (id) setChosen({ n: props.current, custom: id })
+      const id = await addCustomIcon(png, host, true)
+      if (id && open.current) setChosen({ n: props.current, custom: id })
     } catch (err) {
       if (open.current) setError(errorMessage(err))
     } finally {
       if (open.current) setLoading(false)
     }
   }
-
-  const usage = confirming ? K.customIconUsage(db, confirming) : 0
 
   return (
     <Dialog title={t('icons.title')} className="icon-picker">
@@ -1315,7 +1314,7 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
           <button
             className="button danger"
             onClick={() => {
-              deleteCustomIcon(confirming)
+              void deleteCustomIcon(confirming)
               if (chosen.custom === confirming) setChosen({ n: chosen.n, custom: null })
               setConfirming(null)
             }}
