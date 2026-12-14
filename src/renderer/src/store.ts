@@ -1292,18 +1292,20 @@ export function setSearchOptions(options: Q.SearchOptions): void {
   }
 }
 
-/** Runs a saved search, a recent one or a tag from the sidebar. Pinned searches bring their options. */
+/**
+ * Runs a saved search, a recent one or a tag from the sidebar. Pinned searches bring their options,
+ * except "Selected group only": that one stays as the user set it, whatever search runs.
+ */
 export function runSearch(query: string, options?: Q.SearchOptions): void {
   guard(() => {
-    if (options) setSearchOptions(options)
+    if (options) setSearchOptions({ ...options, groupOnly: get().searchOptions.groupOnly })
     set({ search: query, selectedEntryId: null, focus: 'entry', held: null })
   })
 }
 
-/** Runs a predefined search. It is about the whole database, whatever group is selected. */
+/** Runs a predefined search, with the options as they are. */
 export function runCondition(condition: Q.Condition): void {
-  const { searchOptions } = get()
-  runSearch(condition, searchOptions.groupOnly ? { ...searchOptions, groupOnly: false } : undefined)
+  runSearch(condition)
 }
 
 /** Recent searches of the open database, newest first. Kept in this computer's settings. */
