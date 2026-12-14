@@ -3,7 +3,7 @@
  * never a secret. Passwords and protected fields go out as "hidden", without their value.
  */
 import type { EntryRow, EntryView, FieldView, GroupView } from '@shared/engine'
-import { attachments, customIconOf, entryTotp, fieldText, isExpired, isProtected, recycleBin, StdField, type Entry, type Group, type Kdbx } from '../kdbx/database'
+import { attachments, customIconOf, entryTotp, fieldText, isExpired, isInside, isProtected, recycleBin, StdField, type Entry, type Group, type Kdbx } from '../kdbx/database'
 import { pathText } from '../kdbx/groupPath'
 import { hasPasskey, PK } from '../kdbx/passkey'
 import { isTotpField } from '../kdbx/totp'
@@ -13,15 +13,17 @@ const shown = (e: Entry, key: string): string => (isProtected(e, key) ? '' : fie
 
 const time = (d: Date | undefined): number => d?.getTime() ?? 0
 
-export function groupView(db: Kdbx, g: Group): GroupView {
+export function groupView(db: Kdbx, g: Group, bin = recycleBin(db)): GroupView {
   return {
     id: g.uuid.id,
     parent: g.parentGroup?.uuid.id ?? null,
     name: g.name ?? '',
-    icon: g.icon ?? 0,
+    icon: g.icon ?? 48,
     customIcon: customIconOf(db, g),
     entries: g.entries.length,
-    recycleBin: g === recycleBin(db),
+    recycleBin: g === bin,
+    inRecycleBin: isInside(g, bin),
+    expired: isExpired(g),
     expanded: g.expanded !== false
   }
 }
@@ -29,8 +31,9 @@ export function groupView(db: Kdbx, g: Group): GroupView {
 /** Every group, parents before their children, in the database's order. */
 export function groupViews(db: Kdbx): GroupView[] {
   const out: GroupView[] = []
+  const bin = recycleBin(db)
   const walk = (g: Group): void => {
-    out.push(groupView(db, g))
+    out.push(groupView(db, g, bin))
     for (const c of g.groups) walk(c)
   }
   walk(db.getDefaultGroup())

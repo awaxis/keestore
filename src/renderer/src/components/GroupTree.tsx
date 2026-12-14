@@ -1,6 +1,8 @@
 import { t } from '@shared/i18n'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
-import * as K from '../kdbx/database'
+import type { DocInfo, GroupView } from '@shared/engine'
+import type { Place } from '../kdbx/database'
+import { useCustomIcons, useVault } from '../vaultLink'
 import { groupContextMenu, moveItems, pruneSelection, select, selectGroup, selectionOf, setFocus, toggleExpanded, useStore } from '../store'
 import { extendBy, extendTo, selectAll, toggle, type Rows } from '../selection'
 import { Glyph, ItemIcon } from './Icons'
@@ -9,7 +11,7 @@ import { DEFAULT_SHARE, ROW, shareFor, topHeight, type Space } from '../sidebarS
 import { dropPlace } from '../dropPlace'
 
 interface Row {
-  group: K.Group
+  group: GroupView
   depth: number
   hasChildren: boolean
   open: boolean
@@ -40,17 +42,20 @@ export function startDrag(e: DragEvent, kind: 'entry' | 'group', id: string): vo
   setTimeout(() => label.remove())
 }
 
-function flatten(root: K.Group, expanded: Set<string>, bin: K.Group | undefined): Row[] {
+/** The rows shown: the groups (parents first, as the vault lists them) under the open ones. */
+function flatten(groups: GroupView[], expanded: Set<string>): Row[] {
+  const children = new Map<string, GroupView[]>()
+  for (const g of groups) if (g.parent !== null) children.set(g.parent, [...(children.get(g.parent) ?? []), g])
   const rows: Row[] = []
-  const walk = (g: K.Group, depth: number): void => {
-    const open = expanded.has(g.uuid.id)
-    rows.push({ group: g, depth, hasChildren: g.groups.length > 0, open })
+  const walk = (g: GroupView, depth: number): void => {
+    const open = expanded.has(g.id)
+    const kids = children.get(g.id) ?? []
+    rows.push({ group: g, depth, hasChildren: kids.length > 0, open })
     if (!open) return
     // The recycle bin always goes last, as in MacPass.
-    const children = bin ? [...g.groups.filter((c) => c !== bin), ...g.groups.filter((c) => c === bin)] : g.groups
-    children.forEach((c) => walk(c, depth + 1))
+    ;[...kids.filter((c) => !c.recycleBin), ...kids.filter((c) => c.recycleBin)].forEach((c) => walk(c, depth + 1))
   }
-  walk(root, 0)
+  if (groups[0]) walk(groups[0], 0)
   return rows
 }
 
@@ -77,7 +82,7 @@ function saveShare(v: number): void {
  * The sidebar's two panes (CR-033), each with a fixed title and scrolling on its own: Searches & Tags,
  * then the group tree. Measures what the top pane's content needs, so it never takes more.
  */
-function useSplit(db: unknown): {
+function useSplit(doc: unknown): {
   refs: { sidebar: RefObject<HTMLDivElement | null>; title: RefObject<HTMLDivElement | null>; body: RefObject<HTMLDivElement | null>; splitter: RefObject<HTMLDivElement | null> }
   top: number | undefined
   space: Space
@@ -104,7 +109,7 @@ function useSplit(db: unknown): {
     for (const el of [sidebar.current, title.current, body.current]) if (el) watch.observe(el)
     measure()
     return () => watch.disconnect()
-  }, [db])
+  }, [doc])
   const setShare = (v: number, keep = true): void => {
     setShareState(v)
     if (keep) saveShare(v)
@@ -113,19 +118,24 @@ function useSplit(db: unknown): {
 }
 
 export function GroupTree(): ReactNode {
-  const { db, rev, expanded, selectedGroupId, multi, focus, search, searchOptions } = useStore()
+  const { docId, expanded, selectedGroupId, multi, focus, search, searchOptions } = useStore()
   const listRef = useRef<HTMLDivElement>(null)
-  const rows = useMemo(() => (db ? flatten(db.getDefaultGroup(), expanded, K.recycleBin(db)) : []), [db, rev, expanded])
-  const bin = db ? K.recycleBin(db) : undefined
+  const groups = useVault<GroupView[]>(docId ? { action: 'groups', doc: docId } : null)
+  const docs = useVault<DocInfo[]>(docId ? { action: 'docs' } : null)
+  const icons = useCustomIcons()
+  const rows = useMemo(() => (groups ? flatten(groups, expanded) : []), [groups, expanded])
+  const root = groups?.[0]
+  const bin = groups?.find((g) => g.recycleBin)
   // The root and the bin are never part of a multiple selection.
   const shown = useMemo<Rows>(() => {
-    const special = new Set([db?.getDefaultGroup().uuid.id, bin?.uuid.id])
-    return { all: rows.map((r) => r.group.uuid.id), allowed: (id) => !special.has(id) }
-  }, [rows, db, bin])
+    const special = new Set([root?.id, bin?.id])
+    return { all: rows.map((r) => r.group.id), allowed: (id) => !special.has(id) }
+  }, [rows, root, bin])
   useEffect(() => pruneSelection('group', shown), [shown, multi])
-  const split = useSplit(db)
+  // Measured again once the tree is shown: at unlock, and for another tab.
+  const split = useSplit(groups ? docId : null)
   /** The row a drag is over and where it would drop (CR-038). */
-  const [drop, setDrop] = useState<{ id: string; place: K.Place } | null>(null)
+  const [drop, setDrop] = useState<{ id: string; place: Place } | null>(null)
 
   // A drag that ends anywhere, dropped or not, leaves no mark.
   useEffect(() => {
@@ -138,8 +148,9 @@ export function GroupTree(): ReactNode {
       window.removeEventListener('drop', clear)
     }
   }, [drop])
-  if (!db) return null
-  const selectedIndex = rows.findIndex((r) => r.group.uuid.id === selectedGroupId)
+  if (!docId || !groups) return null
+  const title = docs?.find((d) => d.doc === docId)?.title
+  const selectedIndex = rows.findIndex((r) => r.group.id === selectedGroupId)
   // Search results span the whole database, unless they are limited to the selected group.
   const highlightSelection = !search.trim() || searchOptions.groupOnly
 
@@ -153,14 +164,14 @@ export function GroupTree(): ReactNode {
     if (highlightSelection && modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
       e.preventDefault()
       // Not what is in the bin: deleting the selection would delete it for good.
-      const inBin = new Set(rows.filter((r) => K.isInside(r.group, bin)).map((r) => r.group.uuid.id))
+      const inBin = new Set(rows.filter((r) => r.group.inRecycleBin).map((r) => r.group.id))
       return select('group', selectAll({ all: shown.all, allowed: (id) => shown.allowed(id) && !inBin.has(id) }))
     }
     const row = rows[selectedIndex]
     if (!row) return
     const go = (i: number): void => {
       const r = rows[Math.max(0, Math.min(rows.length - 1, i))]
-      if (r) selectGroup(r.group.uuid.id)
+      if (r) selectGroup(r.group.id)
     }
     switch (e.key) {
       case 'ArrowDown':
@@ -170,12 +181,12 @@ export function GroupTree(): ReactNode {
         go(selectedIndex - 1)
         break
       case 'ArrowRight':
-        if (row.hasChildren && !row.open) toggleExpanded(row.group.uuid.id, true)
+        if (row.hasChildren && !row.open) toggleExpanded(row.group.id, true)
         else if (row.hasChildren) go(selectedIndex + 1)
         break
       case 'ArrowLeft':
-        if (row.open && row.hasChildren) toggleExpanded(row.group.uuid.id, false)
-        else if (row.group.parentGroup) selectGroup(row.group.parentGroup.uuid.id)
+        if (row.open && row.hasChildren) toggleExpanded(row.group.id, false)
+        else if (row.group.parent) selectGroup(row.group.parent)
         break
       default:
         return
@@ -183,30 +194,30 @@ export function GroupTree(): ReactNode {
     e.preventDefault()
   }
 
-  const placeOf = (e: DragEvent, target: K.Group): K.Place => {
+  const placeOf = (e: DragEvent, target: GroupView): Place => {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
     return dropPlace(e.clientY - rect.top, rect.height, {
       groups: e.dataTransfer.types.includes(GROUPS_TYPE),
-      root: target === db.getDefaultGroup(),
-      bin: target === bin
+      root: target.parent === null,
+      bin: target.recycleBin
     })
   }
 
-  const onDragOver = (e: DragEvent, target: K.Group): void => {
+  const onDragOver = (e: DragEvent, target: GroupView): void => {
     if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
     e.preventDefault()
     const place = placeOf(e, target)
-    const id = target.uuid.id
+    const id = target.id
     if (drop?.id !== id || drop.place !== place) setDrop({ id, place })
   }
 
-  const onDrop = (e: DragEvent, target: K.Group): void => {
+  const onDrop = (e: DragEvent, target: GroupView): void => {
     setDrop(null)
     const raw = e.dataTransfer.getData(DRAG_TYPE)
     if (!raw) return
     e.preventDefault()
     const { kind, ids } = JSON.parse(raw) as { kind: 'entry' | 'group'; ids: string[] }
-    moveItems(kind, ids, target.uuid.id, kind === 'group' ? placeOf(e, target) : 'into')
+    moveItems(kind, ids, target.id, kind === 'group' ? placeOf(e, target) : 'into')
   }
 
 
@@ -265,7 +276,7 @@ export function GroupTree(): ReactNode {
         onKeyDown={onSplitterKey}
       />
       <div className="sidebar-pane sidebar-bottom">
-        <div className="sidebar-header">{db.meta.name || t('database')}</div>
+        <div className="sidebar-header">{title || t('database')}</div>
         <div className="sidebar-scroll">
           <div
             className="tree"
@@ -280,10 +291,10 @@ export function GroupTree(): ReactNode {
             }}
           >
             {rows.map(({ group, depth, hasChildren, open }) => {
-              const id = group.uuid.id
+              const id = group.id
               const selected = highlightSelection && selectedIds.has(id)
               const isRoot = depth === 0
-              const expired = K.isExpired(group)
+              const expired = group.expired
               const dropHere = drop?.id === id ? ` drop-${drop.place}` : ''
               return (
                 <div
@@ -291,9 +302,9 @@ export function GroupTree(): ReactNode {
                   role="treeitem"
                   aria-selected={selected}
                   aria-expanded={hasChildren ? open : undefined}
-                  className={`tree-row${selected ? ' selected' : ''}${group === bin ? ' recycle-bin' : ''}${expired ? ' expired' : ''}${dropHere}`}
+                  className={`tree-row${selected ? ' selected' : ''}${group.recycleBin ? ' recycle-bin' : ''}${expired ? ' expired' : ''}${dropHere}`}
                   style={{ paddingLeft: 6 + depth * 16, ['--indent' as string]: `${6 + depth * 16}px` }}
-                  draggable={!isRoot && group !== bin}
+                  draggable={!isRoot && !group.recycleBin}
                   onDragStart={(e) => startDrag(e, 'group', id)}
                   onDragOver={(e) => onDragOver(e, group)}
                   onDrop={(e) => onDrop(e, group)}
@@ -318,9 +329,9 @@ export function GroupTree(): ReactNode {
                   >
                     {hasChildren && <Glyph name="chevron" size={11} />}
                   </span>
-                  <ItemIcon db={db} n={group === bin ? 43 : (group.icon ?? 48)} custom={group.customIcon?.id} />
+                  <ItemIcon icons={icons} n={group.recycleBin ? 43 : group.icon} custom={group.customIcon} />
                   <span className="tree-label">{group.name || t('untitled')}</span>
-                  {group.entries.length > 0 && <span className="badge">{group.entries.length}</span>}
+                  {group.entries > 0 && <span className="badge">{group.entries}</span>}
                 </div>
               )
             })}

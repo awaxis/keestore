@@ -35,6 +35,7 @@ const shapes: Record<EngineAction, Shape> = {
   lockAll: {},
   docs: {},
   groups: { doc: isId },
+  icons: { doc: isId },
   entries: { doc: isId, group: orNull(isId), query: text(LIMITS.query), options: isOptions },
   entry: { doc: isId, entry: isId },
   reveal: { doc: isId, entry: isId, field: text(LIMITS.field) }

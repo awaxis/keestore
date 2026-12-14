@@ -3,7 +3,7 @@ import * as kdbxweb from 'kdbxweb'
 import type { DocInfo, EngineReply, EntryRow, EntryView, GroupView } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
-import { addEntry, addGroup, createDatabase, saveDatabase } from '../src/renderer/src/kdbx/database'
+import { addCustomIcon, addEntry, addGroup, createDatabase, saveDatabase } from '../src/renderer/src/kdbx/database'
 import { PK } from '../src/renderer/src/kdbx/passkey'
 
 const fastKdf = { memoryMiB: 1, iterations: 2, parallelism: 1 }
@@ -173,5 +173,32 @@ describe('vault engine: databases', () => {
     const { vault } = await opened()
     expect(await ask(vault, { action: 'lockAll' })).toMatchObject({ ok: true })
     expect((await ask<DocInfo[]>(vault, { action: 'docs' })).value).toEqual([])
+  })
+})
+
+describe('vault engine: databases held by the window (part 2)', () => {
+  it('reads the very objects of its source, and sees their changes at once', async () => {
+    const db = createDatabase('Held', 'pw', null, fastKdf)
+    const root = db.getDefaultGroup()
+    const vault = new Vault(undefined, { get: (id) => (id === 'doc1' ? { db, name: 'Held.kdbx' } : undefined), list: () => [['doc1', { db, name: 'Held.kdbx' }]] })
+    expect((await ask<DocInfo[]>(vault, { action: 'docs' })).value).toEqual([{ doc: 'doc1', name: 'Held.kdbx', title: 'Held' }])
+    const before = (await ask<GroupView[]>(vault, { action: 'groups', doc: 'doc1' })).value!
+    const g = addGroup(db, root)
+    g.name = 'Added'
+    const after = (await ask<GroupView[]>(vault, { action: 'groups', doc: 'doc1' })).value!
+    expect(after).toHaveLength(before.length + 1)
+    expect(after.find((x) => x.name === 'Added')).toMatchObject({ parent: root.uuid.id, icon: 48, inRecycleBin: false, expired: false })
+    expect(after.find((x) => x.recycleBin)).toMatchObject({ inRecycleBin: true })
+    expect(await ask(vault, { action: 'groups', doc: 'doc2' })).toMatchObject({ ok: false, error: 'unknown-doc' })
+  })
+
+  it('lists custom icons', async () => {
+    const db = createDatabase('Icons', 'pw', null, fastKdf)
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer
+    const id = addCustomIcon(db, png)
+    const vault = new Vault(undefined, { get: () => ({ db, name: 'x' }), list: () => [] })
+    const icons = (await ask<{ id: string; data: ArrayBuffer }[]>(vault, { action: 'icons', doc: 'doc1' })).value!
+    expect(icons.map((i) => i.id)).toEqual([id])
+    expect(new Uint8Array(icons[0].data)).toEqual(new Uint8Array(png))
   })
 })

@@ -8,9 +8,18 @@ import { searchEntries } from '../kdbx/search'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
 import { entryRow, entryView, groupViews } from './views'
 
-interface Doc {
+export interface Doc {
   db: Kdbx
   name: string
+}
+
+/**
+ * Databases held elsewhere (CR-057 part 2): while the window still keeps its own databases, its
+ * in-window vault reads them from the window's store, the very same objects. No copy is made.
+ */
+export interface DocSource {
+  get(id: string): Doc | undefined
+  list(): [string, Doc][]
 }
 
 /** A refusal with its code: the window translates it. */
@@ -23,7 +32,10 @@ class Refusal extends Error {
 export class Vault {
   private readonly docs = new Map<string, Doc>()
 
-  constructor(private readonly newId: () => string = () => crypto.randomUUID()) {}
+  constructor(
+    private readonly newId: () => string = () => crypto.randomUUID(),
+    private readonly source: DocSource | null = null
+  ) {}
 
   /** Answers one message from a window. Never throws: a bad message gets a refusal. */
   async handle(raw: unknown): Promise<EngineReply | null> {
@@ -48,7 +60,7 @@ export class Vault {
   }
 
   private doc(id: string): Doc {
-    const doc = this.docs.get(id)
+    const doc = this.docs.get(id) ?? this.source?.get(id)
     if (!doc) throw new Refusal('unknown-doc')
     return doc
   }
@@ -80,10 +92,14 @@ export class Vault {
         this.lockAll()
         return true
       case 'docs':
-        return [...this.docs].map(([id, d]) => this.info(id, d))
+        return [...this.docs, ...(this.source?.list() ?? [])].map(([id, d]) => this.info(id, d))
       case 'groups': {
         const { db } = this.doc(r.doc)
         return groupViews(db)
+      }
+      case 'icons': {
+        const { db } = this.doc(r.doc)
+        return [...db.meta.customIcons].map(([id, icon]) => ({ id, data: icon.data }))
       }
       case 'entries': {
         const { db } = this.doc(r.doc)

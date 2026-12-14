@@ -48,10 +48,11 @@ export function customIconUrl(data: ArrayBuffer): string {
  * The icon of an entry or group: its custom icon from the database when it has one
  * (KeePassXC, for example, stores website favicons this way), otherwise standard icon `n`.
  */
-export function ItemIcon(props: { db: { meta: { customIcons: Map<string, { data: ArrayBuffer }> } } | null; n: number; custom?: string | null; size?: number; className?: string }): ReactNode {
-  const { db, n, custom, size = 16, className = '' } = props
-  const icon = custom ? db?.meta.customIcons.get(custom) : undefined
-  if (icon) return <img className={`custom-icon ${className}`} src={customIconUrl(icon.data)} width={size} height={size} alt="" draggable={false} />
+/** `icons`: the database's custom icons by id (see useCustomIcons). */
+export function ItemIcon(props: { icons: ReadonlyMap<string, ArrayBuffer> | undefined; n: number; custom?: string | null; size?: number; className?: string }): ReactNode {
+  const { icons, n, custom, size = 16, className = '' } = props
+  const data = custom ? icons?.get(custom) : undefined
+  if (data) return <img className={`custom-icon ${className}`} src={customIconUrl(data)} width={size} height={size} alt="" draggable={false} />
   return <KpIcon n={n} size={size} className={className} />
 }
 

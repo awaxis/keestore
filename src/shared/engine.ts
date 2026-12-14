@@ -14,6 +14,8 @@ export type EngineRequest =
   | { action: 'lockAll' }
   | { action: 'docs' }
   | { action: 'groups'; doc: string }
+  /** The database's custom icons. */
+  | { action: 'icons'; doc: string }
   /**
    * An empty query: the entries directly in `group`. Otherwise the results of a search, limited to
    * `group` when the options say so. `options`: the engine keeps the well-formed ones and fills in the rest.
@@ -52,7 +54,15 @@ export interface GroupView {
   /** Entries directly in it. */
   entries: number
   recycleBin: boolean
+  /** The recycle bin or a group inside it. */
+  inRecycleBin: boolean
+  expired: boolean
   expanded: boolean
+}
+
+export interface CustomIconView {
+  id: string
+  data: ArrayBuffer
 }
 
 export interface EntryRow {

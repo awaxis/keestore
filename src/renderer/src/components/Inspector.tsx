@@ -11,6 +11,7 @@ import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
 import { draftPasskey, isPasskeyField, PASSKEY_TAG, type PasskeyInfo } from '../kdbx/passkey'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon, type GlyphName } from './Icons'
+import { useCustomIcons } from '../vaultLink'
 import { CustomFieldEdit, FieldNamesList } from './CustomFieldEdit'
 import { fieldNamesInUse, nextFieldName } from '../kdbx/fieldNames'
 import { ColorsEdit, ReadColors } from './EntryColors'
@@ -245,7 +246,7 @@ function Header(props: {
   /** Why the edit cannot be applied yet. */
   blocked?: string
 }): ReactNode {
-  const db = useStore((s) => s.db)
+  const icons = useCustomIcons()
   const readOnly = useStore((s) => s.readOnly)
   const pickIcon = (): void => {
     if (props.editing && props.onIcon) {
@@ -255,7 +256,7 @@ function Header(props: {
   return (
     <div className="inspector-header">
       <button className={`header-icon${props.editing ? ' editable' : ''}`} onClick={pickIcon} disabled={!props.editing} title={props.editing ? t('inspector.changeIcon') : undefined}>
-        <ItemIcon db={db} n={props.icon} custom={props.customIcon} size={32} />
+        <ItemIcon icons={icons} n={props.icon} custom={props.customIcon} size={32} />
       </button>
       <div className="header-text">
         <div className="header-title">{props.title || t('untitled')}</div>
@@ -640,7 +641,7 @@ function changedFields(version: K.Entry, next: K.Entry): string {
 }
 
 function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): ReactNode {
-  const db = useStore((s) => s.db)
+  const icons = useCustomIcons()
   /** Index into entry.history of the version being viewed. */
   const [selected, setSelected] = useState<number | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -656,7 +657,7 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
           .reverse()
           .map(({ h, i }) => (
             <button key={i} className="list-row history-row" onClick={() => setSelected(i)}>
-              <ItemIcon db={db} n={h.icon ?? 0} custom={h.customIcon?.id} />
+              <ItemIcon icons={icons} n={h.icon ?? 0} custom={h.customIcon?.id} />
               <span className="list-main">
                 <span className="history-date">{fmt(h.times.lastModTime)}</span>
                 <span className="list-dim">{changedFields(h, entry.history[i + 1] ?? entry)}</span>

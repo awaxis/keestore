@@ -10,6 +10,7 @@ import { pathText } from '../kdbx/groupPath'
 import { useExpired } from '../useExpired'
 import { ClipboardCountdown } from './ClipboardCountdown'
 import { Glyph, ItemIcon } from './Icons'
+import { useCustomIcons } from '../vaultLink'
 import { SearchBox } from './SearchBox'
 import * as Q from '../kdbx/search'
 import { hasPasskey } from '../kdbx/passkey'
@@ -94,6 +95,7 @@ export function EntryTable(): ReactNode {
   const toolbarHidden = useStore((s) => s.settings.toolbarStyle === 'hidden')
   const { db, rev, selectedGroupId, selectedEntryId, multi, search, searchOptions, focus, held } = useStore()
   const expired = useExpired()
+  const icons = useCustomIcons()
   const manyGroups = multi?.kind === 'group'
   const searching = !!search.trim()
   const [sort, setSort] = useState<{ col: ColumnId; asc: boolean }>({ col: 'title', asc: true })
@@ -306,7 +308,7 @@ export function EntryTable(): ReactNode {
                     else if (c.id === 'group') showInGroup(id)
                   }}
                 >
-                  {c.id === 'title' && <ItemIcon db={db} n={e.icon ?? 0} custom={e.customIcon?.id} />}
+                  {c.id === 'title' && <ItemIcon icons={icons} n={e.icon ?? 0} custom={e.customIcon?.id} />}
                   {c.icon ? (
                     e.binaries.size > 0 && (
                       <span className="files-mark" title={t('count.files', { n: e.binaries.size })} aria-label={t('count.files', { n: e.binaries.size })}>
