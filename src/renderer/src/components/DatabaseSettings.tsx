@@ -1,8 +1,9 @@
 import { formatDecimal, t } from '@shared/i18n'
-import { useState, type ReactNode } from 'react'
-import * as B from '../kdbx/browser'
+import { useEffect, useState, type ReactNode } from 'react'
 import * as K from '../kdbx/database'
-import { errorMessage, markChanged, masterKeyChanged, useStore } from '../store'
+import { applyDatabaseSettings, errorMessage, useStore } from '../store'
+import { vaultRequest } from '../vaultLink'
+import type { SettingsView } from '@shared/engine'
 import { Glyph, type GlyphName } from './Icons'
 import { Dialog } from './Modals'
 import { StrengthMeter } from './Inspector'
@@ -13,18 +14,8 @@ type KeyFileChoice = { kind: 'keep' } | { kind: 'none' } | { kind: 'new'; name: 
 const close = (): void => useStore.setState({ modal: null })
 
 /** Every group except the root, and except one and what is in it, as "Parent / Child" paths. */
-function groupPaths(db: K.Kdbx, without?: K.Group): { id: string; path: string }[] {
-  const out: { id: string; path: string }[] = []
-  const walk = (g: K.Group, prefix: string): void => {
-    for (const c of g.groups) {
-      if (c === without) continue
-      const path = prefix ? `${prefix} / ${c.name ?? ''}` : (c.name ?? '')
-      out.push({ id: c.uuid.id, path })
-      walk(c, path)
-    }
-  }
-  walk(db.getDefaultGroup(), '')
-  return out
+function groupPaths(view: SettingsView, without?: string | null): { id: string; path: string }[] {
+  return view.groups.filter((g) => !without || (g.id !== without && !g.ancestors.includes(without)))
 }
 
 function NumberField(props: { label: string; value: number; min: number; max: number; onChange: (n: number) => void; suffix?: string }): ReactNode {
@@ -72,12 +63,25 @@ function LimitField(props: { label: string; value: number; max: number; suffix: 
   )
 }
 
+/** The dialog shows once the vault has said what the database's settings are. */
 export function DatabaseSettings(): ReactNode {
-  const db = useStore((s) => s.db)!
+  const docId = useStore((s) => s.docId)
+  const [view, setView] = useState<SettingsView | null>(null)
+  useEffect(() => {
+    let live = true
+    if (docId) void vaultRequest({ action: 'settings', doc: docId }).then((r) => live && r.ok && setView(r.value as SettingsView))
+    return () => {
+      live = false
+    }
+  }, [docId])
+  return docId && view ? <SettingsDialog doc={docId} view={view} /> : null
+}
+
+function SettingsDialog({ doc, view }: { doc: string; view: SettingsView }): ReactNode {
   // A read-only database's settings can be looked at, not changed (CR-047).
   const readOnly = useStore((s) => s.readOnly)
   const [tab, setTab] = useState<Tab>('general')
-  const [s, setS] = useState<K.DatabaseSettings>(() => K.databaseSettings(db))
+  const [s, setS] = useState<K.DatabaseSettings>(view.settings)
   const [upgrade, setUpgrade] = useState(false)
   const [changeKey, setChangeKey] = useState(false)
   const [password, setPassword] = useState('')
@@ -92,16 +96,16 @@ export function DatabaseSettings(): ReactNode {
     setS({ ...s, ...patch })
     if ('kdf' in patch || 'argonMemoryMiB' in patch || 'argonIterations' in patch || 'argonParallelism' in patch) setBenchmark(null)
   }
-  const binGroup = s.recycleBinEnabled && s.recycleBinGroup ? K.findGroup(db, s.recycleBinGroup) : undefined
-  const templateGroups = groupPaths(db, binGroup)
+  const binGroup = s.recycleBinEnabled && s.recycleBinGroup && view.groups.some((g) => g.id === s.recycleBinGroup) ? s.recycleBinGroup : null
+  const templateGroups = groupPaths(view, binGroup)
   /** The templates can't be in the bin. */
   const setBin = (recycleBinGroup: string | null): void => {
-    const left = groupPaths(db, (recycleBinGroup && K.findGroup(db, recycleBinGroup)) || undefined)
+    const left = groupPaths(view, recycleBinGroup)
     update({ recycleBinGroup, templatesGroup: left.some((g) => g.id === s.templatesGroup) ? s.templatesGroup : null })
   }
-  const isKdbx4 = db.header.versionMajor >= 4 || upgrade
-  const hadKeyFile = K.hasKeyFile(db)
-  const connections = B.browserConnections(db)
+  const isKdbx4 = view.kdbx4 || upgrade
+  const hadKeyFile = view.keyFile
+  const connections = view.connections
 
   const runBenchmark = async (): Promise<void> => {
     setBenchmark('measuring')
@@ -132,14 +136,8 @@ export function DatabaseSettings(): ReactNode {
     }
     setSaving(true)
     try {
-      if (upgrade) K.upgradeToKdbx4(db)
-      K.applyDatabaseSettings(db, s)
-      if (changeKey) {
-        masterKeyChanged()
-        await K.changeMasterKey(db, password, keyFile.kind === 'keep' ? 'keep' : keyFile.kind === 'none' ? null : keyFile.data)
-      }
-      removed.forEach((id) => B.removeConnection(db, id))
-      markChanged()
+      const key = changeKey ? { password, keyFile: keyFile.kind === 'keep' ? ('keep' as const) : keyFile.kind === 'none' ? null : keyFile.data } : null
+      await applyDatabaseSettings(doc, { settings: s, upgrade, disconnect: [...removed], key })
       close()
     } catch (err) {
       setError(errorMessage(err))
@@ -240,9 +238,9 @@ export function DatabaseSettings(): ReactNode {
             <div className="field">
               <div className="field-label">{t('db.format')}</div>
               <div className="input-row">
-                <span className="hint">{upgrade ? t('db.kdbx4AfterSave') : K.formatVersion(db)}</span>
+                <span className="hint">{upgrade ? t('db.kdbx4AfterSave') : view.format}</span>
                 <span className="spacer" />
-                {db.header.versionMajor < 4 && !upgrade && (
+                {!view.kdbx4 && !upgrade && (
                   <button
                     className="button"
                     onClick={() => {
@@ -254,7 +252,7 @@ export function DatabaseSettings(): ReactNode {
                   </button>
                 )}
               </div>
-              {db.header.versionMajor < 4 && !upgrade && (
+              {!view.kdbx4 && !upgrade && (
                 <p className="hint">{t('db.upgradeText')}</p>
               )}
             </div>
@@ -313,7 +311,7 @@ export function DatabaseSettings(): ReactNode {
                 onChange={(e) => setBin(e.target.value || null)}
               >
                 <option value="">{t('db.binAuto')}</option>
-                {groupPaths(db).map((g) => (
+                {groupPaths(view).map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.path}
                   </option>

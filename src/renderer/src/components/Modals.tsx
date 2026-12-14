@@ -620,10 +620,31 @@ function uniqueName(base: string, list: GeneratorPreset[]): string {
  * selected preset's options on the right. Changes to a preset are saved as you make them.
  * With `onClose`, the generator belongs to someone else (the browser): it closes through that.
  */
-export function Generator({ onUse, onClose, title }: { onUse?: (pw: string) => void; onClose?: () => void; title?: string }): ReactNode {
+export function Generator(props: { onUse?: (pw: string) => void; onClose?: () => void; title?: string }): ReactNode {
+  // Whose presets they are is decided once, when the generator opens (CR-026): it shows once they are known.
+  const [initial, setInitial] = useState<Awaited<ReturnType<typeof generatorPresets>> | null>(null)
+  useEffect(() => {
+    let live = true
+    void generatorPresets().then((p) => live && setInitial(p))
+    return () => {
+      live = false
+    }
+  }, [])
+  return initial ? <GeneratorDialog {...props} initial={initial} /> : null
+}
+
+function GeneratorDialog({
+  onUse,
+  onClose,
+  title,
+  initial
+}: {
+  onUse?: (pw: string) => void
+  onClose?: () => void
+  title?: string
+  initial: Awaited<ReturnType<typeof generatorPresets>>
+}): ReactNode {
   const done = onClose ?? close
-  // Whose presets they are is decided once, when the generator opens (CR-026).
-  const [initial] = useState(generatorPresets)
   // A local copy, so typing a name doesn't wait for the settings round trip.
   const [presets, setPresets] = useState<GeneratorPreset[]>(initial.presets)
   const [startId, setStartId] = useState(initial.start)

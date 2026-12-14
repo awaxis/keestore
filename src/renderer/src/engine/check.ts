@@ -95,6 +95,24 @@ const isGroupDraft = record({
   enableSearching: triState
 })
 
+const isCount = (v: unknown): boolean => typeof v === 'number'
+/** The settings as the dialog sends them; the numbers' ranges are the database code's to keep. */
+const isSettings = record({
+  name: text(LIMITS.name),
+  description: text(LIMITS.value),
+  defaultUser: text(LIMITS.field),
+  cipher: (v) => v === 'aes' || v === 'chacha20',
+  kdf: (v) => v === 'argon2id' || v === 'argon2d' || v === 'aes',
+  argonMemoryMiB: isCount,
+  argonIterations: isCount,
+  argonParallelism: isCount,
+  aesRounds: isCount,
+  recycleBinEnabled: bool,
+  recycleBinGroup: orNull(isId),
+  templatesGroup: orNull(isId),
+  historyMaxItems: isCount,
+  historyMaxSizeMiB: isCount
+})
 const isKind = (v: unknown): boolean => v === 'entry' || v === 'group'
 const isOptions = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -163,7 +181,11 @@ const shapes: Record<EngineAction, Shape> = {
   saved: { doc: isId },
   merge: { doc: isId, data: bytes(LIMITS.database), expanded: idList },
   dropUndo: { doc: isId },
-  masterKey: { doc: isId }
+  masterKey: { doc: isId },
+  settings: { doc: isId },
+  applySettings: { doc: isId, settings: isSettings, upgrade: bool, disconnect: list(text(LIMITS.name)), key: orNull(record({ password: text(LIMITS.password), keyFile: (v) => v === 'keep' || v === null || bytes(LIMITS.keyFile)(v) })) },
+  presets: { doc: isId },
+  setPresets: { doc: isId, start: text(LIMITS.name), presets: (v) => Array.isArray(v) && v.length <= 100 && v.every(isOptions) }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>

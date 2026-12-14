@@ -3,14 +3,16 @@
  * see. Nothing here touches the page or the network: the engine's page only passes messages in and out.
  */
 import * as kdbxweb from 'kdbxweb'
-import type { Added, Created, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
+import type { Added, Created, SettingsView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { t } from '../../../shared/i18n'
-import { addCustomIcon, childGroups, createDatabase, exportGroup, exportKey, importKey, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import { addCustomIcon, applyDatabaseSettings, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
 import { changedTags, hasTag } from '../kdbx/tags'
 import { fieldNamesInUse } from '../kdbx/fieldNames'
 import * as Tpl from '../kdbx/templates'
 import * as T from '../kdbx/treeState'
+import * as B from '../kdbx/browser'
+import { readPresets, writePresets } from '../kdbx/generatorPresets'
 import * as U from '../undo'
 import { totpCode } from '../kdbx/totp'
 import { autoTypeEnabled } from '../kdbx/autotype'
@@ -189,6 +191,41 @@ export class Vault {
       }
       case 'masterKey':
         return exportKey(this.doc(r.doc).db)
+      case 'settings': {
+        const { db } = this.doc(r.doc)
+        const groups: SettingsView['groups'] = []
+        const walk = (g: Group, prefix: string, ancestors: string[]): void => {
+          for (const c of g.groups) {
+            const path = prefix ? `${prefix} / ${c.name ?? ''}` : (c.name ?? '')
+            groups.push({ id: c.uuid.id, path, ancestors })
+            walk(c, path, [...ancestors, c.uuid.id])
+          }
+        }
+        walk(db.getDefaultGroup(), '', [])
+        const view: SettingsView = {
+          settings: databaseSettings(db),
+          format: formatVersion(db),
+          kdbx4: db.header.versionMajor >= 4,
+          keyFile: hasKeyFile(db),
+          groups,
+          // The keys shared with the browser extension stay here.
+          connections: B.browserConnections(db).map(({ id, created }) => ({ id, created }))
+        }
+        return view
+      }
+      case 'applySettings': {
+        const { db } = this.doc(r.doc)
+        if (r.upgrade) upgradeToKdbx4(db)
+        applyDatabaseSettings(db, r.settings)
+        if (r.key) await changeMasterKey(db, r.key.password, r.key.keyFile)
+        for (const id of r.disconnect) B.removeConnection(db, id)
+        return true
+      }
+      case 'presets':
+        return readPresets(this.doc(r.doc).db)
+      case 'setPresets':
+        writePresets(this.doc(r.doc).db, { start: r.start, presets: r.presets })
+        return true
       case 'dropUndo':
         this.doc(r.doc)
         return U.forget(r.doc)

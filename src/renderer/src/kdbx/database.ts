@@ -1,7 +1,7 @@
 import * as kdbxweb from 'kdbxweb'
 import { argon2d, argon2id } from 'hash-wasm'
 import type { GeneratorPreset } from '../../../shared/api'
-import type { CustomField, EntryDraft, GroupDraft, WindowAssociation } from '../../../shared/engine'
+import type { CipherName, CustomField, DatabaseSettings, EntryDraft, GroupDraft, KdfName, WindowAssociation } from '../../../shared/engine'
 import { t } from '../../../shared/i18n'
 import { collectAccess, combineAccess } from './browserAccess'
 import { customDataRead, customDataWriting, customDataWritten, mergeWithCustomData } from './customData'
@@ -163,30 +163,6 @@ export async function changeMasterKey(db: Kdbx, password: string, keyFile: Array
 export const hasKeyFile = (db: Kdbx): boolean => !!db.credentials.keyFileHash
 
 // ---------------------------------------------------------------- database settings
-
-export type CipherName = 'aes' | 'chacha20'
-export type KdfName = 'argon2id' | 'argon2d' | 'aes'
-
-export interface DatabaseSettings {
-  name: string
-  description: string
-  defaultUser: string
-  cipher: CipherName
-  kdf: KdfName
-  argonMemoryMiB: number
-  argonIterations: number
-  argonParallelism: number
-  aesRounds: number
-  recycleBinEnabled: boolean
-  /** Group used as the recycle bin; null = KeeStore creates one when needed. */
-  recycleBinGroup: string | null
-  /** Group of the templates; null = none. */
-  templatesGroup: string | null
-  /** -1 = unlimited */
-  historyMaxItems: number
-  /** -1 = unlimited */
-  historyMaxSizeMiB: number
-}
 
 const MiB = 1024 * 1024
 const num = (v: unknown): number => (v instanceof kdbxweb.Int64 ? v.value : Number(v ?? 0))
@@ -459,7 +435,7 @@ export function isProtected(entry: Entry, key: string): boolean {
 /** A field that describes a template or names one, see templates.ts. */
 export const isMetaField = (key: string): boolean => key.startsWith('_etm_')
 
-export type { CustomField, EntryDraft, GroupDraft, WindowAssociation }
+export type { CipherName, CustomField, DatabaseSettings, EntryDraft, GroupDraft, KdfName, WindowAssociation }
 
 
 export function customFields(entry: Entry): CustomField[] {

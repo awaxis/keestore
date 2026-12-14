@@ -8,7 +8,7 @@ import { isExecutable } from '@shared/attachments'
 import * as Q from './kdbx/search'
 import * as Tpl from './kdbx/templates'
 import * as T from './kdbx/treeState'
-import { readPresets, writePresets } from './kdbx/generatorPresets'
+import type { PresetList } from './kdbx/generatorPresets'
 import * as S from './kdbx/ssh'
 import { autoTypeEnabled, autoTypeSteps } from './kdbx/autotype'
 import { totpCode, type Totp } from './kdbx/totp'
@@ -609,11 +609,6 @@ function cancelBrowserPrompts(): void {
   set({ browserPrompts: [] })
 }
 
-/** Marks the database as edited after a change made outside the draft (settings, history). */
-export function markChanged(): void {
-  touch()
-}
-
 /** Makes an old version of an entry current. The current one goes into the history. */
 export async function restoreVersion(entryId: string, index: number): Promise<void> {
   if (refusedReadOnly()) return
@@ -686,11 +681,12 @@ export interface PresetOwner {
  * one (the one the browser uses), else this computer's. A database without presets yet shows
  * this computer's, and gets them at the first change.
  */
-export function generatorPresets(): { owner: PresetOwner; presets: GeneratorPreset[]; start: string } {
+export async function generatorPresets(): Promise<{ owner: PresetOwner; presets: GeneratorPreset[]; start: string }> {
   const { settings } = get()
   const doc = openDocs()[0]
   const local = { presets: settings.generatorPresets, start: settings.generatorStartPreset }
-  const stored = doc ? readPresets(doc.db) : null
+  const r = doc ? await vaultRequest({ action: 'presets', doc: doc.id }) : null
+  const stored = r?.ok ? (r.value as PresetList | null) : null
   const list = stored ?? local
   return {
     owner: doc ? { doc: doc.id, name: fileName(doc.filePath) } : { doc: null, name: null },
@@ -703,11 +699,10 @@ export function generatorPresets(): { owner: PresetOwner; presets: GeneratorPres
 export function storeGeneratorPresets(owner: PresetOwner, presets: GeneratorPreset[], start: string): void {
   const doc = owner.doc ? docOf(owner.doc) : undefined
   if (doc?.readOnly) return showToast(t('toast.readOnly', { file: fileName(doc.filePath) }))
-  const db = doc?.db ?? null
-  if (owner.doc && db) {
-    writePresets(db, { presets, start })
-    touchDoc(owner.doc)
-  } else if (!owner.doc) void updateSettings({ generatorPresets: presets, generatorStartPreset: start })
+  const id = owner.doc
+  if (id && doc?.db) {
+    void vaultRequest({ action: 'setPresets', doc: id, presets, start }).then((r) => r.ok && touchDoc(id))
+  } else if (!id) void updateSettings({ generatorPresets: presets, generatorStartPreset: start })
   // A database locked or closed meanwhile: the change has nowhere to go.
 }
 
@@ -823,11 +818,24 @@ async function keepKey(docId: string, key: ArrayBuffer | null): Promise<void> {
 }
 
 /** A database has a new master key: it must be typed at the next unlock. */
-export function masterKeyChanged(): void {
-  const { docId } = get()
-  if (!docId) return
+function masterKeyChanged(docId: string): void {
   metaOf(docId).keyChanged = true
   api.touchIdForget(docId)
+}
+
+/** The database settings dialog's changes, applied by the vault at once. Its refusal is thrown. */
+export async function applyDatabaseSettings(
+  doc: string,
+  change: { settings: K.DatabaseSettings; upgrade: boolean; disconnect: string[]; key: { password: string; keyFile: ArrayBuffer | null | 'keep' } | null }
+): Promise<void> {
+  if (refusedReadOnly()) return
+  if (change.key) masterKeyChanged(doc)
+  try {
+    await fromVault({ action: 'applySettings', doc, ...change })
+  } finally {
+    // Some of it may have been applied before a refusal (a key that can't be set).
+    changedBy(doc)
+  }
 }
 
 /** The vault unlocks the active tab's file with these credentials. */

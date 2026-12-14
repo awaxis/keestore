@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import type { Added, Created, DocInfo, Merged, Unlocked, EngineReply, EntryDraft, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
+import type { Added, Created, DocInfo, SettingsView, Merged, Unlocked, EngineReply, EntryDraft, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
 import { addCustomIcon, addEntry, addGroup, createDatabase, findEntry as findEntryIn, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
@@ -805,5 +805,44 @@ describe('vault engine: unlock, lock, save and files (part 2, area 8)', () => {
     const bad = await ask(vault, { action: 'merge', doc: 'd', data: new Uint8Array([3, 217, 162, 154, 103, 251, 75, 181, 0, 0, 0, 0]).buffer, expanded: [] })
     expect(bad).toMatchObject({ ok: false, error: 'failed' })
     expect(typeof (bad as { detail?: string }).detail).toBe('string')
+  })
+})
+
+describe('vault engine: database settings and presets (part 2, area 9)', () => {
+  it('gives the settings without the browser keys, and applies changes, a new master key included', async () => {
+    const { data, ids } = await sample()
+    const vault = new Vault()
+    await ask(vault, { action: 'open', doc: 's', data, password: 'master', keyFile: null, key: null, name: 'S', tree: null, keep: false })
+    const db = vault.heldDatabase('s')!
+    db.meta.customData.set('KPXC_BROWSER_Chrome', { value: 'browser-key-4471' })
+    const view = (await ask<SettingsView>(vault, { action: 'settings', doc: 's' })).value!
+    expect(JSON.stringify(view)).not.toContain('browser-key-4471')
+    expect(view).toMatchObject({ kdbx4: true, keyFile: false, settings: { name: 'Sample' } })
+    expect(view.format).toMatch(/^KDBX 4/)
+    expect(view.groups.find((g) => g.id === ids.mail)).toMatchObject({ path: 'Mail', ancestors: [] })
+    const change = { settings: { ...view.settings, name: 'Renamed', historyMaxItems: 3 }, upgrade: false, disconnect: view.connections.map((c) => c.id), key: { password: 'next', keyFile: 'keep' } }
+    expect((await ask(vault, { action: 'applySettings', doc: 's', ...change })).value).toBe(true)
+    expect(db.meta.name).toBe('Renamed')
+    expect(db.meta.historyMaxItems).toBe(3)
+    expect(view.connections.map((c) => c.id)).toEqual(['Chrome'])
+    expect(db.meta.customData.has('KPXC_BROWSER_Chrome')).toBe(false)
+    // The new key opens the saved file.
+    const saved = (await ask<ArrayBuffer>(vault, { action: 'save', doc: 's', expanded: [] })).value!
+    expect(await ask(new Vault(), { action: 'open', doc: 'x', data: saved, password: 'next', keyFile: null, key: null, name: 'S', tree: null, keep: false })).toMatchObject({ ok: true })
+    // No key at all: refused, with its reason.
+    const none = await ask(vault, { action: 'applySettings', doc: 's', ...change, key: { password: '', keyFile: null } })
+    expect(none).toMatchObject({ ok: false, error: 'failed' })
+    expect(await ask(vault, { action: 'applySettings', doc: 's', ...change, settings: { ...change.settings, cipher: 'rot13' } })).toMatchObject({ ok: false, error: 'bad-request' })
+  })
+
+  it('keeps the generator presets in the database', async () => {
+    const vault = new Vault()
+    await ask(vault, { action: 'create', doc: 'p', name: 'P', password: 'pw', keyFile: null, keep: false })
+    expect((await ask(vault, { action: 'presets', doc: 'p' })).value).toBeNull()
+    const preset = { id: 'pin', name: 'PIN', length: 6, upper: false, lower: false, digits: true, symbols: false, excludeAmbiguous: false, include: '' }
+    expect((await ask(vault, { action: 'setPresets', doc: 'p', start: 'pin', presets: [preset] })).value).toBe(true)
+    const stored = (await ask<{ start: string; presets: { id: string }[] }>(vault, { action: 'presets', doc: 'p' })).value!
+    expect(stored.start).toBe('pin')
+    expect(stored.presets.map((p) => p.id)).toContain('pin')
   })
 })

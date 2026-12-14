@@ -5,9 +5,35 @@
  * Types only: the engine checks every request on arrival (src/renderer/src/engine/check.ts).
  */
 
-import type { ContextMenuItem } from './api'
+import type { ContextMenuItem, GeneratorPreset } from './api'
 
 // ---------------------------------------------------------------- drafts
+
+// Database settings (part 2, area 9), as the settings dialog edits them.
+export type CipherName = 'aes' | 'chacha20'
+export type KdfName = 'argon2id' | 'argon2d' | 'aes'
+
+export interface DatabaseSettings {
+  name: string
+  description: string
+  defaultUser: string
+  cipher: CipherName
+  kdf: KdfName
+  argonMemoryMiB: number
+  argonIterations: number
+  argonParallelism: number
+  aesRounds: number
+  recycleBinEnabled: boolean
+  /** Group used as the recycle bin; null = KeeStore creates one when needed. */
+  recycleBinGroup: string | null
+  /** Group of the templates; null = none. */
+  templatesGroup: string | null
+  /** -1 = unlimited */
+  historyMaxItems: number
+  /** -1 = unlimited */
+  historyMaxSizeMiB: number
+}
+
 
 /** A custom field of an entry, as edited. */
 export interface CustomField {
@@ -202,6 +228,22 @@ export type EngineRequest =
   | { action: 'dropUndo'; doc: string }
   /** The master key, to keep for a fingerprint (turned on while the database is open). */
   | { action: 'masterKey'; doc: string }
+  /** Database settings (part 2, area 9): what the dialog shows, and its changes applied at once. */
+  | { action: 'settings'; doc: string }
+  | {
+      action: 'applySettings'
+      doc: string
+      settings: DatabaseSettings
+      /** To KDBX 4 first. */
+      upgrade: boolean
+      /** Browser connections to remove. */
+      disconnect: string[]
+      /** A new master key: a password ('' for none) and key file, 'keep' for the one it has, null for none. */
+      key: { password: string; keyFile: ArrayBuffer | null | 'keep' } | null
+    }
+  /** The password generator's presets kept in the database, null if it has none yet. */
+  | { action: 'presets'; doc: string }
+  | { action: 'setPresets'; doc: string; start: string; presets: GeneratorPreset[] }
 
 export type EngineAction = EngineRequest['action']
 
@@ -441,6 +483,18 @@ export interface Merged {
   ahead: boolean
   undoDropped: boolean
   expanded: string[]
+}
+
+/** The settings dialog's view of a database. Browser connections without their keys. */
+export interface SettingsView {
+  settings: DatabaseSettings
+  /** "KDBX 4.1". */
+  format: string
+  kdbx4: boolean
+  keyFile: boolean
+  /** Every group but the root, as "Parent / Child" paths, with the groups it is in. */
+  groups: { id: string; path: string; ancestors: string[] }[]
+  connections: { id: string; created: string }[]
 }
 
 /** What the recycle bin holds, its own groups and entries at every level. */
