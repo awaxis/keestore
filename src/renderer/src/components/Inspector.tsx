@@ -5,7 +5,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObj
 import { DEFAULT_SEQUENCE } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
 import { readDropped, useFileDrop } from '../fileDrop'
-import { attachFiles, beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
+import { attachFiles, beginEdit, cancelEdit, commitDraft, copyFromVault, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { collapsePath, PATH_SEPARATOR } from '../kdbx/groupPath'
 import { arrangeFields } from '../kdbx/templates'
 import { isTotpField, usedTotpFields } from '../kdbx/totp'
@@ -51,14 +51,31 @@ function IconButton(props: { glyph: Parameters<typeof Glyph>[0]['name']; title: 
 }
 
 /**
- * A read-only value with an optional copy button. A hidden value (a secret the vault kept) is asked
- * for with `reveal` when the user shows, copies or previews it.
+ * A hidden value (a secret the vault kept): `show` asks the vault for it when the user shows or previews it, `copy`
+ * has the main process copy it from the vault, without it coming to this page (CR-057 part 3).
+ */
+export interface HiddenValue {
+  show: () => Promise<string | null>
+  copy: (label: string) => Promise<void>
+}
+
+/** A field of an entry or of one of its versions, as a hidden value. */
+const hiddenValue = (doc: string, entry: string, field: string, version: number | null = null): HiddenValue => ({
+  show: () => revealField(doc, entry, field, version),
+  copy: async (label) => {
+    if (await copyFromVault(doc, entry, field, version)) showToast(t('field.copied', { label }))
+  }
+})
+
+/**
+ * A read-only value with an optional copy button. A hidden value is asked for with `reveal` when the user shows or
+ * previews it; copied without being shown, it never comes to the page.
  */
 function ReadField(props: {
   label: string
   value: string | TextView
   secret?: boolean
-  reveal?: () => Promise<string | null>
+  reveal?: HiddenValue
   copy?: boolean
   link?: boolean
   multiline?: boolean
@@ -73,13 +90,14 @@ function ReadField(props: {
   const secret = !!props.secret || text.hidden
   const open = revealed !== null
   const shown = secret && !open ? (text.filled ? '••••••••••••' : '') : text.hidden ? (revealed ?? '') : text.value
-  const get = async (): Promise<string | null> => (text.hidden ? (revealed ?? (await props.reveal?.()) ?? null) : text.value)
+  const get = async (): Promise<string | null> => (text.hidden ? (revealed ?? (await props.reveal?.show()) ?? null) : text.value)
   const toggle = async (): Promise<void> => {
     if (open) return setRevealed(null)
     const v = await get()
     if (v !== null) setRevealed(v)
   }
   const copyIt = async (): Promise<void> => {
+    if (text.hidden && revealed === null) return void (await props.reveal?.copy(label))
     const v = await get()
     if (v) await copyValue(v, secret, t('field.copied', { label }))
   }
@@ -146,7 +164,7 @@ function PasskeyFields({ info, onRemove }: { info: { relyingParty: string; usern
 }
 
 /** The additional URLs, under one label. Nothing when there are none. */
-function ReadUrls({ fields, link, reveal }: { fields: CustomFieldView[]; link?: boolean; reveal: (key: string) => () => Promise<string | null> }): ReactNode {
+function ReadUrls({ fields, link, reveal }: { fields: CustomFieldView[]; link?: boolean; reveal: (key: string) => HiddenValue }): ReactNode {
   return fields
     .filter((f) => isUrlField(f.key) && (f.hidden ? f.filled : f.value.trim()))
     .map((f, i) => <ReadField key={f.key} label={t('urls.label')} hideLabel={i > 0} value={f} reveal={reveal(f.key)} link={link} />)
@@ -410,7 +428,7 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
   }
   const ssh = useStore((s) => s.settings.sshAgent)
   const editing = !!draft
-  const reveal = (field: string) => () => revealField(doc, v.id, field)
+  const reveal = (field: string): HiddenValue => hiddenValue(doc, v.id, field)
   const passkey = draft ? draftPasskey(draft.custom) : v.passkey
   // While editing, the tab stays after Remove until Done, so the change can be seen.
   const passkeyTab = !!passkey || (editing && !!v.passkey)
@@ -737,7 +755,7 @@ function HistoryTab({ doc, v, editing }: { doc: string; v: EntryView; editing: b
   }
   if (!version) return null
 
-  const reveal = (field: string) => () => revealField(doc, v.id, field, selected)
+  const reveal = (field: string): HiddenValue => hiddenValue(doc, v.id, field, selected)
   return (
     <div className="history-version">
       <div className="history-bar">

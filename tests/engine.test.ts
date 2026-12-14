@@ -60,8 +60,8 @@ async function opened(): Promise<{ vault: Vault; doc: string; ids: Record<string
   // Everything the window receives, to check that no secret leaks out.
   const sent: string[] = []
   const handle = vault.handle.bind(vault)
-  vault.handle = async (raw) => {
-    const reply = await handle(raw)
+  vault.handle = async (raw, role) => {
+    const reply = await handle(raw, role)
     const request = (raw as { request?: { action?: string } }).request
     if (reply && request?.action !== 'reveal') sent.push(JSON.stringify(reply))
     return reply
@@ -957,5 +957,43 @@ describe('vault engine: the transport switch (part 2)', () => {
     } finally {
       await ask(vault, { action: 'language', setting: 'en', systemLocale: 'en' })
     }
+  })
+})
+
+describe('vault engine: what a window may have (part 3)', () => {
+  const asWindow = async <T = unknown>(vault: Vault, request: unknown): Promise<EngineReply & { value?: T }> => {
+    const reply = await vault.handle({ id: ++seq, request }, 'window')
+    return reply as EngineReply & { value?: T }
+  }
+
+  it('refuses a window the master key, key files, auto-type steps and copies, and gives them to the main process', async () => {
+    const { vault, doc, ids } = await opened()
+    for (const request of [
+      { action: 'masterKey', doc },
+      { action: 'newKeyFile' },
+      { action: 'autoType', doc, entry: ids.a, sequence: null, window: null },
+      { action: 'forClipboard', doc, entry: ids.a, field: 'Password', version: null }
+    ]) {
+      expect(await asWindow(vault, request)).toMatchObject({ ok: false, error: 'bad-request' })
+      expect((await ask(vault, request)).ok).toBe(true)
+    }
+    expect((await ask(vault, { action: 'forClipboard', doc, entry: ids.a, field: 'Password', version: null })).value).toEqual({ text: 'pw-mail-0451', secret: true })
+    expect((await ask(vault, { action: 'forClipboard', doc, entry: ids.a, field: 'Room', version: null })).value).toEqual({ text: '4B', secret: false })
+    expect((await ask(vault, { action: 'forClipboard', doc, entry: ids.a, field: 'TOTP Seed', version: null })).value).toMatchObject({ secret: true })
+    expect((await ask<ArrayBuffer>(vault, { action: 'newKeyFile' })).value!.byteLength).toBeGreaterThan(100)
+  })
+
+  it('gives a window no master key after an unlock, and no SSH key file or passphrase', async () => {
+    const { data, ids } = await sample()
+    const vault = new Vault()
+    const opened = (await asWindow<Unlocked>(vault, { action: 'open', doc: 'w', data, password: 'master', keyFile: null, key: null, name: 'W', tree: null, keep: true })).value!
+    expect(opened.key).toBeNull()
+    const key = new TextEncoder().encode('-----BEGIN OPENSSH PRIVATE KEY-----').buffer as ArrayBuffer
+    await ask(vault, { action: 'attach', doc: 'w', entry: ids.a, files: S.writeSettings([{ name: 'id', data: key }], { ...S.newSettings('id'), addAtOpen: true }) })
+    expect((await asWindow<SshKeyView>(vault, { action: 'sshKey', doc: 'w', entry: ids.a })).value).toMatchObject({ problem: null, file: null, passphrase: '' })
+    expect((await asWindow<SshKeyView[]>(vault, { action: 'sshAutoKeys', doc: 'w' })).value).toMatchObject([{ problem: null, file: null, passphrase: '' }])
+    expect((await ask<SshKeyView>(vault, { action: 'sshKey', doc: 'w', entry: ids.a })).value).toMatchObject({ passphrase: 'pw-mail-0451' })
+    const created = (await asWindow<Created>(vault, { action: 'create', doc: 'n', name: 'N', password: 'p', keyFile: null, keep: true })).value!
+    expect(created.key).toBeNull()
   })
 })

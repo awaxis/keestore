@@ -42,7 +42,7 @@ beforeEach(() => {
 describe('unlocking with a fingerprint', () => {
   it('gives back what was kept, once', async () => {
     keep()
-    expect(await q.open('a')).toEqual({ secret: Buffer.from('key a') })
+    expect(await q.open('a')).toEqual({ secret: Buffer.from('key a'), at: expect.any(Number) })
     expect(boxes[0].dropped).toBe(true)
     expect(await q.open('a')).toEqual({ refused: true, left: 0 })
   })

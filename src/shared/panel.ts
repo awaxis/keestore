@@ -76,8 +76,6 @@ export type PanelRequest =
   | { type: 'action'; doc: string; id: string; action: Exclude<PanelAction, 'autotype'> }
   /** The one-time code of the selected result, asked only while the panel is shown. */
   | { type: 'totp'; doc: string; id: string }
-  /** Asked by the main process only, for an auto-type it is about to run. */
-  | { type: 'steps'; doc: string; id: string; sequence: TypedVariant | null; window?: string | null }
   | { type: 'unlock'; doc: string; password: string }
   | { type: 'touch-id'; doc: string }
   | { type: 'open-last'; path: string }
@@ -89,10 +87,8 @@ export type PanelReply =
   | { ok: true }
   | { totp: PanelTotp | null }
   | { error: string }
-  /** The steps to type, or why there are none. */
-  | { steps: unknown }
 
-/** What the panel's page may ask. 'steps' is left out: only the main process asks for those. */
+/** What the panel's page may ask. What to type is asked of the vault engine by the main process (CR-057 part 3). */
 export function sanitizePanelRequest(raw: unknown): PanelRequest | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>

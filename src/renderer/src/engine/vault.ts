@@ -3,9 +3,10 @@
  * see. Nothing here touches the page or the network: the engine's page only passes messages in and out.
  */
 import * as kdbxweb from 'kdbxweb'
+import { MAIN_ONLY, type EngineRole } from '../../../shared/engine'
 import type { Added, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { setLanguage, t } from '../../../shared/i18n'
-import { addCustomIcon, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import { addCustomIcon, createKeyFile, isProtected, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
 import { changedTags, hasTag } from '../kdbx/tags'
 import { fieldNamesInUse } from '../kdbx/fieldNames'
@@ -22,7 +23,7 @@ import { customIconUrl } from '../kdbx/iconUrl'
 import * as S from '../kdbx/ssh'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
 import { runBrowser, type BrowserDoc } from './browser'
-import { entryRow, entryView, groupDetails, groupViews } from './views'
+import { alwaysHidden, entryRow, entryView, groupDetails, groupViews } from './views'
 
 export interface Doc {
   db: Kdbx
@@ -39,6 +40,28 @@ export interface DocSource {
 class Refusal extends Error {
   constructor(readonly code: EngineErrorCode) {
     super(code)
+  }
+}
+
+/** What a window may have of a reply: the master key, the SSH key file and its passphrase stay out (part 3). */
+function forWindow(r: CheckedRequest, value: unknown): unknown {
+  const noKey = <T extends { key: ArrayBuffer | null }>(v: T): T => {
+    if (v.key) new Uint8Array(v.key).fill(0)
+    return { ...v, key: null }
+  }
+  const publicPart = (k: SshKeyView): SshKeyView => ({ ...k, file: null, passphrase: '' })
+  switch (r.action) {
+    case 'open':
+      return noKey(value as Unlocked)
+    case 'create':
+    case 'exportGroup':
+      return noKey(value as Created)
+    case 'sshKey':
+      return publicPart(value as SshKeyView)
+    case 'sshAutoKeys':
+      return (value as SshKeyView[]).map(publicPart)
+    default:
+      return value
   }
 }
 
@@ -133,17 +156,21 @@ export class Vault {
     return isInside(group, recycleBin(db)) ? db.getDefaultGroup() : group
   }
 
-  /** Answers one message from a window. Never throws: a bad message gets a refusal. */
-  async handle(raw: unknown): Promise<EngineReply | null> {
+  /**
+   * Answers one message from a window or the main process (`role`). Never throws: a bad message gets a refusal.
+   * A window gets no secret it doesn't show (part 3): see `forWindow`.
+   */
+  async handle(raw: unknown, role: EngineRole = 'main'): Promise<EngineReply | null> {
     const envelope = checkEnvelope(raw)
     if (!envelope) return null
     const request = checkRequest(envelope.request)
-    if (!request) return { id: envelope.id, ok: false, error: 'bad-request' }
+    if (!request || (role === 'window' && MAIN_ONLY.has(request.action))) return { id: envelope.id, ok: false, error: 'bad-request' }
     // New items of a database locked or closed since (unlocked again, it is another object) go with it.
     for (const [id, p] of this.pending) if ((this.docs.get(p.doc) ?? this.source?.get(p.doc))?.db !== p.db) this.pending.delete(id)
     if (this.copied && (this.docs.get(this.copied.doc) ?? this.source?.get(this.copied.doc))?.db !== this.copied.db) this.copied = null
     try {
-      return { id: envelope.id, ok: true, value: await this.run(request) }
+      const value = await this.run(request)
+      return { id: envelope.id, ok: true, value: role === 'window' ? forWindow(request, value) : value }
     } catch (err) {
       if (err instanceof Refusal) return { id: envelope.id, ok: false, error: err.code }
       // The file's own problem (a version not supported, damaged data): its message, never a value.
@@ -251,6 +278,8 @@ export class Vault {
         const merged: Merged = { ahead, undoDropped, expanded: [...T.expandedGroups(db, { expanded: new Set(r.expanded), known })] }
         return merged
       }
+      case 'newKeyFile':
+        return await createKeyFile()
       case 'masterKey':
         return exportKey(this.doc(r.doc).db)
       case 'settings': {
@@ -381,6 +410,12 @@ export class Vault {
         const item = r.version === null ? entry : entry.history[r.version]
         if (!item || !item.fields.has(r.field)) throw new Refusal('unknown-item')
         return fieldText(item, r.field)
+      }
+      case 'forClipboard': {
+        const entry = this.entry(r.doc, r.entry)
+        const item = r.version === null ? entry : entry.history[r.version]
+        if (!item || !item.fields.has(r.field)) throw new Refusal('unknown-item')
+        return { text: fieldText(item, r.field), secret: isProtected(item, r.field) || alwaysHidden(r.field) }
       }
       case 'totp': {
         const totp = entryTotp(this.entry(r.doc, r.entry))

@@ -12,9 +12,9 @@ interface PageWindow {
 const page = globalThis as unknown as PageWindow
 
 let ready = false
-const waiting: { data: { kind: string }; ports: MessagePort[] }[] = []
+const waiting: { data: { kind: string; role?: string }; ports: MessagePort[] }[] = []
 
-function deliver(data: { kind: string }, ports: MessagePort[] = []): void {
+function deliver(data: { kind: string; role?: string }, ports: MessagePort[] = []): void {
   if (!ready) waiting.push({ data, ports })
   // The page has no other frame: '*' is this window only.
   else page.postMessage(data, '*', ports)
@@ -26,7 +26,8 @@ page.addEventListener('message', (e) => {
   for (const w of waiting.splice(0)) deliver(w.data, w.ports)
 })
 
-ipcRenderer.on('engine:port', (e) => {
-  if (e.ports.length === 1) deliver({ kind: 'engine:port' }, [e.ports[0]])
+// `role`: 'main' for the main process's own port, else a window's.
+ipcRenderer.on('engine:port', (e, role: unknown) => {
+  if (e.ports.length === 1) deliver({ kind: 'engine:port', role: role === 'main' ? 'main' : 'window' }, [e.ports[0]])
 })
 ipcRenderer.on('engine:reset', () => deliver({ kind: 'engine:reset' }))

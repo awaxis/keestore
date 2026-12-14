@@ -4,7 +4,6 @@
  */
 import { t } from '@shared/i18n'
 import type { LockedDatabase, PanelAction, PanelChip, PanelReply, PanelRequest, PanelState, PanelTotp } from '@shared/panel'
-import type { AutoTypeView, TotpView } from '@shared/engine'
 import { vaultRequest } from './vaultLink'
 import { beginEdit, errorMessage, fileName, openDocs, showInGroup, showOpenFile, showToast, switchTab, unlock, unlockWithTouchId, useStore } from './store'
 
@@ -59,25 +58,21 @@ function unlockScreen(doc: string): boolean {
 async function act(doc: string, id: string, action: Exclude<PanelAction, 'autotype'>): Promise<PanelReply> {
   if (!(await entryExists(doc, id))) return { error: t('panel.gone') }
   const secs = useStore.getState().settings.clipboardClearSeconds
-  const copy = async (value: string, secret: boolean, message: string): Promise<PanelReply> => {
-    if (!value) return { error: t('toast.nothing') }
-    if (secret) await api.copySecret(value)
-    else await api.copyText(value)
+  // From the vault to the clipboard through the main process: this page never has the value (CR-057 part 3).
+  const copy = async (field: 'UserName' | 'Password' | 'URL' | 'totp', message: string): Promise<PanelReply> => {
+    if ((await api.vaultCopy(doc, id, field)) !== 'copied') return { error: t('toast.nothing') }
     showToast(message)
     return { ok: true }
   }
   switch (action) {
     case 'user':
-      return copy((await field(doc, id, 'UserName')) ?? '', false, t('toast.username'))
+      return copy('UserName', t('toast.username'))
     case 'password':
-      return copy((await field(doc, id, 'Password')) ?? '', true, secs ? t('toast.passwordClears', { n: secs }) : t('toast.password'))
+      return copy('Password', secs ? t('toast.passwordClears', { n: secs }) : t('toast.password'))
     case 'url':
-      return copy((await field(doc, id, 'URL')) ?? '', false, t('toast.url'))
-    case 'totp': {
-      const r = await vaultRequest({ action: 'totp', doc, entry: id })
-      if (!r.ok) return { error: t('toast.nothing') }
-      return copy((r.value as TotpView).code, true, secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
-    }
+      return copy('URL', t('toast.url'))
+    case 'totp':
+      return copy('totp', secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
     case 'open': {
       const url = (await field(doc, id, 'URL')) ?? ''
       if (!/^https?:\/\//i.test(url)) return { error: t('toast.nothing') }
@@ -124,18 +119,11 @@ export async function handlePanel(request: PanelRequest): Promise<PanelReply> {
         return await act(request.doc, request.id, request.action)
       case 'totp':
         return { totp: await currentTotp(request.doc, request.id) }
-      case 'steps': {
-        // Enter: the sequence of the association that matches the window, else the entry's (CR-030).
-        const r = await vaultRequest({ action: 'autoType', doc: request.doc, entry: request.id, sequence: request.sequence || null, window: request.window ?? null })
-        if (!r.ok) return { error: t('panel.gone') }
-        const typed = r.value as AutoTypeView
-        return 'off' in typed ? { error: t('autotype.off') } : { steps: typed.steps }
-      }
       case 'unlock': {
         if (!unlockScreen(request.doc)) return { error: t('panel.busy') }
         const path = useStore.getState().filePath!
         const status = await api.keyFileStatus(path).catch(() => null)
-        const keyFile = status?.exists ? (await api.readRememberedKeyFile(path)).data : null
+        const keyFile = status?.exists ? { path: status.path, db: path } : null
         await unlock(request.password, keyFile)
         return { ok: true }
       }

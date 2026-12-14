@@ -9,7 +9,9 @@
  * Each window gets its own MessagePort to the engine: requests and replies go straight between
  * them, not through this process.
  */
-import { BrowserWindow, MessageChannelMain, session, type WebContents } from 'electron'
+import { BrowserWindow, MessageChannelMain, session, type MessagePortMain, type WebContents } from 'electron'
+import type { EngineResult } from '../shared/api'
+import type { EngineReply, EngineRequest } from '../shared/engine'
 import { join } from 'node:path'
 
 export const ENGINE_PARTITION = 'keestore-engine'
@@ -25,6 +27,10 @@ export class EngineHost {
   private loaded: Promise<void> | null = null
   /** Windows connected to the engine: connected again if the engine has to be started again. */
   private readonly clients = new Set<WebContents>()
+  /** The main process's own port to the engine (part 3): copies, auto-type, SSH keys and Touch ID ask through it. */
+  private own: MessagePortMain | null = null
+  private nextId = 1
+  private readonly pending = new Map<number, (result: EngineResult) => void>()
 
   constructor(private readonly options: EngineHostOptions) {}
 
@@ -77,8 +83,41 @@ export class EngineHost {
     const page = this.options.devUrl
       ? win.loadURL(new URL('engine.html', this.options.devUrl.endsWith('/') ? this.options.devUrl : this.options.devUrl + '/').href)
       : win.loadFile(join(__dirname, '../renderer/engine.html'))
-    this.loaded = page.then(() => undefined)
+    this.loaded = page.then(() => {
+      if (this.win !== win || win.isDestroyed()) return
+      const { port1, port2 } = new MessageChannelMain()
+      win.webContents.postMessage('engine:port', 'main', [port1])
+      port2.on('message', (e) => {
+        const reply = e.data as EngineReply
+        const resolve = this.pending.get(reply?.id)
+        if (!resolve) return
+        this.pending.delete(reply.id)
+        resolve(reply.ok ? { ok: true, value: reply.value } : { ok: false, error: reply.error, ...(typeof reply.detail === 'string' ? { detail: reply.detail } : {}) })
+      })
+      port2.start()
+      this.own = port2
+    })
     return this.loaded
+  }
+
+  /** Asks the engine as the main process: the secrets it hands on itself are in the answer. */
+  async request(request: EngineRequest): Promise<EngineResult> {
+    await this.start()
+    const port = this.own
+    if (!port) return { ok: false, error: 'failed' }
+    return new Promise((resolve) => {
+      const id = this.nextId++
+      this.pending.set(id, resolve)
+      port.postMessage({ id, request })
+    })
+  }
+
+  /** The engine's own port went with it: what was asked fails. */
+  private dropOwn(): void {
+    this.own?.close()
+    this.own = null
+    for (const resolve of this.pending.values()) resolve({ ok: false, error: 'failed' })
+    this.pending.clear()
   }
 
   /** The engine stopped (crash, killed): its databases are gone. The windows are told, then connected again. */
@@ -86,6 +125,7 @@ export class EngineHost {
     if (this.win !== gone) return
     this.win = null
     this.loaded = null
+    this.dropOwn()
     if (!gone.isDestroyed()) gone.destroy()
     for (const wc of [...this.clients]) {
       if (wc.isDestroyed()) continue
@@ -123,6 +163,7 @@ export class EngineHost {
     const win = this.win
     this.win = null
     this.loaded = null
+    this.dropOwn()
     this.clients.clear()
     if (win && !win.isDestroyed()) win.destroy()
   }

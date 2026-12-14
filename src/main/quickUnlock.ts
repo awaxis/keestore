@@ -15,7 +15,8 @@ export const MAX_FAILURES = 3
 /** Two hashes and their lengths: a little over 64 bytes. Key files can hold longer keys. */
 export const MAX_SECRET = 4096
 
-export type OpenResult = { secret: Buffer } | { cancelled: true } | { refused: true; left: number }
+/** `at`: when the database was unlocked with its master key, to keep the secret again until the same time. */
+export type OpenResult = { secret: Buffer; at: number } | { cancelled: true } | { refused: true; left: number }
 
 interface Kept<S> {
   sealed: S
@@ -65,7 +66,7 @@ export class QuickUnlock<S> {
       }
       // A key serves once: the unlock makes a new one.
       this.forget(doc)
-      return { secret }
+      return { secret, at: k.at }
     } catch (err) {
       console.error('Touch ID:', err)
       if (this.kept.get(doc) !== k) return { refused: true, left: 0 }

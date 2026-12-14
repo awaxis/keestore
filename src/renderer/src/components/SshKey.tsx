@@ -8,15 +8,30 @@ import { Glyph } from './Icons'
 import { useVault } from '../vaultLink'
 import type { SshKeyView } from '@shared/engine'
 
-/** What the key file of an entry is, and whether the agent has it. */
-function useKey(file: ArrayBuffer | null, passphrase: string, seen: unknown): { info: SshKeyInfo | null; error: string | null } {
-  const [state, setState] = useState<{ info: SshKeyInfo | null; error: string | null }>({ info: null, error: null })
+type KeyState = { info: SshKeyInfo | null; error: string | null }
+
+/** What a key file being edited is, and whether the agent has it. The draft holds the key while editing. */
+function useKey(file: ArrayBuffer | null, passphrase: string, seen: unknown): KeyState {
+  return useKeyInfo(() => (file ? window.keestore.sshKeyInfo(file, passphrase) : null), [seen, passphrase])
+}
+
+/**
+ * What the key of a saved entry is, and whether the agent has it. Asked of the main process, which gets the key
+ * from the vault itself: this page never has it (CR-057 part 3).
+ */
+function useSavedKey(doc: string | null, entry: string, seen: unknown): KeyState {
+  return useKeyInfo(() => (doc ? window.keestore.vaultSshInfo(doc, entry) : null), [doc, entry, seen])
+}
+
+function useKeyInfo(ask: () => Promise<SshKeyInfo | null> | null, deps: unknown[]): KeyState {
+  const [state, setState] = useState<KeyState>({ info: null, error: null })
   const rev = useStore((s) => s.sshRev)
   useEffect(() => {
     let current = true
-    if (!file) setState({ info: null, error: null })
+    const asked = ask()
+    if (!asked) setState({ info: null, error: null })
     else {
-      window.keestore.sshKeyInfo(file, passphrase).then(
+      asked.then(
         (info) => current && setState({ info, error: null }),
         (err: unknown) => current && setState({ info: null, error: errorMessage(err) })
       )
@@ -24,8 +39,8 @@ function useKey(file: ArrayBuffer | null, passphrase: string, seen: unknown): { 
     return () => {
       current = false
     }
-    // The bytes are read again at every render; `seen` says when they may have changed.
-  }, [seen, rev, passphrase])
+    // `deps` say when the key may have changed; `rev` when the agent did.
+  }, [...deps, rev])
   return state
 }
 
@@ -82,12 +97,13 @@ function missing(key: SshKeyView): string {
 
 function SshRead({ sshKey }: { sshKey: SshKeyView }): ReactNode {
   const docRev = useStore((s) => s.rev)
-  const { settings, file, passphrase } = sshKey
-  const { info, error } = useKey(file, passphrase, `${sshKey.entry} ${docRev}`)
+  const docId = useStore((s) => s.docId)
+  const { settings } = sshKey
+  const { info, error } = useSavedKey(sshKey.problem === null ? docId : null, sshKey.entry, docRev)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   useEffect(() => setFailed(null), [sshKey.entry, docRev])
-  if (!settings || !file) return <div className="empty-note">{missing(sshKey)}</div>
+  if (!settings || sshKey.problem !== null) return <div className="empty-note">{missing(sshKey)}</div>
   if (error) return <div className="empty-note">{error}</div>
   if (!info) return null
 
@@ -112,7 +128,7 @@ function SshRead({ sshKey }: { sshKey: SshKeyView }): ReactNode {
       {info.oldEncryption && <p className="hint">{t('ssh.oldEncryption')}</p>}
       <div className="history-actions">
         {info.state === 'ours' || info.state === 'other' ? (
-          <button className="button" disabled={busy} onClick={() => run(removeSshKey(file, passphrase))}>
+          <button className="button" disabled={busy} onClick={() => run(removeSshKey(sshKey.entry))}>
             {t('ssh.remove')}
           </button>
         ) : (

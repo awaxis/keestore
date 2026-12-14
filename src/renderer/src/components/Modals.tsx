@@ -37,6 +37,7 @@ import { NotesPreview } from './Notes'
 import { Logo } from '../views/StartViews'
 import { groupRequest, useKnownTags, useVault } from '../vaultLink'
 import type { BinContents, CustomIconView, GroupDetails, ItemInfo, SidebarView, TemplateMenuView } from '@shared/engine'
+import type { KeyFileChoice } from '@shared/api'
 import { ReleaseNotes, UpdateResultDialog } from './UpdateStripe'
 import {
   DEFAULT_PRESET_ID,
@@ -429,14 +430,13 @@ function NameSearch({ query }: { query: string }): ReactNode {
 function MasterKeyFields(props: {
   password: string
   repeat: string
-  keyFile: { name: string; data: ArrayBuffer } | null
-  onChange: (p: { password?: string; repeat?: string; keyFile?: { name: string; data: ArrayBuffer } | null }) => void
+  keyFile: KeyFileChoice | null
+  onChange: (p: { password?: string; repeat?: string; keyFile?: KeyFileChoice | null }) => void
   autoFocus?: boolean
 }): ReactNode {
   const newKeyFile = async (): Promise<void> => {
-    const data = await K.createKeyFile()
-    const path = await window.keestore.saveKeyFileDialog(data)
-    if (path) props.onChange({ keyFile: { name: path.split(/[\\/]/).pop()!, data } })
+    const made = await window.keestore.createKeyFile()
+    if (made) props.onChange({ keyFile: made })
   }
   return (
     <>
@@ -477,7 +477,7 @@ function ExportGroup({ groupId }: { groupId: string }): ReactNode {
   const docId = useStore((s) => s.docId)
   const group = useVault<GroupDetails>(docId ? groupRequest(docId, groupId) : null)
   const busy = useStore((s) => s.busy)
-  const [key, setKey] = useState<{ password: string; repeat: string; keyFile: { name: string; data: ArrayBuffer } | null }>({
+  const [key, setKey] = useState<{ password: string; repeat: string; keyFile: KeyFileChoice | null }>({
     password: '',
     repeat: '',
     keyFile: null
@@ -494,7 +494,7 @@ function ExportGroup({ groupId }: { groupId: string }): ReactNode {
     if (key.password !== key.repeat) return setError(t('key.mismatch'))
     setError(null)
     try {
-      if (await exportGroupToFile(groupId, key.password, key.keyFile?.data ?? null, open)) close()
+      if (await exportGroupToFile(groupId, key.password, key.keyFile && { path: key.keyFile.path, db: null }, open)) close()
     } catch (err) {
       setError(errorMessage(err))
     }
@@ -530,7 +530,7 @@ function NewDatabase(): ReactNode {
   const [name, setName] = useState(() => t('new.database'))
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
-  const [keyFile, setKeyFile] = useState<{ name: string; data: ArrayBuffer } | null>(null)
+  const [keyFile, setKeyFile] = useState<KeyFileChoice | null>(null)
   const [error, setError] = useState<string | null>(null)
   const busy = useStore((s) => s.busy)
   const formId = useId()
@@ -541,16 +541,15 @@ function NewDatabase(): ReactNode {
     if (password !== repeat) return setError(t('key.mismatch'))
     setError(null)
     try {
-      if (await createNewDatabase(name.trim() || t('new.database'), password, keyFile?.data ?? null)) close()
+      if (await createNewDatabase(name.trim() || t('new.database'), password, keyFile && { path: keyFile.path, db: null })) close()
     } catch (err) {
       setError(errorMessage(err))
     }
   }
 
   const newKeyFile = async (): Promise<void> => {
-    const data = await K.createKeyFile()
-    const path = await window.keestore.saveKeyFileDialog(data)
-    if (path) setKeyFile({ name: path.split(/[\\/]/).pop()!, data })
+    const made = await window.keestore.createKeyFile()
+    if (made) setKeyFile(made)
   }
 
   return (

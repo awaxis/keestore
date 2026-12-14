@@ -1,0 +1,166 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { EngineResult } from '../src/shared/api'
+import type { EngineRequest } from '../src/shared/engine'
+
+type Handler = (e: unknown, ...args: unknown[]) => Promise<unknown>
+const handlers = new Map<string, Handler>()
+vi.mock('electron', () => ({ ipcMain: { handle: (channel: string, fn: Handler) => handlers.set(channel, fn) } }))
+
+const { registerVaultSecrets } = await import('../src/main/vaultSecrets')
+
+const MAIN = { main: true }
+const OTHER = { main: false }
+const dir = mkdtempSync(join(tmpdir(), 'keestore-vault-secrets-'))
+const chosenKeyFile = join(dir, 'chosen.keyx')
+writeFileSync(chosenKeyFile, 'key file bytes')
+
+let asked: EngineRequest[]
+let answers: Partial<Record<string, (r: EngineRequest) => EngineResult>>
+let copied: { text: string; secret: boolean }[]
+let typed: unknown[]
+let kept: { doc: string; secret: string; at?: number }[]
+let touch: { secret: Buffer; at: number } | { cancelled: true } | { refused: true; left: number }
+let touchOn: boolean
+let agent: { ok: true; keys: number } | { ok: false; message: string }
+let added: { owner: string; again: boolean }[]
+
+const ok = (value: unknown): EngineResult => ({ ok: true, value })
+const call = (channel: string, ...args: unknown[]): Promise<unknown> => handlers.get(channel)!(MAIN, ...args)
+
+beforeEach(() => {
+  handlers.clear()
+  asked = []
+  answers = {}
+  copied = []
+  typed = []
+  kept = []
+  touchOn = true
+  touch = { secret: Buffer.from('touch key'), at: 1000 }
+  agent = { ok: true, keys: 0 }
+  added = []
+  registerVaultSecrets({
+    ask: async (r) => {
+      asked.push(r)
+      return answers[r.action]?.(r) ?? { ok: false, error: 'unknown-item' }
+    },
+    fromMainPage: (e) => (e as unknown as { main: boolean }).main,
+    touchIdOn: () => touchOn,
+    sshAgentOn: () => true,
+    copySecret: async (text) => void copied.push({ text, secret: true }),
+    copyText: async (text) => void copied.push({ text, secret: false }),
+    typeSteps: async (steps) => (typed.push(steps), 'done'),
+    ssh: {
+      status: async () => agent,
+      info: async () => ({ type: 'ssh-ed25519', bits: 256, fingerprint: 'SHA256:x', publicKey: 'ssh-ed25519 AAAA', encrypted: false, oldEncryption: false, comment: '', state: 'absent' }),
+      add: async (owner, _file, _passphrase, o) => (added.push({ owner, again: o.again }), true),
+      remove: async () => undefined
+    },
+    quickUnlock: {
+      keep: (doc, secret, at) => void kept.push({ doc, secret: secret.toString(), at }),
+      open: async () => touch
+    },
+    keyFilePath: (path, db) => {
+      if (path === chosenKeyFile && (db === null || db === '/db.kdbx')) return chosenKeyFile
+      throw new Error('not chosen')
+    }
+  })
+})
+
+describe('main process: secrets from the vault (CR-057 part 3)', () => {
+  it('answers the main window only', async () => {
+    await expect(handlers.get('vault:copy')!(OTHER, 'd', 'e', 'Password')).rejects.toThrow()
+    expect(asked).toEqual([])
+  })
+
+  it('copies as a secret what the vault says is one, and one-time codes', async () => {
+    answers.forClipboard = (r) => ok((r as { field: string }).field === 'Password' ? { text: 'pw-1', secret: true } : { text: 'sam', secret: false })
+    answers.totp = () => ok({ code: '123456', period: 30, steam: false })
+    expect(await call('vault:copy', 'd', 'e', 'Password')).toBe('copied')
+    expect(await call('vault:copy', 'd', 'e', 'UserName')).toBe('copied')
+    expect(await call('vault:copy', 'd', 'e', 'totp')).toBe('copied')
+    expect(copied).toEqual([
+      { text: 'pw-1', secret: true },
+      { text: 'sam', secret: false },
+      { text: '123456', secret: true }
+    ])
+    answers.forClipboard = () => ok({ text: '', secret: false })
+    expect(await call('vault:copy', 'd', 'e', 'URL')).toBe('empty')
+    delete answers.forClipboard
+    expect(await call('vault:copy', 'd', 'gone', 'Password')).toBe('empty')
+    expect(asked.at(-1)).toMatchObject({ action: 'forClipboard', version: null })
+  })
+
+  it('types the steps the vault gives, and says when auto-type is off or the entry gone', async () => {
+    answers.autoType = () => ok({ steps: [{ text: 'sam' }] })
+    expect(await call('vault:auto-type', 'd', 'e', null)).toBe('done')
+    expect(typed).toEqual([[{ text: 'sam' }]])
+    answers.autoType = () => ok({ off: true })
+    expect(await call('vault:auto-type', 'd', 'e', '{PASSWORD}')).toBe('off')
+    expect(asked.at(-1)).toMatchObject({ sequence: '{PASSWORD}', window: null })
+    delete answers.autoType
+    expect(await call('vault:auto-type', 'd', 'e', null)).toBe('gone')
+  })
+
+  it('unlocks with a key file it reads itself, keeps the new master key, and gives the window none', async () => {
+    answers.open = () => ok({ doc: 'd', root: 'r', expanded: [], key: new Uint8Array([1, 2, 3]).buffer })
+    const reply = (await call('vault:keyed', { action: 'open', doc: 'd', data: new ArrayBuffer(1), password: 'pw', keyFile: { path: chosenKeyFile, db: '/db.kdbx' }, touchId: false, name: 'D', tree: null, keep: true })) as EngineResult
+    expect(reply).toMatchObject({ ok: true, value: { root: 'r', key: null } })
+    const sent = asked[0] as Extract<EngineRequest, { action: 'open' }>
+    expect(new TextDecoder().decode(sent.keyFile!)).toBe('key file bytes')
+    expect(sent).toMatchObject({ password: 'pw', key: null, keep: true })
+    expect(kept.map((k) => k.doc)).toEqual(['d'])
+    // A key file the user didn't choose is refused before the vault is asked.
+    await expect(call('vault:keyed', { action: 'open', doc: 'd', data: new ArrayBuffer(1), password: '', keyFile: { path: '/etc/hosts', db: null }, touchId: false, name: 'D', tree: null, keep: false })).rejects.toThrow()
+    // Touch ID off: nothing kept.
+    touchOn = false
+    await call('vault:keyed', { action: 'open', doc: 'e', data: new ArrayBuffer(1), password: 'pw', keyFile: null, touchId: false, name: 'E', tree: null, keep: true })
+    expect(kept.map((k) => k.doc)).toEqual(['d'])
+  })
+
+  it('unlocks with the key Touch ID keeps, and keeps it again if the file could not be read', async () => {
+    answers.open = () => ({ ok: false, error: 'failed', detail: 'drive away' })
+    const reply = await call('vault:keyed', { action: 'open', doc: 'd', data: new ArrayBuffer(1), password: null, keyFile: null, touchId: true, name: 'D', tree: null, keep: true })
+    expect(reply).toMatchObject({ ok: false, error: 'failed' })
+    expect(new TextDecoder().decode((asked[0] as { key: ArrayBuffer }).key)).toBe('touch key')
+    expect(kept).toEqual([{ doc: 'd', secret: 'touch key', at: 1000 }])
+    // Another master key now: not kept again.
+    touch = { secret: Buffer.from('touch key'), at: 1000 }
+    answers.open = () => ({ ok: false, error: 'wrong-key' })
+    await call('vault:keyed', { action: 'open', doc: 'd', data: new ArrayBuffer(1), password: null, keyFile: null, touchId: true, name: 'D', tree: null, keep: true })
+    expect(kept).toHaveLength(1)
+    touch = { cancelled: true }
+    expect(await call('vault:keyed', { action: 'open', doc: 'd', data: new ArrayBuffer(1), password: null, keyFile: null, touchId: true, name: 'D', tree: null, keep: true })).toEqual({ touch: 'cancelled' })
+    touch = { refused: true, left: 2 }
+    expect(await call('vault:keyed', { action: 'open', doc: 'd', data: new ArrayBuffer(1), password: null, keyFile: null, touchId: true, name: 'D', tree: null, keep: true })).toEqual({ touch: 'refused', left: 2 })
+    expect(await call('vault:keyed', { action: 'masterKey', doc: 'd' })).toMatchObject({ ok: false, error: 'bad-request' })
+  })
+
+  it('keeps the master keys of open databases when Touch ID is turned on', async () => {
+    answers.masterKey = (r) => ok(new TextEncoder().encode(`key ${(r as { doc: string }).doc}`).buffer)
+    await call('vault:keep-keys', [
+      { doc: 'a', unlockedAt: 5 },
+      { doc: 'b', unlockedAt: 6 }
+    ])
+    expect(kept).toEqual([
+      { doc: 'a', secret: 'key a', at: 5 },
+      { doc: 'b', secret: 'key b', at: 6 }
+    ])
+  })
+
+  it('gives the agent the keys to add at unlock, and says which failed', async () => {
+    const settings = { use: true, addAtOpen: true, removeAtClose: true, confirm: false, useLifetime: false, lifetime: 0, location: 'attachment', attachment: 'id', destinations: false }
+    const key = (title: string, s: object = settings) => ({ entry: title, title, settings: s, problem: null, file: new ArrayBuffer(4), passphrase: '' })
+    answers.sshAutoKeys = () => ok([key('A'), key('B', { ...settings, destinations: true })])
+    expect(await call('vault:ssh-add-at-open', 'd')).toEqual({ noAgent: null, failed: [{ title: 'B', error: expect.any(String) }] })
+    expect(added).toEqual([{ owner: 'd', again: false }])
+    agent = { ok: false, message: 'no agent' }
+    expect(await call('vault:ssh-add-at-open', 'd')).toEqual({ noAgent: 'no agent', failed: [] })
+    answers.sshKey = () => ok(key('A'))
+    await call('vault:ssh-add', 'd', 'A')
+    expect(added.at(-1)).toEqual({ owner: 'd', again: true })
+    expect(await call('vault:ssh-info', 'd', 'A')).toMatchObject({ fingerprint: 'SHA256:x' })
+  })
+})

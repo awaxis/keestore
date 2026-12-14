@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, n
 import type { MenuItemConstructorOptions } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type SshAddOptions, type Theme, isWindowsAgent } from '../shared/api'
+import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
 import { sanitizeSteps, type TypeResult } from '../shared/autotype'
 import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
 import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState } from '../shared/windowState'
@@ -18,7 +18,7 @@ import { typist } from './native/typist'
 import { frontWindowTitle } from './native/windowTitle'
 import { NativeLibraryError } from './native/koffi'
 import { touchId, touchIdAvailable } from './native/touchId'
-import { MAX_SECRET, QuickUnlock } from './quickUnlock'
+import { QuickUnlock } from './quickUnlock'
 import { cancelSiteIcon, loadSiteIcon } from './siteIconNet'
 import { UpdateChecker } from './updateCheck'
 import { fetchLatestRelease } from './updateNet'
@@ -26,6 +26,8 @@ import { RELEASE_PAGE_PREFIX, UpdateError } from '../shared/updates'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
 import { SearchPanel } from './panel'
 import { EngineHost } from './engine'
+import { registerVaultSecrets } from './vaultSecrets'
+import type { AutoTypeView } from '../shared/engine'
 import { onWayland } from './native/typingX11'
 import { PANEL_ARG, sanitizeShortcut } from '../shared/panel'
 import { OpenedFiles } from './openedFiles'
@@ -77,6 +79,12 @@ const panel = new SearchPanel({
   mainPage: () => (mainWindow && pageReady && !mainWindow.isDestroyed() ? mainWindow : null),
   showMain: () => (mainWindow ? focusWindow() : createWindow()),
   openRecent: (path) => openRecent(path),
+  steps: async (doc, entry, sequence, window) => {
+    const r = await engine.request({ action: 'autoType', doc, entry, sequence, window })
+    if (!r.ok) return { error: t('panel.gone') }
+    const typed = r.value as AutoTypeView
+    return 'off' in typed ? { error: t('autotype.off') } : { steps: typed.steps }
+  },
   type: (window, leaving, steps) => autoType.run(() => typist(window, leaving), steps).catch((e) => (e instanceof NativeLibraryError ? 'library' : Promise.reject(e))),
   autoTypePermission: () => void askAutoTypePermission(),
   windowTitle: () => frontWindowTitle(() => BrowserWindow.getAllWindows().map((w) => w.getNativeWindowHandle().readUInt32LE()))
@@ -783,11 +791,28 @@ function registerIpc(): void {
     return r.filePath
   })
 
+  // The window learns the key file's name and path only: the main process reads it when it is used (CR-057 part 3).
   ipcMain.handle('dialog:open-keyfile', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, { title: t('main.chooseKeyFile'), properties: ['openFile'] })
     if (r.canceled || !r.filePaths[0]) return null
     chosenKeyFiles.add(r.filePaths[0])
-    return { name: basename(r.filePaths[0]), path: r.filePaths[0], data: toArrayBuffer(await readFile(r.filePaths[0])) }
+    return { name: basename(r.filePaths[0]), path: r.filePaths[0] }
+  })
+  // A new key file: made by the vault engine, saved here, never shown to the window.
+  ipcMain.handle('keyfile:create', async (e) => {
+    if (e.sender !== mainWindow?.webContents) return null
+    const made = await engine.request({ action: 'newKeyFile' })
+    if (!made.ok) throw new Error(made.detail ?? made.error)
+    const data = made.value as ArrayBuffer
+    try {
+      const r = await dialog.showSaveDialog(mainWindow!, { title: t('main.saveKeyFile'), defaultPath: 'KeeStore.keyx' })
+      if (r.canceled || !r.filePath) return null
+      await writeFile(r.filePath, Buffer.from(data))
+      chosenKeyFiles.add(r.filePath)
+      return { name: basename(r.filePath), path: r.filePath }
+    } finally {
+      new Uint8Array(data).fill(0)
+    }
   })
 
   // Remembered key files: the window names a database it may open, never a key file path to read.
@@ -796,11 +821,6 @@ function registerIpc(): void {
     if (!keyPath) return null
     const exists = await stat(keyPath).then((st) => st.isFile(), () => false)
     return { path: keyPath, exists }
-  })
-  ipcMain.handle('keyfile:read', async (_e, dbPath: unknown) => {
-    const keyPath = settings.keyFiles[requireAllowed(dbPath)]
-    if (!keyPath) throw new Error(t('main.noKeyFile'))
-    return { name: basename(keyPath), data: toArrayBuffer(await readFile(keyPath)) }
   })
   ipcMain.handle('keyfile:remember', async (_e, dbPath: unknown, keyPath: unknown) => {
     const db = requireAllowed(dbPath)
@@ -822,12 +842,6 @@ function registerIpc(): void {
     return settings
   })
 
-  ipcMain.handle('dialog:save-keyfile', async (_e, data: ArrayBuffer) => {
-    const r = await dialog.showSaveDialog(mainWindow!, { title: t('main.saveKeyFile'), defaultPath: 'KeeStore.keyx' })
-    if (r.canceled || !r.filePath) return null
-    await writeFile(r.filePath, Buffer.from(data))
-    return r.filePath
-  })
 
   ipcMain.handle('dialog:save-attachment', async (_e, name: string, data: ArrayBuffer) => {
     const r = await dialog.showSaveDialog(mainWindow!, { defaultPath: basename(String(name)) })
@@ -929,35 +943,10 @@ function registerIpc(): void {
     sshOn()
     return ssh.info(keyBytes(file), typeof passphrase === 'string' ? passphrase : '')
   })
-  ipcMain.handle('ssh:add', (_e, doc: unknown, file: unknown, passphrase: unknown, o: Partial<SshAddOptions> | undefined) => {
-    sshOn()
-    const lifetime = Number.isInteger(o?.lifetime) ? Math.max(0, Math.min(0xffffffff, o!.lifetime!)) : 0
-    return ssh.add(String(doc), keyBytes(file), String(passphrase), { confirm: !!o?.confirm, lifetime, removeAtClose: !!o?.removeAtClose, again: !!o?.again })
-  })
-  ipcMain.handle('ssh:remove', (_e, file: unknown, passphrase: unknown) => {
-    sshOn()
-    return ssh.remove(keyBytes(file), typeof passphrase === 'string' ? passphrase : '')
-  })
   ipcMain.on('ssh:release', (_e, doc: unknown) => void ssh.release(String(doc)))
 
   ipcMain.handle('touch:available', () => touchIdAvailable())
-  ipcMain.handle('touch:keep', (_e, doc: unknown, secret: unknown, at: unknown) => {
-    if (!settings.touchId || !touchIdAvailable() || !(secret instanceof ArrayBuffer) || secret.byteLength > MAX_SECRET) return
-    const bytes = Buffer.from(secret)
-    try {
-      quickUnlock.keep(String(doc), bytes, Number.isFinite(at) ? Number(at) : undefined)
-    } finally {
-      bytes.fill(0)
-    }
-  })
   ipcMain.handle('touch:ready', (_e, doc: unknown) => settings.touchId && quickUnlock.has(String(doc)))
-  ipcMain.handle('touch:open', async (_e, doc: unknown) => {
-    const r = await quickUnlock.open(String(doc))
-    if (!('secret' in r)) return r
-    const secret = toArrayBuffer(r.secret)
-    r.secret.fill(0)
-    return { secret }
-  })
   ipcMain.on('touch:forget', (_e, doc: unknown) => quickUnlock.forget(String(doc)))
 
   ipcMain.handle('menu:context', (e, items: unknown, at: unknown) => {
@@ -1068,23 +1057,46 @@ function registerBrowserIpc(): void {
   ipcMain.handle('browser:set-host', (_e, id: unknown, enabled: unknown) => setBrowserHost(String(id), !!enabled))
   ipcMain.on('window:focus', focusWindow)
 
-  ipcMain.handle('autotype:run', async (_e, value: unknown): Promise<TypeResult> => {
-    const steps = sanitizeSteps(value)
-    // Only from the window in front: the application behind it is the one the user came from.
-    const window = mainWindow
-    if (!steps || !window?.isFocused()) return 'failed'
-    let result: TypeResult
-    try {
-      result = await autoType.run(() => typist(window), steps)
-    } catch (e) {
-      console.error(e)
-      result = e instanceof NativeLibraryError ? 'library' : 'failed'
-    }
-    if (!['done', 'busy', 'untrusted', 'wayland', 'library'].includes(result)) focusWindow()
-    return result
-  })
 
   ipcMain.handle('autotype:permission', askAutoTypePermission)
+
+  registerVaultSecrets({
+    ask: (request) => engine.request(request),
+    fromMainPage: (e) => !!mainWindow && e.sender === mainWindow.webContents && e.senderFrame === e.sender.mainFrame,
+    touchIdOn: () => settings.touchId && touchIdAvailable(),
+    sshAgentOn: () => settings.sshAgent,
+    copySecret,
+    copyText: async (text) => {
+      await clipboard.writeText(text)
+      showClear(null)
+    },
+    typeSteps: typeInFront,
+    ssh,
+    quickUnlock,
+    keyFilePath: (path, db) => {
+      if (typeof path !== 'string') throw new Error(t('main.keyFileUnknown'))
+      if (chosenKeyFiles.has(path)) return path
+      if (typeof db === 'string' && settings.keyFiles[requireAllowed(db)] === path) return path
+      throw new Error(t('main.keyFileUnknown'))
+    }
+  })
+}
+
+/** Types into the application behind the main window, only if the main window is in front. */
+async function typeInFront(value: unknown): Promise<TypeResult> {
+  const steps = sanitizeSteps(value)
+  // Only from the window in front: the application behind it is the one the user came from.
+  const window = mainWindow
+  if (!steps || !window?.isFocused()) return 'failed'
+  let result: TypeResult
+  try {
+    result = await autoType.run(() => typist(window), steps)
+  } catch (e) {
+    console.error(e)
+    result = e instanceof NativeLibraryError ? 'library' : 'failed'
+  }
+  if (!['done', 'busy', 'untrusted', 'wayland', 'library'].includes(result)) focusWindow()
+  return result
 }
 
 /** macOS: asks for the permission to type, and shows where it is given. */

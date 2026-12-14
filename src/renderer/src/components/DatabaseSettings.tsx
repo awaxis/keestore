@@ -9,7 +9,8 @@ import { Dialog } from './Modals'
 import { StrengthMeter } from './Inspector'
 
 type Tab = 'general' | 'security' | 'history' | 'browser'
-type KeyFileChoice = { kind: 'keep' } | { kind: 'none' } | { kind: 'new'; name: string; data: ArrayBuffer }
+/** The key file chosen: named only, the main process reads it (CR-057 part 3). */
+type KeyFileChoice = { kind: 'keep' } | { kind: 'none' } | { kind: 'new'; name: string; path: string }
 
 const close = (): void => useStore.setState({ modal: null })
 
@@ -118,9 +119,8 @@ function SettingsDialog({ doc, view }: { doc: string; view: SettingsView }): Rea
   }
 
   const newKeyFile = async (): Promise<void> => {
-    const data = await K.createKeyFile()
-    const path = await window.keestore.saveKeyFileDialog(data)
-    if (path) setKeyFile({ kind: 'new', name: path.split(/[\\/]/).pop()!, data })
+    const made = await window.keestore.createKeyFile()
+    if (made) setKeyFile({ kind: 'new', ...made })
   }
 
   const apply = async (): Promise<void> => {
@@ -136,7 +136,7 @@ function SettingsDialog({ doc, view }: { doc: string; view: SettingsView }): Rea
     }
     setSaving(true)
     try {
-      const key = changeKey ? { password, keyFile: keyFile.kind === 'keep' ? ('keep' as const) : keyFile.kind === 'none' ? null : keyFile.data } : null
+      const key = changeKey ? { password, keyFile: keyFile.kind === 'keep' ? ('keep' as const) : keyFile.kind === 'none' ? null : { path: keyFile.path, db: null } } : null
       await applyDatabaseSettings(doc, { settings: s, upgrade, disconnect: [...removed], key })
       close()
     } catch (err) {

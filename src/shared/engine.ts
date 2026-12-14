@@ -250,7 +250,12 @@ export type EngineRequest =
   /** Drops the undo steps (the browser changed the database). Says whether there were any. */
   | { action: 'dropUndo'; doc: string }
   /** The master key, to keep for a fingerprint (turned on while the database is open). */
+  /** Main process only: the key Touch ID keeps sealed. */
   | { action: 'masterKey'; doc: string }
+  /** Main process only: a new random key file (KeePass XML version 2), for the main process to save. */
+  | { action: 'newKeyFile' }
+  /** Main process only: a field's value to copy, and whether it is a secret (cleared from the clipboard later). */
+  | { action: 'forClipboard'; doc: string; entry: string; field: string; version: number | null }
   /** Database settings (part 2, area 9): what the dialog shows, and its changes applied at once. */
   | { action: 'settings'; doc: string }
   | {
@@ -288,6 +293,15 @@ export type EngineRequest =
   | { action: 'browserAnswer'; token: string; answer: unknown }
 
 export type EngineAction = EngineRequest['action']
+
+/**
+ * Who sent a request (CR-057 part 3): a window, or the main process. A window never gets a secret it doesn't show:
+ * no master key, no key file, no SSH key, no auto-type steps. The main process asks for those itself.
+ */
+export type EngineRole = 'window' | 'main'
+
+/** Actions only the main process may ask for. */
+export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard'])
 
 export interface EngineEnvelope {
   id: number

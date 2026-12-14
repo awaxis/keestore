@@ -2,7 +2,7 @@ import type { ClipboardClear } from '@shared/clipboardClear'
 import { currentLanguage, setLanguage, t } from '@shared/i18n'
 import { create } from 'zustand'
 import type { TypeResult } from '@shared/autotype'
-import { DEFAULT_PRESET_ID, defaultSettings, type ContextMenuItem, type GeneratorPreset, type MenuAt, type Settings } from '@shared/api'
+import { DEFAULT_PRESET_ID, defaultSettings, type KeyFileRef, type KeyedRequest, type ContextMenuItem, type GeneratorPreset, type MenuAt, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
 import { isExecutable } from '@shared/attachments'
 import * as Q from './kdbx/search'
@@ -15,7 +15,7 @@ import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsave
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added, AutoTypeView, BinContents, SshKeyView, TotpView, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import type { Added, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
 import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
@@ -672,9 +672,12 @@ export async function updateSettings(patch: Partial<Settings>): Promise<void> {
   set({ settings: await api.setSettings(patch) })
   if (!before && get().settings.sshAgent) for (const { id, db } of openDocs()) void addSshKeys(id, db)
   if (!touchId && get().settings.touchId) {
-    for (const { id } of openDocs()) {
-      void vaultRequest({ action: 'masterKey', doc: id }).then((r) => (r.ok ? keepKey(id, r.value as ArrayBuffer) : undefined))
-    }
+    // Not those whose master key changed since they were unlocked: it must be typed first.
+    const docs = openDocs().flatMap(({ id }) => {
+      const meta = metaOf(id)
+      return meta.keyChanged || meta.unlockedAt === null ? [] : [{ doc: id, unlockedAt: meta.unlockedAt }]
+    })
+    void api.vaultKeepKeys(docs).catch(() => showToast(t('touch.notKept'), 6000))
   }
 }
 
@@ -779,51 +782,19 @@ export async function resolveCloseDialog(choice: 'save' | 'discard' | 'cancel'):
   modal.then()
 }
 
-export async function unlock(password: string, keyFile: ArrayBuffer | null): Promise<void> {
-  return openLocked({ password, keyFile, key: null })
+/** Unlocks the active tab; `keyFile`: named only, the main process reads it (CR-057 part 3). */
+export async function unlock(password: string, keyFile: KeyFileRef | null): Promise<void> {
+  await openLocked({ password, keyFile, touchId: false })
 }
 
 /** Unlocks the active database with a fingerprint. False if the user cancelled. */
 export async function unlockWithTouchId(): Promise<boolean> {
-  const { docId } = get()
-  if (!docId) return false
-  const r = await api.touchIdOpen(docId)
-  if ('cancelled' in r) return false
-  if ('refused' in r) throw new Error(r.left > 0 ? t('touch.refused') : t('touch.over'))
-  // Another tab is shown, or the password was typed in the meantime.
-  if (get().docId !== docId || get().view !== 'unlock' || get().busy) {
-    new Uint8Array(r.secret).fill(0)
-    return false
-  }
-  const kept = r.secret.slice(0)
   try {
-    await openLocked({ password: null, keyFile: null, key: r.secret })
+    return await openLocked({ password: null, keyFile: null, touchId: true })
   } catch (err) {
+    // The key kept for this database doesn't open the file any more.
     if (err instanceof K.WrongKeyError) throw new Error(t('touch.otherKey'))
-    // The file can't be read for now (a drive that is away): the fingerprint can serve again.
-    await keepKey(docId, kept)
     throw err
-  } finally {
-    new Uint8Array(r.secret).fill(0)
-  }
-  new Uint8Array(kept).fill(0)
-  return true
-}
-
-/** Lets a fingerprint unlock this database again, if the option is on. `key`: its master key, wiped after. */
-async function keepKey(docId: string, key: ArrayBuffer | null): Promise<void> {
-  if (!key) return
-  const meta = metaOf(docId)
-  if (!get().settings.touchId || meta.keyChanged || meta.unlockedAt === null) {
-    new Uint8Array(key).fill(0)
-    return
-  }
-  try {
-    await api.touchIdKeep(docId, key, meta.unlockedAt)
-  } catch {
-    showToast(t('touch.notKept'), 6000)
-  } finally {
-    new Uint8Array(key).fill(0)
   }
 }
 
@@ -836,22 +807,35 @@ function masterKeyChanged(docId: string): void {
 /** The database settings dialog's changes, applied by the vault at once. Its refusal is thrown. */
 export async function applyDatabaseSettings(
   doc: string,
-  change: { settings: K.DatabaseSettings; upgrade: boolean; disconnect: string[]; key: { password: string; keyFile: ArrayBuffer | null | 'keep' } | null }
+  change: { settings: K.DatabaseSettings; upgrade: boolean; disconnect: string[]; key: { password: string; keyFile: KeyFileRef | null | 'keep' } | null }
 ): Promise<void> {
   if (refusedReadOnly()) return
   if (change.key) masterKeyChanged(doc)
   try {
-    await fromVault({ action: 'applySettings', doc, ...change })
+    await keyed({ action: 'applySettings', doc, ...change })
   } finally {
     // Some of it may have been applied before a refusal (a key that can't be set).
     changedBy(doc)
   }
 }
 
-/** The vault unlocks the active tab's file with these credentials. */
-async function openLocked(credentials: { password: string | null; keyFile: ArrayBuffer | null; key: ArrayBuffer | null }): Promise<void> {
+/** A request with a key file or a master key, through the main process; its refusal is thrown. */
+async function keyed<T>(request: KeyedRequest): Promise<T> {
+  const r = await api.vaultKeyed(request)
+  if ('touch' in r) throw new Error(r.touch === 'refused' ? (r.left > 0 ? t('touch.refused') : t('touch.over')) : '')
+  if (!r.ok) throw vaultError(r)
+  return r.value as T
+}
+
+/**
+ * The vault unlocks the active tab's file with these credentials (with Touch ID, the key the main process keeps).
+ * False if the fingerprint prompt was cancelled, or another tab came to the front meanwhile.
+ */
+async function openLocked(credentials: { password: string | null; keyFile: KeyFileRef | null; touchId: boolean }): Promise<boolean> {
   const { filePath, docId } = get()
-  if (!filePath || !docId) return
+  if (!filePath || !docId) return false
+  // The password was typed meanwhile, or another unlock is under way.
+  if (credentials.touchId && (get().view !== 'unlock' || get().busy)) return false
   set({ busy: t('unlock.unlocking') })
   try {
     const stored = await api.readDatabase(filePath)
@@ -860,7 +844,13 @@ async function openLocked(credentials: { password: string | null; keyFile: Array
     // Locked a moment ago: the groups it had are known once the vault let it go.
     await meta.locking
     const tree = meta.tree && { expanded: [...meta.tree.expanded], known: [...meta.tree.known] }
-    const opened = await fromVault<Unlocked>({ action: 'open', doc: docId, data, ...credentials, name: fileName(filePath), tree, keep: get().settings.touchId })
+    const r = await api.vaultKeyed({ action: 'open', doc: docId, data, ...credentials, name: fileName(filePath), tree, keep: get().settings.touchId })
+    if ('touch' in r) {
+      if (r.touch === 'cancelled') return false
+      throw new Error(r.left > 0 ? t('touch.refused') : t('touch.over'))
+    }
+    if (!r.ok) throw vaultError(r)
+    const opened = r.value as Unlocked
     meta.diskHash = await K.fileHash(data)
     meta.diskVersion = stored.version
     meta.failedHash = null
@@ -869,14 +859,14 @@ async function openLocked(credentials: { password: string | null; keyFile: Array
       meta.unlockedAt = Date.now()
       meta.keyChanged = false
       loadIntoView(db, filePath, new Set(opened.expanded), false, stored.readOnly)
-      void keepKey(docId, opened.key)
       // Never waited for: the agent may be slow, or not there.
       void addSshKeys(docId, db)
-    } else {
-      // Another tab came to the front meanwhile: this one stays locked.
-      if (opened.key) new Uint8Array(opened.key).fill(0)
-      void vaultRequest({ action: 'lock', doc: docId })
+      return true
     }
+    // Another tab came to the front meanwhile: this one stays locked, and Touch ID can't open it.
+    api.touchIdForget(docId)
+    void vaultRequest({ action: 'lock', doc: docId })
+    return false
   } finally {
     set({ busy: null })
   }
@@ -911,22 +901,19 @@ function loadIntoView(db: Unlock, filePath: string | null, expanded: Set<string>
  * Writes a new database to a file chosen by the user and opens it in a new tab. `make`: the vault's request that
  * makes it and holds it under the id given, encrypted to write.
  */
-async function createAndOpen(make: (doc: string) => EngineRequest, suggestedName: string, open: boolean): Promise<boolean> {
+async function createAndOpen(make: (doc: string) => KeyedRequest, suggestedName: string, open: boolean): Promise<boolean> {
   const path = await api.saveDatabaseDialog(suggestedName)
   if (!path) return false
   set({ busy: t('toast.creating') })
   const doc = `doc${nextDocId++}`
   let kept = false
   try {
-    const created = await fromVault<Created>(make(doc))
+    const created = await keyed<Created>(make(doc))
     // A file the user chose to create or replace: written whatever is there.
     const written = await api.writeDatabase(path, created.data, null)
     if (!('version' in written)) throw new Error(t('toast.keepsChanging'))
     await fromVault({ action: 'saved', doc })
-    if (!open) {
-      if (created.key) new Uint8Array(created.key).fill(0)
-      return true
-    }
+    if (!open) return true
     // Replacing a file that is open in a tab: the new database takes that tab's place.
     const existing = tabOrder.find((id) => docOf(id)?.filePath === path)
     const at = existing ? tabOrder.indexOf(existing) : tabOrder.length
@@ -943,21 +930,23 @@ async function createAndOpen(make: (doc: string) => EngineRequest, suggestedName
     meta.keyChanged = false
     meta.tree = null
     loadIntoView({ root: created.root }, path, new Set(created.expanded))
-    void keepKey(doc, created.key)
     return true
   } finally {
-    // Not opened (or not written): the vault lets it go.
-    if (!kept) void vaultRequest({ action: 'lock', doc })
+    // Not opened (or not written): the vault lets it go, and Touch ID keeps nothing for it.
+    if (!kept) {
+      void vaultRequest({ action: 'lock', doc })
+      api.touchIdForget(doc)
+    }
     set({ busy: null })
   }
 }
 
-export async function createNewDatabase(name: string, password: string, keyFile: ArrayBuffer | null): Promise<boolean> {
+export async function createNewDatabase(name: string, password: string, keyFile: KeyFileRef | null): Promise<boolean> {
   return createAndOpen((doc) => ({ action: 'create', doc, name, password, keyFile, keep: get().settings.touchId }), name, true)
 }
 
 /** Copies a group into a new database file, protected by its own master key. */
-export async function exportGroupToFile(groupId: string, password: string, keyFile: ArrayBuffer | null, open: boolean): Promise<boolean> {
+export async function exportGroupToFile(groupId: string, password: string, keyFile: KeyFileRef | null, open: boolean): Promise<boolean> {
   const { docId } = get()
   if (!docId) return false
   const r = await vaultRequest({ action: 'itemsInfo', doc: docId, kind: 'group', ids: [groupId] })
@@ -1897,18 +1886,23 @@ export async function copyField(field: 'UserName' | 'Password' | 'URL', entryId?
   const { docId, selectedEntryId } = get()
   const id = entryId ?? selectedEntryId
   if (!docId || !id) return
-  const r = await vaultRequest({ action: 'reveal', doc: docId, entry: id, field, version: null })
-  // A field the entry hasn't: nothing to copy.
-  const value = r.ok ? (r.value as string) : ''
-  if (!value) return showToast(t('toast.nothing'))
-  if (field === 'Password') {
-    if (!(await copySecret(value))) return
-    const secs = get().settings.clipboardClearSeconds
-    showToast(secs ? t('toast.passwordClears', { n: secs }) : t('toast.password'))
-  } else {
-    await api.copyText(value)
-    showToast(field === 'UserName' ? t('toast.username') : t('toast.url'))
+  // From the vault to the clipboard through the main process: the window never has the value (CR-057 part 3).
+  if (!(await copyFromVault(docId, id, field))) return
+  const secs = get().settings.clipboardClearSeconds
+  if (field === 'Password') showToast(secs ? t('toast.passwordClears', { n: secs }) : t('toast.password'))
+  else showToast(field === 'UserName' ? t('toast.username') : t('toast.url'))
+}
+
+/** Copies a field or the one-time code of an entry, from the vault. False, with a message, if nothing was copied. */
+export async function copyFromVault(doc: string, entry: string, field: string, version: number | null = null): Promise<boolean> {
+  try {
+    // A field the entry hasn't, or an entry gone: nothing to copy.
+    if ((await api.vaultCopy(doc, entry, field, version)) === 'copied') return true
+    showToast(t('toast.nothing'))
+  } catch (e) {
+    showToast(errorMessage(e), 6000)
   }
+  return false
 }
 
 export async function copyTotp(entryId?: string): Promise<void> {
@@ -1916,9 +1910,7 @@ export async function copyTotp(entryId?: string): Promise<void> {
   const { docId, selectedEntryId } = get()
   const id = entryId ?? selectedEntryId
   if (!docId || !id) return
-  const r = await vaultRequest({ action: 'totp', doc: docId, entry: id })
-  if (!r.ok) return showToast(t('toast.nothing'))
-  if (!(await copySecret((r.value as TotpView).code))) return
+  if (!(await copyFromVault(docId, id, 'totp'))) return
   const secs = get().settings.clipboardClearSeconds
   showToast(secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
 }
@@ -1959,12 +1951,11 @@ function typeFailure(result: Exclude<TypeResult, 'done' | 'untrusted'>): string 
 async function runAutoType(sequence?: string): Promise<void> {
   const { docId, selectedEntryId } = get()
   if (!docId || !selectedEntryId) return
-  const r = await vaultRequest({ action: 'autoType', doc: docId, entry: selectedEntryId, sequence: sequence ?? null, window: null })
-  if (!r.ok) return
-  const typed = r.value as AutoTypeView
-  if ('off' in typed) return showToast(t('autotype.off'))
   try {
-    const result = await api.autoType(typed.steps)
+    // The main process gets the steps from the vault and types them: the window never has them (CR-057 part 3).
+    const result = await api.vaultAutoType(docId, selectedEntryId, sequence ?? null)
+    if (result === 'gone') return
+    if (result === 'off') return showToast(t('autotype.off'))
     if (result === 'untrusted') set({ modal: { type: 'autotype-permission' } })
     else if (result !== 'done') showToast(typeFailure(result), 8000)
   } catch (err) {
@@ -2062,38 +2053,16 @@ export function duplicateItem(): void {
 
 // ---------------------------------------------------------------- SSH agent
 
-/** Gives the agent an entry's key, as the vault gives it. */
-async function giveKey(docId: string, key: SshKeyView, again: boolean): Promise<void> {
-  const s = key.settings
-  if (!s || !key.file) throw new Error(s?.location === 'file' ? t('ssh.onDisk') : t('ssh.missing', { name: s?.attachment ?? '' }))
-  if (s.destinations) throw new Error(t('ssh.destinations'))
-  await api.sshAdd(docId, key.file, key.passphrase, { confirm: s.confirm, lifetime: s.useLifetime ? s.lifetime : 0, removeAtClose: s.removeAtClose, again })
-}
-
-/** A database was unlocked: gives the agent the keys that are set to be added. */
+/** A database was unlocked: the main process gives the agent the keys that are set to be added. */
 async function addSshKeys(docId: string, db: Unlock): Promise<void> {
   if (!get().settings.sshAgent) return
-  const r = await vaultRequest({ action: 'sshAutoKeys', doc: docId })
-  const keys = r.ok ? (r.value as SshKeyView[]) : []
-  const errors: string[] = []
-  let asked = false
-  for (const key of keys) {
-    // Locked meanwhile, or the feature was turned off.
-    if (docOf(docId)?.db !== db || !get().settings.sshAgent) return
-    try {
-      if (!asked) {
-        asked = true
-        const status = await api.sshStatus()
-        // No agent: said once, not for each key.
-        if (!status.ok) return showToast(t('ssh.noneAdded', { error: status.message }), 8000)
-      }
-      await giveKey(docId, key, false)
-    } catch (err) {
-      errors.push(t('ssh.notAdded', { title: key.title || t('untitled'), error: errorMessage(err) }))
-    }
-  }
+  const r = await api.vaultSshAddAtOpen(docId).catch((err: unknown) => ({ noAgent: errorMessage(err), failed: [] }))
   set((s) => ({ sshRev: s.sshRev + 1 }))
-  if (docOf(docId)?.db !== db || !errors.length) return
+  // Locked meanwhile: nothing to say.
+  if (docOf(docId)?.db !== db) return
+  if (r.noAgent !== null) return showToast(t('ssh.noneAdded', { error: r.noAgent }), 8000)
+  const errors = r.failed.map((f) => t('ssh.notAdded', { title: f.title || t('untitled'), error: f.error }))
+  if (!errors.length) return
   showToast(errors.length > 1 ? `${errors[0]} ${t('ssh.more', { n: errors.length - 1 })}` : errors[0], 8000)
 }
 
@@ -2102,15 +2071,18 @@ export async function addSshKey(entryId: string): Promise<void> {
   const { docId } = get()
   if (!docId) return
   try {
-    await giveKey(docId, await fromVault<SshKeyView>({ action: 'sshKey', doc: docId, entry: entryId }), true)
+    await api.vaultSshAdd(docId, entryId)
   } finally {
     set((s) => ({ sshRev: s.sshRev + 1 }))
   }
 }
 
-export async function removeSshKey(file: ArrayBuffer, passphrase: string): Promise<void> {
+/** Removes the key of an entry of the active database from the agent. */
+export async function removeSshKey(entryId: string): Promise<void> {
+  const { docId } = get()
+  if (!docId) return
   try {
-    await api.sshRemove(file, passphrase)
+    await api.vaultSshRemove(docId, entryId)
   } finally {
     set((s) => ({ sshRev: s.sshRev + 1 }))
   }

@@ -1,7 +1,7 @@
 import type { ClipboardClear } from './clipboardClear'
 import type { EngineErrorCode, EngineRequest } from './engine'
 import type { UpdateNotice, UpdateResult } from './updates'
-import type { TypeResult, TypeStep } from './autotype'
+import type { TypeResult } from './autotype'
 import type { LanguageSetting } from './i18n'
 import type { WindowState } from './windowState'
 import type { PanelReply, PanelRequest, PanelResult, PanelState, PanelTotp, PanelTypeRequest, ShortcutStatus } from './panel'
@@ -309,6 +309,46 @@ export interface EngineApi {
   request(request: EngineRequest): Promise<EngineResult>
 }
 
+/**
+ * A key file as the window names it (CR-057 part 3): one the user chose in a dialog or created, or the one remembered
+ * for the database at `db`. The main process reads it and gives the bytes to the vault engine; the window never has them.
+ */
+export interface KeyFileRef {
+  path: string
+  db: string | null
+}
+
+/** A key file shown in the window: its name and where it is, never its content. */
+export interface KeyFileChoice {
+  name: string
+  path: string
+}
+
+type Keyed<A extends EngineRequest['action'], Drop extends string, Add> = Omit<Extract<EngineRequest, { action: A }>, Drop> & Add
+
+/**
+ * Requests that need a key file or a master key (CR-057 part 3). They go through the main process: it adds the key
+ * file's bytes and the key Touch ID keeps, and keeps the new master key itself. `keep`: the window wants Touch ID to
+ * unlock it again (the main process also checks the setting).
+ */
+export type KeyedRequest =
+  | Keyed<'open', 'keyFile' | 'key', { keyFile: KeyFileRef | null; touchId: boolean }>
+  | Keyed<'create', 'keyFile', { keyFile: KeyFileRef | null }>
+  | Keyed<'exportGroup', 'keyFile', { keyFile: KeyFileRef | null }>
+  | (Omit<Extract<EngineRequest, { action: 'applySettings' }>, 'key'> & { key: { password: string; keyFile: KeyFileRef | null | 'keep' } | null })
+
+/** A keyed request's outcome; with Touch ID, the finger may be refused or the prompt cancelled. */
+export type KeyedResult = EngineResult | { touch: 'cancelled' } | { touch: 'refused'; left: number }
+
+/** What a copy from the vault did: nothing to copy (no value, or the entry is gone), or copied. */
+export type VaultCopyResult = 'copied' | 'empty'
+
+/** The keys of a database given to the agent at unlock: the agent's problem, or the keys that failed. */
+export interface SshAddedAtOpen {
+  noAgent: string | null
+  failed: { title: string; error: string }[]
+}
+
 export interface KeeStoreApi {
   /** The vault engine (CR-057). */
   engine: EngineApi
@@ -319,17 +359,34 @@ export interface KeeStoreApi {
   version: string
   openDatabaseDialog(): Promise<string | null>
   saveDatabaseDialog(defaultName: string): Promise<string | null>
-  /** Opens a key file chosen by the user and returns its bytes. */
-  openKeyFileDialog(): Promise<{ name: string; path: string; data: ArrayBuffer } | null>
+  /** Asks the user for a key file. Only its name and path come back: the main process reads it when it is used. */
+  openKeyFileDialog(): Promise<KeyFileChoice | null>
   /** The key file location remembered for a database, and whether the file is still there. */
   keyFileStatus(databasePath: string): Promise<{ path: string; exists: boolean } | null>
-  /** Reads the key file remembered for a database. */
-  readRememberedKeyFile(databasePath: string): Promise<{ name: string; data: ArrayBuffer }>
   /** Remembers (or with null, forgets) the key file of a database. The key file must have been chosen in a dialog. */
   rememberKeyFile(databasePath: string, keyFilePath: string | null): Promise<Settings>
   forgetAllKeyFiles(): Promise<Settings>
-  /** Saves a newly generated key file through a save dialog. */
-  saveKeyFileDialog(data: ArrayBuffer): Promise<string | null>
+  /** Makes a new key file (in the vault engine) and saves it where the user says. */
+  createKeyFile(): Promise<KeyFileChoice | null>
+  /** Unlocks, creates, exports or changes a master key, with the key file or the Touch ID key added by the main process. */
+  vaultKeyed(request: KeyedRequest): Promise<KeyedResult>
+  /** Touch ID was turned on: the main process keeps the master keys of these open databases. */
+  vaultKeepKeys(docs: { doc: string; unlockedAt: number }[]): Promise<void>
+  /**
+   * Copies a field of an entry (of one of its versions: `version`), or with 'totp' its current one-time code, from the
+   * vault to the clipboard. Secrets are copied as such, to be cleared later.
+   */
+  vaultCopy(doc: string, entry: string, field: string, version?: number | null): Promise<VaultCopyResult>
+  /** Types an entry into the application behind KeeStore; `sequence`: null for the entry's own. */
+  vaultAutoType(doc: string, entry: string, sequence: string | null): Promise<TypeResult | 'off' | 'gone'>
+  /** The public part of an entry's SSH key; null when it has none to use. Rejects if it isn't one KeeStore handles. */
+  vaultSshInfo(doc: string, entry: string): Promise<SshKeyInfo | null>
+  /** Gives an entry's SSH key to the agent. Rejects with the reason. */
+  vaultSshAdd(doc: string, entry: string): Promise<void>
+  /** Removes an entry's SSH key from the agent. */
+  vaultSshRemove(doc: string, entry: string): Promise<void>
+  /** A database was unlocked: gives the agent the keys set to be added at unlock. */
+  vaultSshAddAtOpen(doc: string): Promise<SshAddedAtOpen>
   /** Reads a database from its location (a file path, or another provider's address: CR-047). */
   readDatabase(location: string): Promise<StoredDatabase>
   /**
@@ -363,19 +420,11 @@ export interface KeeStoreApi {
   /** Reads a private key's public part. Rejects if it isn't one KeeStore handles. */
   /** `passphrase`: the entry's password, needed only for an encrypted PEM key (CR-042). */
   sshKeyInfo(file: ArrayBuffer, passphrase?: string): Promise<SshKeyInfo>
-  /** Adds a key for an open database. False if the agent has it from elsewhere, and it was left alone. */
-  sshAdd(doc: string, file: ArrayBuffer, passphrase: string, options: SshAddOptions): Promise<boolean>
-  /** Removes a key, even if KeeStore did not add it. */
-  sshRemove(file: ArrayBuffer, passphrase?: string): Promise<void>
   /** The database was locked or closed: removes the keys it added, if they are set to be removed. */
   sshRelease(doc: string): void
   /** Whether this computer has Touch ID, with a fingerprint enrolled. */
   touchIdAvailable(): Promise<boolean>
-  /** Keeps what unlocks an open database, encrypted by the Secure Enclave. Nothing if the option is off. */
-  touchIdKeep(doc: string, secret: ArrayBuffer, unlockedAt: number): Promise<void>
   touchIdReady(doc: string): Promise<boolean>
-  /** Asks for the finger. `left`: attempts left before the master key is needed. */
-  touchIdOpen(doc: string): Promise<{ secret: ArrayBuffer } | { cancelled: true } | { refused: true; left: number }>
   touchIdForget(doc: string): void
   /** Shows a native context menu at the mouse, or at `at` in the window, and resolves with the chosen item's id. */
   showContextMenu(items: ContextMenuItem[], at?: MenuAt): Promise<string | null>
@@ -415,8 +464,6 @@ export interface KeeStoreApi {
   replyToBrowser(id: number, reply: BrowserReply): void
   getBrowserHosts(): Promise<BrowserHostStatus[]>
   setBrowserHost(id: string, enabled: boolean): Promise<BrowserHostStatus[]>
-  /** Types into the application behind KeeStore. */
-  autoType(steps: TypeStep[]): Promise<TypeResult>
   /** macOS: asks for the permission to type, and shows where it is given. */
   autoTypePermission(): Promise<void>
   /** Brings the KeeStore window to the front. */

@@ -41,8 +41,8 @@ export function WelcomeView(): ReactNode {
   )
 }
 
-/** A key file picked in the dialog (with its bytes), or the one remembered for this database (read on unlock). */
-type KeyFileChoice = { name: string; path: string; data?: ArrayBuffer }
+/** A key file picked in the dialog, or the one remembered for this database: named only, the main process reads it. */
+type KeyFileChoice = { name: string; path: string }
 
 const baseName = (p: string): string => p.split(/[\\/]/).pop() ?? p
 
@@ -127,8 +127,8 @@ export function UnlockView(): ReactNode {
     setError(null)
     if (!filePath) return
     try {
-      const data = keyFile ? (keyFile.data ?? (await window.keestore.readRememberedKeyFile(filePath)).data) : null
-      await unlock(password, data)
+      // Named only: the main process reads it, chosen now or remembered for this database (CR-057 part 3).
+      await unlock(password, keyFile && { path: keyFile.path, db: filePath })
       setPassword('')
       // Remember this key file, or forget the remembered one (unchecked, or no key file used).
       const settings = await window.keestore.rememberKeyFile(filePath, keyFile && remember ? keyFile.path : null)

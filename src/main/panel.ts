@@ -27,6 +27,11 @@ export interface PanelHost {
   showMain(): void
   /** Opens a database from the recent list in the main window. */
   openRecent(path: string): void
+  /**
+   * What to type for an entry (CR-057 part 3: asked of the vault engine, never of a window). `sequence`: null for the
+   * association matching `window`, else the entry's own.
+   */
+  steps(doc: string, entry: string, sequence: string | null, window: string | null): Promise<{ steps: unknown } | { error: string }>
   /** Types into the application in front, getting out of its way first. */
   type(window: BrowserWindow, leaving: Leaving, steps: TypeStep[]): Promise<TypeResult | 'library'>
   /** macOS: shows where KeeStore may be allowed to type. */
@@ -298,10 +303,9 @@ export class SearchPanel {
     const w = this.window
     if (!request || !w || !w.isVisible()) return { message: t('autotype.failed') }
     // Enter: the sequence of the entry's window association, if one matches the window (CR-030).
-    const reply = await this.ask({ type: 'steps', ...request, window: request.sequence === null ? this.title : null })
-    if (!reply) return { message: t('panel.noAnswer') }
-    if ('error' in reply && typeof reply.error === 'string') return { message: reply.error }
-    const steps = 'steps' in reply ? sanitizeSteps(reply.steps) : null
+    const reply = await this.host.steps(request.doc, request.id, request.sequence, request.sequence === null ? this.title : null)
+    if ('error' in reply) return { message: reply.error }
+    const steps = sanitizeSteps(reply.steps)
     if (!steps) return { message: t('autotype.failed') }
     // Typed only while the panel is up and in front: the user is looking at what will be typed.
     if (w.isDestroyed() || !w.isVisible() || !w.isFocused()) return { message: t('autotype.stopped') }
