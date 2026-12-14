@@ -3,7 +3,7 @@ import * as K from '../src/renderer/src/kdbx/database'
 import { autoTypeSteps } from '../src/renderer/src/kdbx/autotype'
 import { windowResults } from '../src/renderer/src/kdbx/panel'
 import { directRegexTest, entriesForWindow, MAX_PATTERN, patternError, regexOf, sequenceForWindow, titleMatches, wildcardMatch, type RegexTest } from '../src/renderer/src/kdbx/windowMatch'
-import { searchReply, type PanelReply } from '../src/shared/panel'
+import { searchReply, type PanelSearchReply } from '../src/shared/panel'
 import { defaultSettings } from '../src/shared/api'
 
 const kdf = { memoryMiB: 1, iterations: 2, parallelism: 1 }
@@ -186,10 +186,10 @@ describe('the window title stays out of the panel (CR-030)', () => {
     expect(JSON.stringify(reply)).not.toContain('12345')
   })
 
-  it('the panel gets only the results, the error and the flag of what the main page answered', () => {
-    const answered = { results: [], error: null, forWindow: true, window: 'Secret title' } as unknown as PanelReply
+  it('the panel gets only the results, the error and the flag of what the vault answered', () => {
+    const answered = { results: [], error: null, forWindow: true, window: 'Secret title' } as unknown as PanelSearchReply
     expect(searchReply(answered)).toEqual({ results: [], error: null, forWindow: true })
     expect(searchReply(null)).toEqual({ results: [], error: null, forWindow: false })
-    expect(searchReply({ ok: true })).toEqual({ results: [], error: null, forWindow: false })
+    expect(searchReply({ ok: true } as unknown as PanelSearchReply)).toEqual({ results: [], error: null, forWindow: false })
   })
 })

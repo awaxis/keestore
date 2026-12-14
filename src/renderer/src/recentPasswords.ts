@@ -44,18 +44,11 @@ export function prune(now = Date.now()): void {
 }
 
 /** A password generated for the browser and accepted. */
-export function rememberGenerated(password: string, now = Date.now()): void {
+export function rememberGenerated(password: string, now = Date.now(), id: string = crypto.randomUUID()): void {
   if (!password) return
-  const entry = { id: crypto.randomUUID(), value: kdbxweb.ProtectedValue.fromString(password), at: now }
+  const entry = { id, value: kdbxweb.ProtectedValue.fromString(password), at: now }
   set([entry, ...fresh(useRecent.getState().list, now)].slice(0, MAX_RECENT))
   schedule(now)
-}
-
-/** A login was saved with this password: it is in a database now. */
-export function savedPassword(password: string): void {
-  const { list } = useRecent.getState()
-  const kept = list.filter((p) => p.value.getText() !== password)
-  if (kept.length !== list.length) set(kept)
 }
 
 export function forgetGenerated(id: string): void {

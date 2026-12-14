@@ -44,6 +44,36 @@ const id = (v: unknown): string => {
 /** An ArrayBuffer of its own, for the engine (the Buffer's memory may be shared with others). */
 const ownBuffer = (b: Buffer): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer
 
+/**
+ * Copies a field of an entry ('totp': its current code) from the vault to the clipboard. 'gone': the entry or its
+ * database is no longer there; 'empty': nothing to copy.
+ */
+export async function copyFromVault(
+  host: Pick<VaultSecretsHost, 'ask' | 'copySecret' | 'copyText'>,
+  doc: string,
+  entry: string,
+  field: unknown,
+  version: number | null = null
+): Promise<VaultCopyResult> {
+  const exists = await host.ask({ action: 'itemsInfo', doc, kind: 'entry', ids: [entry] })
+  if (!exists.ok || !(exists.value as unknown[]).length) return 'gone'
+  if (field === 'totp') {
+    const r = await host.ask({ action: 'totp', doc, entry })
+    const code = r.ok ? (r.value as TotpView).code : ''
+    if (!code) return 'empty'
+    await host.copySecret(code)
+    return 'copied'
+  }
+  if (typeof field !== 'string') return 'empty'
+  // A secret is cleared from the clipboard later: the vault says which fields are, as its views hide them.
+  const r = await host.ask({ action: 'forClipboard', doc, entry, field, version })
+  const copied = r.ok ? (r.value as { text: string; secret: boolean }) : null
+  if (!copied?.text) return 'empty'
+  if (copied.secret) await host.copySecret(copied.text)
+  else await host.copyText(copied.text)
+  return 'copied'
+}
+
 export function registerVaultSecrets(host: VaultSecretsHost): void {
   const handle = <A extends unknown[], R>(channel: string, handler: (...args: A) => Promise<R>): void => {
     ipcMain.handle(channel, async (e, ...args) => {
@@ -58,23 +88,9 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
 
   // ---------------------------------------------------------------- clipboard and auto-type
 
-  handle('vault:copy', async (doc: unknown, entry: unknown, field: unknown, version: unknown): Promise<VaultCopyResult> => {
-    const d = id(doc)
-    const e = id(entry)
-    if (field === 'totp') {
-      const totp = await value<TotpView>({ action: 'totp', doc: d, entry: e })
-      if (!totp?.code) return 'empty'
-      await host.copySecret(totp.code)
-      return 'copied'
-    }
-    if (typeof field !== 'string') return 'empty'
-    // A secret is cleared from the clipboard later: the vault says which fields are, as its views hide them.
-    const copied = await value<{ text: string; secret: boolean }>({ action: 'forClipboard', doc: d, entry: e, field, version: typeof version === 'number' ? version : null })
-    if (!copied?.text) return 'empty'
-    if (copied.secret) await host.copySecret(copied.text)
-    else await host.copyText(copied.text)
-    return 'copied'
-  })
+  handle('vault:copy', (doc: unknown, entry: unknown, field: unknown, version: unknown): Promise<VaultCopyResult> =>
+    copyFromVault(host, id(doc), id(entry), field, typeof version === 'number' ? version : null)
+  )
 
   handle('vault:auto-type', async (doc: unknown, entry: unknown, sequence: unknown): Promise<TypeResult | 'off' | 'gone'> => {
     const typed = await value<AutoTypeView>({ action: 'autoType', doc: id(doc), entry: id(entry), sequence: typeof sequence === 'string' ? sequence : null, window: null })

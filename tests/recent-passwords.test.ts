@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { MAX_RECENT, RECENT_FOR_MS, clearGenerated, forgetGenerated, prune, rememberGenerated, savedPassword, useRecent } from '../src/renderer/src/recentPasswords'
+import { MAX_RECENT, RECENT_FOR_MS, clearGenerated, forgetGenerated, prune, rememberGenerated, useRecent } from '../src/renderer/src/recentPasswords'
 
 const values = (): string[] => useRecent.getState().list.map((p) => p.value.getText())
 
@@ -7,13 +7,14 @@ describe('passwords generated for the browser, not saved yet (CR-050)', () => {
   beforeEach(() => clearGenerated())
 
   it('lists the newest first, protected, and drops one once a login holds it', () => {
-    rememberGenerated('first', 1000)
-    rememberGenerated('second', 2000)
+    rememberGenerated('first', 1000, 'browser-1')
+    rememberGenerated('second', 2000, 'browser-2')
     expect(values()).toEqual(['second', 'first'])
     expect(useRecent.getState().list[0].value.constructor.name).toBe('ProtectedValue')
-    savedPassword('first')
+    // The main process names the ones a login was saved with (CR-057 part 4).
+    forgetGenerated('browser-1')
     expect(values()).toEqual(['second'])
-    savedPassword('unknown')
+    forgetGenerated('unknown')
     expect(values()).toEqual(['second'])
   })
 

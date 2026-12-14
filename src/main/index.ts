@@ -2,13 +2,14 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, n
 import type { MenuItemConstructorOptions } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { defaultSettings, sanitizeDecisions, sanitizePresets, type BrowserReply, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
+import { defaultSettings, NO_DOCUMENT, sanitizeDocumentState, unlockedDocs, type DocumentState, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
 import { sanitizeSteps, type TypeResult } from '../shared/autotype'
 import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
 import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState } from '../shared/windowState'
 import { isNativeMessagingHost, runNativeMessagingHost } from './browser/host'
 import { AutoType } from './autotype'
-import { BrowserServer, ERR } from './browser/server'
+import { BrowserRelay } from './browser/relay'
+import { BrowserServer } from './browser/server'
 import { KEY_LIMIT } from './ssh/key'
 import * as ssh from './ssh/keeper'
 import { setWindowsAgent } from './ssh/agent'
@@ -26,7 +27,7 @@ import { RELEASE_PAGE_PREFIX, UpdateError } from '../shared/updates'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
 import { SearchPanel } from './panel'
 import { EngineHost } from './engine'
-import { registerVaultSecrets } from './vaultSecrets'
+import { copyFromVault, registerVaultSecrets } from './vaultSecrets'
 import type { AutoTypeView } from '../shared/engine'
 import { onWayland } from './native/typingX11'
 import { PANEL_ARG, sanitizeShortcut } from '../shared/panel'
@@ -61,7 +62,8 @@ let mainWindow: BrowserWindow | null = null
 const quickUnlock = new QuickUnlock(touchId)
 const autoType = new AutoType()
 let settings: Settings = { ...defaultSettings }
-let documentState = { title: 'KeeStore', edited: false, open: false, browserDoc: null as string | null }
+/** The main window's title and tabs, as its page last said (CR-057 part 4: the relay and the panel use the tabs). */
+let documentState: DocumentState = NO_DOCUMENT
 let pendingOpenPath: string | null = null
 /** The page has loaded: it can be told to open a file. */
 let pageReady = false
@@ -79,6 +81,14 @@ const panel = new SearchPanel({
   mainPage: () => (mainWindow && pageReady && !mainWindow.isDestroyed() ? mainWindow : null),
   showMain: () => (mainWindow ? focusWindow() : createWindow()),
   openRecent: (path) => openRecent(path),
+  documents: () => documentState,
+  vault: (request) => engine.request(request),
+  copy: (doc, entry, field) => copyFromVault({ ask: (request) => engine.request(request), copySecret, copyText }, doc, entry, field),
+  copied: (what) => send('panel:copied', what),
+  touchIdReady: (doc) => settings.touchId && quickUnlock.has(doc),
+  openExternal: (url) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+  },
   steps: async (doc, entry, sequence, window) => {
     const r = await engine.request({ action: 'autoType', doc, entry, sequence, window })
     if (!r.ok) return { error: t('panel.gone') }
@@ -373,12 +383,15 @@ function createWindow(): void {
     void ssh.releaseAll()
     quickUnlock.forgetAll()
     failBrowserRequests()
+    documentState = NO_DOCUMENT
   })
   // A reloaded page has forgotten the requests it was answering.
   mainWindow.webContents.on('did-start-loading', failBrowserRequests)
   mainWindow.webContents.on('render-process-gone', failBrowserRequests)
   // Its databases are closed, too.
   const pageGone = (): void => {
+    documentState = NO_DOCUMENT
+    browserRelay.forget()
     engine.reset()
     void ssh.releaseAll()
     quickUnlock.forgetAll()
@@ -729,6 +742,12 @@ async function checkClipboard(): Promise<void> {
   }
 }
 
+/** Copies a value that is not a secret: it stays on the clipboard. */
+async function copyText(text: string): Promise<void> {
+  await clipboard.writeText(text)
+  showClear(null)
+}
+
 async function copySecret(text: string): Promise<void> {
   let native: number | null = null
   if (isMac) {
@@ -988,10 +1007,11 @@ function registerIpc(): void {
     undoLabels = next
     buildMenu()
   })
-  ipcMain.on('document:state', (_e, state: typeof documentState) => {
+  ipcMain.on('document:state', (e, state: unknown) => {
+    if (e.sender !== mainWindow?.webContents) return
     const before = documentState.browserDoc
-    const browserDoc = typeof state.browserDoc === 'string' ? state.browserDoc : null
-    documentState = { title: String(state.title), edited: !!state.edited, open: !!state.open, browserDoc }
+    documentState = sanitizeDocumentState(state)
+    const browserDoc = documentState.browserDoc
     // Like KeePassXC: the extension asks for the database hash again and re-tests its
     // connection whenever the database answering it changes (tab switch, lock, unlock).
     if (before !== browserDoc) browserServer.broadcastLockState(browserDoc !== null)
@@ -1003,22 +1023,42 @@ function registerIpc(): void {
 
 // ---------------------------------------------------------------- browser integration
 
-const pendingBrowserRequests = new Map<number, (reply: BrowserReply) => void>()
+/** Questions shown in the main window for the browser extension, by their number. */
+const pendingBrowserQuestions = new Map<number, (answer: unknown) => void>()
+
+const browserRelay = new BrowserRelay({
+  docs: () => (mainWindow ? unlockedDocs(documentState) : []),
+  decisions: () => settings.browserDecisions,
+  vault: (request) => engine.request(request),
+  ask: (id, question) =>
+    new Promise((resolve) => {
+      if (!mainWindow) return resolve(null)
+      pendingBrowserQuestions.set(id, resolve)
+      mainWindow.webContents.send('browser:ask', id, question)
+    }),
+  remember: async (decided) => {
+    const all = { ...settings.browserDecisions }
+    for (const [id, allow] of Object.entries(decided)) {
+      delete all[id] // so it moves to the end: the oldest decisions are dropped first
+      all[id] = allow
+    }
+    send('settings:changed', await updateSettings({ browserDecisions: all }))
+  },
+  changed: (docs) => send('browser:changed', docs),
+  saved: (ids) => send('browser:saved', ids),
+  lock: (doc) => send('browser:lock', doc)
+})
 
 const browserServer = new BrowserServer({
   isOpen: () => documentState.open && !!mainWindow,
   focus: focusWindow,
-  handle: (request) =>
-    new Promise<BrowserReply>((resolve) => {
-      if (!mainWindow) return resolve({ error: ERR.DATABASE_NOT_OPENED })
-      pendingBrowserRequests.set(request.id, resolve)
-      send('browser:request', request)
-    })
+  handle: (request) => browserRelay.handle(request)
 })
 
+/** The questions shown will not be answered: the window's page is gone, or the integration was turned off. */
 function failBrowserRequests(): void {
-  for (const resolve of pendingBrowserRequests.values()) resolve({ error: ERR.TIMEOUT_OR_NOT_CONNECTED })
-  pendingBrowserRequests.clear()
+  for (const resolve of pendingBrowserQuestions.values()) resolve(null)
+  pendingBrowserQuestions.clear()
 }
 
 function applyBrowserIntegration(): void {
@@ -1037,21 +1077,13 @@ function focusWindow(): void {
   mainWindow.focus()
 }
 
-/** Keeps only a well-formed reply from the renderer. */
-function sanitizeBrowserReply(reply: unknown): BrowserReply {
-  const r = reply as { params?: unknown; error?: unknown } | null
-  if (r && typeof r.error === 'number' && Number.isInteger(r.error)) return { error: r.error }
-  if (r && r.params && typeof r.params === 'object' && !Array.isArray(r.params)) return { params: r.params as Record<string, unknown> }
-  return { error: ERR.TIMEOUT_OR_NOT_CONNECTED }
-}
-
 function registerBrowserIpc(): void {
-  ipcMain.on('browser:reply', (e, id: unknown, reply: unknown) => {
+  ipcMain.on('browser:answer', (e, id: unknown, answer: unknown) => {
     if (e.sender !== mainWindow?.webContents || typeof id !== 'number') return
-    const resolve = pendingBrowserRequests.get(id)
+    const resolve = pendingBrowserQuestions.get(id)
     if (!resolve) return
-    pendingBrowserRequests.delete(id)
-    resolve(sanitizeBrowserReply(reply))
+    pendingBrowserQuestions.delete(id)
+    resolve(answer)
   })
   ipcMain.handle('browser:hosts', () => browserHosts())
   ipcMain.handle('browser:set-host', (_e, id: unknown, enabled: unknown) => setBrowserHost(String(id), !!enabled))
@@ -1066,10 +1098,7 @@ function registerBrowserIpc(): void {
     touchIdOn: () => settings.touchId && touchIdAvailable(),
     sshAgentOn: () => settings.sshAgent,
     copySecret,
-    copyText: async (text) => {
-      await clipboard.writeText(text)
-      showClear(null)
-    },
+    copyText,
     typeSteps: typeInFront,
     ssh,
     quickUnlock,

@@ -202,6 +202,11 @@ export const useStore = create<State>(() => ({
 const get = useStore.getState
 const set = useStore.setState
 
+// The search panel searches with the same options.
+useStore.subscribe((s, prev) => {
+  if (s.searchOptions !== prev.searchOptions) syncDocumentState()
+})
+
 // The held list (CR-053) ends with another search, group, search options or tab.
 useStore.subscribe((s, prev) => {
   if (s.held && (s.search !== prev.search || s.selectedGroupId !== prev.selectedGroupId || s.searchOptions !== prev.searchOptions || s.db !== prev.db)) set({ held: null })
@@ -544,6 +549,15 @@ const editInProgress = (): boolean =>
     return !!d?.draft && d.draftChanged
   })
 
+/** The sidebar's choice to hide the predefined searches applies to the search panel too. */
+function predefinedHidden(): boolean {
+  try {
+    return JSON.parse(localStorage.getItem('keestore.sidebarSections') ?? '{}').predefined === true
+  } catch {
+    return false
+  }
+}
+
 export function syncDocumentState(): void {
   const { filePath, dirty, view, docId, readOnly, db } = get()
   const tabs: Tab[] = tabOrder.map((id) => {
@@ -562,7 +576,12 @@ export function syncDocumentState(): void {
     title: dirty ? t('edited', { name }) : name,
     edited: anyDirty,
     open: tabs.some((t) => !t.locked),
-    browserDoc: openDocs()[0]?.id ?? null
+    browserDoc: openDocs()[0]?.id ?? null,
+    // The browser relay and the search panel ask the vault about these databases themselves (CR-057 part 4).
+    tabs: tabs.map((tab) => ({ id: tab.id, name: fileName(tab.filePath), path: tab.filePath, locked: tab.locked, readOnly: tab.readOnly })),
+    active: docId,
+    searchOptions: { ...get().searchOptions },
+    hidePredefined: predefinedHidden()
   })
   // Watch the files of unlocked databases for changes made elsewhere.
   const paths = [...new Set(tabs.filter((t) => !t.locked && t.filePath).map((t) => t.filePath!))].sort()
@@ -717,19 +736,6 @@ export function storeGeneratorPresets(owner: PresetOwner, presets: GeneratorPres
     void vaultRequest({ action: 'setPresets', doc: id, presets, start }).then((r) => r.ok && touchDoc(id))
   } else if (!id) void updateSettings({ generatorPresets: presets, generatorStartPreset: start })
   // A database locked or closed meanwhile: the change has nowhere to go.
-}
-
-/** Keeps answers to browser access requests on this computer. */
-export async function rememberDecisions(decided: Record<string, boolean>): Promise<void> {
-  const settings = get().settings
-  const all = { ...settings.browserDecisions }
-  for (const [id, allow] of Object.entries(decided)) {
-    delete all[id] // so it moves to the end: the oldest decisions are dropped first
-    all[id] = allow
-  }
-  // Known at once, so a request arriving before the settings are saved doesn't ask again.
-  set({ settings: { ...settings, browserDecisions: all } })
-  await updateSettings({ browserDecisions: all })
 }
 
 // ---------------------------------------------------------------- edit guard

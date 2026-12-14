@@ -301,7 +301,7 @@ export type EngineAction = EngineRequest['action']
 export type EngineRole = 'window' | 'main'
 
 /** Actions only the main process may ask for. */
-export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard'])
+export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer'])
 
 export interface EngineEnvelope {
   id: number

@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { PanelApi } from '../shared/api'
 
-/** The search panel's page: it can only ask the main window, through the main process. */
+/** The search panel's page: it can only ask the main process, which asks the vault engine (CR-057 part 4). */
 const LOCALE_ARG = '--keestore-locale='
 
 function subscribe<T>(channel: string, cb: (value: T) => void): () => void {

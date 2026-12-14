@@ -220,7 +220,7 @@ export const fr: Dictionary = {
   'main.notCopied': 'Le secret n’a pas été copié : KeeStore n’a pas pu le garder sur ce Mac.',
   'main.notFromWindow': 'Seule la fenêtre de KeeStore peut demander ceci.',
   'main.keyFileNotChosen': 'Seul un fichier clé choisi dans KeeStore peut être mémorisé.',
-  'main.keyFileUnknown': 'Ce fichier clé n’a pas été choisi dans KeeStore : choisissez-le à nouveau.',
+  'main.keyFileUnknown': 'Ce fichier clé n’a pas été choisi dans KeeStore : choisissez-le à nouveau.',
   'main.keepassDatabase': 'Base de données KeePass',
   'main.chooseKeyFile': 'Choisir un fichier clé',
   'main.saveKeyFile': 'Enregistrer le fichier clé',

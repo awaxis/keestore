@@ -66,50 +66,36 @@ export type PanelState =
   | { status: 'locked'; locked: LockedDatabase[] }
   | { status: 'open'; chips: PanelChip[]; tags: PanelChip[] }
 
+/**
+ * What the main process asks of the main window's page for the panel. The rest (what the panel shows, copies,
+ * one-time codes) it asks of the vault engine itself (CR-057 part 4).
+ */
 export type PanelRequest =
-  | { type: 'state' }
-  /**
-   * `window`: the title of the window in front when the panel came up (CR-030), added by the main process
-   * for an empty query only. It reaches the main window's page, never the panel.
-   */
-  | { type: 'search'; query: string; window?: string }
-  | { type: 'action'; doc: string; id: string; action: Exclude<PanelAction, 'autotype'> }
-  /** The one-time code of the selected result, asked only while the panel is shown. */
-  | { type: 'totp'; doc: string; id: string }
+  | { type: 'action'; doc: string; id: string; action: 'show' | 'edit' }
   | { type: 'unlock'; doc: string; password: string }
   | { type: 'touch-id'; doc: string }
   | { type: 'open-last'; path: string }
 
-export type PanelReply =
-  | { state: PanelState }
-  /** `forWindow`: the entries for the window in front, found without a query (CR-030). */
-  | { results: PanelResult[]; error: string | null; forWindow?: boolean }
-  | { ok: true }
-  | { totp: PanelTotp | null }
-  | { error: string }
+export type PanelReply = { ok: true } | { error: string }
 
-/** What the panel's page may ask. What to type is asked of the vault engine by the main process (CR-057 part 3). */
+/** What the vault answers for a search: the results, and whether they are for the window in front (CR-030). */
+export interface PanelSearchReply {
+  results: PanelResult[]
+  error: string | null
+  forWindow?: boolean
+}
+
+/** What the main process may ask the main window's page. */
 export function sanitizePanelRequest(raw: unknown): PanelRequest | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
   const str = (v: unknown, max = 4096): string | null => (typeof v === 'string' && v.length <= max ? v : null)
   switch (r.type) {
-    case 'state':
-      return { type: 'state' }
-    case 'search': {
-      const query = str(r.query, 1000)
-      return query === null ? null : { type: 'search', query }
-    }
     case 'action': {
       const doc = str(r.doc, 64)
       const id = str(r.id, 64)
-      const action = PANEL_ACTIONS.find((a) => a === r.action && a !== 'autotype')
-      return doc && id && action ? { type: 'action', doc, id, action: action as Exclude<PanelAction, 'autotype'> } : null
-    }
-    case 'totp': {
-      const doc = str(r.doc, 64)
-      const id = str(r.id, 64)
-      return doc && id ? { type: 'totp', doc, id } : null
+      const action = r.action === 'show' || r.action === 'edit' ? r.action : null
+      return doc && id && action ? { type: 'action', doc, id, action } : null
     }
     case 'unlock': {
       const doc = str(r.doc, 64)
@@ -130,12 +116,12 @@ export function sanitizePanelRequest(raw: unknown): PanelRequest | null {
 }
 
 /** What the panel gets of a search's answer: the results, the error, and whether they are for the window in front. */
-export function searchReply(reply: PanelReply | null): { results: PanelResult[]; error: string | null; forWindow: boolean } {
-  if (!reply || !('results' in reply) || !Array.isArray(reply.results)) return { results: [], error: null, forWindow: false }
+export function searchReply(reply: PanelSearchReply | null): { results: PanelResult[]; error: string | null; forWindow: boolean } {
+  if (!reply || !Array.isArray(reply.results)) return { results: [], error: null, forWindow: false }
   return { results: reply.results, error: typeof reply.error === 'string' ? reply.error : null, forWindow: reply.forWindow === true }
 }
 
-/** What the main window's page answered for a one-time code, keeping only the code, its end and its kind. */
+/** What the vault answered for a one-time code, keeping only the code, its end and its kind. */
 export function sanitizeTotp(raw: unknown, now = Date.now()): PanelTotp | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>

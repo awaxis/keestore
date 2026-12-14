@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { ClipboardClear } from '../shared/clipboardClear'
-import type { BrowserRequest, EngineApi, EngineResult, KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
-import type { EngineReply } from '../shared/engine'
+import type { EngineApi, EngineResult, KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
+import type { BrowserQuestion, EngineReply } from '../shared/engine'
 import type { PanelRequest } from '../shared/panel'
 import type { UpdateNotice } from '../shared/updates'
 
@@ -123,8 +123,15 @@ const api: KeeStoreApi = {
   onOpenFile: (cb) => subscribe<string>('app:open-file', cb),
   onSettingsChanged: (cb) => subscribe<Settings>('settings:changed', cb),
   onUpdateNotice: (cb) => subscribe<UpdateNotice>('update:notice', cb),
-  onBrowserRequest: (cb) => subscribe<BrowserRequest>('browser:request', cb),
-  replyToBrowser: (id, reply) => ipcRenderer.send('browser:reply', id, reply),
+  onBrowserQuestion: (cb) => {
+    const listener = (_e: IpcRendererEvent, id: number, question: BrowserQuestion): void => cb({ id, question })
+    ipcRenderer.on('browser:ask', listener)
+    return () => void ipcRenderer.removeListener('browser:ask', listener)
+  },
+  answerBrowser: (id, answer) => ipcRenderer.send('browser:answer', id, answer),
+  onBrowserChanged: (cb) => subscribe<string[]>('browser:changed', cb),
+  onBrowserSaved: (cb) => subscribe<string[]>('browser:saved', cb),
+  onBrowserLock: (cb) => subscribe<string>('browser:lock', cb),
   getBrowserHosts: () => ipcRenderer.invoke('browser:hosts'),
   setBrowserHost: (id, enabled) => ipcRenderer.invoke('browser:set-host', id, enabled),
   autoTypePermission: () => ipcRenderer.invoke('autotype:permission'),
@@ -133,6 +140,7 @@ const api: KeeStoreApi = {
   onFileChanged: (cb) => subscribe<string>('db:changed', cb),
   onPanelRequest: (cb) => subscribe<{ id: number; request: PanelRequest }>('panel:request', cb),
   replyToPanel: (id, reply) => ipcRenderer.send('panel:reply', id, reply),
+  onPanelCopied: (cb) => subscribe<'user' | 'password' | 'url' | 'totp'>('panel:copied', cb),
   panelShortcutStatus: () => ipcRenderer.invoke('panel:shortcut-status'),
   showPanel: () => ipcRenderer.send('panel:show')
 }

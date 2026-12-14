@@ -196,16 +196,19 @@ describe('panel shortcut', () => {
 })
 
 describe('panel requests', () => {
-  it('keeps what the panel may ask', () => {
-    expect(sanitizePanelRequest({ type: 'search', query: 'git' })).toEqual({ type: 'search', query: 'git' })
-    expect(sanitizePanelRequest({ type: 'action', doc: 'd1', id: 'e', action: 'password' })).toEqual({ type: 'action', doc: 'd1', id: 'e', action: 'password' })
+  it('keeps what the main window does for the panel', () => {
+    expect(sanitizePanelRequest({ type: 'action', doc: 'd1', id: 'e', action: 'edit' })).toEqual({ type: 'action', doc: 'd1', id: 'e', action: 'edit' })
+    expect(sanitizePanelRequest({ type: 'action', doc: 'd1', id: 'e', action: 'show' })).toEqual({ type: 'action', doc: 'd1', id: 'e', action: 'show' })
     expect(sanitizePanelRequest({ type: 'unlock', doc: 'd1', password: '' })).toEqual({ type: 'unlock', doc: 'd1', password: '' })
   })
-  it('refuses the rest: steps are for the main process only', () => {
+  it('refuses the rest: searches, copies and codes are asked of the vault by the main process (CR-057 part 4)', () => {
     expect(sanitizePanelRequest({ type: 'steps', doc: 'd1', id: 'e', sequence: null })).toBeNull()
+    expect(sanitizePanelRequest({ type: 'search', query: 'git' })).toBeNull()
+    expect(sanitizePanelRequest({ type: 'state' })).toBeNull()
+    expect(sanitizePanelRequest({ type: 'totp', doc: 'd1', id: 'e1' })).toBeNull()
+    expect(sanitizePanelRequest({ type: 'action', doc: 'd1', id: 'e', action: 'password' })).toBeNull()
     expect(sanitizePanelRequest({ type: 'action', doc: 'd1', id: 'e', action: 'autotype' })).toBeNull()
     expect(sanitizePanelRequest({ type: 'action', doc: 'd1', id: 'e', action: 'delete' })).toBeNull()
-    expect(sanitizePanelRequest({ type: 'search', query: 'x'.repeat(1001) })).toBeNull()
     expect(sanitizePanelRequest(null)).toBeNull()
   })
   it('types only known variants', () => {
@@ -243,11 +246,6 @@ describe('one-time code in the panel (CR-024)', () => {
 
   it('gives nothing for an entry without one', async () => {
     expect(await entryTotpCode(entryWith({}))).toBeNull()
-  })
-
-  it('accepts a request for one entry', () => {
-    expect(sanitizePanelRequest({ type: 'totp', doc: 'd1', id: 'e1' })).toEqual({ type: 'totp', doc: 'd1', id: 'e1' })
-    expect(sanitizePanelRequest({ type: 'totp', doc: 'd1' })).toBeNull()
   })
 
   it('passes on only the code, its end and its kind', () => {

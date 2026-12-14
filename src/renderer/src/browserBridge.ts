@@ -1,46 +1,36 @@
 /**
- * Passes requests from the KeePassXC-Browser extension to the vault (CR-057), shows the questions it asks,
- * and does what it says once it has answered: saving, remembering, locking.
+ * Shows the questions the KeePassXC-Browser extension's requests ask, and does what their answers say: saving,
+ * locking. The main process passes the requests to the vault (CR-057 part 4): this page never sees a request,
+ * a login or a password, except one it generated itself.
  */
-import type { BrowserReply, BrowserRequest } from '@shared/api'
-import type { BrowserStep } from '@shared/engine'
-import { rememberGenerated, savedPassword } from './recentPasswords'
-import { askBrowser, browserChanged, fileName, fromVault, lockDocNow, openDocs, rememberDecisions, useStore, type BrowserPrompt } from './store'
+import type { BrowserQuestion } from '@shared/engine'
+import { forgetGenerated, rememberGenerated } from './recentPasswords'
+import { askBrowser, browserChanged, lockDocNow, type BrowserPrompt } from './store'
 
-const ACTION_CANCELLED_OR_DENIED = 6
-const DATABASE_NOT_OPENED = 1
+const api = window.keestore
 
-async function handle(request: BrowserRequest): Promise<BrowserReply> {
-  const docs = openDocs().map((d) => ({ doc: d.id, name: fileName(d.filePath), readOnly: d.readOnly }))
-  if (!docs.length) return { error: DATABASE_NOT_OPENED }
-  const decisions = useStore.getState().settings.browserDecisions ?? {}
-  let step = await fromVault<BrowserStep>({ action: 'browser', request, docs, decisions })
-  while ('ask' in step) {
-    const { token, ask } = step
-    const answer = await askBrowser<unknown>((resolve) => ({ ...ask, resolve }) as BrowserPrompt)
-    step = await fromVault<BrowserStep>({ action: 'browserAnswer', token, answer })
-  }
-  const { reply, effects } = step
-  if (effects.saved !== null) savedPassword(effects.saved)
-  // Kept until the extension saves a login with it (CR-050).
-  if (effects.generated !== null) rememberGenerated(effects.generated)
-  // Remembered on this computer: the database isn't changed.
-  if (effects.decided) await rememberDecisions(effects.decided)
-  for (const id of effects.changed) browserChanged(id)
-  // Saves pending changes first, like the idle lock. Lock after replying.
-  const lock = effects.lock
-  if (lock !== null) setTimeout(() => void lockDocNow(lock), 0)
+async function answer(id: number, question: BrowserQuestion): Promise<unknown> {
+  const reply = await askBrowser<unknown>((resolve) => ({ ...question, resolve }) as BrowserPrompt)
+  // Kept until the extension saves a login with it (CR-050), under the name the main process knows it by.
+  if (question.type === 'generate' && typeof reply === 'string' && reply) rememberGenerated(reply, Date.now(), `browser-${id}`)
   return reply
 }
 
-/** Starts answering browser requests. Returns the function that stops it. */
+/** Starts answering browser questions. Returns the function that stops it. */
 export function startBrowserBridge(): () => void {
-  return window.keestore.onBrowserRequest((request) => {
-    handle(request)
-      .catch((err: unknown) => {
-        console.error('Browser request failed:', err)
-        return { error: ACTION_CANCELLED_OR_DENIED }
-      })
-      .then((reply) => window.keestore.replyToBrowser(request.id, reply))
-  })
+  const stops = [
+    api.onBrowserQuestion(({ id, question }) => {
+      answer(id, question)
+        .catch((err: unknown) => {
+          console.error('Browser question failed:', err)
+          return null
+        })
+        .then((reply) => api.answerBrowser(id, reply))
+    }),
+    api.onBrowserChanged((docs) => docs.forEach(browserChanged)),
+    api.onBrowserSaved((ids) => ids.forEach(forgetGenerated)),
+    // Saves pending changes first, like the idle lock.
+    api.onBrowserLock((doc) => void lockDocNow(doc))
+  ]
+  return () => stops.forEach((stop) => stop())
 }

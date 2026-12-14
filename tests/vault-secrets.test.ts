@@ -76,6 +76,7 @@ describe('main process: secrets from the vault (CR-057 part 3)', () => {
   })
 
   it('copies as a secret what the vault says is one, and one-time codes', async () => {
+    answers.itemsInfo = (r) => ok((r as { ids: string[] }).ids.filter((id) => id !== 'gone').map((id) => ({ id, name: '', permanent: false })))
     answers.forClipboard = (r) => ok((r as { field: string }).field === 'Password' ? { text: 'pw-1', secret: true } : { text: 'sam', secret: false })
     answers.totp = () => ok({ code: '123456', period: 30, steam: false })
     expect(await call('vault:copy', 'd', 'e', 'Password')).toBe('copied')
@@ -89,8 +90,10 @@ describe('main process: secrets from the vault (CR-057 part 3)', () => {
     answers.forClipboard = () => ok({ text: '', secret: false })
     expect(await call('vault:copy', 'd', 'e', 'URL')).toBe('empty')
     delete answers.forClipboard
-    expect(await call('vault:copy', 'd', 'gone', 'Password')).toBe('empty')
+    expect(await call('vault:copy', 'd', 'e', 'Password')).toBe('empty')
     expect(asked.at(-1)).toMatchObject({ action: 'forClipboard', version: null })
+    expect(await call('vault:copy', 'd', 'gone', 'Password')).toBe('gone')
+    expect(asked.at(-1)).toMatchObject({ action: 'itemsInfo', ids: ['gone'] })
   })
 
   it('types the steps the vault gives, and says when auto-type is off or the entry gone', async () => {

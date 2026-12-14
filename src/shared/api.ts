@@ -1,5 +1,5 @@
 import type { ClipboardClear } from './clipboardClear'
-import type { EngineErrorCode, EngineRequest } from './engine'
+import type { BrowserQuestion, EngineErrorCode, EngineRequest } from './engine'
 import type { UpdateNotice, UpdateResult } from './updates'
 import type { TypeResult } from './autotype'
 import type { LanguageSetting } from './i18n'
@@ -340,8 +340,72 @@ export type KeyedRequest =
 /** A keyed request's outcome; with Touch ID, the finger may be refused or the prompt cancelled. */
 export type KeyedResult = EngineResult | { touch: 'cancelled' } | { touch: 'refused'; left: number }
 
-/** What a copy from the vault did: nothing to copy (no value, or the entry is gone), or copied. */
-export type VaultCopyResult = 'copied' | 'empty'
+/** What a copy from the vault did: copied, nothing to copy, or the entry is gone. */
+export type VaultCopyResult = 'copied' | 'empty' | 'gone'
+
+/** A tab of the main window as the main process knows it (CR-057 part 4): its database's name and state, nothing in it. */
+export interface OpenTab {
+  id: string
+  /** The file's name. */
+  name: string
+  path: string | null
+  locked: boolean
+  readOnly: boolean
+}
+
+/**
+ * The window's state for the main process: its title, and its tabs, so the browser relay and the search panel can ask
+ * the vault engine about the unlocked databases themselves (CR-057 part 4).
+ */
+export interface DocumentState {
+  title: string
+  edited: boolean
+  /** A database is unlocked. */
+  open: boolean
+  /** The database that answers the browser extension (the active tab, or the first unlocked one): it is told when it changes. */
+  browserDoc: string | null
+  /** In their order. */
+  tabs: OpenTab[]
+  active: string | null
+  /** The search options in use, and whether the predefined searches are hidden: the panel searches the same way. */
+  searchOptions: Record<string, unknown>
+  hidePredefined: boolean
+}
+
+export const NO_DOCUMENT: DocumentState = { title: 'KeeStore', edited: false, open: false, browserDoc: null, tabs: [], active: null, searchOptions: {}, hidePredefined: false }
+
+/** Keeps a well-formed document state from the window: bounded lists and strings, booleans as booleans. */
+export function sanitizeDocumentState(raw: unknown): DocumentState {
+  if (!raw || typeof raw !== 'object') return NO_DOCUMENT
+  const r = raw as Record<string, unknown>
+  const str = (v: unknown, max = 4096): string | null => (typeof v === 'string' && v.length <= max ? v : null)
+  const tabs = (Array.isArray(r.tabs) ? r.tabs.slice(0, 200) : []).flatMap((t): OpenTab[] => {
+    const o = (t ?? {}) as Record<string, unknown>
+    const id = str(o.id, 64)
+    return id ? [{ id, name: str(o.name, 1024) ?? '', path: str(o.path), locked: o.locked !== false, readOnly: o.readOnly === true }] : []
+  })
+  const options = r.searchOptions && typeof r.searchOptions === 'object' && !Array.isArray(r.searchOptions) ? (r.searchOptions as Record<string, unknown>) : {}
+  return {
+    title: str(r.title, 1024) ?? 'KeeStore',
+    edited: r.edited === true,
+    open: r.open === true,
+    browserDoc: str(r.browserDoc, 64),
+    tabs,
+    active: str(r.active, 64),
+    // Booleans, and the fields to search in (booleans too): the vault engine checks them again.
+    searchOptions: Object.fromEntries(
+      Object.entries(options).filter(([, v]) => typeof v === 'boolean' || (!!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'boolean')))
+    ),
+    hidePredefined: r.hidePredefined === true
+  }
+}
+
+/** The unlocked databases, the active one first, as the vault engine takes them. */
+export function unlockedDocs(state: DocumentState): { doc: string; name: string; readOnly: boolean }[] {
+  const open = state.tabs.filter((t) => !t.locked)
+  const active = open.find((t) => t.id === state.active)
+  return (active ? [active, ...open.filter((t) => t !== active)] : open).map((t) => ({ doc: t.id, name: t.name, readOnly: t.readOnly }))
+}
 
 /** The keys of a database given to the agent at unlock: the agent's problem, or the keys that failed. */
 export interface SshAddedAtOpen {
@@ -443,11 +507,8 @@ export interface KeeStoreApi {
   clipboardHasImage(): Promise<boolean>
   /** The clipboard's image as PNG, read only when the user asks to paste a QR code. Null if there is none. */
   clipboardImage(): Promise<Uint8Array | null>
-  /**
-   * `browserDoc` names the database that answers the browser extension (the active tab, or
-   * the first unlocked one), so the extension can be told when it changes.
-   */
-  setDocumentState(state: { title: string; edited: boolean; open: boolean; browserDoc: string | null }): void
+  /** What the main process knows of the window's databases: their tabs, never their content. */
+  setDocumentState(state: DocumentState): void
   /** The templates of the active database, for the Entry menu. Null: none. The ids come back through onTemplate. */
   setTemplates(items: ContextMenuItem[] | null, enabled: boolean): void
   /** The names of the next undo and redo steps, for the Edit menu (CR-048). */
@@ -459,9 +520,15 @@ export interface KeeStoreApi {
   /** Settings changed from the main process (for example from the View menu). */
   onSettingsChanged(cb: (settings: Settings) => void): () => void
   onUpdateNotice(cb: (notice: UpdateNotice) => void): () => void
-  /** Requests from the browser extension. Answer each with replyToBrowser. */
-  onBrowserRequest(cb: (request: BrowserRequest) => void): () => void
-  replyToBrowser(id: number, reply: BrowserReply): void
+  /** Questions a browser extension's request asks (CR-057 part 4). Answer each with answerBrowser; null cancels. */
+  onBrowserQuestion(cb: (asked: { id: number; question: BrowserQuestion }) => void): () => void
+  answerBrowser(id: number, answer: unknown): void
+  /** Databases a browser request changed: saved, their undo steps dropped. */
+  onBrowserChanged(cb: (docs: string[]) => void): () => void
+  /** Generated passwords a login was saved with, by the names they were kept under. */
+  onBrowserSaved(cb: (ids: string[]) => void): () => void
+  /** A browser request asked to lock this database. */
+  onBrowserLock(cb: (doc: string) => void): () => void
   getBrowserHosts(): Promise<BrowserHostStatus[]>
   setBrowserHost(id: string, enabled: boolean): Promise<BrowserHostStatus[]>
   /** macOS: asks for the permission to type, and shows where it is given. */
@@ -474,6 +541,8 @@ export interface KeeStoreApi {
   /** Requests from the search panel. Answer each with replyToPanel. */
   onPanelRequest(cb: (request: { id: number; request: PanelRequest }) => void): () => void
   replyToPanel(id: number, reply: PanelReply): void
+  /** The panel copied a field of an entry: the window says so, as when it copies one itself. */
+  onPanelCopied(cb: (what: 'user' | 'password' | 'url' | 'totp') => void): () => void
   /** Whether the panel's global shortcut could be registered. */
   panelShortcutStatus(): Promise<ShortcutStatus>
   /** Opens the search panel. */

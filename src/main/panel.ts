@@ -1,17 +1,20 @@
 /**
  * The compact search panel (CR-020): a small window that a global shortcut brings up over any
- * application. It holds no database: its questions go to the main window's page, which answers
- * with what the panel shows. Auto-type runs from here, into the application that was in front.
+ * application. It holds no database: the main process asks the vault engine for what it shows, and copies
+ * and types from there (CR-057 part 4). Unlocking, showing and editing are done by the main window's page.
  */
 import { BrowserWindow, globalShortcut, ipcMain, screen, type IpcMainInvokeEvent, type IpcMainEvent } from 'electron'
 import { join } from 'node:path'
-import type { Settings } from '../shared/api'
+import { unlockedDocs, type DocumentState, type EngineResult, type Settings, type VaultCopyResult } from '../shared/api'
+import type { EngineRequest } from '../shared/engine'
 import { sanitizeSteps, type TypeResult, type TypeStep } from '../shared/autotype'
 import { t } from '../shared/i18n'
-import { defaultPanelShortcut, sanitizePanelRequest, sanitizeShortcut, sanitizeTotp, sanitizeTypeRequest, searchReply, type PanelReply, type PanelRequest, type PanelState, type ShortcutStatus } from '../shared/panel'
+import { defaultPanelShortcut, PANEL_ACTIONS, sanitizePanelRequest, sanitizeShortcut, sanitizeTotp, sanitizeTypeRequest, searchReply, type LockedDatabase, type PanelAction, type PanelChip, type PanelReply, type PanelRequest, type PanelSearchReply, type PanelState, type ShortcutStatus } from '../shared/panel'
 import type { Leaving } from './native/typist'
 
 export const PANEL_WIDTH = 640
+
+const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
 const MIN_HEIGHT = 64
 const MAX_HEIGHT = 560
 
@@ -27,6 +30,18 @@ export interface PanelHost {
   showMain(): void
   /** Opens a database from the recent list in the main window. */
   openRecent(path: string): void
+  /** What the main window holds: its tabs, which are unlocked, its search options. */
+  documents(): DocumentState
+  /** Asks the vault engine as the main process. */
+  vault(request: EngineRequest): Promise<EngineResult>
+  /** Copies a field of an entry ('totp': its current code) from the vault to the clipboard. */
+  copy(doc: string, entry: string, field: 'UserName' | 'Password' | 'URL' | 'totp'): Promise<VaultCopyResult>
+  /** The main window says what was copied, as when it copies itself. */
+  copied(what: 'user' | 'password' | 'url' | 'totp'): void
+  /** Whether Touch ID can unlock this database now. */
+  touchIdReady(doc: string): boolean
+  /** Opens an http(s) address in the browser. */
+  openExternal(url: string): void
   /**
    * What to type for an entry (CR-057 part 3: asked of the vault engine, never of a window). `sequence`: null for the
    * association matching `window`, else the entry's own.
@@ -284,10 +299,81 @@ export class SearchPanel {
   }
 
   private async state(): Promise<PanelState> {
-    const reply = await this.ask({ type: 'state' })
-    if (reply && 'state' in reply) return reply.state
-    const last = this.host.settings().recentFiles[0]
-    return { status: 'none', last: last ? { path: last, name: last.split(/[\\/]/).pop()! } : null }
+    const docs = this.host.documents()
+    const unlocked = unlockedDocs(docs)
+    if (unlocked.length) {
+      const r = await this.host.vault({ action: 'panelChips', docs: unlocked.map((d) => d.doc), hidePredefined: docs.hidePredefined })
+      if (r.ok) return { status: 'open', ...(r.value as { chips: PanelChip[]; tags: PanelChip[] }) }
+    }
+    if (!docs.tabs.length) {
+      const last = this.host.settings().recentFiles[0]
+      return { status: 'none', last: last ? { path: last, name: fileName(last) } : null }
+    }
+    const locked: LockedDatabase[] = docs.tabs
+      .filter((tab) => tab.locked && tab.path)
+      .map((tab) => ({ doc: tab.id, name: tab.name, path: tab.path!, touchId: this.host.touchIdReady(tab.id) }))
+    return { status: 'locked', locked }
+  }
+
+  private async search(query: unknown): Promise<ReturnType<typeof searchReply>> {
+    if (typeof query !== 'string' || query.length > 1000) return searchReply(null)
+    const docs = this.host.documents()
+    const r = await this.host.vault({
+      action: 'panelSearch',
+      docs: unlockedDocs(docs).map(({ doc, name }) => ({ doc, name })),
+      query,
+      options: { ...docs.searchOptions },
+      // Without a query: the entries for the window in front (CR-030). Its title goes to the vault only.
+      window: query.trim() ? null : this.title,
+      byTitle: this.host.settings().matchWindowTitles
+    } as EngineRequest)
+    if (!r.ok) return { results: [], error: r.detail ?? t('panel.noAnswer'), forWindow: false }
+    return searchReply(r.value as PanelSearchReply)
+  }
+
+  /** Whether the entry is in a database the main window has unlocked. */
+  private unlocked(doc: unknown, id: unknown): doc is string {
+    return typeof doc === 'string' && typeof id === 'string' && id.length > 0 && id.length <= 64 && unlockedDocs(this.host.documents()).some((d) => d.doc === doc)
+  }
+
+  /** Copies or opens from the vault; null when done, or the reason. */
+  private async fromVault(doc: string, id: string, action: 'user' | 'password' | 'url' | 'totp' | 'open'): Promise<string | null> {
+    if (action === 'open') {
+      const r = await this.host.vault({ action: 'forClipboard', doc, entry: id, field: 'URL', version: null })
+      const url = r.ok ? (r.value as { text: string }).text.trim() : ''
+      if (!/^https?:\/\//i.test(url)) return t('toast.nothing')
+      this.host.openExternal(url)
+      return null
+    }
+    const field = ({ user: 'UserName', password: 'Password', url: 'URL', totp: 'totp' } as const)[action]
+    const result = await this.host.copy(doc, id, field)
+    if (result === 'gone') return t('panel.gone')
+    if (result === 'empty') return t('toast.nothing')
+    this.host.copied(action)
+    return null
+  }
+
+  private async act(doc: unknown, id: unknown, raw: unknown): Promise<string | null> {
+    const action = PANEL_ACTIONS.find((a) => a === raw && a !== 'autotype')
+    if (!action) return t('autotype.failed')
+    if (action === 'show' || action === 'edit') {
+      const error = await this.simple(sanitizePanelRequest({ type: 'action', doc, id, action }))
+      if (error === null) this.host.showMain()
+      return error
+    }
+    if (!this.unlocked(doc, id)) return t('panel.gone')
+    try {
+      return await this.fromVault(doc, id as string, action as Exclude<PanelAction, 'autotype' | 'show' | 'edit'>)
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err)
+    }
+  }
+
+  private async totp(doc: unknown, id: unknown): Promise<ReturnType<typeof sanitizeTotp>> {
+    // Only while the panel is up, and only the code and its end reach it.
+    if (!this.visible || !this.host.settings().panelTotp || !this.unlocked(doc, id)) return null
+    const r = await this.host.vault({ action: 'panelTotp', doc, entry: id as string })
+    return r.ok ? sanitizeTotp(r.value) : null
   }
 
   /** Null when done, or the reason. */
@@ -340,37 +426,16 @@ export class SearchPanel {
 
     ipcMain.on('panel:reply', (e, id: unknown, reply: unknown) => this.reply(e, id, reply))
     ipcMain.handle('panel:state', fromPanel(null, () => this.state()))
-    ipcMain.handle(
-      'panel:search',
-      fromPanel(searchReply(null), async (query: unknown) => {
-        const request = sanitizePanelRequest({ type: 'search', query })
-        // Without a query: the entries for the window in front (CR-030). Its title goes to the main window's page only.
-        if (request?.type === 'search' && !request.query.trim() && this.title) request.window = this.title
-        return searchReply(request && (await this.ask(request)))
-      })
-    )
+    ipcMain.handle('panel:search', fromPanel(searchReply(null), (query: unknown) => this.search(query)))
     ipcMain.handle(
       'panel:act',
       fromPanel(null, async (doc: unknown, id: unknown, action: unknown) => {
-        const request = sanitizePanelRequest({ type: 'action', doc, id, action })
-        const error = await this.simple(request)
-        if (error === null && request?.type === 'action') {
-          if (request.action === 'show' || request.action === 'edit') this.host.showMain()
-          this.hide()
-        }
+        const error = await this.act(doc, id, action)
+        if (error === null) this.hide()
         return error
       })
     )
-    ipcMain.handle(
-      'panel:totp',
-      fromPanel(null, async (doc: unknown, id: unknown) => {
-        // Only while the panel is up, and only the code and its end reach it.
-        if (!this.visible || !this.host.settings().panelTotp) return null
-        const request = sanitizePanelRequest({ type: 'totp', doc, id })
-        const reply = request && (await this.ask(request))
-        return reply && 'totp' in reply ? sanitizeTotp(reply.totp) : null
-      })
-    )
+    ipcMain.handle('panel:totp', fromPanel(null, (doc: unknown, id: unknown) => this.totp(doc, id)))
     ipcMain.handle('panel:autotype', fromPanel({ message: '' }, (request: unknown) => this.autoType(request)))
     ipcMain.handle('panel:unlock', fromPanel(null, (doc: unknown, password: unknown) => this.simple(sanitizePanelRequest({ type: 'unlock', doc, password }))))
     ipcMain.handle('panel:touch-id', fromPanel(null, (doc: unknown) => this.simple(sanitizePanelRequest({ type: 'touch-id', doc }))))

@@ -1,52 +1,12 @@
 /**
- * Answers the compact search panel (CR-020). The panel gets what it shows (titles, user names, groups,
- * icons) and asks for actions by entry, never for a secret; the vault answers what this page asks (CR-057).
+ * Does for the compact search panel (CR-020) what only the main window can: unlocking, showing and editing an
+ * entry, opening the last database. What the panel shows and copies the main process asks of the vault (CR-057 part 4).
  */
 import { t } from '@shared/i18n'
-import type { LockedDatabase, PanelAction, PanelChip, PanelReply, PanelRequest, PanelState, PanelTotp } from '@shared/panel'
-import { vaultRequest } from './vaultLink'
-import { beginEdit, errorMessage, fileName, openDocs, showInGroup, showOpenFile, showToast, switchTab, unlock, unlockWithTouchId, useStore } from './store'
+import type { PanelReply, PanelRequest } from '@shared/panel'
+import { beginEdit, errorMessage, showInGroup, showOpenFile, showToast, switchTab, unlock, unlockWithTouchId, useStore } from './store'
 
 const api = window.keestore
-
-/** The sidebar's choice to hide the predefined searches applies to the panel too. */
-function predefinedHidden(): boolean {
-  try {
-    return JSON.parse(localStorage.getItem('keestore.sidebarSections') ?? '{}').predefined === true
-  } catch {
-    return false
-  }
-}
-
-/** A field of an entry, '' when it has none; null when the entry is gone. */
-async function field(doc: string, id: string, name: 'UserName' | 'Password' | 'URL'): Promise<string | null> {
-  const r = await vaultRequest({ action: 'reveal', doc, entry: id, field: name, version: null })
-  if (r.ok) return r.value as string
-  return r.error === 'unknown-item' && (await entryExists(doc, id)) ? '' : null
-}
-
-async function entryExists(doc: string, id: string): Promise<boolean> {
-  const r = await vaultRequest({ action: 'itemsInfo', doc, kind: 'entry', ids: [id] })
-  return r.ok && (r.value as unknown[]).length > 0
-}
-
-async function state(): Promise<PanelState> {
-  const { tabs, settings } = useStore.getState()
-  const docs = openDocs()
-  if (docs.length) {
-    const r = await vaultRequest({ action: 'panelChips', docs: docs.map((d) => d.id), hidePredefined: predefinedHidden() })
-    if (r.ok) return { status: 'open', ...(r.value as { chips: PanelChip[]; tags: PanelChip[] }) }
-  }
-  if (!tabs.length) {
-    const last = settings.recentFiles[0]
-    return { status: 'none', last: last ? { path: last, name: fileName(last) } : null }
-  }
-  const locked: LockedDatabase[] = []
-  for (const tab of tabs)
-    if (tab.locked && tab.filePath)
-      locked.push({ doc: tab.id, name: fileName(tab.filePath), path: tab.filePath, touchId: await api.touchIdReady(tab.id).catch(() => false) })
-  return { status: 'locked', locked }
-}
 
 /** A tab of the main window, ready to unlock. */
 function unlockScreen(doc: string): boolean {
@@ -55,70 +15,19 @@ function unlockScreen(doc: string): boolean {
   return s.docId === doc && s.view === 'unlock' && !s.busy
 }
 
-async function act(doc: string, id: string, action: Exclude<PanelAction, 'autotype'>): Promise<PanelReply> {
-  if (!(await entryExists(doc, id))) return { error: t('panel.gone') }
-  const secs = useStore.getState().settings.clipboardClearSeconds
-  // From the vault to the clipboard through the main process: this page never has the value (CR-057 part 3).
-  const copy = async (field: 'UserName' | 'Password' | 'URL' | 'totp', message: string): Promise<PanelReply> => {
-    if ((await api.vaultCopy(doc, id, field)) !== 'copied') return { error: t('toast.nothing') }
-    showToast(message)
-    return { ok: true }
-  }
-  switch (action) {
-    case 'user':
-      return copy('UserName', t('toast.username'))
-    case 'password':
-      return copy('Password', secs ? t('toast.passwordClears', { n: secs }) : t('toast.password'))
-    case 'url':
-      return copy('URL', t('toast.url'))
-    case 'totp':
-      return copy('totp', secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
-    case 'open': {
-      const url = (await field(doc, id, 'URL')) ?? ''
-      if (!/^https?:\/\//i.test(url)) return { error: t('toast.nothing') }
-      window.open(url)
-      return { ok: true }
-    }
-    case 'show':
-    case 'edit': {
-      switchTab(doc)
-      if (useStore.getState().docId !== doc) return { error: t('panel.busy') }
-      await showInGroup(id)
-      if (action === 'edit' && useStore.getState().selectedEntryId === id) void beginEdit()
-      return { ok: true }
-    }
-  }
-}
-
-/** The entry's current one-time code, unless the setting hides it. */
-async function currentTotp(doc: string, id: string): Promise<PanelTotp | null> {
-  if (!useStore.getState().settings.panelTotp) return null
-  const r = await vaultRequest({ action: 'panelTotp', doc, entry: id })
-  return r.ok ? (r.value as PanelTotp | null) : null
+async function show(doc: string, id: string, edit: boolean): Promise<PanelReply> {
+  switchTab(doc)
+  if (useStore.getState().docId !== doc) return { error: t('panel.busy') }
+  await showInGroup(id)
+  if (edit && useStore.getState().selectedEntryId === id) void beginEdit()
+  return { ok: true }
 }
 
 export async function handlePanel(request: PanelRequest): Promise<PanelReply> {
   try {
     switch (request.type) {
-      case 'state':
-        return { state: await state() }
-      case 'search': {
-        const { settings, searchOptions } = useStore.getState()
-        const r = await vaultRequest({
-          action: 'panelSearch',
-          docs: openDocs().map((d) => ({ doc: d.id, name: fileName(d.filePath) })),
-          query: request.query,
-          options: { ...searchOptions },
-          window: request.window ?? null,
-          byTitle: settings.matchWindowTitles
-        })
-        if (!r.ok) throw new Error(r.detail ?? r.error)
-        return r.value as PanelReply
-      }
       case 'action':
-        return await act(request.doc, request.id, request.action)
-      case 'totp':
-        return { totp: await currentTotp(request.doc, request.id) }
+        return await show(request.doc, request.id, request.action === 'edit')
       case 'unlock': {
         if (!unlockScreen(request.doc)) return { error: t('panel.busy') }
         const path = useStore.getState().filePath!
@@ -140,7 +49,21 @@ export async function handlePanel(request: PanelRequest): Promise<PanelReply> {
   }
 }
 
+/** What the panel copied, said as when this window copies it. */
+function copied(what: 'user' | 'password' | 'url' | 'totp'): void {
+  const secs = useStore.getState().settings.clipboardClearSeconds
+  if (what === 'user') showToast(t('toast.username'))
+  else if (what === 'url') showToast(t('toast.url'))
+  else if (what === 'password') showToast(secs ? t('toast.passwordClears', { n: secs }) : t('toast.password'))
+  else if (what === 'totp') showToast(secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
+}
+
 /** Starts answering the panel. Returns the function that stops it. */
 export function startPanelBridge(): () => void {
-  return api.onPanelRequest(({ id, request }) => void handlePanel(request).then((reply) => api.replyToPanel(id, reply)))
+  const stopRequests = api.onPanelRequest(({ id, request }) => void handlePanel(request).then((reply) => api.replyToPanel(id, reply)))
+  const stopCopied = api.onPanelCopied(copied)
+  return () => {
+    stopRequests()
+    stopCopied()
+  }
 }

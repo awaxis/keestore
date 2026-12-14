@@ -11,6 +11,7 @@ import {
   removeRecentSearch,
   runCondition,
   runSearch,
+  syncDocumentState,
   togglePinnedSearch,
   useStore
 } from '../store'
@@ -165,6 +166,8 @@ export function SearchesAndTags(): ReactNode {
     } catch {
       /* layout preference only */
     }
+    // Hiding the predefined searches hides them in the search panel too.
+    syncDocumentState()
   }
 
   const current = search.trim()
