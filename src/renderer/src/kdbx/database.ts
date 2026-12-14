@@ -104,13 +104,15 @@ export async function openDatabase(data: ArrayBuffer, key: string | kdbxweb.Kdbx
       throw new WrongKeyError(t('error.wrongKey'))
     }
     if (err instanceof kdbxweb.KdbxError && err.code === kdbxweb.Consts.ErrorCodes.BadSignature) {
-      throw new Error(t('error.notKeePass'))
+      throw new NotKeePassError(t('error.notKeePass'))
     }
     throw err
   }
 }
 
 export class WrongKeyError extends Error {}
+/** The file isn't a KeePass database. */
+export class NotKeePassError extends Error {}
 
 export interface KdfStrength {
   memoryMiB: number

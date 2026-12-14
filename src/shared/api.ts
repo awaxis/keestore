@@ -1,4 +1,5 @@
 import type { ClipboardClear } from './clipboardClear'
+import type { EngineErrorCode, EngineRequest } from './engine'
 import type { UpdateNotice, UpdateResult } from './updates'
 import type { TypeResult, TypeStep } from './autotype'
 import type { LanguageSetting } from './i18n'
@@ -297,7 +298,20 @@ export interface StoredDatabase {
 /** A write either succeeds, or is refused because the stored copy changed since it was read. */
 export type WriteResult = { version: string } | { conflict: true }
 
+/** The outcome of a request to the vault engine (CR-057). */
+export type EngineResult = { ok: true; value: unknown } | { ok: false; error: EngineErrorCode }
+
+/**
+ * The window's link to the vault engine (CR-057). The message port itself stays in the preload:
+ * the page can only send requests and read their answers.
+ */
+export interface EngineApi {
+  request(request: EngineRequest): Promise<EngineResult>
+}
+
 export interface KeeStoreApi {
+  /** The vault engine (CR-057). */
+  engine: EngineApi
   platform: 'darwin' | 'win32' | 'linux' | (string & {})
   /** The system's preferred language, for example fr-FR. */
   systemLocale: string

@@ -25,6 +25,7 @@ import { fetchLatestRelease } from './updateNet'
 import { RELEASE_PAGE_PREFIX, UpdateError } from '../shared/updates'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
 import { SearchPanel } from './panel'
+import { EngineHost } from './engine'
 import { onWayland } from './native/typingX11'
 import { PANEL_ARG, sanitizeShortcut } from '../shared/panel'
 import { OpenedFiles } from './openedFiles'
@@ -64,6 +65,9 @@ let pendingOpenPath: string | null = null
 let pageReady = false
 
 /** The compact search panel (CR-020). The main window's page answers its questions. */
+/** The vault engine (CR-057): a hidden, sandboxed page that will hold the unlocked databases. */
+const engine = new EngineHost({ devUrl: isDev ? process.env.ELECTRON_RENDERER_URL : undefined, devTools: isDev })
+
 const panel = new SearchPanel({
   isMac,
   isDev,
@@ -355,6 +359,8 @@ function createWindow(): void {
     pageReady = false
     // A hidden panel would keep the application running on Windows and Linux.
     panel.destroy()
+    // So would the engine; its databases close with the window, as before it.
+    engine.destroy()
     cancelSiteIcon()
     void ssh.releaseAll()
     quickUnlock.forgetAll()
@@ -365,6 +371,7 @@ function createWindow(): void {
   mainWindow.webContents.on('render-process-gone', failBrowserRequests)
   // Its databases are closed, too.
   const pageGone = (): void => {
+    engine.reset()
     void ssh.releaseAll()
     quickUnlock.forgetAll()
     panel.pageGone()
@@ -754,6 +761,11 @@ async function clearSecretFromClipboard(): Promise<boolean> {
 }
 
 function registerIpc(): void {
+  // The window's page asks for its port to the vault engine (CR-057). Only the main window's own page.
+  ipcMain.on('engine:connect', (e) => {
+    if (!mainWindow || e.sender !== mainWindow.webContents || e.senderFrame !== e.sender.mainFrame) return
+    void engine.connect(e.sender)
+  })
   ipcMain.handle('dialog:open-database', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, { properties: ['openFile'], filters: kdbxFilters() })
     if (r.canceled || !r.filePaths[0]) return null

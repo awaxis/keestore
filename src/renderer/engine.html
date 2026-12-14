@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The vault engine (CR-057): no content, no network, nothing but its own script and WebAssembly. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'%DEV_SCRIPT%; connect-src 'self'%DEV_CONNECT%; base-uri 'none'; form-action 'none'"
+    />
+    <title>KeeStore engine</title>
+  </head>
+  <body>
+    <script type="module" src="/src/engine/main.ts"></script>
+  </body>
+</html>

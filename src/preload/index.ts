@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { ClipboardClear } from '../shared/clipboardClear'
-import type { BrowserRequest, KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
+import type { BrowserRequest, EngineApi, EngineResult, KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
+import type { EngineReply } from '../shared/engine'
 import type { PanelRequest } from '../shared/panel'
 import type { UpdateNotice } from '../shared/updates'
 
@@ -13,7 +14,56 @@ function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
   return () => ipcRenderer.removeListener(channel, listener)
 }
 
+/**
+ * The port to the vault engine (CR-057). It stays here: the page only gets `request`. A request
+ * made before the port arrives waits for it; one pending when the engine stops fails.
+ */
+function engineLink(): EngineApi {
+  let port: MessagePort | null = null
+  let nextId = 1
+  const pending = new Map<number, (result: EngineResult) => void>()
+  const waiting: (() => void)[] = []
+  const failAll = (): void => {
+    for (const resolve of pending.values()) resolve({ ok: false, error: 'failed' })
+    pending.clear()
+  }
+  ipcRenderer.on('engine:port', (e) => {
+    if (e.ports.length !== 1) return
+    port?.close()
+    failAll()
+    port = e.ports[0]
+    port.onmessage = (m: MessageEvent) => {
+      const reply = m.data as EngineReply
+      const resolve = pending.get(reply?.id)
+      if (!resolve) return
+      pending.delete(reply.id)
+      resolve(reply.ok ? { ok: true, value: reply.value } : { ok: false, error: reply.error })
+    }
+    port.start()
+    for (const go of waiting.splice(0)) go()
+  })
+  ipcRenderer.on('engine:gone', () => {
+    port?.close()
+    port = null
+    failAll()
+  })
+  ipcRenderer.send('engine:connect')
+  return {
+    request: (request) =>
+      new Promise<EngineResult>((resolve) => {
+        const send = (): void => {
+          const id = nextId++
+          pending.set(id, resolve)
+          port!.postMessage({ id, request })
+        }
+        if (port) send()
+        else waiting.push(send)
+      })
+  }
+}
+
 const api: KeeStoreApi = {
+  engine: engineLink(),
   platform: process.platform,
   systemLocale: process.argv.find((a) => a.startsWith(LOCALE_ARG))?.slice(LOCALE_ARG.length) ?? 'en',
   version: process.argv.find((a) => a.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? '',

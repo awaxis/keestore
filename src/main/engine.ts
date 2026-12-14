@@ -1,0 +1,129 @@
+/**
+ * Starts the vault engine and connects windows to it (CR-057).
+ *
+ * The engine is a hidden page, not a Node process: Electron's utility processes run without
+ * Chromium's sandbox and can read files, start programs and reach the network. A hidden page with
+ * `sandbox: true` can do none of that. Its session refuses every request that isn't one of its own
+ * files, and it never navigates or opens windows.
+ *
+ * Each window gets its own MessagePort to the engine: requests and replies go straight between
+ * them, not through this process.
+ */
+import { BrowserWindow, MessageChannelMain, session, type WebContents } from 'electron'
+import { join } from 'node:path'
+
+export const ENGINE_PARTITION = 'keestore-engine'
+
+export interface EngineHostOptions {
+  /** Development: the Vite server the engine's page and its modules come from. */
+  devUrl?: string
+  devTools: boolean
+}
+
+export class EngineHost {
+  private win: BrowserWindow | null = null
+  private loaded: Promise<void> | null = null
+  /** Windows connected to the engine: connected again if the engine has to be started again. */
+  private readonly clients = new Set<WebContents>()
+
+  constructor(private readonly options: EngineHostOptions) {}
+
+  /** Whether a request may leave the engine's session: only the engine's own page and modules. */
+  allowed(url: string): boolean {
+    if (url.startsWith('file:') || url.startsWith('devtools:')) return true
+    const dev = this.options.devUrl
+    if (!dev) return false
+    const origin = new URL(dev)
+    try {
+      const u = new URL(url)
+      return u.hostname === origin.hostname && u.port === origin.port && /^(https?|wss?):$/.test(u.protocol)
+    } catch {
+      return false
+    }
+  }
+
+  private start(): Promise<void> {
+    if (this.loaded) return this.loaded
+    const ses = session.fromPartition(ENGINE_PARTITION)
+    ses.webRequest.onBeforeRequest((details, cb) => cb({ cancel: !this.allowed(details.url) }))
+    ses.setPermissionRequestHandler((_wc, _permission, cb) => cb(false))
+    ses.setPermissionCheckHandler(() => false)
+
+    const win = new BrowserWindow({
+      show: false,
+      focusable: false,
+      skipTaskbar: true,
+      paintWhenInitiallyHidden: false,
+      webPreferences: {
+        preload: join(__dirname, '../preload/engine.js'),
+        session: ses,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        spellcheck: false,
+        webgl: false,
+        // Never shown: timers and messages must not be slowed down like a background tab's.
+        backgroundThrottling: false,
+        devTools: this.options.devTools
+      }
+    })
+    this.win = win
+    win.webContents.on('will-navigate', (e) => e.preventDefault())
+    win.webContents.on('will-attach-webview', (e) => e.preventDefault())
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    win.webContents.on('render-process-gone', () => this.restart(win))
+
+    const page = this.options.devUrl
+      ? win.loadURL(new URL('engine.html', this.options.devUrl.endsWith('/') ? this.options.devUrl : this.options.devUrl + '/').href)
+      : win.loadFile(join(__dirname, '../renderer/engine.html'))
+    this.loaded = page.then(() => undefined)
+    return this.loaded
+  }
+
+  /** The engine stopped (crash, killed): its databases are gone. The windows are told, then connected again. */
+  private restart(gone: BrowserWindow): void {
+    if (this.win !== gone) return
+    this.win = null
+    this.loaded = null
+    if (!gone.isDestroyed()) gone.destroy()
+    for (const wc of [...this.clients]) {
+      if (wc.isDestroyed()) continue
+      wc.send('engine:gone')
+      void this.connect(wc)
+    }
+  }
+
+  /** Gives a window a new port to the engine. Its previous one, if any, stops answering. */
+  async connect(wc: WebContents): Promise<void> {
+    if (!this.clients.has(wc)) {
+      this.clients.add(wc)
+      wc.once('destroyed', () => this.clients.delete(wc))
+    }
+    await this.start()
+    const win = this.win
+    if (!win || win.isDestroyed() || wc.isDestroyed()) return
+    const { port1, port2 } = new MessageChannelMain()
+    win.webContents.postMessage('engine:port', null, [port1])
+    wc.postMessage('engine:port', null, [port2])
+  }
+
+  /** The window's page reloaded or went away: lock every database, as before the engine. */
+  reset(): void {
+    if (this.win && !this.win.isDestroyed()) this.win.webContents.send('engine:reset')
+  }
+
+  /** The engine's page, for tests and the window list. */
+  get webContents(): WebContents | null {
+    return this.win && !this.win.isDestroyed() ? this.win.webContents : null
+  }
+
+  /** Closes the engine and everything it holds. */
+  destroy(): void {
+    const win = this.win
+    this.win = null
+    this.loaded = null
+    this.clients.clear()
+    if (win && !win.isDestroyed()) win.destroy()
+  }
+}
