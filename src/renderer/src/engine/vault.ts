@@ -3,8 +3,8 @@
  * see. Nothing here touches the page or the network: the engine's page only passes messages in and out.
  */
 import type { DocInfo, EngineErrorCode, EngineReply } from '@shared/engine'
-import { findEntry, findGroup, NotKeePassError, openDatabase, WrongKeyError, type Kdbx } from '../kdbx/database'
-import { searchEntries } from '../kdbx/search'
+import { findEntry, findGroup, isInside, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import { expiredCount, searchEntries } from '../kdbx/search'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
 import { entryRow, entryView, groupViews } from './views'
 
@@ -103,11 +103,25 @@ export class Vault {
       }
       case 'entries': {
         const { db } = this.doc(r.doc)
+        // A group that is gone: a search covers the whole database, a listing shows nothing (as the window did).
         const group = r.group === null ? undefined : findGroup(db, r.group)
-        if (r.group !== null && !group) throw new Refusal('unknown-item')
-        const found = r.query.trim() ? searchEntries(db, r.query, r.options, group) : (group ?? db.getDefaultGroup()).entries
+        const found = r.query.trim() ? searchEntries(db, r.query, r.options, group) : r.group === null ? db.getDefaultGroup().entries : (group?.entries ?? [])
         return found.map((e) => entryRow(db, e))
       }
+      case 'rows': {
+        const { db } = this.doc(r.doc)
+        const bin = recycleBin(db)
+        const group = r.group === null ? undefined : findGroup(db, r.group)
+        const binShown = !!group && isInside(group, bin)
+        const byId = new Map<string, Entry>()
+        for (const e of db.getDefaultGroup().allEntries()) if (binShown || !isInside(e, bin)) byId.set(e.uuid.id, e)
+        return r.ids.flatMap((id) => {
+          const e = byId.get(id)
+          return e ? [entryRow(db, e)] : []
+        })
+      }
+      case 'expired':
+        return expiredCount(this.doc(r.doc).db)
       case 'entry': {
         const { db } = this.doc(r.doc)
         const entry = findEntry(db, r.entry)

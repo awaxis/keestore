@@ -21,6 +21,13 @@ export type EngineRequest =
    * `group` when the options say so. `options`: the engine keeps the well-formed ones and fills in the rest.
    */
   | { action: 'entries'; doc: string; group: string | null; query: string; options: Record<string, unknown> }
+  /**
+   * These entries, in this order: the list kept after tags changed (CR-053). Deleted ones leave it,
+   * unless `group` (the group shown) is the recycle bin or inside it.
+   */
+  | { action: 'rows'; doc: string; ids: string[]; group: string | null }
+  /** How many entries have expired: outside the recycle bin and groups left out of searches. */
+  | { action: 'expired'; doc: string }
   | { action: 'entry'; doc: string; entry: string }
   /** The value of one hidden field, on an explicit action of the user (eye button, edit). */
   | { action: 'reveal'; doc: string; entry: string; field: string }

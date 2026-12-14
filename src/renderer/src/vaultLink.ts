@@ -33,7 +33,7 @@ export async function vaultRequest(request: EngineRequest): Promise<EngineResult
  * `rev`) and when the request changes. Until the first answer: undefined. While a new answer is
  * on its way, the previous one stays, so nothing flickers. A refused request gives undefined.
  */
-export function useVault<T>(request: EngineRequest | null): T | undefined {
+export function useVault<T>(request: EngineRequest | null, refresh?: unknown): T | undefined {
   const rev = useStore((s) => s.rev)
   const key = request ? JSON.stringify(request) : ''
   const [state, setState] = useState<{ key: string; value: T | undefined }>({ key: '', value: undefined })
@@ -48,8 +48,8 @@ export function useVault<T>(request: EngineRequest | null): T | undefined {
       // An older answer that arrives late never replaces a newer one.
       if (asked === latest.current) setState({ key, value: r.ok ? (r.value as T) : undefined })
     })
-    // `request` is described by `key`.
-  }, [key, rev])
+    // `request` is described by `key`. `refresh`: asked again when it changes too.
+  }, [key, rev, refresh])
   // Another request (another database): the old answer doesn't apply.
   return state.key === key ? state.value : undefined
 }

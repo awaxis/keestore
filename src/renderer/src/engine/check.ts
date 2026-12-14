@@ -14,6 +14,7 @@ export const LIMITS = {
   keyFile: 16 * 1024 * 1024,
   password: 64 * 1024,
   name: 1024,
+  ids: 100_000,
   query: 4096,
   field: 1024
 } as const
@@ -27,6 +28,7 @@ const isId = (v: unknown): boolean => typeof v === 'string' && ID.test(v)
 const text = (max: number) => (v: unknown): boolean => typeof v === 'string' && v.length <= max
 const bytes = (max: number) => (v: unknown): boolean => v instanceof ArrayBuffer && v.byteLength <= max
 const orNull = (test: (v: unknown) => boolean) => (v: unknown): boolean => v === null || test(v)
+const idList = (v: unknown): boolean => Array.isArray(v) && v.length <= LIMITS.ids && v.every(isId)
 const isOptions = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v)
 
 const shapes: Record<EngineAction, Shape> = {
@@ -37,6 +39,8 @@ const shapes: Record<EngineAction, Shape> = {
   groups: { doc: isId },
   icons: { doc: isId },
   entries: { doc: isId, group: orNull(isId), query: text(LIMITS.query), options: isOptions },
+  rows: { doc: isId, ids: idList, group: orNull(isId) },
+  expired: { doc: isId },
   entry: { doc: isId, entry: isId },
   reveal: { doc: isId, entry: isId, field: text(LIMITS.field) }
 }

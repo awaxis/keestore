@@ -3,7 +3,7 @@ import * as kdbxweb from 'kdbxweb'
 import type { DocInfo, EngineReply, EntryRow, EntryView, GroupView } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
-import { addCustomIcon, addEntry, addGroup, createDatabase, saveDatabase } from '../src/renderer/src/kdbx/database'
+import { addCustomIcon, addEntry, addGroup, createDatabase, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
 import { PK } from '../src/renderer/src/kdbx/passkey'
 
 const fastKdf = { memoryMiB: 1, iterations: 2, parallelism: 1 }
@@ -200,5 +200,42 @@ describe('vault engine: databases held by the window (part 2)', () => {
     const icons = (await ask<{ id: string; data: ArrayBuffer }[]>(vault, { action: 'icons', doc: 'doc1' })).value!
     expect(icons.map((i) => i.id)).toEqual([id])
     expect(new Uint8Array(icons[0].data)).toEqual(new Uint8Array(png))
+  })
+})
+
+describe('vault engine: the entry list (part 2, area 2)', () => {
+  it('lists given entries in their order, without deleted ones unless the bin is shown', async () => {
+    const db = createDatabase('List', 'pw', null, fastKdf)
+    const root = db.getDefaultGroup()
+    const [a, b, c] = ['A', 'B', 'C'].map((title) => {
+      const e = addEntry(db, root)
+      e.fields.set('Title', title)
+      return e
+    })
+    removeItem(db, b)
+    const bin = recycleBin(db)!
+    const vault = new Vault(undefined, { get: () => ({ db, name: 'x' }), list: () => [] })
+    const ids = [c.uuid.id, b.uuid.id, a.uuid.id, 'AAAAAAAAAAAAAAAAAAAAAA==']
+    const shown = (await ask<EntryRow[]>(vault, { action: 'rows', doc: 'd', ids, group: root.uuid.id })).value!
+    expect(shown.map((r) => r.title)).toEqual(['C', 'A'])
+    const inBin = (await ask<EntryRow[]>(vault, { action: 'rows', doc: 'd', ids, group: bin.uuid.id })).value!
+    expect(inBin.map((r) => r.title)).toEqual(['C', 'B', 'A'])
+    expect(checkRequest({ action: 'rows', doc: 'd', ids: ['ok', '../no'], group: null })).toBeNull()
+  })
+
+  it('counts expired entries and lists a group that is gone as empty', async () => {
+    const db = createDatabase('Exp', 'pw', null, fastKdf)
+    const root = db.getDefaultGroup()
+    const e = addEntry(db, root)
+    e.fields.set('Title', 'Old')
+    e.times.expires = true
+    e.times.expiryTime = new Date(Date.now() - 1000)
+    const vault = new Vault(undefined, { get: () => ({ db, name: 'x' }), list: () => [] })
+    expect((await ask(vault, { action: 'expired', doc: 'd' })).value).toBe(1)
+    const rows = (await ask<EntryRow[]>(vault, { action: 'entries', doc: 'd', group: root.uuid.id, query: '', options: {} })).value!
+    expect(rows[0]).toMatchObject({ title: 'Old', expired: true })
+    const gone = 'BBBBBBBBBBBBBBBBBBBBBB=='
+    expect((await ask(vault, { action: 'entries', doc: 'd', group: gone, query: '', options: {} })).value).toEqual([])
+    expect((await ask<EntryRow[]>(vault, { action: 'entries', doc: 'd', group: gone, query: 'old', options: {} })).value!.map((r) => r.title)).toEqual(['Old'])
   })
 })

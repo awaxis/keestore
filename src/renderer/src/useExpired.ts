@@ -1,18 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
-import * as Q from './kdbx/search'
+import { useEffect, useState } from 'react'
 import { useStore } from './store'
+import { useVault } from './vaultLink'
 
 const INTERVAL = 30_000
 
-/** The number of expired entries. It also changes as time passes. */
+/** The number of expired entries in the active database. It also changes as time passes. */
 export function useExpired(): number {
-  const db = useStore((s) => s.db)
-  const rev = useStore((s) => s.rev)
-  const [seen, setSeen] = useState(0)
+  const docId = useStore((s) => s.docId)
+  const [tick, setTick] = useState(0)
   useEffect(() => {
-    if (!db) return
-    const timer = setInterval(() => setSeen(Q.expiredCount(db)), INTERVAL)
+    if (!docId) return
+    const timer = setInterval(() => setTick((n) => n + 1), INTERVAL)
     return () => clearInterval(timer)
-  }, [db])
-  return useMemo(() => (db ? Q.expiredCount(db) : 0), [db, rev, seen])
+  }, [docId])
+  return useVault<number>(docId ? { action: 'expired', doc: docId } : null, tick) ?? 0
 }

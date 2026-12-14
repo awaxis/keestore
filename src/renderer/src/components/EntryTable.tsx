@@ -1,19 +1,17 @@
 import { formatDate, t } from '@shared/i18n'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import * as K from '../kdbx/database'
+import type { EngineRequest, EntryRow } from '@shared/engine'
+import { rowColorsOf } from '../kdbx/database'
 import { carriesFiles, readDropped } from '../fileDrop'
 import { attachFiles, copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, setFocus, showInGroup, useStore } from '../store'
 import type { ContextMenuItem } from '@shared/api'
 import { extendBy, extendTo, selectAll, toggle, type Rows } from '../selection'
 import { modKey, startDrag } from './GroupTree'
-import { pathText } from '../kdbx/groupPath'
 import { useExpired } from '../useExpired'
 import { ClipboardCountdown } from './ClipboardCountdown'
 import { Glyph, ItemIcon } from './Icons'
-import { useCustomIcons } from '../vaultLink'
+import { useCustomIcons, useVault } from '../vaultLink'
 import { SearchBox } from './SearchBox'
-import * as Q from '../kdbx/search'
-import { hasPasskey } from '../kdbx/passkey'
 
 type ColumnId = 'files' | 'title' | 'username' | 'password' | 'url' | 'group' | 'modified'
 
@@ -22,7 +20,7 @@ interface Column {
   label: 'files' | 'title' | 'username' | 'password' | 'url' | 'group' | 'modified'
   /** Default width in pixels. */
   width: number
-  value: (e: K.Entry) => string
+  value: (e: EntryRow) => string
   /** Field copied when the cell is double-clicked. */
   copy?: 'UserName' | 'Password' | 'URL'
   /** A narrow column of icons: its width can't be changed, and its header is an icon. */
@@ -31,13 +29,13 @@ interface Column {
 
 const columns: Column[] = [
   // A paper clip on entries with attachments (CR-029), to find them at a glance.
-  { id: 'files', label: 'files', width: 26, value: (e) => (e.binaries.size ? String(e.binaries.size) : ''), icon: 'files' },
-  { id: 'title', label: 'title', width: 200, value: (e) => K.fieldText(e, 'Title') },
-  { id: 'username', label: 'username', width: 150, value: (e) => K.fieldText(e, 'UserName'), copy: 'UserName' },
-  { id: 'password', label: 'password', width: 100, value: (e) => (K.fieldText(e, 'Password') ? '••••••••' : ''), copy: 'Password' },
-  { id: 'url', label: 'url', width: 180, value: (e) => K.fieldText(e, 'URL'), copy: 'URL' },
-  { id: 'group', label: 'group', width: 120, value: (e) => (e.parentGroup ? pathText(e.parentGroup) : '') },
-  { id: 'modified', label: 'modified', width: 150, value: (e) => (e.times.lastModTime ? formatDate(e.times.lastModTime) : '') }
+  { id: 'files', label: 'files', width: 26, value: (e) => (e.attachments ? String(e.attachments) : ''), icon: 'files' },
+  { id: 'title', label: 'title', width: 200, value: (e) => e.title },
+  { id: 'username', label: 'username', width: 150, value: (e) => e.userName, copy: 'UserName' },
+  { id: 'password', label: 'password', width: 100, value: (e) => (e.hasPassword ? '••••••••' : ''), copy: 'Password' },
+  { id: 'url', label: 'url', width: 180, value: (e) => e.url, copy: 'URL' },
+  { id: 'group', label: 'group', width: 120, value: (e) => e.groupPath },
+  { id: 'modified', label: 'modified', width: 150, value: (e) => (e.modified ? formatDate(new Date(e.modified)) : '') }
 ]
 
 const MIN_COLUMN_WIDTH = 40
@@ -53,15 +51,6 @@ interface ColumnLayout {
 }
 
 const defaultLayout: ColumnLayout = { widths: {}, hidden: [], fit: false }
-
-/** The held list's entries still there; those deleted since leave it, unless the Recycle Bin itself is shown. */
-function heldEntries(db: K.Kdbx, ids: string[], group: K.Group | undefined): K.Entry[] {
-  const bin = K.recycleBin(db)
-  const binShown = !!group && K.isInside(group, bin)
-  const byId = new Map<string, K.Entry>()
-  for (const e of db.getDefaultGroup().allEntries()) if (binShown || !K.isInside(e, bin)) byId.set(e.uuid.id, e)
-  return ids.flatMap((id) => byId.get(id) ?? [])
-}
 
 function loadLayout(): ColumnLayout {
   try {
@@ -84,16 +73,16 @@ function storeLayout(layout: ColumnLayout): void {
   }
 }
 
-function sortValue(e: K.Entry, col: ColumnId): string | number {
-  if (col === 'modified') return e.times.lastModTime?.getTime() ?? 0
+function sortValue(e: EntryRow, col: ColumnId): string | number {
+  if (col === 'modified') return e.modified
   if (col === 'password') return 0
-  if (col === 'files') return e.binaries.size
+  if (col === 'files') return e.attachments
   return columns.find((c) => c.id === col)!.value(e).toLowerCase()
 }
 
 export function EntryTable(): ReactNode {
   const toolbarHidden = useStore((s) => s.settings.toolbarStyle === 'hidden')
-  const { db, rev, selectedGroupId, selectedEntryId, multi, search, searchOptions, focus, held } = useStore()
+  const { docId, selectedGroupId, selectedEntryId, multi, search, searchOptions, focus, held } = useStore()
   const expired = useExpired()
   const icons = useCustomIcons()
   const manyGroups = multi?.kind === 'group'
@@ -107,25 +96,34 @@ export function EntryTable(): ReactNode {
   const { widths, hidden, fit } = layout
   const bodyRef = useRef<HTMLDivElement>(null)
 
+  // After tags changed (CR-053), the list keeps the entries it showed until another search or group.
+  const request: EngineRequest | null =
+    !docId || manyGroups
+      ? null
+      : held
+        ? { action: 'rows', doc: docId, ids: held.ids, group: selectedGroupId }
+        : searching
+          ? { action: 'entries', doc: docId, group: selectedGroupId, query: search, options: { ...searchOptions } }
+          : selectedGroupId
+            ? { action: 'entries', doc: docId, group: selectedGroupId, query: '', options: {} }
+            : null
+  // Asked again when entries expire as time passes: they move in the list.
+  const listed = useVault<EntryRow[]>(request, expired)
+  // Until the first answer: nothing to show, and the selection is left as it is.
+  const loading = !!request && listed === undefined
   const entries = useMemo(() => {
-    if (!db || manyGroups) return []
-    // After tags changed (CR-053), the list keeps the entries it showed until another search or group.
-    const list = held
-      ? heldEntries(db, held.ids, K.findGroup(db, selectedGroupId))
-      : searching
-        ? Q.searchEntries(db, search, searchOptions, K.findGroup(db, selectedGroupId))
-        : (K.findGroup(db, selectedGroupId)?.entries ?? [])
     const dir = sort.asc ? 1 : -1
-    return [...list].sort((a, b) => {
+    return [...(listed ?? [])].sort((a, b) => {
       const x = sortValue(a, sort.col)
       const y = sortValue(b, sort.col)
       return x < y ? -dir : x > y ? dir : 0
     })
-    // `rev` changes whenever the database is mutated in place.
-  }, [db, rev, selectedGroupId, manyGroups, search, searchOptions, sort, expired, held])
+  }, [listed, sort])
 
-  const shown = useMemo<Rows>(() => ({ all: entries.map((e) => e.uuid.id), allowed: () => true }), [entries])
-  useEffect(() => pruneSelection('entry', shown), [shown, multi])
+  const shown = useMemo<Rows>(() => ({ all: entries.map((e) => e.id), allowed: () => true }), [entries])
+  useEffect(() => {
+    if (!loading) pruneSelection('entry', shown)
+  }, [shown, multi, loading])
   const selectedIds = multi?.kind === 'entry' ? new Set(multi.ids) : new Set([selectedEntryId])
 
   // The Group column only makes sense in search results, which span several groups.
@@ -137,7 +135,7 @@ export function EntryTable(): ReactNode {
     ? `${visible.map((c) => (c.icon ? `${c.width}px` : `minmax(${MIN_COLUMN_WIDTH + 20}px, ${widthOf(c)}fr)`)).join(' ')} 0px`
     : `${visible.map((c) => `${widthOf(c)}px`).join(' ')} minmax(0, 1fr)`
   const rowWidth = `max(100%, ${visible.reduce((sum, c) => sum + (c.icon ? c.width : fit ? MIN_COLUMN_WIDTH + 20 : widthOf(c)), 0)}px)`
-  const index = entries.findIndex((e) => e.uuid.id === selectedEntryId)
+  const index = entries.findIndex((e) => e.id === selectedEntryId)
 
   const startResize = (e: ReactPointerEvent, col: Column): void => {
     e.preventDefault()
@@ -210,8 +208,8 @@ export function EntryTable(): ReactNode {
     }
     const next = entries[Math.max(0, Math.min(entries.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1)))]
     if (next) {
-      selectEntry(next.uuid.id)
-      bodyRef.current?.querySelector(`[data-id="${next.uuid.id}"]`)?.scrollIntoView({ block: 'nearest' })
+      selectEntry(next.id)
+      bodyRef.current?.querySelector(`[data-id="${next.id}"]`)?.scrollIntoView({ block: 'nearest' })
     }
   }
 
@@ -281,13 +279,13 @@ export function EntryTable(): ReactNode {
           <div className="th th-filler" />
         </div>
         {entries.map((e) => {
-          const id = e.uuid.id
-          const colors = K.rowColors(e)
+          const id = e.id
+          const colors = rowColorsOf(e.fgColor ?? undefined, e.bgColor ?? undefined)
           return (
             <div
               key={id}
               data-id={id}
-              className={`tr${selectedIds.has(id) ? (focus === 'entry' ? ' selected' : ' selected-inactive') : colors ? ' colored' : ''}${K.isExpired(e) ? ' expired' : ''}${fileOver === id ? ' file-over' : ''}`}
+              className={`tr${selectedIds.has(id) ? (focus === 'entry' ? ' selected' : ' selected-inactive') : colors ? ' colored' : ''}${e.expired ? ' expired' : ''}${fileOver === id ? ' file-over' : ''}`}
               style={{ gridTemplateColumns: template, width: rowWidth, ...(colors && !selectedIds.has(id) ? colors : {}) }}
               draggable
               onDragStart={(ev) => startDrag(ev, 'entry', id)}
@@ -308,17 +306,17 @@ export function EntryTable(): ReactNode {
                     else if (c.id === 'group') showInGroup(id)
                   }}
                 >
-                  {c.id === 'title' && <ItemIcon icons={icons} n={e.icon ?? 0} custom={e.customIcon?.id} />}
+                  {c.id === 'title' && <ItemIcon icons={icons} n={e.icon} custom={e.customIcon} />}
                   {c.icon ? (
-                    e.binaries.size > 0 && (
-                      <span className="files-mark" title={t('count.files', { n: e.binaries.size })} aria-label={t('count.files', { n: e.binaries.size })}>
+                    e.attachments > 0 && (
+                      <span className="files-mark" title={t('count.files', { n: e.attachments })} aria-label={t('count.files', { n: e.attachments })}>
                         <Glyph name="paperclip" size={13} />
                       </span>
                     )
                   ) : (
                     <span className="cell-text">{c.value(e)}</span>
                   )}
-                  {c.id === 'title' && hasPasskey(e) && (
+                  {c.id === 'title' && e.hasPasskey && (
                     <span className="passkey-mark" title={t('passkey.title')}>
                       <Glyph name="passkey" size={13} />
                     </span>
@@ -328,7 +326,7 @@ export function EntryTable(): ReactNode {
             </div>
           )
         })}
-        {entries.length === 0 && <div className="table-empty">{manyGroups ? t('list.manyGroups') : searching ? t('list.noMatch') : t('list.empty')}</div>}
+        {entries.length === 0 && !loading && <div className="table-empty">{manyGroups ? t('list.manyGroups') : searching ? t('list.noMatch') : t('list.empty')}</div>}
       </div>
       <div className="table-footer">
         <span className="footer-text">
