@@ -2,23 +2,24 @@
  * The window's way to its databases (CR-057 part 2). Components and the store ask the vault for
  * what they show, instead of reading the database objects themselves.
  *
- * For now the vault runs in this window, over the databases the store already holds (the same
- * objects: nothing is copied). Once nothing in the window reads the databases directly, the
+ * For now the vault runs in this window: it unlocks and holds the databases, and the store keeps a
+ * reference to them for the code that still reads them. Once nothing in the window does, the
  * requests go to the vault engine's port instead, and the window holds no database any more.
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { CustomIconView, EngineRequest, SidebarView } from '@shared/engine'
 import type { EngineResult } from '@shared/api'
 import { Vault } from './engine/vault'
-import { fileName, openDocs, useStore } from './store'
+import { useStore } from './store'
+import type { Kdbx } from './kdbx/database'
 
-const local = new Vault(undefined, {
-  get: (id) => {
-    const d = openDocs().find((o) => o.id === id)
-    return d && { db: d.db, name: fileName(d.filePath) }
-  },
-  list: () => openDocs().map((d) => [d.id, { db: d.db, name: fileName(d.filePath) }])
-})
+const local = new Vault()
+
+/**
+ * The vault's own database object, for the window's code not moved to requests yet (the bridges, database settings).
+ * Only while the vault runs in this window: it goes with the switch to the engine.
+ */
+export const heldDatabase = (doc: string): Kdbx | undefined => local.heldDatabase(doc)
 
 let nextId = 1
 

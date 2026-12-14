@@ -37,7 +37,7 @@ function engineLink(): EngineApi {
       const resolve = pending.get(reply?.id)
       if (!resolve) return
       pending.delete(reply.id)
-      resolve(reply.ok ? { ok: true, value: reply.value } : { ok: false, error: reply.error })
+      resolve(reply.ok ? { ok: true, value: reply.value } : { ok: false, error: reply.error, ...(typeof reply.detail === 'string' ? { detail: reply.detail } : {}) })
     }
     port.start()
     for (const go of waiting.splice(0)) go()

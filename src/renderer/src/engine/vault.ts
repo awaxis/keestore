@@ -3,13 +3,14 @@
  * see. Nothing here touches the page or the network: the engine's page only passes messages in and out.
  */
 import * as kdbxweb from 'kdbxweb'
-import type { Added, DocInfo, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
+import type { Added, Created, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { t } from '../../../shared/i18n'
-import { addCustomIcon, childGroups, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import { addCustomIcon, childGroups, createDatabase, exportGroup, exportKey, importKey, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
 import { changedTags, hasTag } from '../kdbx/tags'
 import { fieldNamesInUse } from '../kdbx/fieldNames'
 import * as Tpl from '../kdbx/templates'
+import * as T from '../kdbx/treeState'
 import * as U from '../undo'
 import { totpCode } from '../kdbx/totp'
 import { autoTypeEnabled } from '../kdbx/autotype'
@@ -44,10 +45,7 @@ export class Vault {
   /** Entries or a group copied inside KeeStore (copyItems), with their database: dropped when it closes. */
   private copied: { doc: string; db: Kdbx; items: (Entry | Group)[] } | null = null
 
-  constructor(
-    private readonly newId: () => string = () => crypto.randomUUID(),
-    private readonly source: DocSource | null = null
-  ) {}
+  constructor(private readonly source: DocSource | null = null) {}
 
   private entry(doc: string, id: string): Entry {
     const fresh = this.pendingItem(doc, id)
@@ -80,7 +78,9 @@ export class Vault {
     try {
       return { id: envelope.id, ok: true, value: await this.run(request) }
     } catch (err) {
-      return { id: envelope.id, ok: false, error: err instanceof Refusal ? err.code : 'failed' }
+      if (err instanceof Refusal) return { id: envelope.id, ok: false, error: err.code }
+      // The file's own problem (a version not supported, damaged data): its message, never a value.
+      return { id: envelope.id, ok: false, error: 'failed', ...(err instanceof Error && err.message ? { detail: err.message.slice(0, 500) } : {}) }
     }
   }
 
@@ -90,7 +90,21 @@ export class Vault {
   }
 
   lockAll(): void {
-    this.docs.clear()
+    for (const id of [...this.docs.keys()]) this.forget(id)
+  }
+
+  /** Lets go of a database: its undo steps go too. Its new items and copied items go at the next request. */
+  private forget(doc: string): void {
+    this.docs.delete(doc)
+    U.forget(doc)
+  }
+
+  /**
+   * The database object itself, for the window's code that still reads it while the vault runs in the window
+   * (CR-057 part 2: the bridges). Gone when requests go to the engine.
+   */
+  heldDatabase(doc: string): Kdbx | undefined {
+    return this.docs.get(doc)?.db
   }
 
   private doc(id: string): Doc {
@@ -108,23 +122,76 @@ export class Vault {
       case 'open': {
         let db: Kdbx
         try {
-          db = await openDatabase(r.data, r.password, r.keyFile)
+          db = r.key ? await openDatabase(r.data, importKey(r.key)) : await openDatabase(r.data, r.password ?? '', r.keyFile)
         } catch (err) {
           if (err instanceof WrongKeyError) throw new Refusal('wrong-key')
           if (err instanceof NotKeePassError) throw new Refusal('not-keepass')
           throw err
         }
-        const id = this.newId()
+        // Opened again (unlocked, or replaced): what was held for it goes, undo steps too.
+        this.forget(r.doc)
         const doc = { db, name: r.name }
-        this.docs.set(id, doc)
-        return this.info(id, doc)
+        this.docs.set(r.doc, doc)
+        const tree = r.tree && { expanded: new Set(r.tree.expanded), known: new Set(r.tree.known) }
+        const unlocked: Unlocked = { ...this.info(r.doc, doc), expanded: [...T.expandedGroups(db, tree)], key: r.keep ? exportKey(db) : null }
+        return unlocked
       }
-      case 'lock':
-        this.docs.delete(r.doc)
-        return true
+      case 'lock': {
+        const doc = this.docs.get(r.doc)
+        this.forget(r.doc)
+        return doc ? [...T.groupIds(doc.db)] : null
+      }
       case 'lockAll':
-        this.lockAll()
+        for (const id of [...this.docs.keys()]) this.forget(id)
         return true
+      case 'create':
+      case 'exportGroup': {
+        let db: Kdbx
+        let into: string
+        if (r.action === 'create') {
+          db = createDatabase(r.name, r.password, r.keyFile)
+          into = r.doc
+        } else {
+          const from = this.doc(r.doc).db
+          const group = findGroup(from, r.group)
+          if (!group) throw new Refusal('unknown-item')
+          db = exportGroup(from, group, r.password, r.keyFile)
+          into = r.into
+        }
+        this.forget(into)
+        this.docs.set(into, { db, name: db.meta.name ?? '' })
+        const created: Created = { data: await saveDatabase(db), expanded: [...T.expandedGroups(db, null)], key: r.keep ? exportKey(db) : null }
+        return created
+      }
+      case 'save': {
+        const { db } = this.doc(r.doc)
+        T.storeExpanded(db, new Set(r.expanded))
+        return await saveDatabase(db)
+      }
+      case 'saved':
+        markSaved(this.doc(r.doc).db)
+        return true
+      case 'merge': {
+        const { db } = this.doc(r.doc)
+        const known = T.groupIds(db)
+        let ahead: boolean
+        try {
+          ahead = await mergeFromDisk(db, r.data)
+        } catch (err) {
+          if (err instanceof OtherMasterKeyError) throw new Refusal('other-key')
+          throw err
+        }
+        // The steps may no longer apply to what the merge changed (CR-048).
+        const undoDropped = U.forget(r.doc)
+        // Groups that come from the file are shown as they are there.
+        const merged: Merged = { ahead, undoDropped, expanded: [...T.expandedGroups(db, { expanded: new Set(r.expanded), known })] }
+        return merged
+      }
+      case 'masterKey':
+        return exportKey(this.doc(r.doc).db)
+      case 'dropUndo':
+        this.doc(r.doc)
+        return U.forget(r.doc)
       case 'docs':
         return [...this.docs, ...(this.source?.list() ?? [])].map(([id, d]) => this.info(id, d))
       case 'groups': {

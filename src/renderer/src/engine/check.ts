@@ -99,7 +99,16 @@ const isKind = (v: unknown): boolean => v === 'entry' || v === 'group'
 const isOptions = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v)
 
 const shapes: Record<EngineAction, Shape> = {
-  open: { data: bytes(LIMITS.database), password: text(LIMITS.password), keyFile: orNull(bytes(LIMITS.keyFile)), name: text(LIMITS.name) },
+  open: {
+    doc: isId,
+    data: bytes(LIMITS.database),
+    password: orNull(text(LIMITS.password)),
+    keyFile: orNull(bytes(LIMITS.keyFile)),
+    key: orNull(bytes(LIMITS.keyFile)),
+    name: text(LIMITS.name),
+    tree: orNull(record({ expanded: idList, known: idList })),
+    keep: bool
+  },
   lock: { doc: isId },
   lockAll: {},
   docs: {},
@@ -147,7 +156,14 @@ const shapes: Record<EngineAction, Shape> = {
   entryMenu: { doc: isId, ids: idList, tag: orNull(text(LIMITS.field)) },
   groupMenu: { doc: isId, id: isId },
   templateMenu: { doc: isId, group: orNull(isId) },
-  binContents: { doc: isId }
+  binContents: { doc: isId },
+  create: { doc: isId, name: text(LIMITS.name), password: text(LIMITS.password), keyFile: orNull(bytes(LIMITS.keyFile)), keep: bool },
+  exportGroup: { doc: isId, group: isId, into: isId, password: text(LIMITS.password), keyFile: orNull(bytes(LIMITS.keyFile)), keep: bool },
+  save: { doc: isId, expanded: idList },
+  saved: { doc: isId },
+  merge: { doc: isId, data: bytes(LIMITS.database), expanded: idList },
+  dropUndo: { doc: isId },
+  masterKey: { doc: isId }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>

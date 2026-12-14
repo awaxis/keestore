@@ -73,7 +73,23 @@ export interface GroupDraft {
 
 export type EngineRequest =
   /** Unlocks a database from its encrypted bytes. `name`: what to call it (its file name). */
-  | { action: 'open'; data: ArrayBuffer; password: string; keyFile: ArrayBuffer | null; name: string }
+  /**
+   * Unlocks a database file's bytes as `doc` (the window's name for it): with a password and key file, or with `key`,
+   * a master key kept for a fingerprint. `tree`: the groups shown open, and those known, when it was locked.
+   * `keep`: the answer brings the master key, to keep for a fingerprint.
+   */
+  | {
+      action: 'open'
+      doc: string
+      data: ArrayBuffer
+      password: string | null
+      keyFile: ArrayBuffer | null
+      key: ArrayBuffer | null
+      name: string
+      tree: { expanded: string[]; known: string[] } | null
+      keep: boolean
+    }
+  /** Forgets a database (locked or closed), its undo steps and its new items. Answers the groups it had. */
   | { action: 'lock'; doc: string }
   | { action: 'lockAll' }
   | { action: 'docs' }
@@ -173,6 +189,19 @@ export type EngineRequest =
   | { action: 'groupMenu'; doc: string; id: string }
   | { action: 'templateMenu'; doc: string; group: string | null }
   | { action: 'binContents'; doc: string }
+  /** Files (part 2, area 8): a new database, or a group exported into one, held as `doc` / `into` until written. */
+  | { action: 'create'; doc: string; name: string; password: string; keyFile: ArrayBuffer | null; keep: boolean }
+  | { action: 'exportGroup'; doc: string; group: string; into: string; password: string; keyFile: ArrayBuffer | null; keep: boolean }
+  /** The database encrypted, to write; `expanded`: the groups shown open, stored in it. */
+  | { action: 'save'; doc: string; expanded: string[] }
+  /** The bytes from `save` (or `create`) are written. */
+  | { action: 'saved'; doc: string }
+  /** Merges the file's bytes, changed elsewhere, into the database. */
+  | { action: 'merge'; doc: string; data: ArrayBuffer; expanded: string[] }
+  /** Drops the undo steps (the browser changed the database). Says whether there were any. */
+  | { action: 'dropUndo'; doc: string }
+  /** The master key, to keep for a fingerprint (turned on while the database is open). */
+  | { action: 'masterKey'; doc: string }
 
 export type EngineAction = EngineRequest['action']
 
@@ -183,9 +212,10 @@ export interface EngineEnvelope {
 
 // ---------------------------------------------------------------- replies
 
-export type EngineErrorCode = 'bad-request' | 'wrong-key' | 'not-keepass' | 'unknown-doc' | 'unknown-item' | 'failed'
+export type EngineErrorCode = 'bad-request' | 'wrong-key' | 'not-keepass' | 'other-key' | 'unknown-doc' | 'unknown-item' | 'failed'
 
-export type EngineReply = { id: number; ok: true; value: unknown } | { id: number; ok: false; error: EngineErrorCode }
+/** `detail`: for 'failed', what went wrong (never a value from a database). */
+export type EngineReply = { id: number; ok: true; value: unknown } | { id: number; ok: false; error: EngineErrorCode; detail?: string }
 
 export interface DocInfo {
   doc: string
@@ -391,6 +421,26 @@ export interface TemplateMenuView {
   items: ContextMenuItem[] | null
   target: boolean
   group: string | null
+}
+
+/** A database unlocked: as `DocInfo`, with the groups to show open, and its master key when asked to keep it. */
+export interface Unlocked extends DocInfo {
+  expanded: string[]
+  key: ArrayBuffer | null
+}
+
+/** A database made by `create` or `exportGroup`, encrypted, to write. */
+export interface Created {
+  data: ArrayBuffer
+  expanded: string[]
+  key: ArrayBuffer | null
+}
+
+/** After a merge: whether the database has more than the file, whether undo steps went, the groups to show open. */
+export interface Merged {
+  ahead: boolean
+  undoDropped: boolean
+  expanded: string[]
 }
 
 /** What the recycle bin holds, its own groups and entries at every level. */

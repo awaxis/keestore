@@ -15,11 +15,11 @@ import { totpCode, type Totp } from './kdbx/totp'
 import { prune, type Rows, type Selection } from './selection'
 import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsaved'
 import { KeepsChangingError, writeChecked } from './saveFlow'
-import * as U from './undo'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added, BinContents, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
-import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
+import type { Added, BinContents, Created, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import { entryRequest, groupRequest, heldDatabase, prepareView, refreshViews, vaultRequest } from './vaultLink'
+import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
 import { parseTags, spelled } from './kdbx/tags'
 
@@ -217,6 +217,28 @@ function refusedReadOnly(): boolean {
   return readOnly && !!db
 }
 
+/** A refusal of the vault as the error the window used to get from the database code. */
+function vaultError(r: EngineResult): Error {
+  if (r.ok) return new Error()
+  switch (r.error) {
+    case 'wrong-key':
+      return new K.WrongKeyError(t('error.wrongKey'))
+    case 'not-keepass':
+      return new K.NotKeePassError(t('error.notKeePass'))
+    case 'other-key':
+      return new K.OtherMasterKeyError(t('error.otherKey'))
+    default:
+      return new Error(r.detail ?? r.error)
+  }
+}
+
+/** Asks the vault; its refusal is thrown. */
+async function fromVault<T>(request: EngineRequest): Promise<T> {
+  const r = await vaultRequest(request)
+  if (!r.ok) throw vaultError(r)
+  return r.value as T
+}
+
 function errorMessage(err: unknown): string {
   // Electron adds its own (English) words to an error from the main process.
   return (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
@@ -261,6 +283,8 @@ interface DocMeta {
   keyChanged: boolean
   /** The tree when it was locked, for the next unlock. */
   tree: T.TreeState | null
+  /** The vault letting it go after a lock: the tree is known when it is done. */
+  locking: Promise<void> | null
 }
 
 const parked = new Map<string, DocFields>()
@@ -326,7 +350,7 @@ function patchDoc(id: string, patch: Partial<DocFields>): void {
 
 const metaOf = (id: string): DocMeta => {
   let m = docMeta.get(id)
-  if (!m) docMeta.set(id, (m = { diskHash: null, diskVersion: null, changes: 0, failedHash: null, unlockedAt: null, keyChanged: false, tree: null }))
+  if (!m) docMeta.set(id, (m = { diskHash: null, diskVersion: null, changes: 0, failedHash: null, unlockedAt: null, keyChanged: false, tree: null, locking: null }))
   return m
 }
 
@@ -367,9 +391,8 @@ export function switchTabBy(step: number): void {
 }
 
 /** Opens a new tab and shows it. */
-function openTab(fields: DocFields): string {
-  const id = `doc${nextDocId++}`
-  tabOrder = [...tabOrder, id]
+function openTab(fields: DocFields, id = `doc${nextDocId++}`, at = tabOrder.length): string {
+  tabOrder = [...tabOrder.slice(0, at), id, ...tabOrder.slice(at)]
   parked.set(id, fields)
   metaOf(id)
   showTab(id)
@@ -383,7 +406,8 @@ function closeActiveTab(): void {
   const i = tabOrder.indexOf(docId)
   tabOrder = tabOrder.filter((id) => id !== docId)
   docMeta.delete(docId)
-  U.forget(docId)
+  // Its database, undo steps and new items go.
+  void vaultRequest({ action: 'lock', doc: docId })
   forgetTimers(docId)
   api.sshRelease(docId)
   api.forgetOpenedFiles(docId)
@@ -613,7 +637,7 @@ export async function deleteVersion(entryId: string, index: number): Promise<voi
 export function browserChanged(id: string): void {
   // Never undone (CR-048): the site now expects what the browser saved. Undoing an earlier change to the
   // same entry could also bring back an old password, so the database's earlier steps go too.
-  U.forget(id)
+  void vaultRequest({ action: 'dropUndo', doc: id })
   touchDoc(id)
   const d = docOf(id)
   if (d && !d.draft && d.filePath) void enqueueSave(id, false)
@@ -642,7 +666,11 @@ export async function updateSettings(patch: Partial<Settings>): Promise<void> {
   const { sshAgent: before, touchId } = get().settings
   set({ settings: await api.setSettings(patch) })
   if (!before && get().settings.sshAgent) for (const { id, db } of openDocs()) void addSshKeys(id, db)
-  if (!touchId && get().settings.touchId) for (const { id, db } of openDocs()) void keepKey(id, db)
+  if (!touchId && get().settings.touchId) {
+    for (const { id } of openDocs()) {
+      void vaultRequest({ action: 'masterKey', doc: id }).then((r) => (r.ok ? keepKey(id, r.value as ArrayBuffer) : undefined))
+    }
+  }
 }
 
 // ---------------------------------------------------------------- generator presets (CR-026)
@@ -747,7 +775,7 @@ export async function resolveCloseDialog(choice: 'save' | 'discard' | 'cancel'):
 }
 
 export async function unlock(password: string, keyFile: ArrayBuffer | null): Promise<void> {
-  return openLocked((data) => K.openDatabase(data, password, keyFile))
+  return openLocked({ password, keyFile, key: null })
 }
 
 /** Unlocks the active database with a fingerprint. False if the user cancelled. */
@@ -762,23 +790,29 @@ export async function unlockWithTouchId(): Promise<boolean> {
     new Uint8Array(r.secret).fill(0)
     return false
   }
-  const key = K.importKey(r.secret)
+  const kept = r.secret.slice(0)
   try {
-    await openLocked((data) => K.openDatabase(data, key))
+    await openLocked({ password: null, keyFile: null, key: r.secret })
   } catch (err) {
     if (err instanceof K.WrongKeyError) throw new Error(t('touch.otherKey'))
     // The file can't be read for now (a drive that is away): the fingerprint can serve again.
-    await keepKey(docId, key)
+    await keepKey(docId, kept)
     throw err
+  } finally {
+    new Uint8Array(r.secret).fill(0)
   }
+  new Uint8Array(kept).fill(0)
   return true
 }
 
-/** Lets a fingerprint unlock this database again, if the option is on. */
-async function keepKey(docId: string, from: K.Kdbx | K.Kdbx['credentials']): Promise<void> {
+/** Lets a fingerprint unlock this database again, if the option is on. `key`: its master key, wiped after. */
+async function keepKey(docId: string, key: ArrayBuffer | null): Promise<void> {
+  if (!key) return
   const meta = metaOf(docId)
-  if (!get().settings.touchId || meta.keyChanged || meta.unlockedAt === null) return
-  const key = K.exportKey(from)
+  if (!get().settings.touchId || meta.keyChanged || meta.unlockedAt === null) {
+    new Uint8Array(key).fill(0)
+    return
+  }
   try {
     await api.touchIdKeep(docId, key, meta.unlockedAt)
   } catch {
@@ -796,36 +830,44 @@ export function masterKeyChanged(): void {
   api.touchIdForget(docId)
 }
 
-async function openLocked(open: (data: ArrayBuffer) => Promise<K.Kdbx>): Promise<void> {
+/** The vault unlocks the active tab's file with these credentials. */
+async function openLocked(credentials: { password: string | null; keyFile: ArrayBuffer | null; key: ArrayBuffer | null }): Promise<void> {
   const { filePath, docId } = get()
   if (!filePath || !docId) return
   set({ busy: t('unlock.unlocking') })
   try {
     const stored = await api.readDatabase(filePath)
     const data = stored.data
-    const db = await open(data)
     const meta = metaOf(docId)
+    // Locked a moment ago: the groups it had are known once the vault let it go.
+    await meta.locking
+    const tree = meta.tree && { expanded: [...meta.tree.expanded], known: [...meta.tree.known] }
+    const opened = await fromVault<Unlocked>({ action: 'open', doc: docId, data, ...credentials, name: fileName(filePath), tree, keep: get().settings.touchId })
     meta.diskHash = await K.fileHash(data)
     meta.diskVersion = stored.version
     meta.failedHash = null
-    if (get().docId === docId) {
+    const db = heldDatabase(docId)
+    if (get().docId === docId && get().view === 'unlock' && db) {
       meta.unlockedAt = Date.now()
       meta.keyChanged = false
-      loadIntoView(db, filePath, false, stored.readOnly)
-      void keepKey(docId, db)
+      loadIntoView(db, filePath, new Set(opened.expanded), false, stored.readOnly)
+      void keepKey(docId, opened.key)
       // Never waited for: the agent may be slow, or not there.
       void addSshKeys(docId, db)
+    } else {
+      // Another tab came to the front meanwhile: this one stays locked.
+      if (opened.key) new Uint8Array(opened.key).fill(0)
+      void vaultRequest({ action: 'lock', doc: docId })
     }
   } finally {
     set({ busy: null })
   }
 }
 
-function loadIntoView(db: K.Kdbx, filePath: string | null, dirty = false, readOnly = false): void {
+function loadIntoView(db: K.Kdbx, filePath: string | null, expanded: Set<string>, dirty = false, readOnly = false): void {
   const root = db.getDefaultGroup()
   const meta = metaOf(get().docId!)
   forgetTimers(get().docId!)
-  const expanded = T.expandedGroups(db, meta.tree)
   meta.tree = null
   set({
     db,
@@ -848,48 +890,66 @@ function loadIntoView(db: K.Kdbx, filePath: string | null, dirty = false, readOn
   syncDocumentState()
 }
 
-/** Writes a new database to a file chosen by the user and opens it in a new tab. */
-async function createAndOpen(db: K.Kdbx, suggestedName: string, open: boolean): Promise<boolean> {
+/**
+ * Writes a new database to a file chosen by the user and opens it in a new tab. `make`: the vault's request that
+ * makes it and holds it under the id given, encrypted to write.
+ */
+async function createAndOpen(make: (doc: string) => EngineRequest, suggestedName: string, open: boolean): Promise<boolean> {
   const path = await api.saveDatabaseDialog(suggestedName)
   if (!path) return false
   set({ busy: t('toast.creating') })
+  const doc = `doc${nextDocId++}`
+  let kept = false
   try {
-    const data = await K.saveDatabase(db)
+    const created = await fromVault<Created>(make(doc))
     // A file the user chose to create or replace: written whatever is there.
-    const written = await api.writeDatabase(path, data, null)
+    const written = await api.writeDatabase(path, created.data, null)
     if (!('version' in written)) throw new Error(t('toast.keepsChanging'))
-    K.markSaved(db)
-    if (!open) return true
+    await fromVault({ action: 'saved', doc })
+    const db = heldDatabase(doc)
+    if (!open || !db) {
+      if (created.key) new Uint8Array(created.key).fill(0)
+      return true
+    }
+    // Replacing a file that is open in a tab: the new database takes that tab's place.
     const existing = tabOrder.find((id) => docOf(id)?.filePath === path)
-    // Replacing a file that is open in a tab: that tab now shows the new database.
-    if (existing) showTab(existing)
-    else openTab(blankDoc(path))
-    metaOf(get().docId!).diskHash = await K.fileHash(data)
-    metaOf(get().docId!).diskVersion = written.version
-    const created = metaOf(get().docId!)
-    created.unlockedAt = Date.now()
-    created.keyChanged = false
-    created.tree = null
-    loadIntoView(db, path)
-    void keepKey(get().docId!, db)
+    const at = existing ? tabOrder.indexOf(existing) : tabOrder.length
+    if (existing) {
+      showTab(existing)
+      closeActiveTab()
+    }
+    openTab(blankDoc(path), doc, Math.min(at, tabOrder.length))
+    kept = true
+    const meta = metaOf(doc)
+    meta.diskHash = await K.fileHash(created.data)
+    meta.diskVersion = written.version
+    meta.unlockedAt = Date.now()
+    meta.keyChanged = false
+    meta.tree = null
+    loadIntoView(db, path, new Set(created.expanded))
+    void keepKey(doc, created.key)
     return true
   } finally {
+    // Not opened (or not written): the vault lets it go.
+    if (!kept) void vaultRequest({ action: 'lock', doc })
     set({ busy: null })
   }
 }
 
 export async function createNewDatabase(name: string, password: string, keyFile: ArrayBuffer | null): Promise<boolean> {
-  return createAndOpen(K.createDatabase(name, password, keyFile), name, true)
+  return createAndOpen((doc) => ({ action: 'create', doc, name, password, keyFile, keep: get().settings.touchId }), name, true)
 }
 
 /** Copies a group into a new database file, protected by its own master key. */
 export async function exportGroupToFile(groupId: string, password: string, keyFile: ArrayBuffer | null, open: boolean): Promise<boolean> {
-  const { db } = get()
-  const group = db && K.findGroup(db, groupId)
-  if (!db || !group) return false
-  const out = K.exportGroup(db, group, password, keyFile)
-  const ok = await createAndOpen(out, group.name || t('new.export'), open)
-  if (ok && !open) showToast(t('toast.exported', { name: group.name ?? '' }))
+  const { docId } = get()
+  if (!docId) return false
+  const r = await vaultRequest({ action: 'itemsInfo', doc: docId, kind: 'group', ids: [groupId] })
+  const group = r.ok ? (r.value as ItemInfo[])[0] : undefined
+  if (!group) return false
+  const keep = get().settings.touchId && open
+  const ok = await createAndOpen((into) => ({ action: 'exportGroup', doc: docId, group: groupId, into, password, keyFile, keep }), group.name || t('new.export'), open)
+  if (ok && !open) showToast(t('toast.exported', { name: group.name }))
   return ok
 }
 
@@ -913,14 +973,13 @@ export const saveAs = (): Promise<boolean> => (get().docId ? enqueueSave(get().d
 
 /** Merges the version of the file on disk into an open database. Returns whether the file lacks something. */
 async function mergeInto(id: string, db: K.Kdbx, data: ArrayBuffer): Promise<boolean> {
-  const known = T.groupIds(db)
-  const ahead = await K.mergeFromDisk(db, data)
+  const before = docOf(id)
+  const merged = await fromVault<Merged>({ action: 'merge', doc: id, data, expanded: [...(before?.expanded ?? [])] })
   // The steps may no longer apply to what the merge changed (CR-048).
-  if (U.forget(id)) showToast(t('toast.undoDropped'))
-  // Groups that come from the file are shown as they are there. The tree may have changed meanwhile.
-  const d = docOf(id)
-  if (d?.db === db) patchDoc(id, { expanded: T.expandedGroups(db, { expanded: d.expanded, known }) })
-  return ahead
+  if (merged.undoDropped) showToast(t('toast.undoDropped'))
+  // Groups that come from the file are shown as they are there.
+  if (docOf(id)?.db === db) patchDoc(id, { expanded: new Set(merged.expanded) })
+  return merged.ahead
 }
 
 /** Reads the file; if it changed since we last read or wrote it, merges that version in. */
@@ -989,16 +1048,13 @@ async function saveDoc(id: string, chooseFile: boolean, auto = false): Promise<b
     // The write is refused if the stored copy changed after that read: it is merged, then written again.
     const { data, version } = await writeChecked({
       expected: newFile ? null : meta.diskVersion,
-      encode: () => {
-        T.storeExpanded(db, (docOf(id) ?? doc).expanded)
-        return K.saveDatabase(db)
-      },
+      encode: () => fromVault<ArrayBuffer>({ action: 'save', doc: id, expanded: [...(docOf(id) ?? doc).expanded] }),
       write: (bytes, expected) => api.writeDatabase(path!, bytes, expected),
       mergeLatest
     })
     meta.diskHash = await K.fileHash(data)
     meta.diskVersion = version
-    K.markSaved(db)
+    await fromVault({ action: 'saved', doc: id })
     if (docOf(id)?.db === db) {
       // Saved somewhere else: that place is writable.
       patchDoc(id, newFile ? { saveError: null, readOnly: false } : { saveError: null })
@@ -1073,7 +1129,7 @@ export function fileChanged(path: string): void {
         touchDoc(id)
         if (!wasDirty) patchDoc(id, { diskLacks: true })
       } else {
-        if (!wasDirty) K.markSaved(db)
+        if (!wasDirty) await vaultRequest({ action: 'saved', doc: id })
         set({ rev: get().rev + 1 })
         syncDocumentState()
       }
@@ -1091,17 +1147,18 @@ async function commitDraftOf(id: string): Promise<void> {
   if (id === get().docId) return commitDraft()
   const d = parked.get(id)
   if (!d?.db || !d.draft) return
-  const { db, draft, draftChanged } = d
+  const { draft, draftChanged } = d
   parked.set(id, { ...d, draft: null, draftChanged: false })
-  if (!draftChanged) return
-  if (draft.kind === 'entry') {
-    const e = K.findEntry(db, draft.id)
-    if (e) await K.applyEntryDraft(db, e, draft.data)
-  } else {
-    const g = K.findGroup(db, draft.id)
-    if (g) K.applyGroupDraft(g, draft.data)
+  // A new item untouched is given up, as leaving it would.
+  if (!draftChanged) {
+    if (draft.fresh) await vaultRequest({ action: 'discard', doc: id, id: draft.id })
+    return
   }
-  touchDoc(id)
+  const r =
+    draft.kind === 'entry'
+      ? await vaultRequest({ action: 'commitEntry', doc: id, id: draft.id, draft: draft.data })
+      : await vaultRequest({ action: 'commitGroup', doc: id, id: draft.id, draft: draft.data })
+  if (r.ok && r.value) touchDoc(id)
 }
 
 /** Forgets a decrypted database and shows its unlock screen. */
@@ -1111,8 +1168,12 @@ function lockDoc(id: string): void {
   if (copiedFrom === id) copiedFrom = null
   api.sshRelease(id)
   api.forgetOpenedFiles(id)
-  if (d.db) metaOf(id).tree = T.treeState(d.db, d.expanded)
-  U.forget(id)
+  // The vault lets it go, with its undo steps; the groups it had come back, to show the same ones open next time.
+  const meta = metaOf(id)
+  const expanded = d.expanded
+  meta.locking = vaultRequest({ action: 'lock', doc: id }).then((r) => {
+    if (r.ok && Array.isArray(r.value)) meta.tree = { expanded, known: new Set(r.value as string[]) }
+  })
   forgetTimers(id)
   patchDoc(id, { db: null, multi: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, diskLacks: false, saveError: null, stripeDismissed: false, search: '' })
   if (id === get().docId) set({ modal: null, rev: get().rev + 1 })

@@ -299,7 +299,7 @@ export interface StoredDatabase {
 export type WriteResult = { version: string } | { conflict: true }
 
 /** The outcome of a request to the vault engine (CR-057). */
-export type EngineResult = { ok: true; value: unknown } | { ok: false; error: EngineErrorCode }
+export type EngineResult = { ok: true; value: unknown } | { ok: false; error: EngineErrorCode; detail?: string }
 
 /**
  * The window's link to the vault engine (CR-057). The message port itself stays in the preload:

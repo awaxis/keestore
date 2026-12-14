@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import type { Added, DocInfo, EngineReply, EntryDraft, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
+import type { Added, Created, DocInfo, Merged, Unlocked, EngineReply, EntryDraft, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
 import { addCustomIcon, addEntry, addGroup, createDatabase, findEntry as findEntryIn, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
@@ -65,7 +65,7 @@ async function opened(): Promise<{ vault: Vault; doc: string; ids: Record<string
     if (reply && request?.action !== 'reveal') sent.push(JSON.stringify(reply))
     return reply
   }
-  const r = await ask<DocInfo>(vault, { action: 'open', data, password: 'master', keyFile: null, name: 'Sample.kdbx' })
+  const r = await ask<DocInfo>(vault, { action: 'open', doc: 'sample', data, password: 'master', keyFile: null, key: null, name: 'Sample.kdbx', tree: null, keep: false })
   expect(r.ok).toBe(true)
   return { vault, doc: r.value!.doc, ids, sent }
 }
@@ -86,8 +86,8 @@ describe('vault engine: requests', () => {
     expect(checkRequest({ action: 'lock', doc: '../x' })).toBeNull()
     expect(checkRequest({ action: 'lock', doc: 'a'.repeat(65) })).toBeNull()
     expect(checkRequest({ action: 'reveal', doc: 'd', entry: 'e', field: 'x'.repeat(LIMITS.field + 1), version: null })).toBeNull()
-    expect(checkRequest({ action: 'open', data: 'bytes', password: '', keyFile: null, name: 'x' })).toBeNull()
-    expect(checkRequest({ action: 'open', data: new ArrayBuffer(4), password: '', keyFile: new Uint8Array(2), name: 'x' })).toBeNull()
+    expect(checkRequest({ action: 'open', doc: 'd', data: 'bytes', password: '', keyFile: null, key: null, name: 'x', tree: null, keep: false })).toBeNull()
+    expect(checkRequest({ action: 'open', doc: 'd', data: new ArrayBuffer(4), password: '', keyFile: new Uint8Array(2), key: null, name: 'x', tree: null, keep: false })).toBeNull()
     expect(checkRequest(Object.assign(Object.create({ polluted: true }), { action: 'docs' }))).toBeNull()
     expect(checkRequest([])).toBeNull()
   })
@@ -123,9 +123,9 @@ describe('vault engine: databases', () => {
   it('tells a wrong key and a file that is not a database apart', async () => {
     const vault = new Vault()
     const { data } = await sample()
-    expect(await ask(vault, { action: 'open', data, password: 'wrong', keyFile: null, name: 'x' })).toMatchObject({ ok: false, error: 'wrong-key' })
+    expect(await ask(vault, { action: 'open', doc: 'w', data, password: 'wrong', keyFile: null, key: null, name: 'x', tree: null, keep: false })).toMatchObject({ ok: false, error: 'wrong-key' })
     const junk = new TextEncoder().encode('not a database at all, just text').buffer as ArrayBuffer
-    expect(await ask(vault, { action: 'open', data: junk, password: 'x', keyFile: null, name: 'x' })).toMatchObject({ ok: false, error: 'not-keepass' })
+    expect(await ask(vault, { action: 'open', doc: 'j', data: junk, password: 'x', keyFile: null, key: null, name: 'x', tree: null, keep: false })).toMatchObject({ ok: false, error: 'not-keepass' })
     expect(vault.size).toBe(0)
   })
 
@@ -185,7 +185,7 @@ describe('vault engine: databases held by the window (part 2)', () => {
   it('reads the very objects of its source, and sees their changes at once', async () => {
     const db = createDatabase('Held', 'pw', null, fastKdf)
     const root = db.getDefaultGroup()
-    const vault = new Vault(undefined, { get: (id) => (id === 'doc1' ? { db, name: 'Held.kdbx' } : undefined), list: () => [['doc1', { db, name: 'Held.kdbx' }]] })
+    const vault = new Vault({ get: (id) => (id === 'doc1' ? { db, name: 'Held.kdbx' } : undefined), list: () => [['doc1', { db, name: 'Held.kdbx' }]] })
     expect((await ask<DocInfo[]>(vault, { action: 'docs' })).value).toEqual([{ doc: 'doc1', name: 'Held.kdbx', title: 'Held' }])
     const before = (await ask<GroupView[]>(vault, { action: 'groups', doc: 'doc1' })).value!
     const g = addGroup(db, root)
@@ -201,7 +201,7 @@ describe('vault engine: databases held by the window (part 2)', () => {
     const db = createDatabase('Icons', 'pw', null, fastKdf)
     const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer
     const id = addCustomIcon(db, png)
-    const vault = new Vault(undefined, { get: () => ({ db, name: 'x' }), list: () => [] })
+    const vault = new Vault({ get: () => ({ db, name: 'x' }), list: () => [] })
     const icons = (await ask<{ id: string; data: ArrayBuffer }[]>(vault, { action: 'icons', doc: 'doc1' })).value!
     expect(icons.map((i) => i.id)).toEqual([id])
     expect(new Uint8Array(icons[0].data)).toEqual(new Uint8Array(png))
@@ -219,7 +219,7 @@ describe('vault engine: the entry list (part 2, area 2)', () => {
     })
     removeItem(db, b)
     const bin = recycleBin(db)!
-    const vault = new Vault(undefined, { get: () => ({ db, name: 'x' }), list: () => [] })
+    const vault = new Vault({ get: () => ({ db, name: 'x' }), list: () => [] })
     const ids = [c.uuid.id, b.uuid.id, a.uuid.id, 'AAAAAAAAAAAAAAAAAAAAAA==']
     const shown = (await ask<EntryRow[]>(vault, { action: 'rows', doc: 'd', ids, group: root.uuid.id })).value!
     expect(shown.map((r) => r.title)).toEqual(['C', 'A'])
@@ -235,7 +235,7 @@ describe('vault engine: the entry list (part 2, area 2)', () => {
     e.fields.set('Title', 'Old')
     e.times.expires = true
     e.times.expiryTime = new Date(Date.now() - 1000)
-    const vault = new Vault(undefined, { get: () => ({ db, name: 'x' }), list: () => [] })
+    const vault = new Vault({ get: () => ({ db, name: 'x' }), list: () => [] })
     expect((await ask(vault, { action: 'expired', doc: 'd' })).value).toBe(1)
     const rows = (await ask<EntryRow[]>(vault, { action: 'entries', doc: 'd', group: root.uuid.id, query: '', options: {} })).value!
     expect(rows[0]).toMatchObject({ title: 'Old', expired: true })
@@ -259,7 +259,7 @@ describe('vault engine: searches and tags (part 2, area 3)', () => {
     c.tags = ['binned']
     removeItem(db, c)
     pinSearch(db, 'tag:Work', { ...defaultSearchOptions, caseSensitive: true })
-    const vault = new Vault(undefined, { get: () => ({ db, name: 'x' }), list: () => [] })
+    const vault = new Vault({ get: () => ({ db, name: 'x' }), list: () => [] })
     const view = (await ask<SidebarView>(vault, { action: 'sidebar', doc: 'd', counts: true })).value!
     expect(view.counts).toMatchObject({ 'is:expired': 1, 'has:totp': 0 })
     expect(view.tags).toEqual([
@@ -288,7 +288,7 @@ describe('vault engine: the inspector (part 2, area 4)', () => {
     e.fields.set('otp', 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP')
     e.fields.set('Room', '4B')
     e.binaries.set('key.txt', await db.createBinary(new TextEncoder().encode('file-secret-9911').buffer as ArrayBuffer))
-    const vault = new Vault(undefined, { get: () => ({ db, name: 'x' }), list: () => [] })
+    const vault = new Vault({ get: () => ({ db, name: 'x' }), list: () => [] })
     const sent: string[] = []
     const handle = vault.handle.bind(vault)
     vault.handle = async (raw) => {
@@ -358,7 +358,7 @@ describe('vault engine: editing (part 2, area 5)', () => {
     e.fields.set('Title', 'Before')
     e.fields.set('Password', kdbxweb.ProtectedValue.fromString('secret-before'))
     const doc = 'doc-' + ++seq
-    const vault = new Vault(undefined, { get: (id) => (id === doc ? { db, name: 'x' } : undefined), list: () => [] })
+    const vault = new Vault({ get: (id) => (id === doc ? { db, name: 'x' } : undefined), list: () => [] })
     return { vault, db, e, doc }
   }
 
@@ -456,7 +456,7 @@ describe('vault engine: editing (part 2, area 5)', () => {
   it('forgets new items when their database goes', async () => {
     const db = createDatabase('Gone', 'pw', null, fastKdf)
     let current: typeof db | undefined = db
-    const vault = new Vault(undefined, { get: () => (current ? { db: current, name: 'x' } : undefined), list: () => [] })
+    const vault = new Vault({ get: () => (current ? { db: current, name: 'x' } : undefined), list: () => [] })
     const a = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc: 'd', group: null, template: null, password: 'kept-secret' })).value!
     current = createDatabase('Gone', 'pw', null, fastKdf) // locked and unlocked: another object
     expect(await ask(vault, { action: 'entry', doc: 'd', entry: a.id })).toMatchObject({ ok: false, error: 'unknown-item' })
@@ -478,7 +478,7 @@ describe('vault engine: other changes and undo (part 2, area 6)', () => {
     let db: ReturnType<typeof createDatabase> | undefined = createDatabase('Change', 'pw', null, fastKdf)
     const first = db
     const doc = 'doc-' + ++seq
-    const vault = new Vault(undefined, { get: (id) => (id === doc && db ? { db, name: 'x' } : undefined), list: () => [] })
+    const vault = new Vault({ get: (id) => (id === doc && db ? { db, name: 'x' } : undefined), list: () => [] })
     return { vault, db: first, doc, set: (d) => (db = d) }
   }
   const titled = (db: ReturnType<typeof createDatabase>, group: kdbxweb.KdbxGroup, title: string): kdbxweb.KdbxEntry => {
@@ -577,7 +577,7 @@ describe('vault engine: other changes and undo (part 2, area 6)', () => {
 
     // To another database open in the same vault: its custom icon comes along.
     const other = createDatabase('Other', 'pw', null, fastKdf)
-    const vault = new Vault(undefined, {
+    const vault = new Vault({
       get: (id) => (id === 'one' ? { db: one.db, name: 'one' } : id === 'two' ? { db: other, name: 'two' } : undefined),
       list: () => []
     })
@@ -659,7 +659,7 @@ describe('vault engine: menus (part 2, area 7)', () => {
   function menus(): { vault: Vault; db: ReturnType<typeof createDatabase>; doc: string } {
     const db = createDatabase('Menus', 'pw', null, fastKdf)
     const doc = 'doc-' + ++seq
-    return { vault: new Vault(undefined, { get: (id) => (id === doc ? { db, name: 'x' } : undefined), list: () => [] }), db, doc }
+    return { vault: new Vault({ get: (id) => (id === doc ? { db, name: 'x' } : undefined), list: () => [] }), db, doc }
   }
 
   it('says what an entry menu enables, without a secret', async () => {
@@ -726,5 +726,84 @@ describe('vault engine: menus (part 2, area 7)', () => {
     expect(view.items).toHaveLength(1)
     removeItem(db, g)
     expect((await ask<TemplateMenuView>(vault, { action: 'templateMenu', doc, group: g.uuid.id })).value!.target).toBe(false)
+  })
+})
+
+describe('vault engine: unlock, lock, save and files (part 2, area 8)', () => {
+  const opening = (doc: string, data: ArrayBuffer, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    action: 'open', doc, data, password: 'master', keyFile: null, key: null, name: 'S.kdbx', tree: null, keep: false, ...extra
+  })
+
+  it('unlocks as the doc asked, keeps the key when asked, and unlocks with that key', async () => {
+    const { data } = await sample()
+    const vault = new Vault()
+    const r = (await ask<Unlocked>(vault, opening('tab1', data, { keep: true }))).value!
+    expect(r).toMatchObject({ doc: 'tab1', name: 'S.kdbx', title: 'Sample' })
+    expect(r.key).toBeInstanceOf(ArrayBuffer)
+    expect((await ask<ArrayBuffer>(vault, { action: 'masterKey', doc: 'tab1' })).value!.byteLength).toBe(r.key!.byteLength)
+    const again = await ask<Unlocked>(vault, opening('tab2', data, { password: null, key: r.key }))
+    expect(again.value).toMatchObject({ doc: 'tab2', key: null })
+    expect(await ask(vault, opening('tab3', data, { password: null, key: new Uint8Array(70).buffer }))).toMatchObject({ ok: false, error: 'wrong-key' })
+  })
+
+  it('locks: forgets the database and its undo steps, and gives its groups to show them open again', async () => {
+    const { data, ids } = await sample()
+    const vault = new Vault()
+    await ask(vault, opening('t', data))
+    await ask(vault, { action: 'delete', doc: 't', kind: 'entry', ids: [ids.a] })
+    expect(U.nextLabels('t').undo).not.toBeNull()
+    const known = (await ask<string[]>(vault, { action: 'lock', doc: 't' })).value!
+    expect(known).toEqual(expect.arrayContaining([ids.root, ids.mail]))
+    expect(U.nextLabels('t').undo).toBeNull()
+    expect(await ask(vault, { action: 'groups', doc: 't' })).toMatchObject({ ok: false, error: 'unknown-doc' })
+    // Opened again with the tree it had: the groups shown open stay so.
+    const r = (await ask<Unlocked>(vault, opening('t', data, { tree: { expanded: [ids.mail], known } }))).value!
+    expect(r.expanded).toContain(ids.mail)
+    expect((await ask(vault, { action: 'lock', doc: 'nothing' })).value).toBeNull()
+  })
+
+  it('creates a database, saves it, and merges a version changed elsewhere', async () => {
+    const vault = new Vault()
+    const made = (await ask<Created>(vault, { action: 'create', doc: 'new', name: 'Fresh', password: 'pw', keyFile: null, keep: false })).value!
+    expect(made.data.byteLength).toBeGreaterThan(0)
+    expect(made.key).toBeNull()
+    await ask(vault, { action: 'saved', doc: 'new' })
+    const root = (await ask<GroupView[]>(vault, { action: 'groups', doc: 'new' })).value!.find((g) => g.parent === null)!
+    const bytes = (await ask<ArrayBuffer>(vault, { action: 'save', doc: 'new', expanded: [root.id] })).value!
+    // Elsewhere: the same file opened and changed.
+    const other = new Vault()
+    await ask(other, opening('o', bytes, { password: 'pw' }))
+    const added = (await ask<Added<EntryDraft>>(other, { action: 'newEntry', doc: 'o', group: null, template: null, password: null })).value!
+    await ask(other, { action: 'commitEntry', doc: 'o', id: added.id, draft: { ...added.draft, title: 'From elsewhere' } })
+    const changed = (await ask<ArrayBuffer>(other, { action: 'save', doc: 'o', expanded: [] })).value!
+    const merged = (await ask<Merged>(vault, { action: 'merge', doc: 'new', data: changed, expanded: [root.id] })).value!
+    expect(merged.ahead).toBe(false)
+    expect((await ask<EntryRow[]>(vault, { action: 'entries', doc: 'new', group: null, query: 'From elsewhere', options: {} })).value).toHaveLength(1)
+    // Another master key on disk: said so.
+    const foreign = (await ask<Created>(other, { action: 'create', doc: 'f', name: 'Other', password: 'other', keyFile: null, keep: false })).value!
+    expect(await ask(vault, { action: 'merge', doc: 'new', data: foreign.data, expanded: [] })).toMatchObject({ ok: false, error: 'other-key' })
+  })
+
+  it('exports a group into a new database held apart', async () => {
+    const { data, ids } = await sample()
+    const vault = new Vault()
+    await ask(vault, opening('src', data))
+    const out = (await ask<Created>(vault, { action: 'exportGroup', doc: 'src', group: ids.mail, into: 'out', password: 'x', keyFile: null, keep: true })).value!
+    expect(out.key).toBeInstanceOf(ArrayBuffer)
+    const rows = (await ask<EntryRow[]>(vault, { action: 'entries', doc: 'out', group: null, query: '', options: {} })).value!
+    expect(rows.map((r) => r.title)).toEqual(['Mailbox'])
+    expect(await ask(vault, { action: 'exportGroup', doc: 'src', group: 'AAAAAAAAAAAAAAAAAAAAAA==', into: 'x', password: 'x', keyFile: null, keep: false })).toMatchObject({ ok: false, error: 'unknown-item' })
+  })
+
+  it('drops undo steps on request, and tells what failed without a value', async () => {
+    const { data, ids } = await sample()
+    const vault = new Vault()
+    await ask(vault, opening('d', data))
+    await ask(vault, { action: 'delete', doc: 'd', kind: 'entry', ids: [ids.b] })
+    expect((await ask(vault, { action: 'dropUndo', doc: 'd' })).value).toBe(true)
+    expect((await ask(vault, { action: 'dropUndo', doc: 'd' })).value).toBe(false)
+    const bad = await ask(vault, { action: 'merge', doc: 'd', data: new Uint8Array([3, 217, 162, 154, 103, 251, 75, 181, 0, 0, 0, 0]).buffer, expanded: [] })
+    expect(bad).toMatchObject({ ok: false, error: 'failed' })
+    expect(typeof (bad as { detail?: string }).detail).toBe('string')
   })
 })
