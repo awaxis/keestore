@@ -15,8 +15,8 @@ import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsave
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added, AutoTypeView, BinContents, SshKeyView, TotpView, Created, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
-import { entryRequest, groupRequest, heldDatabase, prepareView, refreshViews, vaultRequest } from './vaultLink'
+import type { Added, AutoTypeView, BinContents, SshKeyView, TotpView, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
 import { parseTags, spelled } from './kdbx/tags'
@@ -54,6 +54,15 @@ export type Modal =
   | { type: 'icon-picker'; current: number; currentCustom: string | null; url?: string; onPick: (icon: number, customIcon: string | null) => void }
 
 /** A question from the browser extension. Kept apart from `modal`, so it never replaces the user's own dialog. */
+/**
+ * An unlocked database, as the window knows it: the vault holds the database itself (CR-057). A new object at each
+ * unlock, so code that waited can tell the database it started with from one locked and unlocked again since.
+ */
+export interface Unlock {
+  /** Its root group. */
+  readonly root: string
+}
+
 export type BrowserPrompt =
   | { type: 'associate'; database: string; taken: string[]; resolve: (name: string | null) => void }
   | {
@@ -116,8 +125,9 @@ interface State {
   filePath: string | null
   /** The location can be read but not written: nothing can be changed or saved there (CR-047). */
   readOnly: boolean
-  db: K.Kdbx | null
-  /** Bumped after every in-place mutation of `db` so components re-render. */
+  /** The tab's database is unlocked: the vault holds it (CR-057). */
+  db: Unlock | null
+  /** Bumped after every change of the database so components re-render. */
   rev: number
   /** Bumped when keys were added to the SSH agent or removed from it. */
   sshRev: number
@@ -151,7 +161,7 @@ interface State {
    * The entries the list showed before their tags changed (CR-053): it keeps showing them, so they can be tagged
    * again, until another search or group is chosen. `tag`: the tag the search was for, kept in the Tags list meanwhile.
    */
-  held: { db: K.Kdbx; search: string; groupId: string | null; ids: string[]; tag: string | null } | null
+  held: { db: Unlock; search: string; groupId: string | null; ids: string[]; tag: string | null } | null
 }
 
 const api = window.keestore
@@ -353,7 +363,7 @@ const metaOf = (id: string): DocMeta => {
 }
 
 /** Unlocked databases, active one first. */
-export function openDocs(): { id: string; db: K.Kdbx; filePath: string | null; readOnly: boolean }[] {
+export function openDocs(): { id: string; db: Unlock; filePath: string | null; readOnly: boolean }[] {
   const active = get().docId
   const ids = active ? [active, ...tabOrder.filter((id) => id !== active)] : tabOrder
   return ids.flatMap((id) => {
@@ -647,6 +657,8 @@ useStore.subscribe((s, before) => {
 function applyLanguage(): void {
   setLanguage(get().settings.language, api.systemLocale)
   document.documentElement.lang = currentLanguage()
+  // The vault words undo steps, search errors and default names in it too.
+  void vaultRequest({ action: 'language', setting: get().settings.language, systemLocale: api.systemLocale })
   syncDocumentState()
 }
 
@@ -852,8 +864,8 @@ async function openLocked(credentials: { password: string | null; keyFile: Array
     meta.diskHash = await K.fileHash(data)
     meta.diskVersion = stored.version
     meta.failedHash = null
-    const db = heldDatabase(docId)
-    if (get().docId === docId && get().view === 'unlock' && db) {
+    if (get().docId === docId && get().view === 'unlock') {
+      const db: Unlock = { root: opened.root }
       meta.unlockedAt = Date.now()
       meta.keyChanged = false
       loadIntoView(db, filePath, new Set(opened.expanded), false, stored.readOnly)
@@ -870,8 +882,7 @@ async function openLocked(credentials: { password: string | null; keyFile: Array
   }
 }
 
-function loadIntoView(db: K.Kdbx, filePath: string | null, expanded: Set<string>, dirty = false, readOnly = false): void {
-  const root = db.getDefaultGroup()
+function loadIntoView(db: Unlock, filePath: string | null, expanded: Set<string>, dirty = false, readOnly = false): void {
   const meta = metaOf(get().docId!)
   forgetTimers(get().docId!)
   meta.tree = null
@@ -885,7 +896,7 @@ function loadIntoView(db: K.Kdbx, filePath: string | null, expanded: Set<string>
     saveError: null,
     stripeDismissed: false,
     rev: get().rev + 1,
-    selectedGroupId: root.uuid.id,
+    selectedGroupId: db.root,
     selectedEntryId: null,
     multi: null,
     focus: 'group',
@@ -912,8 +923,7 @@ async function createAndOpen(make: (doc: string) => EngineRequest, suggestedName
     const written = await api.writeDatabase(path, created.data, null)
     if (!('version' in written)) throw new Error(t('toast.keepsChanging'))
     await fromVault({ action: 'saved', doc })
-    const db = heldDatabase(doc)
-    if (!open || !db) {
+    if (!open) {
       if (created.key) new Uint8Array(created.key).fill(0)
       return true
     }
@@ -932,7 +942,7 @@ async function createAndOpen(make: (doc: string) => EngineRequest, suggestedName
     meta.unlockedAt = Date.now()
     meta.keyChanged = false
     meta.tree = null
-    loadIntoView(db, path, new Set(created.expanded))
+    loadIntoView({ root: created.root }, path, new Set(created.expanded))
     void keepKey(doc, created.key)
     return true
   } finally {
@@ -978,7 +988,7 @@ export const save = (): Promise<boolean> => (get().docId ? enqueueSave(get().doc
 export const saveAs = (): Promise<boolean> => (get().docId ? enqueueSave(get().docId!, true) : Promise.resolve(false))
 
 /** Merges the version of the file on disk into an open database. Returns whether the file lacks something. */
-async function mergeInto(id: string, db: K.Kdbx, data: ArrayBuffer): Promise<boolean> {
+async function mergeInto(id: string, db: Unlock, data: ArrayBuffer): Promise<boolean> {
   const before = docOf(id)
   const merged = await fromVault<Merged>({ action: 'merge', doc: id, data, expanded: [...(before?.expanded ?? [])] })
   // The steps may no longer apply to what the merge changed (CR-048).
@@ -989,7 +999,7 @@ async function mergeInto(id: string, db: K.Kdbx, data: ArrayBuffer): Promise<boo
 }
 
 /** Reads the file; if it changed since we last read or wrote it, merges that version in. */
-async function mergeIfChanged(id: string, db: K.Kdbx, path: string): Promise<'unchanged' | 'merged' | 'missing'> {
+async function mergeIfChanged(id: string, db: Unlock, path: string): Promise<'unchanged' | 'merged' | 'missing'> {
   let stored: Awaited<ReturnType<typeof api.readDatabase>>
   try {
     stored = await api.readDatabase(path)
@@ -1032,7 +1042,8 @@ async function saveDoc(id: string, chooseFile: boolean, auto = false): Promise<b
   }
   if (newFile) {
     if (!active) return false
-    path = await api.saveDatabaseDialog(db.meta.name ?? t('database'))
+    const title = (await fromVault<DocInfo[]>({ action: 'docs' })).find((d) => d.doc === id)?.title
+    path = await api.saveDatabaseDialog(title || t('database'))
     if (!path) return false
     patchDoc(id, { filePath: path })
   }
@@ -1292,20 +1303,32 @@ export function pruneSelection(kind: Focus, rows: Rows): void {
 }
 
 /** Leaves the search and shows an entry in its group, opening the group in the tree. The entry stays selected. */
-export function showInGroup(entryId: string): void {
+export function showInGroup(entryId: string): Promise<void> {
+  // Done once shown; at once when an edit in progress must be confirmed first.
+  let shown = Promise.resolve()
   guard(() => {
-    const { db } = get()
-    const group = db && K.findEntry(db, entryId)?.parentGroup
-    if (!group) return
-    const expanded = new Set(get().expanded)
-    for (let g: K.Group | undefined = group; g; g = g.parentGroup) expanded.add(g.uuid.id)
-    // Opening a result makes the search a recent one.
-    recordSearch()
-    set({ selectedGroupId: group.uuid.id, selectedEntryId: entryId, focus: 'entry', search: '', expanded })
-    requestAnimationFrame(() => {
-      for (const row of document.querySelectorAll('.tree-row.selected, .table-body .tr.selected')) row.scrollIntoView({ block: 'nearest' })
+    shown = ancestorsOf('entry', entryId).then((groups) => {
+      if (!groups?.length) return
+      const expanded = new Set(get().expanded)
+      for (const g of groups) expanded.add(g)
+      // Opening a result makes the search a recent one.
+      recordSearch()
+      set({ selectedGroupId: groups[0], selectedEntryId: entryId, focus: 'entry', search: '', expanded })
+      requestAnimationFrame(() => {
+        for (const row of document.querySelectorAll('.tree-row.selected, .table-body .tr.selected')) row.scrollIntoView({ block: 'nearest' })
+      })
     })
   })
+  return shown
+}
+
+/** The groups holding an item of the active database, its own first; null if it is gone. */
+async function ancestorsOf(kind: 'entry' | 'group', id: string): Promise<string[] | null> {
+  const { docId, db } = get()
+  if (!docId || !db) return null
+  const r = await vaultRequest({ action: 'ancestors', doc: docId, kind, id })
+  // Another tab, or locked meanwhile.
+  return r.ok && get().docId === docId && get().db === db ? (r.value as string[]) : null
 }
 
 // ---------------------------------------------------------------- attachments (CR-029)
@@ -1333,15 +1356,15 @@ export function previewAttachment(name: string, data: ArrayBuffer): void {
 /** Leaves the search and selects a group, opening the tree down to it (the inspector's group path, CR-027). */
 export function showGroup(groupId: string): void {
   guard(() => {
-    const { db } = get()
-    const group = db && K.findGroup(db, groupId)
-    if (!group) return
-    const expanded = new Set(get().expanded)
-    for (let g = group.parentGroup; g; g = g.parentGroup) expanded.add(g.uuid.id)
-    if (get().search) recordSearch()
-    set({ selectedGroupId: groupId, selectedEntryId: null, multi: null, focus: 'group', search: '', expanded })
-    requestAnimationFrame(() => {
-      for (const row of document.querySelectorAll('.tree-row.selected')) row.scrollIntoView({ block: 'nearest' })
+    void ancestorsOf('group', groupId).then((groups) => {
+      if (!groups) return
+      const expanded = new Set(get().expanded)
+      for (const g of groups) expanded.add(g)
+      if (get().search) recordSearch()
+      set({ selectedGroupId: groupId, selectedEntryId: null, multi: null, focus: 'group', search: '', expanded })
+      requestAnimationFrame(() => {
+        for (const row of document.querySelectorAll('.tree-row.selected')) row.scrollIntoView({ block: 'nearest' })
+      })
     })
   })
 }
@@ -1824,8 +1847,9 @@ export async function confirmEmptyBin(): Promise<void> {
   if (!r.ok) return
   if (changedBy(docId)) {
     // The selected entry may have been in it.
-    const { db, selectedEntryId } = get()
-    if (db && selectedEntryId && !K.findEntry(db, selectedEntryId)) set({ selectedEntryId: null })
+    const { selectedEntryId } = get()
+    const left = selectedEntryId && (await vaultRequest({ action: 'itemsInfo', doc: docId, kind: 'entry', ids: [selectedEntryId] }))
+    if (left && left.ok && !(left.value as unknown[]).length && get().selectedEntryId === selectedEntryId) set({ selectedEntryId: null })
   }
   showToast(t('toast.deleted', { n: r.value as number }))
 }
@@ -2047,7 +2071,7 @@ async function giveKey(docId: string, key: SshKeyView, again: boolean): Promise<
 }
 
 /** A database was unlocked: gives the agent the keys that are set to be added. */
-async function addSshKeys(docId: string, db: K.Kdbx): Promise<void> {
+async function addSshKeys(docId: string, db: Unlock): Promise<void> {
   if (!get().settings.sshAgent) return
   const r = await vaultRequest({ action: 'sshAutoKeys', doc: docId })
   const keys = r.ok ? (r.value as SshKeyView[]) : []

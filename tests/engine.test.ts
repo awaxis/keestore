@@ -939,3 +939,23 @@ describe('vault engine: the browser bridge (part 2, area 10)', () => {
     expect(await answer(vault, asked, 'laptop')).toMatchObject({ reply: { error: 6 }, effects: { changed: [] } })
   })
 })
+
+describe('vault engine: the transport switch (part 2)', () => {
+  it('gives the root with the unlock, the groups holding an item, and words its labels in the language asked', async () => {
+    const { vault, doc, ids } = await opened()
+    const other = await sample()
+    expect((await ask<Unlocked>(new Vault(), { action: 'open', doc: 'r', data: other.data, password: 'master', keyFile: null, key: null, name: 'R', tree: null, keep: false })).value!.root).toBe(other.ids.root)
+    expect((await ask(vault, { action: 'ancestors', doc, kind: 'entry', id: ids.a })).value).toEqual([ids.mail, ids.root])
+    expect((await ask(vault, { action: 'ancestors', doc, kind: 'group', id: ids.root })).value).toEqual([])
+    expect(await ask(vault, { action: 'ancestors', doc, kind: 'entry', id: 'nope' })).toMatchObject({ ok: false, error: 'unknown-item' })
+    try {
+      expect((await ask(vault, { action: 'language', setting: 'fr', systemLocale: 'en-US' })).value).toBe(true)
+      const draft = (await ask<EntryDraft>(vault, { action: 'edit', doc, kind: 'entry', id: ids.a })).value!
+      await ask(vault, { action: 'commitEntry', doc, id: ids.a, draft: { ...draft, title: 'Boîte' } })
+      expect((await ask<{ undo: string }>(vault, { action: 'undoLabels', doc })).value!.undo).toBe('la modification')
+      expect(await ask(vault, { action: 'language', setting: 'klingon', systemLocale: 'en' })).toMatchObject({ ok: false, error: 'bad-request' })
+    } finally {
+      await ask(vault, { action: 'language', setting: 'en', systemLocale: 'en' })
+    }
+  })
+})

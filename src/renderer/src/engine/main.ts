@@ -4,9 +4,11 @@
  * port per window; each port carries requests in and replies out, nothing else.
  */
 import { initCrypto } from '../kdbx/database'
+import { workerRegexTest } from '../kdbx/regexRunner'
 import { Vault } from './vault'
 
-const vault = new Vault()
+// Window titles meet window associations' regular expressions in a worker, with a time limit.
+const vault = new Vault(null, workerRegexTest)
 initCrypto()
 
 function serve(port: MessagePort): void {

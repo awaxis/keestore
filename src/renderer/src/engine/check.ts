@@ -2,6 +2,7 @@
  * Checks every request a window sends to the vault engine (CR-057): a known action, the expected
  * fields and nothing else, with bounded sizes. Anything else is refused without being looked at further.
  */
+import { LANGUAGES } from '../../../shared/i18n'
 import type { EngineAction, EngineRequest } from '@shared/engine'
 import { normalizeSearchOptions, type SearchOptions } from '../kdbx/search'
 
@@ -172,6 +173,8 @@ const shapes: Record<EngineAction, Shape> = {
   undoLabels: { doc: isId },
   deletesPermanently: { doc: isId, kind: isKind, ids: idList },
   itemsInfo: { doc: isId, kind: isKind, ids: idList },
+  ancestors: { doc: isId, kind: isKind, id: isId },
+  language: { setting: (v) => v === 'system' || LANGUAGES.some(([l]) => l === v), systemLocale: text(64) },
   entryMenu: { doc: isId, ids: idList, tag: orNull(text(LIMITS.field)) },
   groupMenu: { doc: isId, id: isId },
   templateMenu: { doc: isId, group: orNull(isId) },

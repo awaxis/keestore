@@ -7,6 +7,7 @@
 
 import type { BrowserReply, BrowserRequest, ContextMenuItem, GeneratorPreset } from './api'
 import type { TypeStep } from './autotype'
+import type { LanguageSetting } from './i18n'
 
 // ---------------------------------------------------------------- SSH keys (KeeAgent settings)
 
@@ -229,6 +230,10 @@ export type EngineRequest =
   | { action: 'deletesPermanently'; doc: string; kind: 'entry' | 'group'; ids: string[] }
   /** Menus and the dialogs they open (part 2, area 7): what they show and which items they enable. */
   | { action: 'itemsInfo'; doc: string; kind: 'entry' | 'group'; ids: string[] }
+  /** The language of what the vault words itself: undo labels, search errors, default names. */
+  | { action: 'language'; setting: LanguageSetting; systemLocale: string }
+  /** The groups holding an item, from its own group up to the root (string[]). */
+  | { action: 'ancestors'; doc: string; kind: 'entry' | 'group'; id: string }
   | { action: 'entryMenu'; doc: string; ids: string[]; tag: string | null }
   | { action: 'groupMenu'; doc: string; id: string }
   | { action: 'templateMenu'; doc: string; group: string | null }
@@ -504,6 +509,8 @@ export interface TemplateMenuView {
 
 /** A database unlocked: as `DocInfo`, with the groups to show open, and its master key when asked to keep it. */
 export interface Unlocked extends DocInfo {
+  /** The root group. */
+  root: string
   expanded: string[]
   key: ArrayBuffer | null
 }
@@ -511,6 +518,8 @@ export interface Unlocked extends DocInfo {
 /** A database made by `create` or `exportGroup`, encrypted, to write. */
 export interface Created {
   data: ArrayBuffer
+  /** The root group. */
+  root: string
   expanded: string[]
   key: ArrayBuffer | null
 }

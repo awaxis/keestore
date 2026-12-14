@@ -4,7 +4,7 @@
  */
 import * as kdbxweb from 'kdbxweb'
 import type { Added, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
-import { t } from '../../../shared/i18n'
+import { setLanguage, t } from '../../../shared/i18n'
 import { addCustomIcon, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
 import { changedTags, hasTag } from '../kdbx/tags'
@@ -29,10 +29,7 @@ export interface Doc {
   name: string
 }
 
-/**
- * Databases held elsewhere (CR-057 part 2): while the window still keeps its own databases, its
- * in-window vault reads them from the window's store, the very same objects. No copy is made.
- */
+/** Databases held elsewhere, read as they are (tests). No copy is made. */
 export interface DocSource {
   get(id: string): Doc | undefined
   list(): [string, Doc][]
@@ -169,10 +166,7 @@ export class Vault {
     U.forget(doc)
   }
 
-  /**
-   * The database object itself, for the window's code that still reads it while the vault runs in the window
-   * (CR-057 part 2: the bridges). Gone when requests go to the engine.
-   */
+  /** The database object itself, for tests: nothing outside the engine's page can reach it. */
   heldDatabase(doc: string): Kdbx | undefined {
     return this.docs.get(doc)?.db
   }
@@ -203,7 +197,7 @@ export class Vault {
         const doc = { db, name: r.name }
         this.docs.set(r.doc, doc)
         const tree = r.tree && { expanded: new Set(r.tree.expanded), known: new Set(r.tree.known) }
-        const unlocked: Unlocked = { ...this.info(r.doc, doc), expanded: [...T.expandedGroups(db, tree)], key: r.keep ? exportKey(db) : null }
+        const unlocked: Unlocked = { ...this.info(r.doc, doc), root: db.getDefaultGroup().uuid.id, expanded: [...T.expandedGroups(db, tree)], key: r.keep ? exportKey(db) : null }
         return unlocked
       }
       case 'lock': {
@@ -230,7 +224,7 @@ export class Vault {
         }
         this.forget(into)
         this.docs.set(into, { db, name: db.meta.name ?? '' })
-        const created: Created = { data: await saveDatabase(db), expanded: [...T.expandedGroups(db, null)], key: r.keep ? exportKey(db) : null }
+        const created: Created = { data: await saveDatabase(db), root: db.getDefaultGroup().uuid.id, expanded: [...T.expandedGroups(db, null)], key: r.keep ? exportKey(db) : null }
         return created
       }
       case 'save': {
@@ -670,6 +664,17 @@ export class Vault {
             permanent: deletesPermanently(db, item)
           })
         )
+      }
+      case 'language':
+        setLanguage(r.setting, r.systemLocale)
+        return true
+      case 'ancestors': {
+        const { db } = this.doc(r.doc)
+        const item = r.kind === 'entry' ? findEntry(db, r.id) : findGroup(db, r.id)
+        if (!item) throw new Refusal('unknown-item')
+        const ids: string[] = []
+        for (let g = item.parentGroup; g; g = g.parentGroup) ids.push(g.uuid.id)
+        return ids
       }
       case 'entryMenu': {
         const { db } = this.doc(r.doc)

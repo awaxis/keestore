@@ -99,7 +99,7 @@ export function Toolbar(): ReactNode {
   const notSaved = useRecent((s) => s.list.length)
   if (settings.toolbarStyle === 'hidden') return null
 
-  const isRoot = db && selectedGroupId === db.getDefaultGroup().uuid.id
+  const isRoot = db && selectedGroupId === db.root
   const canDelete = multi?.kind === focus || (focus === 'entry' ? !!selectedEntryId : !!selectedGroupId && !isRoot)
 
   return (

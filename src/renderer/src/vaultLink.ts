@@ -1,35 +1,14 @@
 /**
- * The window's way to its databases (CR-057 part 2). Components and the store ask the vault for
- * what they show, instead of reading the database objects themselves.
- *
- * For now the vault runs in this window: it unlocks and holds the databases, and the store keeps a
- * reference to them for the code that still reads them. Once nothing in the window does, the
- * requests go to the vault engine's port instead, and the window holds no database any more.
+ * The window's way to its databases (CR-057). Components and the store ask the vault engine for what
+ * they show: the engine unlocks and holds the databases, in its own sandboxed page. The window holds none.
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { CustomIconView, EngineRequest, SidebarView } from '@shared/engine'
 import type { EngineResult } from '@shared/api'
-import { Vault } from './engine/vault'
-import { workerRegexTest } from './kdbx/regexRunner'
 import { useStore } from './store'
-import type { Kdbx } from './kdbx/database'
 
-// Window titles meet window associations' regular expressions in a worker, with a time limit.
-const local = new Vault(null, workerRegexTest)
-
-/**
- * The vault's own database object, for the window's code not moved to requests yet (the bridges, database settings).
- * Only while the vault runs in this window: it goes with the switch to the engine.
- */
-export const heldDatabase = (doc: string): Kdbx | undefined => local.heldDatabase(doc)
-
-let nextId = 1
-
-export async function vaultRequest(request: EngineRequest): Promise<EngineResult> {
-  const reply = await local.handle({ id: nextId++, request })
-  if (!reply) return { ok: false, error: 'bad-request' }
-  return reply.ok ? { ok: true, value: reply.value } : { ok: false, error: reply.error }
-}
+/** Asks the vault engine, through the port the preload keeps. */
+export const vaultRequest = (request: EngineRequest): Promise<EngineResult> => window.keestore.engine.request(request)
 
 // ---------------------------------------------------------------- views
 

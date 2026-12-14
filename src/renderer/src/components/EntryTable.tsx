@@ -303,7 +303,7 @@ export function EntryTable(): ReactNode {
                   title={c.copy ? t('list.copyTip') : c.id === 'group' ? `${c.value(e)}\n${t('list.groupTip')}` : undefined}
                   onDoubleClick={() => {
                     if (c.copy) void copyField(c.copy, id)
-                    else if (c.id === 'group') showInGroup(id)
+                    else if (c.id === 'group') void showInGroup(id)
                   }}
                 >
                   {c.id === 'title' && <ItemIcon icons={icons} n={e.icon} custom={e.customIcon} />}
