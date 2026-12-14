@@ -142,7 +142,12 @@ const shapes: Record<EngineAction, Shape> = {
   makeTemplate: { doc: isId, entry: isId, keep: bool },
   undo: { doc: isId, redo: bool },
   undoLabels: { doc: isId },
-  deletesPermanently: { doc: isId, kind: isKind, ids: idList }
+  deletesPermanently: { doc: isId, kind: isKind, ids: idList },
+  itemsInfo: { doc: isId, kind: isKind, ids: idList },
+  entryMenu: { doc: isId, ids: idList, tag: orNull(text(LIMITS.field)) },
+  groupMenu: { doc: isId, id: isId },
+  templateMenu: { doc: isId, group: orNull(isId) },
+  binContents: { doc: isId }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>

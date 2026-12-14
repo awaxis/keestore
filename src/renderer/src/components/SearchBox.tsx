@@ -4,6 +4,8 @@ import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import * as Q from '../kdbx/search'
 import { recordSearch, setSearch, setSearchOptions, togglePinnedSearch, useStore } from '../store'
 import { Glyph } from './Icons'
+import { useVault } from '../vaultLink'
+import type { SidebarView } from '@shared/engine'
 
 /** Dispatched by Find (⌘F / Ctrl+F) to focus the search field. */
 export const focusSearchEvent = 'keestore:focus-search'
@@ -38,7 +40,8 @@ function Check(props: { label: string; checked: boolean; onChange: (on: boolean)
 
 /** The search field, in the toolbar (or above the entry list when the toolbar is hidden). The magnifier opens the options; the pin saves the search. */
 export function SearchBox({ inToolbar = false }: { inToolbar?: boolean }): ReactNode {
-  const { db, search, searchOptions: o, searchPanelOpen } = useStore()
+  const { docId, db, search, searchOptions: o, searchPanelOpen } = useStore()
+  const pins = useVault<SidebarView>(docId && db ? { action: 'sidebar', doc: docId, counts: false } : null)?.pinned
   useStore((s) => s.rev) // pinned state lives in the database
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -60,7 +63,7 @@ export function SearchBox({ inToolbar = false }: { inToolbar?: boolean }): React
   }, [inToolbar, searchPanelOpen])
 
   const query = search.trim()
-  const pinned = !!db && !!query && Q.isPinned(db, query)
+  const pinned = !!query && !!pins?.some((p) => p.query === query)
   const error = search ? Q.queryError(search, o) : null
   const customized = !Q.sameOptions(o, Q.defaultSearchOptions)
   const togglePanel = (): void => useStore.setState({ searchPanelOpen: !searchPanelOpen })
@@ -106,7 +109,7 @@ export function SearchBox({ inToolbar = false }: { inToolbar?: boolean }): React
           disabled={!query}
           title={pinned ? t('search.unpin') : t('search.pin')}
           aria-pressed={pinned}
-          onClick={() => togglePinnedSearch(query)}
+          onClick={() => void togglePinnedSearch(query)}
         >
           <Glyph name="pin" size={14} />
         </button>

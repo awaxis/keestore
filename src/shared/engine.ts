@@ -5,6 +5,8 @@
  * Types only: the engine checks every request on arrival (src/renderer/src/engine/check.ts).
  */
 
+import type { ContextMenuItem } from './api'
+
 // ---------------------------------------------------------------- drafts
 
 /** A custom field of an entry, as edited. */
@@ -165,6 +167,12 @@ export type EngineRequest =
   | { action: 'undoLabels'; doc: string }
   /** Whether deleting these items removes them for good, rather than moving them to the recycle bin. */
   | { action: 'deletesPermanently'; doc: string; kind: 'entry' | 'group'; ids: string[] }
+  /** Menus and the dialogs they open (part 2, area 7): what they show and which items they enable. */
+  | { action: 'itemsInfo'; doc: string; kind: 'entry' | 'group'; ids: string[] }
+  | { action: 'entryMenu'; doc: string; ids: string[]; tag: string | null }
+  | { action: 'groupMenu'; doc: string; id: string }
+  | { action: 'templateMenu'; doc: string; group: string | null }
+  | { action: 'binContents'; doc: string }
 
 export type EngineAction = EngineRequest['action']
 
@@ -335,6 +343,60 @@ export interface Pasted {
 export interface Undone {
   done: boolean
   shown: { kind: 'entry' | 'group'; id: string; group: string; ancestors: string[] } | null
+}
+
+/** An item as a confirmation names it. `permanent`: deleting it is for good (it is in the recycle bin, or there is none). */
+export interface ItemInfo {
+  id: string
+  name: string
+  permanent: boolean
+}
+
+/** What an entry menu needs: for one entry (`one`) or several. Never a secret: only whether fields are filled. */
+export interface EntryMenuFacts {
+  /** The entries found among the ids. */
+  found: number
+  permanent: boolean
+  /** The tags the Tags submenu offers (at most 36: the entries' own first), each with whether all of them have it. */
+  tags: { tag: string; all: boolean; some: boolean }[]
+  /** Some of them have the tag asked about. */
+  tagged: boolean
+  one: {
+    userName: boolean
+    password: boolean
+    totp: boolean
+    url: string
+    autoType: boolean
+    /** It can be made a template; `templates`: the database has a templates group. */
+    canBeTemplate: boolean
+    templates: boolean
+  } | null
+}
+
+export interface GroupMenuFacts {
+  root: boolean
+  bin: boolean
+  inBin: boolean
+  children: boolean
+  /** Entries and groups in it, for the recycle bin's Empty item. */
+  items: number
+  permanent: boolean
+  /** It can go one place up or down among its siblings. */
+  up: boolean
+  down: boolean
+}
+
+/** The Add from Template submenu (null: no templates group), whether the group given takes new entries, and the templates group's name. */
+export interface TemplateMenuView {
+  items: ContextMenuItem[] | null
+  target: boolean
+  group: string | null
+}
+
+/** What the recycle bin holds, its own groups and entries at every level. */
+export interface BinContents {
+  entries: number
+  groups: number
 }
 
 /** The current code of a one-time password. */

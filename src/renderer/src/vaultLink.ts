@@ -7,7 +7,7 @@
  * requests go to the vault engine's port instead, and the window holds no database any more.
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import type { CustomIconView, EngineRequest } from '@shared/engine'
+import type { CustomIconView, EngineRequest, SidebarView } from '@shared/engine'
 import type { EngineResult } from '@shared/api'
 import { Vault } from './engine/vault'
 import { fileName, openDocs, useStore } from './store'
@@ -158,4 +158,11 @@ export function useCustomIcons(): ReadonlyMap<string, ArrayBuffer> | undefined {
   const docId = useStore((s) => s.docId)
   const list = useVault<CustomIconView[]>(docId ? { action: 'icons', doc: docId } : null)
   return useMemo(() => (list ? new Map(list.map((i) => [i.id, i.data])) : undefined), [list])
+}
+
+/** The active database's tags, outside the recycle bin, in the spelling it uses. */
+export function useKnownTags(): string[] {
+  const docId = useStore((s) => s.docId)
+  const view = useVault<SidebarView>(docId ? { action: 'sidebar', doc: docId, counts: false } : null)
+  return useMemo(() => view?.tags.map((c) => c.tag) ?? [], [view])
 }

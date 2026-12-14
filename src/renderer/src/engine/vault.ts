@@ -3,15 +3,16 @@
  * see. Nothing here touches the page or the network: the engine's page only passes messages in and out.
  */
 import * as kdbxweb from 'kdbxweb'
-import type { Added, DocInfo, EngineErrorCode, EngineReply, EntryDraft, GroupDraft, Pasted, SidebarView, TotpView, Undone } from '@shared/engine'
+import type { Added, DocInfo, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { t } from '../../../shared/i18n'
-import { addCustomIcon, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import { addCustomIcon, childGroups, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
 import { changedTags, hasTag } from '../kdbx/tags'
 import { fieldNamesInUse } from '../kdbx/fieldNames'
 import * as Tpl from '../kdbx/templates'
 import * as U from '../undo'
 import { totpCode } from '../kdbx/totp'
+import { autoTypeEnabled } from '../kdbx/autotype'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
 import { entryRow, entryView, groupDetails, groupViews } from './views'
 
@@ -451,6 +452,75 @@ export class Vault {
         const { db } = this.doc(r.doc)
         const items = itemsOf(db, r.kind, r.ids)
         return items.every((item) => deletesPermanently(db, item))
+      }
+      case 'itemsInfo': {
+        const { db } = this.doc(r.doc)
+        return itemsOf(db, r.kind, r.ids).map(
+          (item): ItemInfo => ({
+            id: item.uuid.id,
+            name: item instanceof kdbxweb.KdbxGroup ? (item.name ?? '') : fieldText(item, StdField.Title),
+            permanent: deletesPermanently(db, item)
+          })
+        )
+      }
+      case 'entryMenu': {
+        const { db } = this.doc(r.doc)
+        const entries = r.ids.flatMap((id) => findEntry(db, id) ?? [])
+        const known = allTags(db).map((c) => c.tag)
+        const some = (tag: string): boolean => entries.some((e) => hasTag(e.tags, tag))
+        // A menu holds at most 40 items: the tags the entries have come first; New Tag… offers all of them.
+        const shown = [...known.filter(some), ...known.filter((k) => !some(k))].slice(0, 36).sort((a, b) => a.localeCompare(b))
+        const [e] = entries
+        const facts: EntryMenuFacts = {
+          found: entries.length,
+          permanent: entries.length > 0 && entries.every((x) => deletesPermanently(db, x)),
+          tags: shown.map((tag) => ({ tag, all: entries.length > 0 && entries.every((x) => hasTag(x.tags, tag)), some: some(tag) })),
+          tagged: r.tag !== null && some(r.tag),
+          one:
+            entries.length === 1
+              ? {
+                  userName: !!fieldText(e, StdField.UserName),
+                  password: !!fieldText(e, StdField.Password),
+                  totp: !!entryTotp(e),
+                  url: fieldText(e, StdField.URL),
+                  autoType: autoTypeEnabled(e),
+                  canBeTemplate: Tpl.canBeTemplate(db, e),
+                  templates: !!templatesGroup(db)
+                }
+              : null
+        }
+        return facts
+      }
+      case 'groupMenu': {
+        const { db } = this.doc(r.doc)
+        const group = findGroup(db, r.id)
+        if (!group) throw new Refusal('unknown-item')
+        const bin = recycleBin(db)
+        const root = group === db.getDefaultGroup()
+        const siblings = group.parentGroup ? childGroups(db, group.parentGroup).filter((g) => g !== bin) : []
+        const i = siblings.indexOf(group)
+        const facts: GroupMenuFacts = {
+          root,
+          bin: group === bin,
+          inBin: isInside(group, bin),
+          children: group.groups.length > 0,
+          items: group.entries.length + group.groups.length,
+          permanent: !root && deletesPermanently(db, group),
+          up: i > 0,
+          down: i >= 0 && i < siblings.length - 1
+        }
+        return facts
+      }
+      case 'templateMenu': {
+        const { db } = this.doc(r.doc)
+        const target = findGroup(db, r.group) ?? db.getDefaultGroup()
+        const items = Tpl.templateMenu(db)
+        const view: TemplateMenuView = { items, target: !isInside(target, recycleBin(db)), group: templatesGroup(db)?.name ?? null }
+        return view
+      }
+      case 'binContents': {
+        const bin = recycleBin(this.doc(r.doc).db)
+        return { entries: bin ? [...bin.allEntries()].length : 0, groups: bin ? [...bin.allGroups()].length - 1 : 0 }
       }
       default: {
         // Every request the checks let through has its case: the compiler says so.

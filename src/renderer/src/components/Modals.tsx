@@ -35,10 +35,9 @@ import { DatabaseSettings } from './DatabaseSettings'
 import { AttachmentOpen, AttachmentPreview } from './AttachmentDialogs'
 import { NotesPreview } from './Notes'
 import { Logo } from '../views/StartViews'
-import { useVault } from '../vaultLink'
-import type { CustomIconView } from '@shared/engine'
+import { useKnownTags, useVault } from '../vaultLink'
+import type { BinContents, CustomIconView, ItemInfo, SidebarView, TemplateMenuView } from '@shared/engine'
 import { ReleaseNotes, UpdateResultDialog } from './UpdateStripe'
-import * as Q from '../kdbx/search'
 import {
   DEFAULT_PRESET_ID,
   GENERATOR_MAX_LENGTH,
@@ -213,11 +212,10 @@ function UnsavedDatabase(): ReactNode {
 }
 
 function ConfirmDelete({ kind, ids }: { kind: 'entry' | 'group'; ids: string[] }): ReactNode {
-  const db = useStore((s) => s.db)
-  if (!db) return null
-  const items = K.itemsOf(db, kind, ids)
-  if (!items.length) return null
-  const permanent = items.filter((item) => K.deletesPermanently(db, item)).length
+  const docId = useStore((s) => s.docId)
+  const items = useVault<ItemInfo[]>(docId ? { action: 'itemsInfo', doc: docId, kind, ids } : null)
+  if (!items?.length) return null
+  const permanent = items.filter((item) => item.permanent).length
   const count = (n: number): string => t(kind === 'entry' ? 'count.entries' : 'count.groups', { n })
   const buttons = (
     <div className="modal-buttons">
@@ -243,8 +241,7 @@ function ConfirmDelete({ kind, ids }: { kind: 'entry' | 'group'; ids: string[] }
       </Dialog>
     )
   }
-  const [item] = items
-  const name = kind === 'entry' ? K.fieldText(item as K.Entry, 'Title') : (item as K.Group).name
+  const { name } = items[0]
   return (
     <Dialog title={t(permanent ? 'ask.delete' : 'ask.move', { name: name || t('untitled') })}>
       <p>
@@ -257,14 +254,14 @@ function ConfirmDelete({ kind, ids }: { kind: 'entry' | 'group'; ids: string[] }
 }
 
 function MakeTemplate({ entryId, keep }: { entryId: string; keep: boolean }): ReactNode {
-  const db = useStore((s) => s.db)
-  const entry = db && K.findEntry(db, entryId)
-  const group = db && K.templatesGroup(db)
-  if (!entry || !group) return null
-  const title = K.fieldText(entry, 'Title') || t('untitled')
+  const docId = useStore((s) => s.docId)
+  const entry = useVault<ItemInfo[]>(docId ? { action: 'itemsInfo', doc: docId, kind: 'entry', ids: [entryId] } : null)?.[0]
+  const group = useVault<TemplateMenuView>(docId ? { action: 'templateMenu', doc: docId, group: null } : null)?.group
+  if (!entry || group == null) return null
+  const title = entry.name || t('untitled')
   return (
     <Dialog title={t(keep ? 'template.copyTitle' : 'template.convertTitle', { title })}>
-      <p>{t(keep ? 'template.copyText' : 'template.convertText', { group: group.name ?? '' })}</p>
+      <p>{t(keep ? 'template.copyText' : 'template.convertText', { group })}</p>
       <p>{t('template.values')}</p>
       <div className="modal-buttons">
         <span className="spacer" />
@@ -280,11 +277,10 @@ function MakeTemplate({ entryId, keep }: { entryId: string; keep: boolean }): Re
 }
 
 function EmptyBin(): ReactNode {
-  const db = useStore((s) => s.db)
-  const bin = db && K.recycleBin(db)
+  const docId = useStore((s) => s.docId)
+  const bin = useVault<BinContents>(docId ? { action: 'binContents', doc: docId } : null)
   if (!bin) return null
-  const count = [...bin.allEntries()].length
-  const groups = [...bin.allGroups()].length - 1
+  const { entries: count, groups } = bin
   return (
     <Dialog title={t('ask.empty')}>
       <p>
@@ -348,14 +344,13 @@ function ConfirmRemoveField({ name, onConfirm }: { name: string; onConfirm: () =
 
 /** New Tag…: a tag for entries, with the database's tags as suggestions (CR-053). */
 function NewTag({ ids }: { ids: string[] }): ReactNode {
-  const db = useStore((s) => s.db)
+  const known = useKnownTags()
   const [tag, setTag] = useState('')
   const formId = useId()
   const listId = useId()
-  if (!db) return null
   const submit = (e: FormEvent): void => {
     e.preventDefault()
-    if (tag.trim()) addTagToEntries(ids, tag)
+    if (tag.trim()) void addTagToEntries(ids, tag)
   }
   return (
     <Dialog title={t('tags.newTitle')}>
@@ -363,7 +358,7 @@ function NewTag({ ids }: { ids: string[] }): ReactNode {
         <p className="hint">{t('tags.newText', { entries: t('count.entries', { n: ids.length }) })}</p>
         <input value={tag} onChange={(e) => setTag(e.target.value.replace(/,/g, ''))} list={listId} autoFocus spellCheck={false} />
         <datalist id={listId}>
-          {Q.allTags(db).map(({ tag }) => (
+          {known.map((tag) => (
             <option key={tag} value={tag} />
           ))}
         </datalist>
@@ -401,18 +396,21 @@ function ConfirmRemoveTag({ tag, ids }: { tag: string; ids: string[] }): ReactNo
 
 /** Rename… on a pinned search (CR-053): a name shown instead of its query. */
 function NameSearch({ query }: { query: string }): ReactNode {
-  const db = useStore((s) => s.db)
-  const [name, setName] = useState(() => (db && Q.pinnedSearches(db).find((p) => p.query === query)?.name) ?? '')
+  const docId = useStore((s) => s.docId)
+  const pinned = useVault<SidebarView>(docId ? { action: 'sidebar', doc: docId, counts: false } : null)?.pinned
+  const [name, setName] = useState<string | null>(null)
+  // Its name as it is, until something is typed.
+  const shown = name ?? pinned?.find((p) => p.query === query)?.name ?? ''
   const formId = useId()
   const submit = (e: FormEvent): void => {
     e.preventDefault()
-    namePinnedSearch(query, name)
+    void namePinnedSearch(query, shown)
   }
   return (
     <Dialog title={t('sidebar.nameTitle')}>
       <form id={formId} onSubmit={submit} className="form">
         <p className="hint">{t('sidebar.nameText', { query })}</p>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={query} autoFocus spellCheck={false} />
+        <input value={shown} onChange={(e) => setName(e.target.value)} placeholder={query} autoFocus spellCheck={false} />
       </form>
       <div className="modal-buttons">
         <span className="spacer" />

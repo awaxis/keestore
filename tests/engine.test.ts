@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import type { Added, DocInfo, EngineReply, EntryDraft, EntryRow, EntryView, GroupDetails, GroupDraft, GroupView, Pasted, SidebarView, Undone } from '../src/shared/engine'
+import type { Added, DocInfo, EngineReply, EntryDraft, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
 import { addCustomIcon, addEntry, addGroup, createDatabase, findEntry as findEntryIn, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
@@ -550,7 +550,7 @@ describe('vault engine: other changes and undo (part 2, area 6)', () => {
   })
 
   it('pins, names and unpins a search', async () => {
-    const { vault, db, doc } = changeable()
+    const { vault, doc } = changeable()
     expect((await ask(vault, { action: 'pin', doc, query: ' mail ', options: { caseSensitive: true, evil: 1 } })).value).toBe(true)
     expect((await ask(vault, { action: 'namePin', doc, query: 'mail', name: 'Mail' })).value).toBe(true)
     const pinned = (await ask<SidebarView>(vault, { action: 'sidebar', doc, counts: false })).value!.pinned
@@ -652,5 +652,79 @@ describe('vault engine: other changes and undo (part 2, area 6)', () => {
     expect(await bad({ action: 'undo', redo: 'yes' })).toMatchObject({ ok: false, error: 'bad-request' })
     expect(await bad({ action: 'addIcon', data: 'not bytes', name: '', reuse: false })).toMatchObject({ ok: false, error: 'bad-request' })
     expect(await bad({ action: 'paste', group: null, extra: 1 })).toMatchObject({ ok: false, error: 'bad-request' })
+  })
+})
+
+describe('vault engine: menus (part 2, area 7)', () => {
+  function menus(): { vault: Vault; db: ReturnType<typeof createDatabase>; doc: string } {
+    const db = createDatabase('Menus', 'pw', null, fastKdf)
+    const doc = 'doc-' + ++seq
+    return { vault: new Vault(undefined, { get: (id) => (id === doc ? { db, name: 'x' } : undefined), list: () => [] }), db, doc }
+  }
+
+  it('says what an entry menu enables, without a secret', async () => {
+    const { vault, db, doc } = menus()
+    const root = db.getDefaultGroup()
+    const a = addEntry(db, root)
+    a.fields.set('Title', 'A')
+    a.fields.set('UserName', 'sam')
+    a.fields.set('Password', kdbxweb.ProtectedValue.fromString('menu-secret-123'))
+    a.fields.set('URL', 'https://a.example')
+    a.tags = ['work']
+    const b = addEntry(db, root)
+    b.tags = ['home', 'work']
+    const one = await ask<EntryMenuFacts>(vault, { action: 'entryMenu', doc, ids: [a.uuid.id], tag: 'home' })
+    expect(JSON.stringify(one)).not.toContain('menu-secret-123')
+    expect(one.value).toMatchObject({
+      found: 1,
+      permanent: false,
+      tagged: false,
+      one: { userName: true, password: true, totp: false, url: 'https://a.example', autoType: true, canBeTemplate: false, templates: false }
+    })
+    const both = (await ask<EntryMenuFacts>(vault, { action: 'entryMenu', doc, ids: [a.uuid.id, b.uuid.id], tag: 'home' })).value!
+    expect(both).toMatchObject({ found: 2, tagged: true, one: null })
+    expect(both.tags).toEqual([
+      { tag: 'home', all: false, some: true },
+      { tag: 'work', all: true, some: true }
+    ])
+    expect((await ask<EntryMenuFacts>(vault, { action: 'entryMenu', doc, ids: [], tag: null })).value!.found).toBe(0)
+  })
+
+  it('says what a group menu enables', async () => {
+    const { vault, db, doc } = menus()
+    const root = db.getDefaultGroup()
+    const x = addGroup(db, root)
+    const y = addGroup(db, root)
+    addGroup(db, x)
+    removeItem(db, addEntry(db, root))
+    const facts = async (id: string): Promise<GroupMenuFacts> => (await ask<GroupMenuFacts>(vault, { action: 'groupMenu', doc, id })).value!
+    expect(await facts(root.uuid.id)).toMatchObject({ root: true, bin: false, up: false, down: false, permanent: false })
+    expect(await facts(x.uuid.id)).toMatchObject({ root: false, children: true, up: false, down: true })
+    expect(await facts(y.uuid.id)).toMatchObject({ children: false, up: true, down: false })
+    const bin = recycleBin(db)!
+    expect(await facts(bin.uuid.id)).toMatchObject({ bin: true, items: 1, up: false, down: false, permanent: true })
+    expect((await ask(vault, { action: 'binContents', doc })).value).toEqual({ entries: 1, groups: 0 })
+    expect(await ask(vault, { action: 'groupMenu', doc, id: 'AAAAAAAAAAAAAAAAAAAAAA==' })).toMatchObject({ ok: false, error: 'unknown-item' })
+  })
+
+  it('names items for a confirmation, and gives the templates', async () => {
+    const { vault, db, doc } = menus()
+    const root = db.getDefaultGroup()
+    const g = addGroup(db, root)
+    g.name = 'Work'
+    const e = addEntry(db, g)
+    e.fields.set('Title', 'Mail')
+    expect((await ask<ItemInfo[]>(vault, { action: 'itemsInfo', doc, kind: 'group', ids: [g.uuid.id, root.uuid.id] })).value).toEqual([{ id: g.uuid.id, name: 'Work', permanent: false }])
+    expect((await ask<ItemInfo[]>(vault, { action: 'itemsInfo', doc, kind: 'entry', ids: [e.uuid.id] })).value![0].name).toBe('Mail')
+    expect((await ask<TemplateMenuView>(vault, { action: 'templateMenu', doc, group: null })).value).toEqual({ items: null, target: true, group: null })
+    const templates = addGroup(db, root)
+    templates.name = 'Templates'
+    db.meta.entryTemplatesGroup = templates.uuid
+    addEntry(db, templates).fields.set('Title', 'Server')
+    const view = (await ask<TemplateMenuView>(vault, { action: 'templateMenu', doc, group: g.uuid.id })).value!
+    expect(view.group).toBe('Templates')
+    expect(view.items).toHaveLength(1)
+    removeItem(db, g)
+    expect((await ask<TemplateMenuView>(vault, { action: 'templateMenu', doc, group: g.uuid.id })).value!.target).toBe(false)
   })
 })

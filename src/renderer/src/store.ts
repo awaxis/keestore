@@ -18,10 +18,10 @@ import { KeepsChangingError, writeChecked } from './saveFlow'
 import * as U from './undo'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added, Pasted, Undone } from '@shared/engine'
+import type { Added, BinContents, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
 import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { Release } from '@shared/updates'
-import { hasTag, parseTags, spelled } from './kdbx/tags'
+import { parseTags, spelled } from './kdbx/tags'
 
 export type Focus = 'group' | 'entry'
 
@@ -1390,16 +1390,19 @@ export async function namePinnedSearch(query: string, name: string): Promise<voi
 // ---------------------------------------------------------------- tags of several entries (CR-053)
 
 /** The tag the current search is for, when it is a tag from the Tags list (or the tag the held list was for). */
-export function searchedTag(): string | null {
-  const { db, search, held } = get()
-  if (!db) return null
+async function searchedTag(docId: string): Promise<string | null> {
+  const { search, held } = get()
   const q = search.trim()
   if (held?.tag && Q.tagQuery(held.tag) === q) return held.tag
-  return Q.allTags(db).find((c) => Q.tagQuery(c.tag) === q)?.tag ?? null
+  if (!q) return null
+  return (await knownTags(docId)).find((tag) => Q.tagQuery(tag) === q) ?? null
 }
 
 /** The database's tags, in the spelling it uses. */
-const knownTags = (db: K.Kdbx): string[] => Q.allTags(db).map((c) => c.tag)
+async function knownTags(docId: string): Promise<string[]> {
+  const r = await vaultRequest({ action: 'sidebar', doc: docId, counts: false })
+  return r.ok ? (r.value as SidebarView).tags.map((c) => c.tag) : []
+}
 
 /**
  * Adds and removes tags on entries, as one edit each and one undo step. Entries in the recycle bin are skipped;
@@ -1411,14 +1414,10 @@ async function changeEntryTags(ids: string[], add: string[], remove: string[], d
   if (!db || !docId) return
   if (draft?.kind === 'entry' && ids.includes(draft.id)) return showToast(t('toast.tagsEditing'))
   // What the list shows now: kept until another search, even for entries that no longer match.
-  const listed = get().held ?? {
-    db,
-    search,
-    groupId: selectedGroupId,
-    ids: search.trim()
-      ? Q.searchEntries(db, search, searchOptions, K.findGroup(db, selectedGroupId)).map((e) => e.uuid.id)
-      : (K.findGroup(db, selectedGroupId)?.entries.map((e) => e.uuid.id) ?? []),
-    tag: searchedTag()
+  let listed = get().held
+  if (!listed) {
+    const shown = await vaultRequest({ action: 'entries', doc: docId, group: selectedGroupId, query: search, options: search.trim() ? { ...searchOptions } : {} })
+    listed = { db, search, groupId: selectedGroupId, ids: shown.ok ? (shown.value as EntryRow[]).map((row) => row.id) : [], tag: await searchedTag(docId) }
   }
   const r = await vaultRequest({ action: 'retag', doc: docId, ids, add, remove })
   if (!r.ok) return
@@ -1428,12 +1427,12 @@ async function changeEntryTags(ids: string[], add: string[], remove: string[], d
   showToast(done(n))
 }
 
-export function addTagToEntries(ids: string[], typed: string): void {
+export async function addTagToEntries(ids: string[], typed: string): Promise<void> {
   set({ modal: null })
-  const { db } = get()
-  const tag = db && parseTags(typed)[0]
-  if (!db || !tag) return
-  const name = spelled(knownTags(db), tag)
+  const { docId } = get()
+  const tag = parseTags(typed)[0]
+  if (!docId || !tag) return
+  const name = spelled(await knownTags(docId), tag)
   void changeEntryTags(ids, [name], [], (n) => t('toast.tagAdded', { tag: name, entries: t('count.entries', { n }) }))
 }
 
@@ -1455,33 +1454,24 @@ export async function askRemoveTagEverywhere(tag: string): Promise<void> {
 /** Entries dropped on a tag in the Tags list, or on the Tags heading (no tag: ask for a new one). */
 export function dropOnTag(ids: string[], tag: string | null): void {
   if (!ids.length || refusedReadOnly()) return
-  if (tag) addTagToEntries(ids, tag)
+  if (tag) void addTagToEntries(ids, tag)
   else set({ modal: { type: 'new-tag', ids } })
 }
 
 /** The Tags submenu of an entry or a selection: each tag, checked when all of them have it, and New Tag…. */
-function tagItems(db: K.Kdbx, ids: string[]): { items: ContextMenuItem[]; actions: Record<string, () => void> } {
-  const entries = ids.flatMap((id) => K.findEntry(db, id) ?? [])
-  const known = knownTags(db)
-  const all = (tag: string): boolean => entries.length > 0 && entries.every((e) => hasTag(e.tags, tag))
-  const some = (tag: string): boolean => entries.some((e) => hasTag(e.tags, tag))
-  // A menu holds at most 40 items: the tags the entries have come first; New Tag… offers all of them.
-  const shown = [...known.filter(some), ...known.filter((k) => !some(k))].slice(0, 36).sort((a, b) => a.localeCompare(b))
+function tagItems(facts: EntryMenuFacts, ids: string[]): { items: ContextMenuItem[]; actions: Record<string, () => void> } {
   const actions: Record<string, () => void> = { 'tag-new': () => refusedReadOnly() || set({ modal: { type: 'new-tag', ids } }) }
-  const items: ContextMenuItem[] = shown.map((tag, i) => {
-    const checked = all(tag)
-    actions[`tag:${i}`] = () => (checked ? removeTagFromEntries(ids, tag) : addTagToEntries(ids, tag))
+  const items: ContextMenuItem[] = facts.tags.map(({ tag, all: checked }, i) => {
+    actions[`tag:${i}`] = () => (checked ? removeTagFromEntries(ids, tag) : void addTagToEntries(ids, tag))
     return { id: `tag:${i}`, label: tag, checked }
   })
   return { items: [{ label: t('menu.tags'), submenu: [...items, ...(items.length ? [sep] : []), { id: 'tag-new', label: t('menu.newTag') }] }], actions }
 }
 
 /** Remove Tag "x" at the top of the entry menu, while that tag's search is shown. */
-function removeTagItems(db: K.Kdbx, ids: string[]): { items: ContextMenuItem[]; actions: Record<string, () => void> } {
-  const tag = searchedTag()
+function removeTagItems(tag: string | null, facts: EntryMenuFacts, ids: string[]): { items: ContextMenuItem[]; actions: Record<string, () => void> } {
   if (!tag) return { items: [], actions: {} }
-  const enabled = ids.some((id) => hasTag(K.findEntry(db, id)?.tags ?? [], tag))
-  return { items: [{ id: 'tag-remove', label: t('menu.removeTag', { tag }), enabled }, sep], actions: { 'tag-remove': () => removeTagFromEntries(ids, tag) } }
+  return { items: [{ id: 'tag-remove', label: t('menu.removeTag', { tag }), enabled: facts.tagged }, sep], actions: { 'tag-remove': () => removeTagFromEntries(ids, tag) } }
 }
 
 // ---------------------------------------------------------------- editing
@@ -1631,21 +1621,21 @@ export function addFromTemplate(item: string): void {
   guard(() => void newEntry(item.slice(Tpl.TEMPLATE_ITEM.length), null, true))
 }
 
-/** The templates can be used: there are some, and one group to add to. */
-function templatesUsable(items: ContextMenuItem[]): boolean {
-  const { db, selectedGroupId, multi } = get()
-  const target = db && (K.findGroup(db, selectedGroupId) ?? db.getDefaultGroup())
-  return !!target && items.length > 0 && multi?.kind !== 'group' && !K.isInside(target, K.recycleBin(db))
+/** The templates of the active database, and whether they can be used: there are some, and one group to add to. */
+async function templates(docId: string): Promise<{ items: ContextMenuItem[] | null; usable: boolean }> {
+  const r = await vaultRequest({ action: 'templateMenu', doc: docId, group: get().selectedGroupId })
+  const view = r.ok ? (r.value as TemplateMenuView) : null
+  const items = view?.items ?? null
+  return { items, usable: !!items && items.length > 0 && !!view?.target && get().multi?.kind !== 'group' }
 }
 
 /** The Add from Template submenu, if the database has a templates group. */
-function templateItems(): { items: ContextMenuItem[]; actions: Record<string, () => void> } {
-  const { db } = get()
-  const submenu = db && Tpl.templateMenu(db)
+async function templateItems(docId: string): Promise<{ items: ContextMenuItem[]; actions: Record<string, () => void> }> {
+  const { items: submenu, usable } = await templates(docId)
   if (!submenu) return { items: [], actions: {} }
   const ids = (list: ContextMenuItem[]): string[] => list.flatMap((i) => ('submenu' in i && i.submenu ? ids(i.submenu) : 'id' in i && i.id ? [i.id] : []))
   return {
-    items: [{ label: t('menu.addTemplate'), submenu, enabled: templatesUsable(submenu) }],
+    items: [{ label: t('menu.addTemplate'), submenu, enabled: usable }],
     actions: Object.fromEntries(ids(submenu).map((id) => [id, () => addFromTemplate(id)]))
   }
 }
@@ -1658,15 +1648,22 @@ useStore.subscribe((s, prev) => {
 // The Entry menu belongs to the main process: it gets the titles and ids of the templates of the
 // active database, and loses them when that one is locked or closed or another becomes active.
 let shownTemplates: string | undefined
+let templatesAsked = 0
 useStore.subscribe((s, prev) => {
   if (shownTemplates !== undefined && s.db === prev.db && s.rev === prev.rev && s.selectedGroupId === prev.selectedGroupId && s.multi === prev.multi && s.settings.language === prev.settings.language) return
-  const items = s.db && s.view === 'main' ? Tpl.templateMenu(s.db) : null
-  const enabled = !!items && templatesUsable(items)
-  const key = JSON.stringify([items, enabled])
+  void showTemplates(s.db && s.view === 'main' ? s.docId : null)
+})
+
+async function showTemplates(docId: string | null): Promise<void> {
+  const asked = ++templatesAsked
+  const { items, usable } = docId ? await templates(docId) : { items: null, usable: false }
+  // Only the latest answer counts.
+  if (asked !== templatesAsked) return
+  const key = JSON.stringify([items, usable])
   if (key === shownTemplates) return
   shownTemplates = key
-  api.setTemplates(items, enabled)
-})
+  api.setTemplates(items, usable)
+}
 
 /** Makes a template of an entry, or of a copy of it. */
 export async function makeTemplate(entryId: string, keep: boolean): Promise<void> {
@@ -1708,19 +1705,21 @@ async function newGroup(): Promise<void> {
 
 export function requestDelete(): void {
   if (refusedReadOnly()) return
-  guard(() => {
-    const { db, focus, selectedEntryId, selectedGroupId } = get()
-    if (!db) return
+  guard(async () => {
+    const { docId, focus, selectedEntryId, selectedGroupId } = get()
+    if (!docId) return
     const multi = activeMulti()
     if (multi) {
       set({ modal: { type: 'confirm-delete', ids: { kind: multi.kind, ids: multi.ids } } })
     } else if (focus === 'entry' && selectedEntryId) {
       set({ modal: { type: 'confirm-delete', ids: { kind: 'entry', ids: [selectedEntryId] } } })
-    } else if (focus === 'group' && selectedGroupId && selectedGroupId === K.recycleBin(db)?.uuid.id) {
+    } else if (focus === 'group' && selectedGroupId) {
+      const r = await vaultRequest({ action: 'groupMenu', doc: docId, id: selectedGroupId })
+      const facts = r.ok ? (r.value as GroupMenuFacts) : null
+      if (!facts || get().docId !== docId || get().modal) return
       // Deleting the recycle bin itself means emptying it.
-      requestEmptyBin()
-    } else if (focus === 'group' && selectedGroupId && selectedGroupId !== db.getDefaultGroup().uuid.id) {
-      set({ modal: { type: 'confirm-delete', ids: { kind: 'group', ids: [selectedGroupId] } } })
+      if (facts.bin) requestEmptyBin()
+      else if (!facts.root) set({ modal: { type: 'confirm-delete', ids: { kind: 'group', ids: [selectedGroupId] } } })
     }
   })
 }
@@ -1738,12 +1737,14 @@ export async function confirmDelete(kind: 'entry' | 'group', ids: string[]): Pro
   else set({ selectedGroupId: parent, multi: null, focus: 'group' })
 }
 
-export function requestEmptyBin(): void {
+export async function requestEmptyBin(): Promise<void> {
   if (refusedReadOnly()) return
-  const { db } = get()
-  const bin = db && K.recycleBin(db)
-  if (!bin) return
-  if (!bin.entries.length && !bin.groups.length) return showToast(t('toast.binEmpty'))
+  const { docId } = get()
+  if (!docId) return
+  const r = await vaultRequest({ action: 'binContents', doc: docId })
+  if (!r.ok || get().docId !== docId || get().modal) return
+  const { entries, groups } = r.value as BinContents
+  if (!entries && !groups) return showToast(t('toast.binEmpty'))
   set({ modal: { type: 'empty-bin' } })
 }
 
@@ -1785,16 +1786,6 @@ export function moveGroupStep(delta: -1 | 1, id?: string): void {
     const r = await vaultRequest({ action: 'moveGroupBy', doc: docId, group, delta })
     if (r.ok && r.value) changedBy(docId)
   })
-}
-
-/** Whether a group can go up (-1) or down (1) among its siblings. */
-function canMoveGroup(db: K.Kdbx, group: K.Group, delta: -1 | 1): boolean {
-  const parent = group.parentGroup
-  const bin = K.recycleBin(db)
-  if (!parent || group === bin) return false
-  const siblings = K.childGroups(db, parent).filter((g) => g !== bin)
-  const i = siblings.indexOf(group)
-  return i >= 0 && !!siblings[i + delta]
 }
 
 // ---------------------------------------------------------------- clipboard
@@ -1903,11 +1894,6 @@ export { errorMessage }
 let copiedFrom: string | null = null
 
 export const hasCopiedItem = (): boolean => copiedFrom !== null
-
-/** The root group and the recycle bin can't be copied or duplicated. */
-function isSpecialGroup(db: K.Kdbx, g: K.Group): boolean {
-  return g === db.getDefaultGroup() || g === K.recycleBin(db)
-}
 
 export function copyItem(): void {
   guard(async () => {
@@ -2083,8 +2069,9 @@ const accel = {
 /** Where the next menu opens: under the toolbar's Actions button while it asks for one (CR-034). */
 let popupAt: MenuAt | undefined
 
-async function popup(items: ContextMenuItem[], actions: Record<string, () => void>): Promise<void> {
-  const id = await api.showContextMenu(items, popupAt)
+/** `at`: where the menu opens, taken when it was asked for (the vault answers first). */
+async function popup(items: ContextMenuItem[], actions: Record<string, () => void>, at = popupAt): Promise<void> {
+  const id = await api.showContextMenu(items, at)
   if (id) actions[id]?.()
 }
 
@@ -2100,9 +2087,10 @@ const typedVariants: { sequence: string; from: string[] }[] = [
   { sequence: '{TOTP}', from: [] }
 ]
 
-function autoTypeItems(entry: K.Entry): ContextMenuItem[] {
-  const enabled = autoTypeEnabled(entry)
-  const has = ({ from }: { from: string[] }): boolean => (from.length ? from.some((f) => !!K.fieldText(entry, f)) : !!K.entryTotp(entry))
+function autoTypeItems(one: NonNullable<EntryMenuFacts['one']>): ContextMenuItem[] {
+  const enabled = one.autoType
+  const filled: Record<string, boolean> = { UserName: one.userName, Password: one.password, URL: !!one.url }
+  const has = ({ from }: { from: string[] }): boolean => (from.length ? from.some((f) => filled[f]) : one.totp)
   return [
     { id: 'autotype', label: t('menu.autoType'), accelerator: accel.autoType, enabled },
     { label: t('menu.autoTypeVariant'), enabled, submenu: typedVariants.map((v) => ({ id: `autotype:${v.sequence}`, label: v.sequence, enabled: enabled && has(v) })) }
@@ -2111,49 +2099,54 @@ function autoTypeItems(entry: K.Entry): ContextMenuItem[] {
 
 /** Right-click in the entry list: on an entry (`id`) or on the empty area below the rows. */
 export function entryContextMenu(id: string | null): void {
-  guard(() => {
-    const { db } = get()
-    if (!db) return
-    const entry = K.findEntry(db, id)
-    if (!entry) {
-      const templates = templateItems()
-      void popup([{ id: 'add', label: t('menu.addEntry'), accelerator: accel.addEntry }, ...templates.items, pasteMenuItem()], { add: addEntry, paste: pasteItem, ...templates.actions })
+  const at = popupAt
+  guard(async () => {
+    const { docId, multi } = get()
+    if (!docId) return
+    const many = multi?.kind === 'entry' && !!id && multi.ids.includes(id)
+    const ids = many ? multi.ids : id ? [id] : []
+    const tag = ids.length ? await searchedTag(docId) : null
+    const r = ids.length ? await vaultRequest({ action: 'entryMenu', doc: docId, ids, tag }) : null
+    const facts = r?.ok ? (r.value as EntryMenuFacts) : null
+    const templates = await templateItems(docId)
+    // Another tab, or a dialog, came meanwhile.
+    if (get().docId !== docId || get().modal) return
+    if (!facts?.found) {
+      void popup([{ id: 'add', label: t('menu.addEntry'), accelerator: accel.addEntry }, ...templates.items, pasteMenuItem()], { add: addEntry, paste: pasteItem, ...templates.actions }, at)
       return
     }
-    const multi = get().multi
-    if (multi?.kind === 'entry' && multi.ids.includes(entry.uuid.id)) {
+    const removeTag = removeTagItems(tag, facts, ids)
+    const tags = tagItems(facts, ids)
+    const remove: ContextMenuItem = { id: 'delete', label: facts.permanent ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete }
+    if (many) {
       set({ focus: 'entry' })
-      const permanent = K.itemsOf(db, 'entry', multi.ids).every((e) => K.deletesPermanently(db, e))
-      const removeTag = removeTagItems(db, multi.ids)
-      const tags = tagItems(db, multi.ids)
       void popup(
         [
           ...removeTag.items,
-          { id: 'copy', label: t('menu.copyItems', { items: t('count.entries', { n: multi.ids.length }) }), accelerator: accel.copyItem },
+          { id: 'copy', label: t('menu.copyItems', { items: t('count.entries', { n: ids.length }) }), accelerator: accel.copyItem },
           pasteMenuItem(),
           sep,
           ...tags.items,
           sep,
-          { id: 'delete', label: permanent ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete }
+          remove
         ],
-        { copy: copyItem, paste: pasteItem, delete: requestDelete, ...removeTag.actions, ...tags.actions }
+        { copy: copyItem, paste: pasteItem, delete: requestDelete, ...removeTag.actions, ...tags.actions },
+        at
       )
       return
     }
-    set({ selectedEntryId: entry.uuid.id, multi: null, focus: 'entry' })
-    const url = K.fieldText(entry, 'URL')
-    const canBeTemplate = Tpl.canBeTemplate(db, entry)
-    const removeTag = removeTagItems(db, [entry.uuid.id])
-    const tags = tagItems(db, [entry.uuid.id])
+    const one = facts.one!
+    const entryId = ids[0]
+    set({ selectedEntryId: entryId, multi: null, focus: 'entry' })
     void popup(
       [
         ...removeTag.items,
-        { id: 'user', label: t('menu.copyUsername'), accelerator: accel.copyUser, enabled: !!K.fieldText(entry, 'UserName') },
-        { id: 'password', label: t('menu.copyPassword'), accelerator: accel.copyPassword, enabled: !!K.fieldText(entry, 'Password') },
-        { id: 'totp', label: t('menu.copyTotp'), accelerator: accel.copyTotp, enabled: !!K.entryTotp(entry) },
-        { id: 'url', label: t('menu.copyUrl'), accelerator: accel.copyUrl, enabled: !!url },
-        { id: 'open', label: t('menu.openUrl'), enabled: /^https?:\/\//i.test(url) },
-        ...autoTypeItems(entry),
+        { id: 'user', label: t('menu.copyUsername'), accelerator: accel.copyUser, enabled: one.userName },
+        { id: 'password', label: t('menu.copyPassword'), accelerator: accel.copyPassword, enabled: one.password },
+        { id: 'totp', label: t('menu.copyTotp'), accelerator: accel.copyTotp, enabled: one.totp },
+        { id: 'url', label: t('menu.copyUrl'), accelerator: accel.copyUrl, enabled: !!one.url },
+        { id: 'open', label: t('menu.openUrl'), enabled: /^https?:\/\//i.test(one.url) },
+        ...autoTypeItems(one),
         sep,
         { id: 'edit', label: t('edit'), accelerator: accel.edit },
         { id: 'duplicate', label: t('menu.duplicate'), accelerator: accel.duplicate },
@@ -2161,48 +2154,46 @@ export function entryContextMenu(id: string | null): void {
         sep,
         { id: 'copy', label: t('menu.copyEntry'), accelerator: accel.copyItem },
         pasteMenuItem(),
-        ...(K.templatesGroup(db)
+        ...(one.templates
           ? [
               sep,
-              { id: 'copy-template', label: t('menu.copyTemplate'), enabled: canBeTemplate },
-              { id: 'convert-template', label: t('menu.convertTemplate'), enabled: canBeTemplate }
+              { id: 'copy-template', label: t('menu.copyTemplate'), enabled: one.canBeTemplate },
+              { id: 'convert-template', label: t('menu.convertTemplate'), enabled: one.canBeTemplate }
             ]
           : []),
         sep,
-        { id: 'delete', label: K.deletesPermanently(db, entry) ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete }
+        remove
       ],
       {
         user: () => void copyField('UserName'),
         password: () => void copyField('Password'),
         totp: () => void copyTotp(),
         url: () => void copyField('URL'),
-        open: () => window.open(url),
+        open: () => window.open(one.url),
         autotype: () => autoType(),
         ...Object.fromEntries(typedVariants.map((v) => [`autotype:${v.sequence}`, () => autoType(v.sequence)])),
         edit: beginEdit,
         duplicate: duplicateItem,
-        'copy-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId: entry.uuid.id, keep: true } }),
-        'convert-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId: entry.uuid.id, keep: false } }),
+        'copy-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId, keep: true } }),
+        'convert-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId, keep: false } }),
         copy: copyItem,
         paste: pasteItem,
         delete: requestDelete,
         ...removeTag.actions,
         ...tags.actions
-      }
+      },
+      at
     )
   })
 }
 
-/**
- * The toolbar's Actions button (CR-034): the right-click menu of what is selected, opened at `at`.
- * The sidebar's group when it has the focus, else the list's entry or entries, else the list's empty area.
- */
 /** The toolbar's Add button: a new entry, one from a template, or a new group. */
 export function addMenu(at: MenuAt): void {
-  if (!get().db || refusedReadOnly()) return
-  const templates = templateItems()
-  popupAt = at
-  try {
+  const { db, docId } = get()
+  if (!db || !docId || refusedReadOnly()) return
+  void (async () => {
+    const templates = await templateItems(docId)
+    if (get().docId !== docId || get().modal) return
     void popup(
       [
         { id: 'add-entry', label: t('menu.addEntry'), accelerator: accel.addEntry },
@@ -2210,13 +2201,16 @@ export function addMenu(at: MenuAt): void {
         sep,
         { id: 'add-group', label: t('menu.addGroup'), accelerator: accel.addGroup }
       ],
-      { 'add-entry': addEntry, 'add-group': addGroup, ...templates.actions }
+      { 'add-entry': addEntry, 'add-group': addGroup, ...templates.actions },
+      at
     )
-  } finally {
-    popupAt = undefined
-  }
+  })()
 }
 
+/**
+ * The toolbar's Actions button (CR-034): the right-click menu of what is selected, opened at `at`.
+ * The sidebar's group when it has the focus, else the list's entry or entries, else the list's empty area.
+ */
 export function actionsMenu(at: MenuAt): void {
   const { db, focus, selectedGroupId, selectedEntryId, multi } = get()
   if (!db) return
@@ -2231,45 +2225,48 @@ export function actionsMenu(at: MenuAt): void {
 }
 
 export function groupContextMenu(id: string): void {
-  guard(() => {
-    const { db, expanded } = get()
-    const group = db && K.findGroup(db, id)
-    if (!db || !group) return
+  const at = popupAt
+  guard(async () => {
+    const { docId } = get()
+    if (!docId) return
     const multi = get().multi
     if (multi?.kind === 'group' && multi.ids.includes(id)) {
+      const r = await vaultRequest({ action: 'itemsInfo', doc: docId, kind: 'group', ids: multi.ids })
+      const items = r.ok ? (r.value as ItemInfo[]) : []
+      if (!items.length || get().docId !== docId || get().modal) return
       set({ focus: 'group' })
-      const permanent = K.itemsOf(db, 'group', multi.ids).every((g) => K.deletesPermanently(db, g))
-      void popup([{ id: 'delete', label: permanent ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete }], { delete: requestDelete })
+      const permanent = items.every((g) => g.permanent)
+      void popup([{ id: 'delete', label: permanent ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete }], { delete: requestDelete }, at)
       return
     }
+    const r = await vaultRequest({ action: 'groupMenu', doc: docId, id })
+    const facts = r.ok ? (r.value as GroupMenuFacts) : null
+    if (!facts || get().docId !== docId || get().modal) return
     set({ selectedGroupId: id, selectedEntryId: null, multi: null, focus: 'group', search: '' })
-    const templates = templateItems()
-    const special = isSpecialGroup(db, group)
-    const isRoot = group === db.getDefaultGroup()
-    const inBin = K.isInside(group, K.recycleBin(db))
-    const isBin = group === K.recycleBin(db)
-    const hasChildren = group.groups.length > 0
+    const templates = await templateItems(docId)
+    if (get().docId !== docId || get().modal || get().selectedGroupId !== id) return
+    const special = facts.root || facts.bin
     void popup(
       [
-        { id: 'add-entry', label: t('menu.addEntry'), accelerator: accel.addEntry, enabled: !inBin },
+        { id: 'add-entry', label: t('menu.addEntry'), accelerator: accel.addEntry, enabled: !facts.inBin },
         ...templates.items,
-        { id: 'add-group', label: t('menu.addGroup'), accelerator: accel.addGroup, enabled: !inBin },
+        { id: 'add-group', label: t('menu.addGroup'), accelerator: accel.addGroup, enabled: !facts.inBin },
         sep,
         { id: 'edit', label: t('edit'), accelerator: accel.edit },
         { id: 'duplicate', label: t('menu.duplicate'), accelerator: accel.duplicate, enabled: !special },
-        ...(hasChildren ? [{ id: 'toggle', label: expanded.has(id) ? t('menu.collapse') : t('menu.expand') }] : []),
+        ...(facts.children ? [{ id: 'toggle', label: get().expanded.has(id) ? t('menu.collapse') : t('menu.expand') }] : []),
         sep,
-        { id: 'up', label: t('menu.moveUp'), accelerator: accel.groupUp, enabled: canMoveGroup(db, group, -1) },
-        { id: 'down', label: t('menu.moveDown'), accelerator: accel.groupDown, enabled: canMoveGroup(db, group, 1) },
+        { id: 'up', label: t('menu.moveUp'), accelerator: accel.groupUp, enabled: facts.up },
+        { id: 'down', label: t('menu.moveDown'), accelerator: accel.groupDown, enabled: facts.down },
         sep,
         { id: 'copy', label: t('menu.copyGroup'), accelerator: accel.copyItem, enabled: !special },
         pasteMenuItem(),
         sep,
-        { id: 'export', label: t('menu.export'), enabled: !isBin && !inBin },
+        { id: 'export', label: t('menu.export'), enabled: !facts.bin && !facts.inBin },
         sep,
-        isBin
-          ? { id: 'empty-bin', label: t('menu.emptyBin'), enabled: group.entries.length + group.groups.length > 0 }
-          : { id: 'delete', label: K.deletesPermanently(db, group) ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete, enabled: !isRoot }
+        facts.bin
+          ? { id: 'empty-bin', label: t('menu.emptyBin'), enabled: facts.items > 0 }
+          : { id: 'delete', label: facts.permanent ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete, enabled: !facts.root }
       ],
       {
         ...templates.actions,
@@ -2285,7 +2282,8 @@ export function groupContextMenu(id: string): void {
         export: () => set({ modal: { type: 'export-group', groupId: id } }),
         'empty-bin': requestEmptyBin,
         delete: requestDelete
-      }
+      },
+      at
     )
   })
 }

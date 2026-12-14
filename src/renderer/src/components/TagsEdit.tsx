@@ -1,8 +1,7 @@
 import { t } from '@shared/i18n'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
-import * as Q from '../kdbx/search'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { draftTags, insertTags, parseTags, spelled, suggestTags } from '../kdbx/tags'
-import { useStore } from '../store'
+import { useKnownTags } from '../vaultLink'
 import { Glyph } from './Icons'
 
 interface Typing {
@@ -21,9 +20,7 @@ const fresh = (tags: string[]): Typing => ({ chips: tags, at: tags.length, text:
  * The draft always holds what is typed too, so saving keeps it.
  */
 export function TagsEdit({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }): ReactNode {
-  const db = useStore((s) => s.db)
-  const rev = useStore((s) => s.rev)
-  const known = useMemo(() => (db ? Q.allTags(db).map((c) => c.tag) : []), [db, rev])
+  const known = useKnownTags()
   const [typing, setTyping] = useState(() => fresh(tags))
   const [listOpen, setListOpen] = useState(false)
   const [active, setActive] = useState(-1)
