@@ -5,7 +5,25 @@
  * Types only: the engine checks every request on arrival (src/renderer/src/engine/check.ts).
  */
 
-import type { ContextMenuItem, GeneratorPreset } from './api'
+import type { BrowserReply, BrowserRequest, ContextMenuItem, GeneratorPreset } from './api'
+import type { TypeStep } from './autotype'
+
+// ---------------------------------------------------------------- SSH keys (KeeAgent settings)
+
+export interface SshSettings {
+  /** The entry's key is for the agent. */
+  use: boolean
+  addAtOpen: boolean
+  removeAtClose: boolean
+  confirm: boolean
+  useLifetime: boolean
+  lifetime: number
+  /** 'file': a key file on disk, which KeeStore doesn't read. */
+  location: 'attachment' | 'file'
+  attachment: string
+  /** The key may only be used towards some hosts. KeeStore can't ask for that: it doesn't add such a key. */
+  destinations: boolean
+}
 
 // ---------------------------------------------------------------- drafts
 
@@ -244,6 +262,25 @@ export type EngineRequest =
   /** The password generator's presets kept in the database, null if it has none yet. */
   | { action: 'presets'; doc: string }
   | { action: 'setPresets'; doc: string; start: string; presets: GeneratorPreset[] }
+  /**
+   * The bridges (part 2, area 10): the search panel, auto-type and the SSH agent. They get what they need to
+   * do their part, never a whole entry. `docs`: the unlocked databases to look in, active first, with their file names.
+   */
+  | { action: 'panelChips'; docs: string[]; hidePredefined: boolean }
+  | { action: 'panelSearch'; docs: { doc: string; name: string }[]; query: string; options: Record<string, unknown>; window: string | null; byTitle: boolean }
+  | { action: 'panelTotp'; doc: string; entry: string }
+  /** What to type for an entry: its sequence, `sequence` instead, or the one of the association matching `window`. */
+  | { action: 'autoType'; doc: string; entry: string; sequence: string | null; window: string | null }
+  /** The key an entry gives the SSH agent; `sshAutoKeys`: those to give when the database is unlocked. */
+  | { action: 'sshKey'; doc: string; entry: string }
+  | { action: 'sshAutoKeys'; doc: string }
+  /**
+   * A request of the KeePassXC-Browser extension, as the main process decrypted it. The vault answers it, or asks a
+   * question first (`BrowserStep`): `browserAnswer` gives the user's answer and goes on. `decisions`: the access
+   * answers remembered on this computer.
+   */
+  | { action: 'browser'; request: BrowserRequest; docs: { doc: string; name: string; readOnly: boolean }[]; decisions: Record<string, boolean> }
+  | { action: 'browserAnswer'; token: string; answer: unknown }
 
 export type EngineAction = EngineRequest['action']
 
@@ -496,6 +533,54 @@ export interface SettingsView {
   groups: { id: string; path: string; ancestors: string[] }[]
   connections: { id: string; created: string }[]
 }
+
+/** What to type: off when auto-type is off for the entry. */
+export type AutoTypeView = { steps: TypeStep[] } | { off: true }
+
+/** An entry's SSH key for the agent: its settings, the key file and passphrase, or why there is none. */
+export interface SshKeyView {
+  entry: string
+  title: string
+  settings: SshSettings | null
+  problem: 'bad-settings' | 'none' | 'on-disk' | 'missing' | 'no-file' | null
+  file: ArrayBuffer | null
+  passphrase: string
+}
+
+/** A question the browser bridge asks the user, as the window shows it. */
+export type BrowserQuestion =
+  /** `database`: its name; `taken`: names of its connections already. */
+  | { type: 'associate'; database: string; taken: string[] }
+  | { type: 'access'; site: string; entries: { id: string; title: string; username: string; database?: string }[] }
+  | { type: 'update-login'; title: string; oldLogin: string; login: string }
+  | { type: 'create-group'; path: string }
+  | { type: 'generate' }
+  | {
+      type: 'passkey-register'
+      site: string
+      username: string
+      database?: string
+      /** Entries the passkey may be added to; none chosen makes a new entry. */
+      entries: { id: string; title: string; username: string; hasPasskey: boolean }[]
+    }
+  | { type: 'passkey-get'; site: string; entries: { id: string; title: string; username: string; database?: string }[] }
+
+/** What the window does once a browser request is answered. */
+export interface BrowserEffects {
+  /** Databases changed: saved, their undo steps dropped. */
+  changed: string[]
+  /** Access answers to remember on this computer. */
+  decided: Record<string, boolean> | null
+  /** A password the extension saved (no longer only a generated one). */
+  saved: string | null
+  /** A password generated for the extension, kept until it saves it. */
+  generated: string | null
+  /** The database the extension asked to lock. */
+  lock: string | null
+}
+
+/** A browser request's next step: a question for the user, or the reply and what to do. */
+export type BrowserStep = { token: string; ask: BrowserQuestion } | { reply: BrowserReply; effects: BrowserEffects }
 
 /** What the recycle bin holds, its own groups and entries at every level. */
 export interface BinContents {

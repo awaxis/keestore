@@ -4,26 +4,14 @@
  */
 import * as kdbxweb from 'kdbxweb'
 import type { EntryDraft } from './database'
+import type { SshSettings } from '../../../shared/engine'
 
 export const SETTINGS_NAME = 'KeeAgent.settings'
 const MAX_SETTINGS = 64 * 1024
 /** The largest lifetime the protocol can tell. */
 export const MAX_LIFETIME = 0xffffffff
 
-export interface SshSettings {
-  /** The entry's key is for the agent. */
-  use: boolean
-  addAtOpen: boolean
-  removeAtClose: boolean
-  confirm: boolean
-  useLifetime: boolean
-  lifetime: number
-  /** 'file': a key file on disk, which KeeStore doesn't read. */
-  location: 'attachment' | 'file'
-  attachment: string
-  /** The key may only be used towards some hosts. KeeStore can't ask for that: it doesn't add such a key. */
-  destinations: boolean
-}
+export type { SshSettings }
 
 export const newSettings = (attachment: string): SshSettings => ({
   use: true,

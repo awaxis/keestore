@@ -1,288 +1,36 @@
 /**
- * Answers requests from the KeePassXC-Browser extension. The main process has already
- * decrypted them, checked the session keys and made sure a database is open; this
- * file decides what the extension may see, asking the user when needed.
+ * Passes requests from the KeePassXC-Browser extension to the vault (CR-057), shows the questions it asks,
+ * and does what it says once it has answered: saving, remembering, locking.
  */
 import type { BrowserReply, BrowserRequest } from '@shared/api'
-import * as B from './kdbx/browser'
-import { decisionId, type Decisions } from './kdbx/browserAccess'
-import * as K from './kdbx/database'
-import * as P from './kdbx/passkey'
+import type { BrowserStep } from '@shared/engine'
 import { rememberGenerated, savedPassword } from './recentPasswords'
-import { askBrowser, browserChanged, fileName, lockDocNow, openDocs, rememberDecisions, useStore } from './store'
+import { askBrowser, browserChanged, fileName, fromVault, lockDocNow, openDocs, rememberDecisions, useStore, type BrowserPrompt } from './store'
 
-// Error codes of the KeePassXC-Browser protocol.
-const DATABASE_NOT_OPENED = 1
 const ACTION_CANCELLED_OR_DENIED = 6
-const ASSOCIATION_FAILED = 8
-const INCORRECT_ACTION = 12
-const NO_URL_PROVIDED = 14
-const NO_LOGINS_FOUND = 15
-const CANNOT_CREATE_NEW_GROUP = 17
-const NO_VALID_UUID_PROVIDED = 18
-const ACCESS_TO_ALL_ENTRIES_DENIED = 19
-const CANNOT_USE_REFERENCES = 34
-
-const str = (v: unknown): string => (typeof v === 'string' ? v : '')
-const fail = (error: number): BrowserReply => ({ error })
-/** Passkey errors go inside the reply, where the extension reads them to tell the page why. */
-const passkeyFail = (errorCode: number): BrowserReply => ({ params: { response: { errorCode } } })
-
-/** The keys the extension says it holds, for databases it was connected to. */
-function keyList(message: Record<string, unknown>): { id: string; key: string }[] {
-  const keys = Array.isArray(message.keys) ? message.keys : []
-  return keys
-    .filter((k): k is { id: unknown; key: unknown } => !!k && typeof k === 'object')
-    .map((k) => ({ id: str(k.id), key: str(k.key) }))
-    .filter((k) => k.id && k.key)
-}
-
-type Doc = { id: string; db: K.Kdbx; readOnly: boolean }
-
-/** False once the user locked or closed this database while we waited for an answer. */
-const stillOpen = (d: Doc): boolean => openDocs().some((o) => o.id === d.id && o.db === d.db)
+const DATABASE_NOT_OPENED = 1
 
 async function handle(request: BrowserRequest): Promise<BrowserReply> {
-  // Several databases can be open: the active tab answers questions about "the" database
-  // (hash, connecting, groups), and logins are looked up in every unlocked one.
-  const docs = openDocs()
-  const active = docs[0]
-  if (!active) return fail(DATABASE_NOT_OPENED)
-  const m = request.message
-  const hash = await B.databaseHash(active.db)
-  const ok = (params: Record<string, unknown> = {}, doc: Doc = active): BrowserReply =>
-    stillOpen(doc) ? { params: { hash, ...params } } : fail(DATABASE_NOT_OPENED)
-  const keys = keyList(m)
-  const connected = docs.filter((d) => B.isConnected(d.db, keys))
-  // The session may be connected to another database than the one concerned (tab switch, removed connection).
-  const proven = (d: Doc): boolean => B.isConnected(d.db, request.connections)
-
-  switch (request.action) {
-    case 'get-databasehash':
-      return ok()
-
-    case 'associate': {
-      // Connecting writes the connection into the database (CR-047: not into a read-only one).
-      if (active.readOnly) return fail(ACTION_CANCELLED_OR_DENIED)
-      const name = await askBrowser<string | null>((resolve) => ({ type: 'associate', resolve }))
-      if (!name || !stillOpen(active)) return fail(ACTION_CANCELLED_OR_DENIED)
-      B.addConnection(active.db, name, str(m.idKey) || str(m.key))
-      browserChanged(active.id)
-      return ok({ id: name })
-    }
-
-    case 'test-associate': {
-      const id = str(m.id)
-      const key = str(m.key)
-      if (!id || !key) return fail(DATABASE_NOT_OPENED)
-      if (B.connectionKey(active.db, id) !== key) return fail(ASSOCIATION_FAILED)
-      return ok({ id })
-    }
-
-    case 'get-logins': {
-      const url = str(m.url)
-      if (!url) return fail(NO_URL_PROVIDED)
-      if (!connected.length) return fail(ASSOCIATION_FAILED)
-      const decisions = useStore.getState().settings.browserDecisions ?? {}
-      const found = await Promise.all(connected.map(async (d) => ({ doc: d, ...(await B.findLogins(d.db, url, str(m.submitUrl), decisions)) })))
-      if (!found.every((f) => stillOpen(f.doc))) return fail(DATABASE_NOT_OPENED)
-      const entries = found.flatMap((f) => f.allowed.map((e) => ({ e, doc: f.doc as Doc })))
-      const toConfirm = found.flatMap((f) => f.toConfirm.map((e) => ({ e, doc: f.doc })))
-      const { siteHost, formHost } = found[0]
-      if (toConfirm.length) {
-        const answer = await askBrowser<{ allow: string[]; deny: string[]; remember: boolean } | null>((resolve) => ({
-          type: 'access',
-          site: siteHost || url,
-          entries: toConfirm.map(({ e, doc }) => ({
-            id: `${doc.id}:${e.uuid.id}`,
-            title: K.fieldText(e, K.StdField.Title),
-            username: K.fieldText(e, K.StdField.UserName),
-            database: docs.length > 1 ? fileName(openDocs().find((o) => o.id === doc.id)?.filePath ?? null) : undefined
-          })),
-          resolve
-        }))
-        if (answer) {
-          const hosts = [siteHost, formHost].filter(Boolean)
-          // Remembered on this computer: the database isn't changed.
-          const decided: Decisions = {}
-          for (const { e, doc } of toConfirm) {
-            if (!stillOpen(doc)) continue
-            const key = `${doc.id}:${e.uuid.id}`
-            const allow = answer.allow.includes(key)
-            if (allow) entries.push({ e, doc })
-            if (answer.remember && (allow || answer.deny.includes(key))) {
-              for (const host of hosts) decided[await decisionId(doc.db, e, host)] = allow
-            }
-          }
-          if (answer.remember) await rememberDecisions(decided)
-        }
-        if (!entries.length) return fail(ACCESS_TO_ALL_ENTRIES_DENIED)
-      }
-      if (!entries.length) return fail(NO_LOGINS_FOUND)
-      const logins = await Promise.all(entries.map(({ e }) => B.loginJson(e)))
-      // Locked while we waited for the answer: its logins must not leave.
-      if (!found.every((f) => stillOpen(f.doc))) return fail(DATABASE_NOT_OPENED)
-      for (const { e, doc } of entries) B.releaseEntry(doc.db, keys, e)
-      return { params: { hash, count: logins.length, entries: logins, id: str(m.id) } }
-    }
-
-    case 'set-login': {
-      const url = str(m.url)
-      if (!url) return fail(NO_URL_PROVIDED)
-      const allowed = docs.filter(proven)
-      if (!allowed.length) return fail(ASSOCIATION_FAILED)
-      const login = str(m.login)
-      const password = str(m.password)
-      if (/\{REF:/i.test(login) || /\{REF:/i.test(password)) return fail(CANNOT_USE_REFERENCES)
-      const result = { count: null, entries: null }
-      const uuid = str(m.uuid)
-      if (!uuid) {
-        // New logins go to the active database when it is connected, else the first connected one;
-        // never to a read-only one (CR-047).
-        const writable = allowed.filter((d) => !d.readOnly)
-        if (!writable.length) return fail(ACTION_CANCELLED_OR_DENIED)
-        const target = writable.find((d) => d.id === active.id) ?? writable[0]
-        B.addLogin(target.db, { url, login, password, groupUuid: target === active ? str(m.groupUuid) || undefined : undefined })
-        savedPassword(password)
-        browserChanged(target.id)
-        return ok({ ...result, error: 'success' }, target)
-      }
-      const owner = allowed.map((d) => ({ doc: d, entry: B.findEntryByHex(d.db, uuid) })).find((x) => x.entry)
-      if (!owner?.entry) return fail(NO_VALID_UUID_PROVIDED)
-      const { doc, entry } = owner
-      if (doc.readOnly) return fail(ACTION_CANCELLED_OR_DENIED)
-      const confirmed = await askBrowser<boolean>((resolve) => ({
-        type: 'update-login',
-        title: K.fieldText(entry, K.StdField.Title),
-        oldLogin: K.fieldText(entry, K.StdField.UserName),
-        login,
-        resolve
-      }))
-      if (!stillOpen(doc)) return fail(DATABASE_NOT_OPENED)
-      if (!confirmed) return ok({ ...result, error: 'error' }, doc)
-      savedPassword(password)
-      if (B.updateLogin(entry, login, password)) {
-        K.trimHistory(doc.db, entry)
-        browserChanged(doc.id)
-      }
-      return ok({ ...result, error: 'success' }, doc)
-    }
-
-    case 'generate-password': {
-      const password = await askBrowser<string | null>((resolve) => ({ type: 'generate', resolve }))
-      if (!password) return fail(ACTION_CANCELLED_OR_DENIED)
-      // Kept until the extension saves a login with it (CR-050).
-      rememberGenerated(password)
-      return { params: { hash, password } }
-    }
-
-    case 'get-database-groups':
-      if (!proven(active)) return fail(ASSOCIATION_FAILED)
-      return ok({ defaultGroup: B.BROWSER_GROUP_NAME, defaultGroupAlwaysAllow: false, groups: { groups: B.groupTree(active.db) } })
-
-    case 'create-new-group': {
-      if (!proven(active)) return fail(ASSOCIATION_FAILED)
-      const path = str(m.groupName).trim()
-      if (!path) return fail(CANNOT_CREATE_NEW_GROUP)
-      const existing = B.findGroupByPath(active.db, path)
-      if (existing) return ok({ name: existing.name ?? '', uuid: B.uuidHex(existing.uuid) })
-      if (active.readOnly) return fail(CANNOT_CREATE_NEW_GROUP)
-      const confirmed = await askBrowser<boolean>((resolve) => ({ type: 'create-group', path, resolve }))
-      if (!stillOpen(active)) return fail(DATABASE_NOT_OPENED)
-      if (!confirmed) return fail(ACTION_CANCELLED_OR_DENIED)
-      const group = B.createGroupPath(active.db, path)
-      browserChanged(active.id)
-      return ok({ name: group.name ?? '', uuid: B.uuidHex(group.uuid) })
-    }
-
-    case 'lock-database':
-      // Saves pending changes first, like the idle lock. Lock after replying.
-      setTimeout(() => void lockDocNow(active.id), 0)
-      return ok()
-
-    case 'get-totp': {
-      const allowed = docs.filter(proven)
-      if (!allowed.length) return fail(ASSOCIATION_FAILED)
-      for (const doc of allowed) {
-        const totp = await B.codeFor(doc.db, request.connections, str(m.uuid))
-        if (totp) return ok({ totp }, doc)
-      }
-      // An empty code: the extension says there is none. It doesn't tell a missing entry from a refused one.
-      return ok({ totp: '' })
-    }
-
-    case 'passkeys-register':
-    case 'passkeys-get': {
-      const publicKey = m.publicKey
-      if (!publicKey || typeof publicKey !== 'object' || Array.isArray(publicKey) || !Object.keys(publicKey).length) {
-        return passkeyFail(P.PASSKEY_ERR.EMPTY_PUBLIC_KEY)
-      }
-      if (!connected.length) return fail(ASSOCIATION_FAILED)
-      const name = (doc: Doc): string | undefined => (docs.length > 1 ? fileName(openDocs().find((o) => o.id === doc.id)?.filePath ?? null) : undefined)
-      try {
-        if (request.action === 'passkeys-register') {
-          const req = P.readRegister(publicKey as Record<string, unknown>, m.origin)
-          if (connected.some((d) => P.isExcluded(d.db, req))) return passkeyFail(P.PASSKEY_ERR.CREDENTIAL_IS_EXCLUDED)
-          // New passkeys go to the active database when it is connected, else the first connected one;
-          // never to a read-only one (CR-047).
-          const writable = connected.filter((d) => !d.readOnly)
-          if (!writable.length) return passkeyFail(P.PASSKEY_ERR.REQUEST_CANCELED)
-          const target = writable.find((d) => d.id === active.id) ?? writable[0]
-          const decisions = useStore.getState().settings.browserDecisions ?? {}
-          const logins = await B.findLogins(target.db, req.origin, '', decisions)
-          const candidates = P.registerCandidates(target.db, req, [...logins.allowed, ...logins.toConfirm])
-          const choice = await askBrowser<{ entryId: string | null } | null>((resolve) => ({
-            type: 'passkey-register',
-            site: req.rpId,
-            username: req.userName,
-            database: name(target),
-            entries: candidates.map((e) => ({
-              id: e.uuid.id,
-              title: K.fieldText(e, K.StdField.Title),
-              username: K.fieldText(e, K.StdField.UserName),
-              hasPasskey: P.hasPasskey(e)
-            })),
-            resolve
-          }))
-          if (!stillOpen(target)) return fail(DATABASE_NOT_OPENED)
-          if (!choice) return passkeyFail(P.PASSKEY_ERR.REQUEST_CANCELED)
-          // The entry may have been deleted while the question was open.
-          const entry = choice.entryId ? candidates.find((e) => e.uuid.id === choice.entryId && K.findEntry(target.db, e.uuid.id) === e) : undefined
-          if (choice.entryId && !entry) return passkeyFail(P.PASSKEY_ERR.UNKNOWN_ERROR)
-          const { response } = await P.register(target.db, req, entry ? { entry } : { group: P.passkeyGroup(target.db, str(m.groupName)) })
-          if (entry) K.trimHistory(target.db, entry)
-          browserChanged(target.id)
-          return ok({ response }, target)
-        }
-
-        const req = P.readGet(publicKey as Record<string, unknown>, m.origin)
-        const found = connected.flatMap((doc) => P.getCandidates(doc.db, req).map((e) => ({ e, doc })))
-        if (!found.length) return passkeyFail(P.PASSKEY_ERR.NO_LOGINS_FOUND)
-        // Always asked, even with one passkey: the reply tells the site the user was verified.
-        const picked = await askBrowser<string | null>((resolve) => ({
-          type: 'passkey-get',
-          site: req.rpId,
-          entries: found.map(({ e, doc }) => ({
-            id: `${doc.id}:${e.uuid.id}`,
-            title: K.fieldText(e, K.StdField.Title),
-            username: P.passkeyInfo(e)?.username || K.fieldText(e, K.StdField.UserName),
-            database: name(doc)
-          })),
-          resolve
-        }))
-        if (!picked) return passkeyFail(P.PASSKEY_ERR.REQUEST_CANCELED)
-        const pick = found.find(({ e, doc }) => `${doc.id}:${e.uuid.id}` === picked)
-        if (!pick || !stillOpen(pick.doc)) return fail(DATABASE_NOT_OPENED)
-        return ok({ response: await P.assert(pick.e, req) }, pick.doc)
-      } catch (err) {
-        if (err instanceof P.PasskeyError) return passkeyFail(err.code)
-        throw err
-      }
-    }
-
-    default:
-      return fail(INCORRECT_ACTION)
+  const docs = openDocs().map((d) => ({ doc: d.id, name: fileName(d.filePath), readOnly: d.readOnly }))
+  if (!docs.length) return { error: DATABASE_NOT_OPENED }
+  const decisions = useStore.getState().settings.browserDecisions ?? {}
+  let step = await fromVault<BrowserStep>({ action: 'browser', request, docs, decisions })
+  while ('ask' in step) {
+    const { token, ask } = step
+    const answer = await askBrowser<unknown>((resolve) => ({ ...ask, resolve }) as BrowserPrompt)
+    step = await fromVault<BrowserStep>({ action: 'browserAnswer', token, answer })
   }
+  const { reply, effects } = step
+  if (effects.saved !== null) savedPassword(effects.saved)
+  // Kept until the extension saves a login with it (CR-050).
+  if (effects.generated !== null) rememberGenerated(effects.generated)
+  // Remembered on this computer: the database isn't changed.
+  if (effects.decided) await rememberDecisions(effects.decided)
+  for (const id of effects.changed) browserChanged(id)
+  // Saves pending changes first, like the idle lock. Lock after replying.
+  const lock = effects.lock
+  if (lock !== null) setTimeout(() => void lockDocNow(lock), 0)
+  return reply
 }
 
 /** Starts answering browser requests. Returns the function that stops it. */
@@ -291,7 +39,7 @@ export function startBrowserBridge(): () => void {
     handle(request)
       .catch((err: unknown) => {
         console.error('Browser request failed:', err)
-        return fail(ACTION_CANCELLED_OR_DENIED)
+        return { error: ACTION_CANCELLED_OR_DENIED }
       })
       .then((reply) => window.keestore.replyToBrowser(request.id, reply))
   })

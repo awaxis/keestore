@@ -7,9 +7,10 @@ import { normalizeSearchOptions, type SearchOptions } from '../kdbx/search'
 
 /** A request as the engine uses it: search options normalized. */
 export type CheckedRequest =
-  | Exclude<EngineRequest, { action: 'entries' | 'pin' }>
+  | Exclude<EngineRequest, { action: 'entries' | 'pin' | 'panelSearch' }>
   | (Omit<Extract<EngineRequest, { action: 'entries' }>, 'options'> & { options: SearchOptions })
   | (Omit<Extract<EngineRequest, { action: 'pin' }>, 'options'> & { options: SearchOptions })
+  | (Omit<Extract<EngineRequest, { action: 'panelSearch' }>, 'options'> & { options: SearchOptions })
 
 /** Limits of what a request may carry. A database bigger than this isn't opened through the engine. */
 export const LIMITS = {
@@ -185,7 +186,20 @@ const shapes: Record<EngineAction, Shape> = {
   settings: { doc: isId },
   applySettings: { doc: isId, settings: isSettings, upgrade: bool, disconnect: list(text(LIMITS.name)), key: orNull(record({ password: text(LIMITS.password), keyFile: (v) => v === 'keep' || v === null || bytes(LIMITS.keyFile)(v) })) },
   presets: { doc: isId },
-  setPresets: { doc: isId, start: text(LIMITS.name), presets: (v) => Array.isArray(v) && v.length <= 100 && v.every(isOptions) }
+  setPresets: { doc: isId, start: text(LIMITS.name), presets: (v) => Array.isArray(v) && v.length <= 100 && v.every(isOptions) },
+  panelChips: { docs: idList, hidePredefined: bool },
+  panelSearch: { docs: list(record({ doc: isId, name: text(LIMITS.name) })), query: text(LIMITS.query), options: isOptions, window: orNull(text(LIMITS.name)), byTitle: bool },
+  panelTotp: { doc: isId, entry: isId },
+  autoType: { doc: isId, entry: isId, sequence: orNull(text(LIMITS.field)), window: orNull(text(LIMITS.name)) },
+  sshKey: { doc: isId, entry: isId },
+  sshAutoKeys: { doc: isId },
+  browser: {
+    request: record({ id: isCount, action: text(LIMITS.name), message: (v) => isPlainObject(v), connections: list(record({ id: text(LIMITS.field), key: text(LIMITS.field) })) }),
+    docs: list(record({ doc: isId, name: text(LIMITS.name), readOnly: bool })),
+    decisions: (v) => isPlainObject(v) && Object.values(v).every((x) => typeof x === 'boolean')
+  },
+  // The answer is checked against the question it answers.
+  browserAnswer: { token: isId, answer: () => true }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
@@ -198,8 +212,7 @@ export function checkRequest(raw: unknown): CheckedRequest | null {
   const keys = Object.keys(raw).filter((k) => k !== 'action')
   if (keys.length !== Object.keys(shape).length) return null
   for (const k of keys) if (!Object.hasOwn(shape, k) || !shape[k](raw[k])) return null
-  if (raw.action === 'pin') return { ...(raw as unknown as Extract<EngineRequest, { action: 'pin' }>), options: normalizeSearchOptions(raw.options) }
-  if (raw.action === 'entries') return { ...(raw as unknown as Extract<EngineRequest, { action: 'entries' }>), options: normalizeSearchOptions(raw.options) }
+  if (raw.action === 'pin' || raw.action === 'entries' || raw.action === 'panelSearch') return { ...(raw as unknown as CheckedRequest), options: normalizeSearchOptions(raw.options) } as CheckedRequest
   return raw as unknown as CheckedRequest
 }
 

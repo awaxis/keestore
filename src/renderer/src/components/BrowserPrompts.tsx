@@ -1,16 +1,14 @@
 import { t } from '@shared/i18n'
 import { T } from '../i18n'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import * as B from '../kdbx/browser'
 import { useStore, type BrowserPrompt } from '../store'
 import { Glyph } from './Icons'
 import { Dialog, Generator } from './Modals'
 
-function Associate({ resolve }: { resolve: (name: string | null) => void }): ReactNode {
-  const db = useStore((s) => s.db)
+function Associate({ prompt: { database, taken: names, resolve } }: { prompt: Extract<BrowserPrompt, { type: 'associate' }> }): ReactNode {
   const [name, setName] = useState('')
   const formId = useId()
-  const taken = !!db && B.browserConnections(db).some((c) => c.id === name.trim())
+  const taken = names.includes(name.trim())
   const submit = (e: FormEvent): void => {
     e.preventDefault()
     if (name.trim()) resolve(name.trim())
@@ -18,7 +16,7 @@ function Associate({ resolve }: { resolve: (name: string | null) => void }): Rea
   return (
     <Dialog title={t('ext.connectTitle')} onClose={() => resolve(null)}>
       <p>
-        <T k="ext.connectText" v={{ name: <b>{db?.meta.name || t('ext.thisDatabase')}</b> }} />
+        <T k="ext.connectText" v={{ name: <b>{database || t('ext.thisDatabase')}</b> }} />
       </p>
       <form id={formId} className="form" onSubmit={submit}>
         <label className="field">
@@ -194,7 +192,7 @@ export function BrowserPrompts(): ReactNode {
   let body: ReactNode
   switch (prompt.type) {
     case 'associate':
-      body = <Associate resolve={prompt.resolve} />
+      body = <Associate prompt={prompt} />
       break
     case 'access':
       body = <Access prompt={prompt} />

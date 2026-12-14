@@ -1,16 +1,11 @@
 /**
- * Answers the compact search panel (CR-020). The databases stay in this page: the panel gets what
- * it shows (titles, user names, groups, icons) and asks for actions by entry, never for a secret.
+ * Answers the compact search panel (CR-020). The panel gets what it shows (titles, user names, groups,
+ * icons) and asks for actions by entry, never for a secret; the vault answers what this page asks (CR-057).
  */
 import { t } from '@shared/i18n'
-import type { LockedDatabase, PanelAction, PanelReply, PanelRequest, PanelState, PanelTotp } from '@shared/panel'
-import * as K from './kdbx/database'
-import { entryTotpCode, panelChips, searchAll, windowResults } from './kdbx/panel'
-import { autoTypeEnabled, autoTypeSteps } from './kdbx/autotype'
-import { totpCode } from './kdbx/totp'
-import { workerRegexTest } from './kdbx/regexRunner'
-import { sequenceForWindow } from './kdbx/windowMatch'
-import { customIconUrl } from './components/Icons'
+import type { LockedDatabase, PanelAction, PanelChip, PanelReply, PanelRequest, PanelState, PanelTotp } from '@shared/panel'
+import type { AutoTypeView, TotpView } from '@shared/engine'
+import { vaultRequest } from './vaultLink'
 import { beginEdit, errorMessage, fileName, openDocs, showInGroup, showOpenFile, showToast, switchTab, unlock, unlockWithTouchId, useStore } from './store'
 
 const api = window.keestore
@@ -24,16 +19,25 @@ function predefinedHidden(): boolean {
   }
 }
 
-function entryOf(doc: string, id: string): { db: K.Kdbx; entry: K.Entry } | null {
-  const d = openDocs().find((o) => o.id === doc)
-  const entry = d && K.findEntry(d.db, id)
-  return d && entry ? { db: d.db, entry } : null
+/** A field of an entry, '' when it has none; null when the entry is gone. */
+async function field(doc: string, id: string, name: 'UserName' | 'Password' | 'URL'): Promise<string | null> {
+  const r = await vaultRequest({ action: 'reveal', doc, entry: id, field: name, version: null })
+  if (r.ok) return r.value as string
+  return r.error === 'unknown-item' && (await entryExists(doc, id)) ? '' : null
+}
+
+async function entryExists(doc: string, id: string): Promise<boolean> {
+  const r = await vaultRequest({ action: 'itemsInfo', doc, kind: 'entry', ids: [id] })
+  return r.ok && (r.value as unknown[]).length > 0
 }
 
 async function state(): Promise<PanelState> {
   const { tabs, settings } = useStore.getState()
   const docs = openDocs()
-  if (docs.length) return { status: 'open', ...panelChips(docs.map((d) => d.db), predefinedHidden()) }
+  if (docs.length) {
+    const r = await vaultRequest({ action: 'panelChips', docs: docs.map((d) => d.id), hidePredefined: predefinedHidden() })
+    if (r.ok) return { status: 'open', ...(r.value as { chips: PanelChip[]; tags: PanelChip[] }) }
+  }
   if (!tabs.length) {
     const last = settings.recentFiles[0]
     return { status: 'none', last: last ? { path: last, name: fileName(last) } : null }
@@ -53,9 +57,7 @@ function unlockScreen(doc: string): boolean {
 }
 
 async function act(doc: string, id: string, action: Exclude<PanelAction, 'autotype'>): Promise<PanelReply> {
-  const found = entryOf(doc, id)
-  if (!found) return { error: t('panel.gone') }
-  const { entry } = found
+  if (!(await entryExists(doc, id))) return { error: t('panel.gone') }
   const secs = useStore.getState().settings.clipboardClearSeconds
   const copy = async (value: string, secret: boolean, message: string): Promise<PanelReply> => {
     if (!value) return { error: t('toast.nothing') }
@@ -66,18 +68,18 @@ async function act(doc: string, id: string, action: Exclude<PanelAction, 'autoty
   }
   switch (action) {
     case 'user':
-      return copy(K.fieldText(entry, 'UserName'), false, t('toast.username'))
+      return copy((await field(doc, id, 'UserName')) ?? '', false, t('toast.username'))
     case 'password':
-      return copy(K.fieldText(entry, 'Password'), true, secs ? t('toast.passwordClears', { n: secs }) : t('toast.password'))
+      return copy((await field(doc, id, 'Password')) ?? '', true, secs ? t('toast.passwordClears', { n: secs }) : t('toast.password'))
     case 'url':
-      return copy(K.fieldText(entry, 'URL'), false, t('toast.url'))
+      return copy((await field(doc, id, 'URL')) ?? '', false, t('toast.url'))
     case 'totp': {
-      const totp = K.entryTotp(entry)
-      if (!totp) return { error: t('toast.nothing') }
-      return copy(await totpCode(totp), true, secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
+      const r = await vaultRequest({ action: 'totp', doc, entry: id })
+      if (!r.ok) return { error: t('toast.nothing') }
+      return copy((r.value as TotpView).code, true, secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
     }
     case 'open': {
-      const url = K.fieldText(entry, 'URL')
+      const url = (await field(doc, id, 'URL')) ?? ''
       if (!/^https?:\/\//i.test(url)) return { error: t('toast.nothing') }
       window.open(url)
       return { ok: true }
@@ -96,8 +98,8 @@ async function act(doc: string, id: string, action: Exclude<PanelAction, 'autoty
 /** The entry's current one-time code, unless the setting hides it. */
 async function currentTotp(doc: string, id: string): Promise<PanelTotp | null> {
   if (!useStore.getState().settings.panelTotp) return null
-  const found = entryOf(doc, id)
-  return found ? entryTotpCode(found.entry) : null
+  const r = await vaultRequest({ action: 'panelTotp', doc, entry: id })
+  return r.ok ? (r.value as PanelTotp | null) : null
 }
 
 export async function handlePanel(request: PanelRequest): Promise<PanelReply> {
@@ -106,27 +108,28 @@ export async function handlePanel(request: PanelRequest): Promise<PanelReply> {
       case 'state':
         return { state: await state() }
       case 'search': {
-        const docs = openDocs().map((d) => ({ id: d.id, db: d.db, name: fileName(d.filePath) }))
-        // Without a query, the entries for the window in front (CR-030). Its title is used here, and kept nowhere.
-        if (!request.query.trim() && request.window) return await windowResults(docs, request.window, useStore.getState().settings.matchWindowTitles, customIconUrl, workerRegexTest)
-        return searchAll(
-          docs,
-          request.query,
-          useStore.getState().searchOptions,
-          customIconUrl
-        )
+        const { settings, searchOptions } = useStore.getState()
+        const r = await vaultRequest({
+          action: 'panelSearch',
+          docs: openDocs().map((d) => ({ doc: d.id, name: fileName(d.filePath) })),
+          query: request.query,
+          options: { ...searchOptions },
+          window: request.window ?? null,
+          byTitle: settings.matchWindowTitles
+        })
+        if (!r.ok) throw new Error(r.detail ?? r.error)
+        return r.value as PanelReply
       }
       case 'action':
         return await act(request.doc, request.id, request.action)
       case 'totp':
         return { totp: await currentTotp(request.doc, request.id) }
       case 'steps': {
-        const found = entryOf(request.doc, request.id)
-        if (!found) return { error: t('panel.gone') }
-        if (!autoTypeEnabled(found.entry)) return { error: t('autotype.off') }
         // Enter: the sequence of the association that matches the window, else the entry's (CR-030).
-        const forWindow = !request.sequence && request.window ? await sequenceForWindow(found.entry, request.window, workerRegexTest) : null
-        return { steps: await autoTypeSteps(found.entry, request.sequence ?? forWindow ?? undefined) }
+        const r = await vaultRequest({ action: 'autoType', doc: request.doc, entry: request.id, sequence: request.sequence || null, window: request.window ?? null })
+        if (!r.ok) return { error: t('panel.gone') }
+        const typed = r.value as AutoTypeView
+        return 'off' in typed ? { error: t('autotype.off') } : { steps: typed.steps }
       }
       case 'unlock': {
         if (!unlockScreen(request.doc)) return { error: t('panel.busy') }

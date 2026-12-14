@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import type { Added, Created, DocInfo, SettingsView, Merged, Unlocked, EngineReply, EntryDraft, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
+import type { Added, AutoTypeView, BrowserStep, Created, SshKeyView, DocInfo, SettingsView, Merged, Unlocked, EngineReply, EntryDraft, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
 import { addCustomIcon, addEntry, addGroup, createDatabase, findEntry as findEntryIn, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
@@ -8,6 +8,7 @@ import * as U from '../src/renderer/src/undo'
 import { pushHistory } from '../src/renderer/src/kdbx/itemData'
 import { PK } from '../src/renderer/src/kdbx/passkey'
 import { defaultSearchOptions, pinSearch } from '../src/renderer/src/kdbx/search'
+import * as S from '../src/renderer/src/kdbx/ssh'
 
 const fastKdf = { memoryMiB: 1, iterations: 2, parallelism: 1 }
 
@@ -844,5 +845,97 @@ describe('vault engine: database settings and presets (part 2, area 9)', () => {
     const stored = (await ask<{ start: string; presets: { id: string }[] }>(vault, { action: 'presets', doc: 'p' })).value!
     expect(stored.start).toBe('pin')
     expect(stored.presets.map((p) => p.id)).toContain('pin')
+  })
+})
+
+describe('vault engine: the panel, auto-type and SSH keys (part 2, area 10)', () => {
+  it('searches for the panel without a secret, and gives a code and auto-type steps on request', async () => {
+    const { vault, doc, ids, sent } = await opened()
+    const chips = await ask(vault, { action: 'panelChips', docs: [doc, 'gone'], hidePredefined: false })
+    expect(chips.ok).toBe(true)
+    const found = await ask<{ results: { id: string; doc: string }[]; error: string | null }>(vault, {
+      action: 'panelSearch',
+      docs: [{ doc, name: 'Sample.kdbx' }],
+      query: 'mailbox',
+      options: defaultSearchOptions,
+      window: null,
+      byTitle: false
+    })
+    expect(found.value!.error).toBeNull()
+    expect(found.value!.results.map((r) => r.id)).toEqual([ids.a])
+    for (const reply of sent) for (const secret of SECRETS) expect(reply).not.toContain(secret)
+    const code = await ask<{ code: string } | null>(vault, { action: 'panelTotp', doc, entry: ids.a })
+    expect(code.ok).toBe(true)
+    const typed = (await ask<AutoTypeView>(vault, { action: 'autoType', doc, entry: ids.a, sequence: '{PASSWORD}', window: null })).value!
+    expect(JSON.stringify(typed)).toContain('pw-mail-0451')
+    expect(await ask(vault, { action: 'autoType', doc, entry: 'nope', sequence: null, window: null })).toMatchObject({ ok: false, error: 'unknown-item' })
+    expect(await ask(vault, { action: 'panelSearch', docs: [{ doc }], query: '', options: defaultSearchOptions, window: null, byTitle: false })).toMatchObject({ ok: false, error: 'bad-request' })
+  })
+
+  it('gives the SSH key of an entry, and the keys to add at unlock', async () => {
+    const { vault, doc, ids } = await opened()
+    expect((await ask<SshKeyView>(vault, { action: 'sshKey', doc, entry: ids.a })).value).toMatchObject({ problem: 'none', settings: null, file: null, passphrase: '' })
+    const key = new TextEncoder().encode('-----BEGIN OPENSSH PRIVATE KEY-----').buffer as ArrayBuffer
+    const files = S.writeSettings([{ name: 'id_ed25519', data: key }], { ...S.newSettings('id_ed25519'), addAtOpen: true })
+    expect((await ask(vault, { action: 'attach', doc, entry: ids.a, files })).ok).toBe(true)
+    const view = (await ask<SshKeyView>(vault, { action: 'sshKey', doc, entry: ids.a })).value!
+    expect(view).toMatchObject({ problem: null, passphrase: 'pw-mail-0451', title: 'Mailbox' })
+    expect(view.file!.byteLength).toBe(key.byteLength)
+    expect((await ask<SshKeyView[]>(vault, { action: 'sshAutoKeys', doc })).value!.map((k) => k.entry)).toEqual([ids.a])
+  })
+})
+
+describe('vault engine: the browser bridge (part 2, area 10)', () => {
+  const docsOf = (doc: string, readOnly = false): { doc: string; name: string; readOnly: boolean }[] => [{ doc, name: 'Sample.kdbx', readOnly }]
+  const request = (action: string, message: Record<string, unknown> = {}, connections: { id: string; key: string }[] = []) => ({ id: 1, action, message, connections })
+  const browser = async (vault: Vault, doc: string, r: ReturnType<typeof request>, readOnly = false): Promise<BrowserStep> =>
+    (await ask<BrowserStep>(vault, { action: 'browser', request: r, docs: docsOf(doc, readOnly), decisions: {} })).value!
+  const answer = async (vault: Vault, step: BrowserStep, given: unknown): Promise<BrowserStep> => {
+    if (!('ask' in step)) throw new Error('no question')
+    return (await ask<BrowserStep>(vault, { action: 'browserAnswer', token: step.token, answer: given })).value!
+  }
+
+  it('connects after asking a name, then gives logins the user allowed, and remembers the answer', async () => {
+    const { vault, doc, ids } = await opened()
+    const asked = await browser(vault, doc, request('associate', { key: 'conn-key' }))
+    expect(asked).toMatchObject({ ask: { type: 'associate', database: 'Sample', taken: [] } })
+    const connected = await answer(vault, asked, '  laptop ')
+    expect(connected).toMatchObject({ reply: { params: { id: 'laptop' } }, effects: { changed: [doc], lock: null } })
+    // A token answers once.
+    expect(await ask(vault, { action: 'browserAnswer', token: (asked as { token: string }).token, answer: 'x' })).toMatchObject({ ok: false, error: 'unknown-item' })
+    expect(await browser(vault, doc, request('test-associate', { id: 'laptop', key: 'conn-key' }))).toMatchObject({ reply: { params: { id: 'laptop' } } })
+    expect(await browser(vault, doc, request('test-associate', { id: 'laptop', key: 'wrong' }))).toMatchObject({ reply: { error: 8 } })
+
+    const keys = [{ id: 'laptop', key: 'conn-key' }]
+    const login = request('get-logins', { url: 'https://mail.example.com/login', keys }, keys)
+    const access = await browser(vault, doc, login)
+    expect(access).toMatchObject({ ask: { type: 'access', entries: [{ id: `${doc}:${ids.a}`, title: 'Mailbox' }] } })
+    const given = await answer(vault, access, { allow: [`${doc}:${ids.a}`], deny: [], remember: true })
+    if (!('reply' in given)) throw new Error('no reply')
+    expect(given.reply).toMatchObject({ params: { count: 1 } })
+    expect(JSON.stringify(given.reply)).toContain('pw-mail-0451')
+    expect(Object.values(given.effects.decided!)).toContain(true)
+    // A malformed answer is a refusal.
+    const again = await browser(vault, doc, login)
+    expect(await answer(vault, again, { allow: 'all' })).toMatchObject({ reply: { error: 19 } })
+  })
+
+  it('refuses to connect a read-only database without asking, and passes generated passwords and locks to the window', async () => {
+    const { vault, doc } = await opened()
+    expect(await browser(vault, doc, request('associate', { key: 'k' }), true)).toMatchObject({ reply: { error: 6 } })
+    const generate = await browser(vault, doc, request('generate-password'))
+    expect(generate).toMatchObject({ ask: { type: 'generate' } })
+    expect(await answer(vault, generate, 'Gen-pw-1')).toMatchObject({ reply: { params: { password: 'Gen-pw-1' } }, effects: { generated: 'Gen-pw-1' } })
+    expect(await answer(vault, await browser(vault, doc, request('generate-password')), 42)).toMatchObject({ reply: { error: 6 } })
+    expect(await browser(vault, doc, request('lock-database'))).toMatchObject({ effects: { lock: doc } })
+    expect(await browser(vault, doc, request('no-such-action'))).toMatchObject({ reply: { error: 12 } })
+    expect(await ask(vault, { action: 'browser', request: { id: 1, action: 'x', message: [], connections: [] }, docs: docsOf(doc), decisions: {} })).toMatchObject({ ok: false, error: 'bad-request' })
+  })
+
+  it('answers "not opened" when the database locks while the user is asked', async () => {
+    const { vault, doc } = await opened()
+    const asked = await browser(vault, doc, request('associate', { key: 'k' }))
+    await ask(vault, { action: 'lock', doc })
+    expect(await answer(vault, asked, 'laptop')).toMatchObject({ reply: { error: 6 }, effects: { changed: [] } })
   })
 })

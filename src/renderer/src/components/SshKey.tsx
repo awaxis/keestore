@@ -5,6 +5,8 @@ import * as K from '../kdbx/database'
 import * as S from '../kdbx/ssh'
 import { addSshKey, copyValue, errorMessage, removeSshKey, updateDraft, useStore } from '../store'
 import { Glyph } from './Icons'
+import { useVault } from '../vaultLink'
+import type { SshKeyView } from '@shared/engine'
 
 /** What the key file of an entry is, and whether the agent has it. */
 function useKey(file: ArrayBuffer | null, passphrase: string, seen: unknown): { info: SshKeyInfo | null; error: string | null } {
@@ -63,22 +65,29 @@ function KeyInfo({ info }: { info: SshKeyInfo }): ReactNode {
 }
 
 /** The reason why an entry's settings give no key. */
-function missing(d: K.EntryDraft, s: S.SshSettings | null): string {
-  if (!s) return d.attachments.some((a) => a.name === S.SETTINGS_NAME) ? t('ssh.badSettings') : t('ssh.none')
-  if (!s.use) return t('ssh.none')
-  if (s.location === 'file') return t('ssh.onDisk')
-  return s.attachment ? t('ssh.missing', { name: s.attachment }) : t('ssh.noFile')
+function missing(key: SshKeyView): string {
+  switch (key.problem) {
+    case 'bad-settings':
+      return t('ssh.badSettings')
+    case 'on-disk':
+      return t('ssh.onDisk')
+    case 'missing':
+      return t('ssh.missing', { name: key.settings?.attachment ?? '' })
+    case 'no-file':
+      return t('ssh.noFile')
+    default:
+      return t('ssh.none')
+  }
 }
 
-function SshRead({ entry, draft: d }: { entry: K.Entry; draft: K.EntryDraft }): ReactNode {
+function SshRead({ sshKey }: { sshKey: SshKeyView }): ReactNode {
   const docRev = useStore((s) => s.rev)
-  const settings = S.readSettings(d.attachments)
-  const file = S.keyFile(d.attachments, settings)
-  const { info, error } = useKey(file, d.password, `${entry.uuid.id} ${docRev}`)
+  const { settings, file, passphrase } = sshKey
+  const { info, error } = useKey(file, passphrase, `${sshKey.entry} ${docRev}`)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
-  useEffect(() => setFailed(null), [entry.uuid.id, docRev])
-  if (!settings || !file) return <div className="empty-note">{missing(d, settings)}</div>
+  useEffect(() => setFailed(null), [sshKey.entry, docRev])
+  if (!settings || !file) return <div className="empty-note">{missing(sshKey)}</div>
   if (error) return <div className="empty-note">{error}</div>
   if (!info) return null
 
@@ -103,11 +112,11 @@ function SshRead({ entry, draft: d }: { entry: K.Entry; draft: K.EntryDraft }): 
       {info.oldEncryption && <p className="hint">{t('ssh.oldEncryption')}</p>}
       <div className="history-actions">
         {info.state === 'ours' || info.state === 'other' ? (
-          <button className="button" disabled={busy} onClick={() => run(removeSshKey(file, d.password))}>
+          <button className="button" disabled={busy} onClick={() => run(removeSshKey(file, passphrase))}>
             {t('ssh.remove')}
           </button>
         ) : (
-          <button className="button" disabled={busy || info.state !== 'absent' || settings.destinations} onClick={() => run(addSshKey(entry))}>
+          <button className="button" disabled={busy || info.state !== 'absent' || settings.destinations} onClick={() => run(addSshKey(sshKey.entry))}>
             {busy ? t('ssh.adding') : t('ssh.add')}
           </button>
         )}
@@ -184,11 +193,10 @@ function SshEdit({ draft: d }: { draft: K.EntryDraft }): ReactNode {
   )
 }
 
-/** The SSH tab. Shown, it reads the key from the window's own database until the SSH agent moves to the vault (CR-057). */
+/** The SSH tab. Shown, it gets the entry's key from the vault, for the agent (CR-057). */
 export function SshTab({ entryId, draft }: { entryId: string; draft: K.EntryDraft | null }): ReactNode {
-  const db = useStore((s) => s.db)
-  useStore((s) => s.rev)
+  const docId = useStore((s) => s.docId)
+  const sshKey = useVault<SshKeyView>(docId && !draft ? { action: 'sshKey', doc: docId, entry: entryId } : null)
   if (draft) return <SshEdit draft={draft} />
-  const entry = db && K.findEntry(db, entryId)
-  return entry ? <SshRead key={entryId} entry={entry} draft={K.entryDraft(entry)} /> : null
+  return sshKey ? <SshRead key={entryId} sshKey={sshKey} /> : null
 }

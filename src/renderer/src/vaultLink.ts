@@ -10,10 +10,12 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { CustomIconView, EngineRequest, SidebarView } from '@shared/engine'
 import type { EngineResult } from '@shared/api'
 import { Vault } from './engine/vault'
+import { workerRegexTest } from './kdbx/regexRunner'
 import { useStore } from './store'
 import type { Kdbx } from './kdbx/database'
 
-const local = new Vault()
+// Window titles meet window associations' regular expressions in a worker, with a time limit.
+const local = new Vault(null, workerRegexTest)
 
 /**
  * The vault's own database object, for the window's code not moved to requests yet (the bridges, database settings).

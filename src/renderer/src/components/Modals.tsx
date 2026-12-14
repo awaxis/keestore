@@ -35,8 +35,8 @@ import { DatabaseSettings } from './DatabaseSettings'
 import { AttachmentOpen, AttachmentPreview } from './AttachmentDialogs'
 import { NotesPreview } from './Notes'
 import { Logo } from '../views/StartViews'
-import { useKnownTags, useVault } from '../vaultLink'
-import type { BinContents, CustomIconView, ItemInfo, SidebarView, TemplateMenuView } from '@shared/engine'
+import { groupRequest, useKnownTags, useVault } from '../vaultLink'
+import type { BinContents, CustomIconView, GroupDetails, ItemInfo, SidebarView, TemplateMenuView } from '@shared/engine'
 import { ReleaseNotes, UpdateResultDialog } from './UpdateStripe'
 import {
   DEFAULT_PRESET_ID,
@@ -474,7 +474,8 @@ function MasterKeyFields(props: {
 }
 
 function ExportGroup({ groupId }: { groupId: string }): ReactNode {
-  const db = useStore((s) => s.db)
+  const docId = useStore((s) => s.docId)
+  const group = useVault<GroupDetails>(docId ? groupRequest(docId, groupId) : null)
   const busy = useStore((s) => s.busy)
   const [key, setKey] = useState<{ password: string; repeat: string; keyFile: { name: string; data: ArrayBuffer } | null }>({
     password: '',
@@ -484,9 +485,8 @@ function ExportGroup({ groupId }: { groupId: string }): ReactNode {
   const [open, setOpen] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const formId = useId()
-  const group = db && K.findGroup(db, groupId)
-  if (!db || !group) return null
-  const entries = [...group.allEntries()].length
+  if (!group) return null
+  const entries = group.allEntries
 
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()

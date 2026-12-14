@@ -1,6 +1,8 @@
 import { t } from '@shared/i18n'
 import { useRef, useState, type ReactNode } from 'react'
 import { noteParts } from '../kdbx/notes'
+import { useVault } from '../vaultLink'
+import type { SettingsView } from '@shared/engine'
 import { useStore } from '../store'
 import { Glyph } from './Icons'
 import { Dialog } from './Modals'
@@ -36,7 +38,8 @@ export function NotesText({ text }: { text: string }): ReactNode {
 
 export function NotesEdit(props: { value: string; monospace: boolean; onChange: (p: { notes?: string; notesMonospace?: boolean }) => void }): ReactNode {
   // Custom data of entries and groups came with KDBX 4.
-  const supported = useStore((s) => (s.db?.header.versionMajor ?? 0) >= 4)
+  const docId = useStore((s) => s.docId)
+  const supported = !!useVault<SettingsView>(docId ? { action: 'settings', doc: docId } : null)?.kdbx4
   return (
     <div className="field">
       <div className="notes-head">

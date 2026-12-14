@@ -3,9 +3,9 @@
  * see. Nothing here touches the page or the network: the engine's page only passes messages in and out.
  */
 import * as kdbxweb from 'kdbxweb'
-import type { Added, Created, SettingsView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
+import type { Added, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { t } from '../../../shared/i18n'
-import { addCustomIcon, applyDatabaseSettings, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import { addCustomIcon, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
 import { changedTags, hasTag } from '../kdbx/tags'
 import { fieldNamesInUse } from '../kdbx/fieldNames'
@@ -15,8 +15,13 @@ import * as B from '../kdbx/browser'
 import { readPresets, writePresets } from '../kdbx/generatorPresets'
 import * as U from '../undo'
 import { totpCode } from '../kdbx/totp'
-import { autoTypeEnabled } from '../kdbx/autotype'
+import { autoTypeEnabled, autoTypeSteps } from '../kdbx/autotype'
+import { entryTotpCode, panelChips, searchAll, windowResults, type PanelDoc } from '../kdbx/panel'
+import { directRegexTest, sequenceForWindow, type RegexTest } from '../kdbx/windowMatch'
+import { customIconUrl } from '../kdbx/iconUrl'
+import * as S from '../kdbx/ssh'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
+import { runBrowser, type BrowserDoc } from './browser'
 import { entryRow, entryView, groupDetails, groupViews } from './views'
 
 export interface Doc {
@@ -46,8 +51,71 @@ export class Vault {
   private readonly pending = new Map<string, { doc: string; db: Kdbx; item: Entry | Group }>()
   /** Entries or a group copied inside KeeStore (copyItems), with their database: dropped when it closes. */
   private copied: { doc: string; db: Kdbx; items: (Entry | Group)[] } | null = null
+  /** Browser requests waiting for the user's answer, by token: each takes the answer and gives the next step. */
+  private readonly browserRuns = new Map<string, (answer: unknown) => Promise<BrowserStep>>()
 
-  constructor(private readonly source: DocSource | null = null) {}
+  /**
+   * `source`: databases held elsewhere (tests). `regexTest`: runs a window association's regular expression
+   * against a window title, with a time limit where a worker can give one.
+   */
+  constructor(
+    private readonly source: DocSource | null = null,
+    private readonly regexTest: RegexTest = directRegexTest
+  ) {}
+
+  /** The databases asked for, as the panel's search code takes them; those not open are left out. */
+  private panelDocs(docs: { doc: string; name: string }[]): PanelDoc[] {
+    return docs.flatMap(({ doc, name }) => {
+      const d = this.docs.get(doc) ?? this.source?.get(doc)
+      return d ? [{ id: doc, db: d.db, name }] : []
+    })
+  }
+
+  /** An entry's SSH key, from its attachments. */
+  private sshKeyOf(entry: Entry): SshKeyView {
+    const { attachments, password } = entryDraft(entry)
+    const settings = S.readSettings(attachments)
+    const file = S.keyFile(attachments, settings)
+    const problem: SshKeyView['problem'] = file
+      ? null
+      : !settings
+        ? attachments.some((a) => a.name === S.SETTINGS_NAME) ? 'bad-settings' : 'none'
+        : !settings.use
+          ? 'none'
+          : settings.location === 'file'
+            ? 'on-disk'
+            : settings.attachment
+              ? 'missing'
+              : 'no-file'
+    return { entry: entry.uuid.id, title: fieldText(entry, StdField.Title), settings, problem, file, passphrase: file ? password : '' }
+  }
+
+  /**
+   * Starts a browser request. The step is its first question, or its reply when it needs none: each answer
+   * (`browserAnswer`) gives the next one.
+   */
+  private browser(r: Extract<CheckedRequest, { action: 'browser' }>): Promise<BrowserStep> {
+    const held = (id: string): Doc | undefined => this.docs.get(id) ?? this.source?.get(id)
+    const docs = r.docs.flatMap(({ doc, name, readOnly }): BrowserDoc[] => {
+      const d = held(doc)
+      return d ? [{ id: doc, db: d.db, name, readOnly }] : []
+    })
+    let report!: (step: BrowserStep) => void
+    const first = new Promise<BrowserStep>((resolve) => (report = resolve))
+    const ask = (question: BrowserQuestion): Promise<unknown> =>
+      new Promise((resolve) => {
+        const token = crypto.randomUUID()
+        this.browserRuns.set(token, (answer) => {
+          // The step after this answer: set before the run goes on.
+          const next = new Promise<BrowserStep>((r) => (report = r))
+          resolve(answer)
+          return next
+        })
+        report({ token, ask: question })
+      })
+    void runBrowser({ request: r.request, docs, decisions: r.decisions, ask, stillOpen: (d) => held(d.id)?.db === d.db }).then((done) => report(done))
+    return first
+  }
 
   private entry(doc: string, id: string): Entry {
     const fresh = this.pendingItem(doc, id)
@@ -226,6 +294,42 @@ export class Vault {
       case 'setPresets':
         writePresets(this.doc(r.doc).db, { start: r.start, presets: r.presets })
         return true
+      case 'panelChips':
+        return panelChips(this.panelDocs(r.docs.map((doc) => ({ doc, name: '' }))).map((d) => d.db), r.hidePredefined)
+      case 'panelSearch': {
+        const docs = this.panelDocs(r.docs)
+        // Without a query, the entries for the window in front (CR-030). Its title is used here, and kept nowhere.
+        if (!r.query.trim() && r.window) return await windowResults(docs, r.window, r.byTitle, customIconUrl, this.regexTest)
+        return searchAll(docs, r.query, r.options, customIconUrl)
+      }
+      case 'panelTotp':
+        return await entryTotpCode(this.entry(r.doc, r.entry))
+      case 'autoType': {
+        const entry = this.entry(r.doc, r.entry)
+        if (!autoTypeEnabled(entry)) return { off: true } satisfies AutoTypeView
+        // Without a sequence: the one of the association that matches the window, else the entry's (CR-030).
+        const forWindow = r.sequence === null && r.window ? await sequenceForWindow(entry, r.window, this.regexTest) : null
+        return { steps: await autoTypeSteps(entry, r.sequence ?? forWindow ?? undefined) } satisfies AutoTypeView
+      }
+      case 'sshKey':
+        return this.sshKeyOf(this.entry(r.doc, r.entry))
+      case 'sshAutoKeys': {
+        const { db } = this.doc(r.doc)
+        const bin = recycleBin(db)
+        const templates = templatesGroup(db)
+        return [...db.getDefaultGroup().allEntries()]
+          .filter((e) => e.binaries.has(S.SETTINGS_NAME) && !isInside(e, bin) && !isInside(e, templates) && !isExpired(e))
+          .map((e) => this.sshKeyOf(e))
+          .filter((k) => k.settings?.use && k.settings.addAtOpen)
+      }
+      case 'browser':
+        return await this.browser(r)
+      case 'browserAnswer': {
+        const answer = this.browserRuns.get(r.token)
+        if (!answer) throw new Refusal('unknown-item')
+        this.browserRuns.delete(r.token)
+        return await answer(r.answer)
+      }
       case 'dropUndo':
         this.doc(r.doc)
         return U.forget(r.doc)

@@ -9,15 +9,13 @@ import * as Q from './kdbx/search'
 import * as Tpl from './kdbx/templates'
 import * as T from './kdbx/treeState'
 import type { PresetList } from './kdbx/generatorPresets'
-import * as S from './kdbx/ssh'
-import { autoTypeEnabled, autoTypeSteps } from './kdbx/autotype'
 import { totpCode, type Totp } from './kdbx/totp'
 import { prune, type Rows, type Selection } from './selection'
 import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsaved'
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added, BinContents, Created, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import type { Added, AutoTypeView, BinContents, SshKeyView, TotpView, Created, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
 import { entryRequest, groupRequest, heldDatabase, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
@@ -57,7 +55,7 @@ export type Modal =
 
 /** A question from the browser extension. Kept apart from `modal`, so it never replaces the user's own dialog. */
 export type BrowserPrompt =
-  | { type: 'associate'; resolve: (name: string | null) => void }
+  | { type: 'associate'; database: string; taken: string[]; resolve: (name: string | null) => void }
   | {
       type: 'access'
       site: string
@@ -233,7 +231,7 @@ function vaultError(r: EngineResult): Error {
 }
 
 /** Asks the vault; its refusal is thrown. */
-async function fromVault<T>(request: EngineRequest): Promise<T> {
+export async function fromVault<T>(request: EngineRequest): Promise<T> {
   const r = await vaultRequest(request)
   if (!r.ok) throw vaultError(r)
   return r.value as T
@@ -1872,10 +1870,12 @@ async function copySecret(value: string): Promise<boolean> {
 
 export async function copyField(field: 'UserName' | 'Password' | 'URL', entryId?: string): Promise<void> {
   if (!entryId && needsSingle('entry')) return
-  const { db, selectedEntryId } = get()
-  const e = db && K.findEntry(db, entryId ?? selectedEntryId)
-  if (!e) return
-  const value = K.fieldText(e, field)
+  const { docId, selectedEntryId } = get()
+  const id = entryId ?? selectedEntryId
+  if (!docId || !id) return
+  const r = await vaultRequest({ action: 'reveal', doc: docId, entry: id, field, version: null })
+  // A field the entry hasn't: nothing to copy.
+  const value = r.ok ? (r.value as string) : ''
   if (!value) return showToast(t('toast.nothing'))
   if (field === 'Password') {
     if (!(await copySecret(value))) return
@@ -1889,12 +1889,14 @@ export async function copyField(field: 'UserName' | 'Password' | 'URL', entryId?
 
 export async function copyTotp(entryId?: string): Promise<void> {
   if (!entryId && needsSingle('entry')) return
-  const { db, selectedEntryId } = get()
-  const e = db && K.findEntry(db, entryId ?? selectedEntryId)
-  if (!e) return
-  const totp = K.entryTotp(e)
-  if (!totp) return showToast(t('toast.nothing'))
-  await copyTotpCode(totp)
+  const { docId, selectedEntryId } = get()
+  const id = entryId ?? selectedEntryId
+  if (!docId || !id) return
+  const r = await vaultRequest({ action: 'totp', doc: docId, entry: id })
+  if (!r.ok) return showToast(t('toast.nothing'))
+  if (!(await copySecret((r.value as TotpView).code))) return
+  const secs = get().settings.clipboardClearSeconds
+  showToast(secs ? t('toast.totpClears', { n: secs }) : t('toast.totp'))
 }
 
 /** Copies the current code of a one-time password, such as the one of an entry being edited (CR-052). */
@@ -1931,12 +1933,14 @@ function typeFailure(result: Exclude<TypeResult, 'done' | 'untrusted'>): string 
 }
 
 async function runAutoType(sequence?: string): Promise<void> {
-  const { db, selectedEntryId } = get()
-  const e = db && K.findEntry(db, selectedEntryId)
-  if (!e) return
-  if (!autoTypeEnabled(e)) return showToast(t('autotype.off'))
+  const { docId, selectedEntryId } = get()
+  if (!docId || !selectedEntryId) return
+  const r = await vaultRequest({ action: 'autoType', doc: docId, entry: selectedEntryId, sequence: sequence ?? null, window: null })
+  if (!r.ok) return
+  const typed = r.value as AutoTypeView
+  if ('off' in typed) return showToast(t('autotype.off'))
   try {
-    const result = await api.autoType(await autoTypeSteps(e, sequence))
+    const result = await api.autoType(typed.steps)
     if (result === 'untrusted') set({ modal: { type: 'autotype-permission' } })
     else if (result !== 'done') showToast(typeFailure(result), 8000)
   } catch (err) {
@@ -2034,26 +2038,22 @@ export function duplicateItem(): void {
 
 // ---------------------------------------------------------------- SSH agent
 
-async function giveKey(docId: string, entry: K.Entry, again: boolean): Promise<void> {
-  const { attachments, password } = K.entryDraft(entry)
-  const s = S.readSettings(attachments)
-  const file = S.keyFile(attachments, s)
-  if (!s || !file) throw new Error(s?.location === 'file' ? t('ssh.onDisk') : t('ssh.missing', { name: s?.attachment ?? '' }))
+/** Gives the agent an entry's key, as the vault gives it. */
+async function giveKey(docId: string, key: SshKeyView, again: boolean): Promise<void> {
+  const s = key.settings
+  if (!s || !key.file) throw new Error(s?.location === 'file' ? t('ssh.onDisk') : t('ssh.missing', { name: s?.attachment ?? '' }))
   if (s.destinations) throw new Error(t('ssh.destinations'))
-  await api.sshAdd(docId, file, password, { confirm: s.confirm, lifetime: s.useLifetime ? s.lifetime : 0, removeAtClose: s.removeAtClose, again })
+  await api.sshAdd(docId, key.file, key.passphrase, { confirm: s.confirm, lifetime: s.useLifetime ? s.lifetime : 0, removeAtClose: s.removeAtClose, again })
 }
 
 /** A database was unlocked: gives the agent the keys that are set to be added. */
 async function addSshKeys(docId: string, db: K.Kdbx): Promise<void> {
   if (!get().settings.sshAgent) return
-  const bin = K.recycleBin(db)
-  const templates = K.templatesGroup(db)
+  const r = await vaultRequest({ action: 'sshAutoKeys', doc: docId })
+  const keys = r.ok ? (r.value as SshKeyView[]) : []
   const errors: string[] = []
   let asked = false
-  for (const entry of db.getDefaultGroup().allEntries()) {
-    if (!entry.binaries.has(S.SETTINGS_NAME) || K.isInside(entry, bin) || K.isInside(entry, templates) || K.isExpired(entry)) continue
-    const s = S.readSettings(K.entryDraft(entry).attachments)
-    if (!s?.use || !s.addAtOpen) continue
+  for (const key of keys) {
     // Locked meanwhile, or the feature was turned off.
     if (docOf(docId)?.db !== db || !get().settings.sshAgent) return
     try {
@@ -2063,9 +2063,9 @@ async function addSshKeys(docId: string, db: K.Kdbx): Promise<void> {
         // No agent: said once, not for each key.
         if (!status.ok) return showToast(t('ssh.noneAdded', { error: status.message }), 8000)
       }
-      await giveKey(docId, entry, false)
+      await giveKey(docId, key, false)
     } catch (err) {
-      errors.push(t('ssh.notAdded', { title: K.fieldText(entry, 'Title') || t('untitled'), error: errorMessage(err) }))
+      errors.push(t('ssh.notAdded', { title: key.title || t('untitled'), error: errorMessage(err) }))
     }
   }
   set((s) => ({ sshRev: s.sshRev + 1 }))
@@ -2074,11 +2074,11 @@ async function addSshKeys(docId: string, db: K.Kdbx): Promise<void> {
 }
 
 /** Adds the key of an entry of the active database. */
-export async function addSshKey(entry: K.Entry): Promise<void> {
+export async function addSshKey(entryId: string): Promise<void> {
   const { docId } = get()
   if (!docId) return
   try {
-    await giveKey(docId, entry, true)
+    await giveKey(docId, await fromVault<SshKeyView>({ action: 'sshKey', doc: docId, entry: entryId }), true)
   } finally {
     set((s) => ({ sshRev: s.sshRev + 1 }))
   }
