@@ -16,6 +16,9 @@ import { join } from 'node:path'
 
 export const ENGINE_PARTITION = 'keestore-engine'
 
+/** The name the engine knows a window by (CR-059). */
+export const clientKey = (wc: WebContents): string => `w${wc.id}`
+
 export interface EngineHostOptions {
   /** Development: the Vite server the engine's page and its modules come from. */
   devUrl?: string
@@ -100,15 +103,18 @@ export class EngineHost {
     return this.loaded
   }
 
-  /** Asks the engine as the main process: the secrets it hands on itself are in the answer. */
-  async request(request: EngineRequest): Promise<EngineResult> {
+  /**
+   * Asks the engine as the main process: the secrets it hands on itself are in the answer. `as`: the window it asks
+   * for (CR-059), which must own the databases named, and owns the one opened or created.
+   */
+  async request(request: EngineRequest, as?: string): Promise<EngineResult> {
     await this.start()
     const port = this.own
     if (!port) return { ok: false, error: 'failed' }
     return new Promise((resolve) => {
       const id = this.nextId++
       this.pending.set(id, resolve)
-      port.postMessage({ id, request })
+      port.postMessage(as === undefined ? { id, request } : { id, request, as })
     })
   }
 
@@ -144,13 +150,13 @@ export class EngineHost {
     const win = this.win
     if (!win || win.isDestroyed() || wc.isDestroyed()) return
     const { port1, port2 } = new MessageChannelMain()
-    win.webContents.postMessage('engine:port', null, [port1])
+    win.webContents.postMessage('engine:port', clientKey(wc), [port1])
     wc.postMessage('engine:port', null, [port2])
   }
 
-  /** The window's page reloaded or went away: lock every database, as before the engine. */
-  reset(): void {
-    if (this.win && !this.win.isDestroyed()) this.win.webContents.send('engine:reset')
+  /** A window's page reloaded or went away (`key`: its name, see clientKey): its databases lock, as before the engine. */
+  reset(key: string): void {
+    if (this.win && !this.win.isDestroyed()) this.win.webContents.send('engine:reset', key)
   }
 
   /** The engine's page, for tests and the window list. */

@@ -2197,6 +2197,31 @@ button.custom-label.renamable:hover {
 .doc-tab-close:hover {
   background: var(--pressed);
 }
+/* Several windows (CR-059): tabs are dragged within the bar or to another window's; "+" opens or creates one. */
+.doc-tab.dragging {
+  opacity: 0.5;
+}
+.tab-bar.drop-target {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.doc-tab-add {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--toolbar-border);
+  background: color-mix(in srgb, var(--toolbar) 80%, var(--toolbar-border));
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.doc-tab-add:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--toolbar) 65%, var(--toolbar-border));
+}
 
 /* ---------------------------------------------------------------- settings: categories in a sidebar (CR-032) */
 

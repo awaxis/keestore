@@ -65,8 +65,27 @@ function forWindow(r: CheckedRequest, value: unknown): unknown {
   }
 }
 
+/** The databases a request names. */
+function docRefs(r: CheckedRequest): string[] {
+  const refs: string[] = []
+  const o = r as unknown as Record<string, unknown>
+  if (typeof o.doc === 'string') refs.push(o.doc)
+  if (typeof o.into === 'string') refs.push(o.into)
+  if (Array.isArray(o.docs)) for (const d of o.docs) refs.push(typeof d === 'string' ? d : (d as { doc: string }).doc)
+  return refs
+}
+
+/** The database a request opens or creates: it may be new, and belongs to the window asking from then on. */
+function claimed(r: CheckedRequest): string | null {
+  if (r.action === 'open' || r.action === 'create') return r.doc
+  if (r.action === 'exportGroup') return r.into
+  return null
+}
+
 export class Vault {
   private readonly docs = new Map<string, Doc>()
+  /** The window each database belongs to (CR-059): a window may ask only for its own. */
+  private readonly owners = new Map<string, string>()
   /** New items being edited, not in their database yet (see `newEntry`). Dropped with their database. */
   private readonly pending = new Map<string, { doc: string; db: Kdbx; item: Entry | Group }>()
   /** Entries or a group copied inside KeeStore (copyItems), with their database: dropped when it closes. */
@@ -160,21 +179,44 @@ export class Vault {
    * Answers one message from a window or the main process (`role`). Never throws: a bad message gets a refusal.
    * A window gets no secret it doesn't show (part 3): see `forWindow`.
    */
-  async handle(raw: unknown, role: EngineRole = 'main'): Promise<EngineReply | null> {
+  async handle(raw: unknown, role: EngineRole = 'main', client: string | null = null): Promise<EngineReply | null> {
     const envelope = checkEnvelope(raw)
     if (!envelope) return null
     const request = checkRequest(envelope.request)
-    if (!request || (role === 'window' && MAIN_ONLY.has(request.action))) return { id: envelope.id, ok: false, error: 'bad-request' }
+    if (!request || (role === 'window' && (MAIN_ONLY.has(request.action) || envelope.as !== undefined))) return { id: envelope.id, ok: false, error: 'bad-request' }
+    // A window asks for itself; the main process for a window it names, or for all of them.
+    const asking = role === 'window' ? (client ?? '') : (envelope.as ?? null)
+    if (asking !== null && !this.mayAsk(asking, request)) return { id: envelope.id, ok: false, error: 'unknown-doc' }
     // New items of a database locked or closed since (unlocked again, it is another object) go with it.
     for (const [id, p] of this.pending) if ((this.docs.get(p.doc) ?? this.source?.get(p.doc))?.db !== p.db) this.pending.delete(id)
     if (this.copied && (this.docs.get(this.copied.doc) ?? this.source?.get(this.copied.doc))?.db !== this.copied.db) this.copied = null
     try {
-      const value = await this.run(request)
+      const value = await this.run(request, asking)
+      const target = claimed(request)
+      if (asking !== null && target !== null) this.owners.set(target, asking)
       return { id: envelope.id, ok: true, value: role === 'window' ? forWindow(request, value) : value }
     } catch (err) {
       if (err instanceof Refusal) return { id: envelope.id, ok: false, error: err.code }
       // The file's own problem (a version not supported, damaged data): its message, never a value.
       return { id: envelope.id, ok: false, error: 'failed', ...(err instanceof Error && err.message ? { detail: err.message.slice(0, 500) } : {}) }
+    }
+  }
+
+  /** Whether `client` may name these databases: its own, or a new one it opens or creates. */
+  private mayAsk(client: string, request: CheckedRequest): boolean {
+    const target = claimed(request)
+    return docRefs(request).every((doc) => {
+      const owner = this.owners.get(doc)
+      return owner === client || (doc === target && owner === undefined)
+    })
+  }
+
+  /** Locks a window's databases: its page reloaded or closed (CR-059). */
+  lockClient(client: string): void {
+    for (const [doc, owner] of [...this.owners]) {
+      if (owner !== client) continue
+      this.owners.delete(doc)
+      this.forget(doc)
     }
   }
 
@@ -185,6 +227,7 @@ export class Vault {
 
   lockAll(): void {
     for (const id of [...this.docs.keys()]) this.forget(id)
+    this.owners.clear()
   }
 
   /** Lets go of a database: its undo steps go too. Its new items and copied items go at the next request. */
@@ -208,7 +251,8 @@ export class Vault {
     return { doc, name: d.name, title: d.db.meta.name ?? '' }
   }
 
-  private async run(r: CheckedRequest): Promise<unknown> {
+  /** `asking`: the window the request is for, null for the main process asking for itself. */
+  private async run(r: CheckedRequest, asking: string | null = null): Promise<unknown> {
     switch (r.action) {
       case 'open': {
         let db: Kdbx
@@ -233,8 +277,14 @@ export class Vault {
         return doc ? [...T.groupIds(doc.db)] : null
       }
       case 'lockAll':
-        for (const id of [...this.docs.keys()]) this.forget(id)
+        // A window locks its own databases; the main process all of them.
+        for (const id of [...this.docs.keys()]) if (asking === null || this.owners.get(id) === asking) this.forget(id)
         return true
+      case 'transfer':
+        this.owners.set(r.doc, r.to)
+        return true
+      case 'ownerOf':
+        return this.owners.get(r.doc) ?? null
       case 'create':
       case 'exportGroup': {
         let db: Kdbx
@@ -357,7 +407,7 @@ export class Vault {
         this.doc(r.doc)
         return U.forget(r.doc)
       case 'docs':
-        return [...this.docs, ...(this.source?.list() ?? [])].map(([id, d]) => this.info(id, d))
+        return [...this.docs, ...(this.source?.list() ?? [])].filter(([id]) => asking === null || this.owners.get(id) === asking).map(([id, d]) => this.info(id, d))
       case 'groups': {
         const { db } = this.doc(r.doc)
         return groupViews(db)

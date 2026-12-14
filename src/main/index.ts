@@ -1,11 +1,11 @@
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell, systemPreferences } from 'electron'
-import type { MenuItemConstructorOptions } from 'electron'
+import type { MenuItemConstructorOptions, WebContents } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { defaultSettings, NO_DOCUMENT, sanitizeDocumentState, unlockedDocs, type DocumentState, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
+import { combinedDocuments, defaultSettings, NO_DOCUMENT, sanitizeDocumentState, sanitizeHandoff, sanitizeSession, unlockedDocs, type DocumentState, type SessionWindow, type TabHandoff, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
 import { sanitizeSteps, type TypeResult } from '../shared/autotype'
 import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
-import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState } from '../shared/windowState'
+import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState, type WindowState } from '../shared/windowState'
 import { isNativeMessagingHost, runNativeMessagingHost } from './browser/host'
 import { AutoType } from './autotype'
 import { BrowserRelay } from './browser/relay'
@@ -26,7 +26,7 @@ import { fetchLatestRelease } from './updateNet'
 import { RELEASE_PAGE_PREFIX, UpdateError } from '../shared/updates'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
 import { SearchPanel } from './panel'
-import { EngineHost } from './engine'
+import { clientKey, EngineHost } from './engine'
 import { copyFromVault, registerVaultSecrets } from './vaultSecrets'
 import type { AutoTypeView } from '../shared/engine'
 import { onWayland } from './native/typingX11'
@@ -58,15 +58,66 @@ if (nativeHost) {
 const isMac = process.platform === 'darwin'
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
 
-let mainWindow: BrowserWindow | null = null
 const quickUnlock = new QuickUnlock(touchId)
 const autoType = new AutoType()
 let settings: Settings = { ...defaultSettings }
-/** The main window's title and tabs, as its page last said (CR-057 part 4: the relay and the panel use the tabs). */
-let documentState: DocumentState = NO_DOCUMENT
-let pendingOpenPath: string | null = null
-/** The page has loaded: it can be told to open a file. */
-let pageReady = false
+
+/** A KeeStore window (CR-059): its tabs show databases the vault engine holds for it. */
+interface AppWindow {
+  win: BrowserWindow
+  /** Its contents, kept: they are gone from `win` once it is closed. */
+  wc: WebContents
+  /** The name the vault engine knows it by. */
+  key: string
+  /** Counted from 1 in this session: the first window's databases are doc1, doc2…, the others' wN-doc1… */
+  serial: number
+  /** The page has loaded and listens: it can be told to open a file or adopt a tab. */
+  ready: boolean
+  /** Called when the page says it listens: runs what waited for it. */
+  markReady: () => void
+  /** Files to open, and tabs to adopt, once the page has loaded. */
+  queue: (() => void)[]
+  /** Its title and tabs, as its page last said (CR-057 part 4: the relay and the panel use the tabs). */
+  state: DocumentState
+  /** The templates of its active database, and its next undo steps, for the menus. */
+  templates: { items: unknown; enabled: boolean } | null
+  undoLabels: { undo: string | null; redo: string | null }
+  /** The files it watches for changes made elsewhere. */
+  watching: Set<string>
+}
+
+const windows = new Map<number, AppWindow>()
+let lastFocused: AppWindow | null = null
+let nextSerial = 1
+/** Quitting: the windows closing now stay in the session. */
+let quitting = false
+
+const appWindows = (): AppWindow[] => [...windows.values()].filter((w) => !w.win.isDestroyed())
+
+/** The window in front, or the one last in front. */
+function current(): AppWindow | null {
+  const focused = BrowserWindow.getFocusedWindow()
+  const w = appWindows()
+  return w.find((a) => a.win === focused) ?? (lastFocused && !lastFocused.win.isDestroyed() ? lastFocused : null) ?? w[0] ?? null
+}
+
+/** The window whose page sent a message (its main frame only). */
+function senderWindow(e: { sender: WebContents; senderFrame?: Electron.WebFrameMain | null }): AppWindow | null {
+  const w = windows.get(e.sender.id)
+  if (!w || w.win.isDestroyed() || (e.senderFrame && e.senderFrame !== e.sender.mainFrame)) return null
+  return w
+}
+
+/** The window showing a database. */
+const windowOfDoc = (doc: string): AppWindow | null => appWindows().find((w) => w.state.tabs.some((t) => t.id === doc)) ?? null
+
+/** Every window's tabs, the window in front's first. */
+function documents(): DocumentState {
+  const front = current()
+  return combinedDocuments([...(front ? [front] : []), ...appWindows().filter((w) => w !== front)].map((w) => w.state))
+}
+
+const parentOf = (e: { sender: WebContents }): BrowserWindow | undefined => BrowserWindow.fromWebContents(e.sender) ?? undefined
 
 /** The compact search panel (CR-020). The main window's page answers its questions. */
 /** The vault engine (CR-057): a hidden, sandboxed page that will hold the unlocked databases. */
@@ -78,13 +129,20 @@ const panel = new SearchPanel({
   wayland: () => process.platform === 'linux' && onWayland(),
   locale: () => systemLocale(),
   settings: () => settings,
-  mainPage: () => (mainWindow && pageReady && !mainWindow.isDestroyed() ? mainWindow : null),
-  showMain: () => (mainWindow ? focusWindow() : createWindow()),
+  mainPage: (doc) => {
+    const w = doc === null ? current() : windowOfDoc(doc)
+    return w && w.ready && !w.win.isDestroyed() ? w.win : null
+  },
+  showMain: (doc) => {
+    const w = doc ? windowOfDoc(doc) : current()
+    if (w) focusWindow(w)
+    else if (!appWindows().length) createWindow()
+  },
   openRecent: (path) => openRecent(path),
-  documents: () => documentState,
+  documents: () => documents(),
   vault: (request) => engine.request(request),
   copy: (doc, entry, field) => copyFromVault({ ask: (request) => engine.request(request), copySecret, copyText }, doc, entry, field),
-  copied: (what) => send('panel:copied', what),
+  copied: (what, doc) => (windowOfDoc(doc) ?? current())?.wc.send('panel:copied', what),
   touchIdReady: (doc) => settings.touchId && quickUnlock.has(doc),
   openExternal: (url) => {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
@@ -129,9 +187,11 @@ async function loadSettings(): Promise<void> {
     settings.generatorPresets = sanitizePresets(settings.generatorPresets)
     settings.browserDecisions = sanitizeDecisions(settings.browserDecisions)
     settings.windowState = sanitizeWindowState(settings.windowState)
+    settings.session = sanitizeSession(settings.session, sanitizeWindowState)
     if (!isTheme(settings.theme)) settings.theme = defaultSettings.theme
     if (!isLanguageSetting(settings.language)) settings.language = defaultSettings.language
     settings.reopenLast = settings.reopenLast === true
+    settings.alwaysShowTabBar = settings.alwaysShowTabBar === true
     settings.panelTotp = settings.panelTotp !== false
     settings.confirmOpenFile = settings.confirmOpenFile !== false
     settings.matchWindowTitles = settings.matchWindowTitles === true
@@ -182,6 +242,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (patch.inspectorPosition === 'right' || patch.inspectorPosition === 'bottom') out.inspectorPosition = patch.inspectorPosition
   if (patch.toolbarStyle === 'icons-text' || patch.toolbarStyle === 'icons' || patch.toolbarStyle === 'hidden') out.toolbarStyle = patch.toolbarStyle
   if (typeof patch.showInspector === 'boolean') out.showInspector = patch.showInspector
+  if (typeof patch.alwaysShowTabBar === 'boolean') out.alwaysShowTabBar = patch.alwaysShowTabBar
   if (typeof patch.reopenLast === 'boolean') out.reopenLast = patch.reopenLast
   if (typeof patch.panelTotp === 'boolean') out.panelTotp = patch.panelTotp
   if (typeof patch.confirmOpenFile === 'boolean') out.confirmOpenFile = patch.confirmOpenFile
@@ -265,7 +326,7 @@ const updates = new UpdateChecker({
   save: (patch) => {
     settings = { ...settings, ...patch }
     void saveSettings()
-    if ('updateCheck' in patch) send('settings:changed', settings)
+    if ('updateCheck' in patch) broadcast('settings:changed', settings)
   },
   fetch: fetchLatestRelease,
   notify: (notice) => send('update:notice', notice),
@@ -274,7 +335,7 @@ const updates = new UpdateChecker({
 
 /** A settings change made from the menu: the window has to hear about it. */
 function updateSettingsFromMenu(patch: Partial<Settings>): void {
-  void updateSettings(patch).then((s) => send('settings:changed', s))
+  void updateSettings(patch).then((s) => broadcast('settings:changed', s))
 }
 
 function addRecent(path: string): void {
@@ -282,45 +343,90 @@ function addRecent(path: string): void {
   if (settings.recentFiles[0] !== path) {
     settings.recentFiles = [path, ...settings.recentFiles.filter((p) => p !== path)].slice(0, 10)
     buildMenu()
-    send('settings:changed', settings)
+    broadcast('settings:changed', settings)
   }
   if (isMac || process.platform === 'win32') app.addRecentDocument(path)
   void saveSettings()
 }
 
-// ---------------------------------------------------------------- window
+// ---------------------------------------------------------------- windows (CR-059)
 
-/** Remembers the window's size and position, for the next start. */
-function saveWindowState(): void {
-  clearTimeout(windowStateTimer)
-  const w = mainWindow
-  if (!w || w.isDestroyed()) return
-  const old = settings.windowState
-  // Full screen is not restored: keep what came before it.
-  if (w.isFullScreen() || (isMac && w.isMinimized())) return
+/** Where a window is, as it is saved. Null in full screen, or minimized on macOS: what came before is kept. */
+function boundsOf(w: BrowserWindow, old: WindowState | null): WindowState | null {
+  if (w.isDestroyed() || w.isFullScreen() || (isMac && w.isMinimized())) return null
   // On macOS a zoomed window is an ordinary size.
   const { x, y, width, height } = isMac ? w.getBounds() : w.getNormalBounds()
   const maximized = !isMac && (w.isMinimized() ? (old?.maximized ?? false) : w.isMaximized())
-  if (old && old.x === x && old.y === y && old.width === width && old.height === height && old.maximized === maximized) return
-  settings.windowState = { x, y, width, height, maximized }
+  return { x, y, width, height, maximized }
+}
+
+/** The last bounds of each window, kept while it is in full screen. */
+const lastBounds = new WeakMap<AppWindow, WindowState>()
+
+/** The windows and the databases each holds, the active one last. */
+function sessionNow(): SessionWindow[] {
+  return appWindows()
+    .sort((a, b) => a.serial - b.serial)
+    .flatMap((w): SessionWindow[] => {
+      const state = boundsOf(w.win, lastBounds.get(w) ?? null) ?? lastBounds.get(w)
+      if (!state) return []
+      const tabs = w.state.tabs.filter((t) => t.path)
+      const active = tabs.find((t) => t.id === w.state.active)
+      return [{ state, files: [...tabs.filter((t) => t !== active), ...(active ? [active] : [])].map((t) => t.path!) }]
+    })
+}
+
+/** Remembers where the windows are and what they hold, for the next start. */
+function saveWindowState(): void {
+  clearTimeout(windowStateTimer)
+  const front = current()
+  const bounds = front ? (boundsOf(front.win, settings.windowState) ?? lastBounds.get(front) ?? null) : null
+  const session = sessionNow()
+  const windowState = bounds ?? settings.windowState
+  if (JSON.stringify(windowState) === JSON.stringify(settings.windowState) && JSON.stringify(session) === JSON.stringify(settings.session)) return
+  settings.windowState = windowState
+  settings.session = session
   void saveSettings().catch(() => undefined)
 }
 
 let windowStateTimer: NodeJS.Timeout | undefined
 
 /** Moving and resizing send many events: save once they stop. */
-function windowChanged(): void {
+function windowChanged(w: AppWindow): void {
+  const b = boundsOf(w.win, lastBounds.get(w) ?? null)
+  if (b) lastBounds.set(w, b)
   clearTimeout(windowStateTimer)
   windowStateTimer = setTimeout(saveWindowState, 500)
 }
 
-function createWindow(): void {
-  const saved = settings.windowState
+/** Where a new window goes: as saved, where a tab was dropped, or a little below the window it came from. */
+function placeNew(o: { bounds?: WindowState | null; at?: { x: number; y: number }; near?: BrowserWindow }): (WindowState & { fixed?: true }) | null {
   const primary = screen.getPrimaryDisplay()
-  const others = screen.getAllDisplays().filter((d) => d.id !== primary.id)
-  const bounds = saved && placeWindow(saved, [primary, ...others].map((d) => d.workArea))
-  mainWindow = new BrowserWindow({
-    ...(bounds ?? DEFAULT_WINDOW),
+  const areas = [primary, ...screen.getAllDisplays().filter((d) => d.id !== primary.id)].map((d) => d.workArea)
+  const size = o.near && !o.near.isDestroyed() ? o.near.getBounds() : (settings.windowState ?? DEFAULT_WINDOW)
+  if (o.at) {
+    const r = placeWindow({ x: Math.round(o.at.x - size.width / 2), y: Math.round(o.at.y - 16), width: size.width, height: size.height }, areas)
+    return { ...r, maximized: false }
+  }
+  if (o.near && !o.near.isDestroyed()) {
+    const b = o.near.getBounds()
+    return { ...placeWindow({ x: b.x + 28, y: b.y + 28, width: b.width, height: b.height }, areas), maximized: false }
+  }
+  const saved = o.bounds ?? settings.windowState
+  return saved ? { ...placeWindow(saved, areas), maximized: saved.maximized } : null
+}
+
+/** Runs `then` once the window's page has loaded. */
+function whenReady(w: AppWindow, then: () => void): void {
+  if (w.ready) then()
+  else w.queue.push(then)
+}
+
+function createWindow(o: { bounds?: WindowState | null; at?: { x: number; y: number }; near?: BrowserWindow; files?: string[] } = {}): AppWindow {
+  const placed = placeNew(o)
+  const serial = nextSerial++
+  const win = new BrowserWindow({
+    ...(placed ? { x: placed.x, y: placed.y, width: placed.width, height: placed.height } : DEFAULT_WINDOW),
     minWidth: MIN_WINDOW.width,
     minHeight: MIN_WINDOW.height,
     show: false,
@@ -334,35 +440,55 @@ function createWindow(): void {
       webSecurity: true,
       spellcheck: false,
       devTools: isDev,
-      additionalArguments: [`--keestore-locale=${systemLocale()}`, `--keestore-version=${app.getVersion()}`]
+      additionalArguments: [`--keestore-locale=${systemLocale()}`, `--keestore-version=${app.getVersion()}`, `--keestore-window=${serial}`]
     }
   })
+  const w: AppWindow = {
+    win,
+    wc: win.webContents,
+    key: clientKey(win.webContents),
+    serial,
+    ready: false,
+    markReady: () => undefined,
+    queue: [],
+    state: NO_DOCUMENT,
+    templates: null,
+    undoLabels: { undo: null, redo: null },
+    watching: new Set()
+  }
+  windows.set(win.webContents.id, w)
+  lastFocused = w
+  if (placed) lastBounds.set(w, placed)
 
   // On Windows the size given above is scaled for the primary screen: set it again where the window is.
-  if (bounds) mainWindow.setBounds(bounds)
-  mainWindow.once('ready-to-show', () => {
-    if (saved?.maximized && !isMac) mainWindow?.maximize()
-    mainWindow?.show()
-    mainWindow?.on('resize', windowChanged)
-    mainWindow?.on('move', windowChanged)
-    mainWindow?.on('maximize', windowChanged)
-    mainWindow?.on('unmaximize', windowChanged)
+  if (placed) win.setBounds(placed)
+  // The Window menu lists its databases instead (CR-059).
+  if (isMac) win.excludedFromShownWindowsMenu = true
+  win.once('ready-to-show', () => {
+    if (placed?.maximized && !isMac) win.maximize()
+    win.show()
+    for (const event of ['resize', 'move', 'maximize', 'unmaximize'] as const) win.on(event as 'resize', () => windowChanged(w))
   })
-  mainWindow.on('focus', () => void checkClipboard())
+  win.on('focus', () => {
+    lastFocused = w
+    void checkClipboard()
+    // The menus show the undo steps and templates of the window in front.
+    buildMenu()
+  })
   // The window title follows the open database (set over IPC), not the page's <title>.
-  mainWindow.on('page-title-updated', (e) => e.preventDefault())
+  win.on('page-title-updated', (e) => e.preventDefault())
 
   // Never navigate away from the app or open new windows inside it.
-  mainWindow.webContents.on('will-navigate', (e) => e.preventDefault())
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  w.wc.on('will-navigate', (e) => e.preventDefault())
+  w.wc.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
 
-  mainWindow.on('close', (e) => {
+  win.on('close', (e) => {
     saveWindowState()
-    if (!documentState.edited || !mainWindow) return
-    const choice = dialog.showMessageBoxSync(mainWindow, {
+    if (!w.state.edited) return
+    const choice = dialog.showMessageBoxSync(win, {
       type: 'warning',
       buttons: [t('cancel'), t('discardChanges')],
       defaultId: 0,
@@ -370,86 +496,127 @@ function createWindow(): void {
       message: t('main.unsaved'),
       detail: t('main.unsavedDetail')
     })
-    if (choice === 0) e.preventDefault()
+    if (choice === 0) {
+      e.preventDefault()
+      quitting = false
+    }
   })
-  mainWindow.on('closed', () => {
-    mainWindow = null
-    pageReady = false
-    // A hidden panel would keep the application running on Windows and Linux.
+  win.on('closed', () => {
+    windows.delete(w.wc.id)
+    if (lastFocused === w) lastFocused = null
+    windowGone(w)
+    if (!quitting) saveWindowState()
+    if (appWindows().length) return buildMenu()
+    // The last window: a hidden panel would keep the application running on Windows and Linux.
     panel.destroy()
-    // So would the engine; its databases close with the window, as before it.
+    // So would the engine; its databases close with the windows, as before it.
     engine.destroy()
     cancelSiteIcon()
     void ssh.releaseAll()
     quickUnlock.forgetAll()
-    failBrowserRequests()
-    documentState = NO_DOCUMENT
-  })
-  // A reloaded page has forgotten the requests it was answering.
-  mainWindow.webContents.on('did-start-loading', failBrowserRequests)
-  mainWindow.webContents.on('render-process-gone', failBrowserRequests)
-  // Its databases are closed, too.
-  const pageGone = (): void => {
-    documentState = NO_DOCUMENT
     browserRelay.forget()
-    engine.reset()
-    void ssh.releaseAll()
-    quickUnlock.forgetAll()
+    buildMenu()
+  })
+  // A reloaded page has forgotten its databases and the questions it was answering.
+  const pageGone = (): void => {
+    w.ready = false
+    windowGone(w)
     panel.pageGone()
   }
-  mainWindow.webContents.on('did-start-loading', pageGone)
-  mainWindow.webContents.on('render-process-gone', pageGone)
+  w.wc.on('did-start-loading', pageGone)
+  w.wc.on('render-process-gone', pageGone)
 
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'))
 
-  pageReady = false
-  mainWindow.webContents.once('did-finish-load', () => {
-    pageReady = true
+  // Ready once the page listens (it says so): a message sent at load could come before its listeners.
+  w.markReady = () => {
+    w.ready = true
     if (panelWanted) {
       panelWanted = false
       panel.show()
     }
-    if (pendingOpenPath) {
-      sendOpenFile(pendingOpenPath)
-      pendingOpenPath = null
-    }
-  })
+    for (const then of w.queue.splice(0)) then()
+  }
+  for (const path of o.files ?? []) openPath(path, w)
+  buildMenu()
+  return w
+}
+
+/** A window's page is gone (closed, reloaded, crashed): its databases lock, and what they lent goes back. */
+function windowGone(w: AppWindow): void {
+  const docs = w.state.tabs.map((t) => t.id)
+  w.state = NO_DOCUMENT
+  engine.reset(w.key)
+  for (const doc of docs) {
+    void ssh.release(doc)
+    quickUnlock.forget(doc)
+  }
+  failBrowserRequests(w)
+  watchFor(w, [])
+  browserStateChanged()
+  panel.changed()
 }
 
 /** Started with PANEL_ARG: the panel comes up once the main window's page can answer it. */
 let panelWanted = false
 
+/** To the window in front: menu commands and what they answer. */
 function send(channel: string, value: unknown): void {
-  mainWindow?.webContents.send(channel, value)
+  current()?.wc.send(channel, value)
 }
 
-function sendOpenFile(path: string): void {
+/** To every window: settings, locking. */
+function broadcast(channel: string, value: unknown): void {
+  for (const w of appWindows()) w.wc.send(channel, value)
+}
+
+/**
+ * Opens a database file: in the window showing it already (its tab comes to the front), else in `into` or the window
+ * in front, else in a new window.
+ */
+function openPath(path: string, into?: AppWindow | null): void {
   allowedPaths.add(path)
-  send('app:open-file', path)
+  const holder = appWindows().find((w) => w.state.tabs.some((t) => t.path === path))
+  if (holder) {
+    const tab = holder.state.tabs.find((t) => t.path === path)!
+    focusWindow(holder)
+    return whenReady(holder, () => holder.wc.send('tab:show', tab.id))
+  }
+  const w = into ?? current()
+  if (!w) {
+    createWindow({ files: [path] })
+    return
+  }
+  whenReady(w, () => w.wc.send('app:open-file', path))
 }
 
-/** Opens a file now, or once the window's page has loaded. */
+/** Opens a file now, or once a window's page has loaded. */
 function openWhenReady(path: string): void {
-  if (pageReady) sendOpenFile(path)
-  else pendingOpenPath = path
+  if (app.isReady() || appWindows().length) openPath(path)
+  else pendingOpenPaths.push(path)
 }
 
-/** The last database, if the user wants it back at launch and it is still there. */
-async function lastDatabase(): Promise<string | null> {
-  const path = settings.recentFiles[0]
-  if (!settings.reopenLast || !path) return null
-  const exists = stat(path).then((s) => s.isFile(), () => false)
+/** Files to open before the app is ready (macOS: a file opened from the Finder starts KeeStore). */
+const pendingOpenPaths: string[] = []
+
+const exists = async (path: string): Promise<boolean> => {
+  const found = stat(path).then((s) => s.isFile(), () => false)
   // A network drive that doesn't answer must not hold up the launch.
   const giveUp = new Promise<boolean>((resolve) => setTimeout(resolve, 1500, false))
-  return (await Promise.race([exists, giveUp])) ? path : null
+  return Promise.race([found, giveUp])
+}
+
+/** The windows of the last session, with their databases still there, if the user wants them back at launch. */
+async function lastSession(): Promise<SessionWindow[]> {
+  if (!settings.reopenLast) return []
+  const session = settings.session.length ? settings.session : settings.recentFiles[0] ? [{ state: settings.windowState!, files: [settings.recentFiles[0]] }] : []
+  const checked = await Promise.all(session.map(async (w) => ({ state: w.state, files: (await Promise.all(w.files.map(async (f) => ((await exists(f)) ? [f] : [])))).flat() })))
+  return checked.filter((w, i) => i === 0 || w.files.length > 0)
 }
 
 function requestLock(reason: LockReason): void {
-  if (documentState.open) send('app:lock', reason)
+  for (const w of appWindows()) if (w.state.open) w.wc.send('app:lock', reason)
 }
 
 // ---------------------------------------------------------------- menu
@@ -475,10 +642,8 @@ function recentMenu(): MenuItemConstructorOptions {
 }
 
 function openRecent(path: string): void {
-  if (mainWindow) return sendOpenFile(path)
-  // macOS: the app keeps running without a window.
-  pendingOpenPath = path
-  createWindow()
+  // macOS: the app keeps running without a window; one opens for it.
+  openPath(path)
 }
 
 function clearRecent(): void {
@@ -486,17 +651,18 @@ function clearRecent(): void {
   app.clearRecentDocuments()
   void saveSettings()
   buildMenu()
-  send('settings:changed', settings)
+  broadcast('settings:changed', settings)
 }
 
-/** The templates of the active database, as the window sent them. */
-let templates: { items: unknown; enabled: boolean } | null = null
-let undoLabels: { undo: string | null; redo: string | null } = { undo: null, redo: null }
-
-const templateItems = (): MenuItemConstructorOptions[] =>
-  templates ? [{ label: t('menu.addTemplate'), enabled: templates.enabled, submenu: contextTemplate(templates.items, (id) => send('menu:template', id), 1) }] : []
+/** The templates of the front window's active database, as it sent them. */
+function templateItems(): MenuItemConstructorOptions[] {
+  const w = current()
+  const templates = w?.templates
+  return templates ? [{ label: t('menu.addTemplate'), enabled: templates.enabled, submenu: contextTemplate(templates.items, (id) => w.wc.send('menu:template', id), 1) }] : []
+}
 
 function buildMenu(): void {
+  const undoLabels = current()?.undoLabels ?? { undo: null, redo: null }
   const cmd = (id: MenuCommand, label: string, accelerator?: string): MenuItemConstructorOptions => ({
     label,
     accelerator,
@@ -526,6 +692,14 @@ function buildMenu(): void {
     {
       label: t('menu.file'),
       submenu: [
+        // Several windows (CR-059). CmdOrCtrl+Shift+N is New Database's. On macOS, Option+Shift+N types a character
+        // (˜ on a US keyboard) that a shortcut would take from every field, passwords included: none there.
+        {
+          label: t('menu.newWindow'),
+          ...(isMac ? {} : { accelerator: 'Alt+Shift+N' }),
+          click: () => createWindow(current() ? { near: current()!.win } : {})
+        },
+        { type: 'separator' },
         cmd('new-database', t('menu.newDatabase'), 'CmdOrCtrl+Shift+N'),
         cmd('open-database', t('menu.openDatabase'), 'CmdOrCtrl+O'),
         recentMenu(),
@@ -632,6 +806,12 @@ function buildMenu(): void {
             )
           ]
         },
+        {
+          label: t('menu.alwaysShowTabBar'),
+          type: 'checkbox',
+          checked: settings.alwaysShowTabBar,
+          click: () => updateSettingsFromMenu({ alwaysShowTabBar: !settings.alwaysShowTabBar })
+        },
         { type: 'separator' },
         { role: 'resetZoom', label: t('menu.resetZoom') },
         { role: 'zoomIn', label: t('menu.zoomIn') },
@@ -661,8 +841,11 @@ function buildMenu(): void {
         // Tabs: one per open database.
         cmd('next-tab', t('menu.nextTab'), 'Ctrl+Tab'),
         cmd('previous-tab', t('menu.previousTab'), 'Ctrl+Shift+Tab'),
+        { ...cmd('tab-new-window', t('menu.tabToNewWindow')), enabled: (current()?.state.tabs.length ?? 0) > 1 },
+        { label: t('menu.mergeAllWindows'), enabled: appWindows().length > 1, click: () => void mergeAllWindows() },
         { type: 'separator' },
         panelMenuItem(),
+        ...openDatabaseItems(),
         ...(isMac ? ([{ type: 'separator' }, { role: 'front', label: t('menu.front') }] as MenuItemConstructorOptions[]) : [])
       ]
     },
@@ -670,8 +853,38 @@ function buildMenu(): void {
     ...(isMac ? [] : [{ label: t('menu.help'), submenu: [cmd('check-updates', t('menu.checkUpdates')), { type: 'separator' as const }, cmd('about', t('menu.about', { app: app.name }))] }])
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
-  if (isMac) app.dock?.setMenu(Menu.buildFromTemplate([panelMenuItem()]))
+  if (isMac) app.dock?.setMenu(Menu.buildFromTemplate([...openDatabaseItems().slice(1), { type: 'separator' }, panelMenuItem()]))
+  menuShows = openDatabasesKey()
 }
+
+/**
+ * The open databases of every window, for the Window menu (and the Dock menu on macOS): choosing one brings its window
+ * and tab to the front (CR-059). A window with none shows its title. They replace the system's list of windows.
+ */
+function openDatabaseItems(): MenuItemConstructorOptions[] {
+  const front = current()
+  const groups = appWindows()
+    .sort((a, b) => a.serial - b.serial)
+    .map((w): MenuItemConstructorOptions[] => {
+      const show = (doc: string | null) => (): void => {
+        focusWindow(w)
+        if (doc) w.wc.send('tab:show', doc)
+      }
+      if (!w.state.tabs.length) return [{ label: w.state.title.replaceAll('&', '&&'), type: 'checkbox', checked: w === front, click: show(null) }]
+      return w.state.tabs.map((tab) => ({
+        label: tab.name.replaceAll('&', '&&'),
+        type: 'checkbox',
+        checked: w === front && tab.id === w.state.active,
+        click: show(tab.id)
+      }))
+    })
+  return groups.flatMap((g) => [{ type: 'separator' as const }, ...g])
+}
+
+/** What `openDatabaseItems` shows: the menus are built again when it changes. */
+let menuShows = ''
+const openDatabasesKey = (): string =>
+  JSON.stringify(appWindows().map((w) => [w.serial, w.state.title, w.state.active, w.state.tabs.map((tab) => [tab.id, tab.name])]))
 
 /** Window > Search Panel, with its global shortcut as a hint (Electron registers it, not the menu). */
 function panelMenuItem(): MenuItemConstructorOptions {
@@ -790,18 +1003,17 @@ async function clearSecretFromClipboard(): Promise<boolean> {
 function registerIpc(): void {
   // The window's page asks for its port to the vault engine (CR-057). Only the main window's own page.
   ipcMain.on('engine:connect', (e) => {
-    if (!mainWindow || e.sender !== mainWindow.webContents || e.senderFrame !== e.sender.mainFrame) return
-    void engine.connect(e.sender)
+    if (senderWindow(e)) void engine.connect(e.sender)
   })
-  ipcMain.handle('dialog:open-database', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { properties: ['openFile'], filters: kdbxFilters() })
+  ipcMain.handle('dialog:open-database', async (e) => {
+    const r = await dialog.showOpenDialog(parentOf(e)!, { properties: ['openFile'], filters: kdbxFilters() })
     if (r.canceled || !r.filePaths[0]) return null
     allowedPaths.add(r.filePaths[0])
     return r.filePaths[0]
   })
 
-  ipcMain.handle('dialog:save-database', async (_e, name: string) => {
-    const r = await dialog.showSaveDialog(mainWindow!, {
+  ipcMain.handle('dialog:save-database', async (e, name: string) => {
+    const r = await dialog.showSaveDialog(parentOf(e)!, {
       defaultPath: `${String(name || t('database')).replace(/[\\/:*?"<>|]/g, '_')}.kdbx`,
       filters: kdbxFilters()
     })
@@ -811,20 +1023,20 @@ function registerIpc(): void {
   })
 
   // The window learns the key file's name and path only: the main process reads it when it is used (CR-057 part 3).
-  ipcMain.handle('dialog:open-keyfile', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { title: t('main.chooseKeyFile'), properties: ['openFile'] })
+  ipcMain.handle('dialog:open-keyfile', async (e) => {
+    const r = await dialog.showOpenDialog(parentOf(e)!, { title: t('main.chooseKeyFile'), properties: ['openFile'] })
     if (r.canceled || !r.filePaths[0]) return null
     chosenKeyFiles.add(r.filePaths[0])
     return { name: basename(r.filePaths[0]), path: r.filePaths[0] }
   })
   // A new key file: made by the vault engine, saved here, never shown to the window.
   ipcMain.handle('keyfile:create', async (e) => {
-    if (e.sender !== mainWindow?.webContents) return null
+    if (!senderWindow(e)) return null
     const made = await engine.request({ action: 'newKeyFile' })
     if (!made.ok) throw new Error(made.detail ?? made.error)
     const data = made.value as ArrayBuffer
     try {
-      const r = await dialog.showSaveDialog(mainWindow!, { title: t('main.saveKeyFile'), defaultPath: 'KeeStore.keyx' })
+      const r = await dialog.showSaveDialog(parentOf(e)!, { title: t('main.saveKeyFile'), defaultPath: 'KeeStore.keyx' })
       if (r.canceled || !r.filePath) return null
       await writeFile(r.filePath, Buffer.from(data))
       chosenKeyFiles.add(r.filePath)
@@ -862,8 +1074,8 @@ function registerIpc(): void {
   })
 
 
-  ipcMain.handle('dialog:save-attachment', async (_e, name: string, data: ArrayBuffer) => {
-    const r = await dialog.showSaveDialog(mainWindow!, { defaultPath: basename(String(name)) })
+  ipcMain.handle('dialog:save-attachment', async (e, name: string, data: ArrayBuffer) => {
+    const r = await dialog.showSaveDialog(parentOf(e)!, { defaultPath: basename(String(name)) })
     if (r.canceled || !r.filePath) return false
     await writeFile(r.filePath, Buffer.from(data))
     return true
@@ -879,8 +1091,8 @@ function registerIpc(): void {
 
   ipcMain.handle('attachment:forget', (_e, owner: unknown) => (typeof owner === 'string' ? openedFiles.forget(owner) : undefined))
 
-  ipcMain.handle('dialog:open-attachment', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { title: t('main.attachFile'), properties: ['openFile'] })
+  ipcMain.handle('dialog:open-attachment', async (e) => {
+    const r = await dialog.showOpenDialog(parentOf(e)!, { title: t('main.attachFile'), properties: ['openFile'] })
     if (r.canceled || !r.filePaths[0]) return null
     return { name: basename(r.filePaths[0]), data: toArrayBuffer(await readFile(r.filePaths[0])) }
   })
@@ -900,24 +1112,21 @@ function registerIpc(): void {
     return r
   })
 
-  ipcMain.on('db:watch', (_e, locations: unknown) => {
-    const wanted = new Set(Array.isArray(locations) ? locations.filter((l): l is string => typeof l === 'string' && allowedPaths.has(l)) : [])
-    for (const [l, stop] of watched) {
-      if (!wanted.has(l)) {
-        stop()
-        watched.delete(l)
-      }
-    }
-    for (const l of wanted) {
-      if (!watched.has(l)) watched.set(l, providerFor(l).watch(l, () => send('db:changed', l)))
-    }
+  ipcMain.on('db:watch', (e, locations: unknown) => {
+    const w = senderWindow(e)
+    if (w) watchFor(w, Array.isArray(locations) ? locations : [])
   })
 
   ipcMain.handle('settings:get', () => settings)
-  ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => updateSettings(patch))
+  ipcMain.handle('settings:set', async (e, patch: Partial<Settings>) => {
+    const next = await updateSettings(patch)
+    // The other windows apply it at once.
+    for (const w of appWindows()) if (w.wc !== e.sender) w.wc.send('settings:changed', next)
+    return next
+  })
 
-  ipcMain.handle('dialog:open-image', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, {
+  ipcMain.handle('dialog:open-image', async (e) => {
+    const r = await dialog.showOpenDialog(parentOf(e)!, {
       title: t('main.chooseImage'),
       properties: ['openFile'],
       filters: [{ name: t('main.images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'svg', 'bmp'] }]
@@ -975,7 +1184,7 @@ function registerIpc(): void {
   })
   ipcMain.handle('panel:shortcut-status', () => panel.shortcutStatus())
   ipcMain.on('panel:show', (e) => {
-    if (e.sender === mainWindow?.webContents) panel.show()
+    if (senderWindow(e)) panel.show()
   })
   panel.registerIpc()
 
@@ -996,45 +1205,192 @@ function registerIpc(): void {
     return null
   })
 
-  ipcMain.on('menu:templates', (_e, items: unknown, enabled: unknown) => {
-    templates = Array.isArray(items) ? { items, enabled: enabled === true } : null
-    buildMenu()
+  ipcMain.on('menu:templates', (e, items: unknown, enabled: unknown) => {
+    const w = senderWindow(e)
+    if (!w) return
+    w.templates = Array.isArray(items) ? { items, enabled: enabled === true } : null
+    if (w === current()) buildMenu()
   })
-  ipcMain.on('menu:undo-labels', (_e, labels: { undo?: unknown; redo?: unknown }) => {
+  ipcMain.on('menu:undo-labels', (e, labels: { undo?: unknown; redo?: unknown }) => {
+    const w = senderWindow(e)
+    if (!w) return
     const label = (x: unknown): string | null => (typeof x === 'string' && x ? x.slice(0, 60) : null)
     const next = { undo: label(labels?.undo), redo: label(labels?.redo) }
-    if (next.undo === undoLabels.undo && next.redo === undoLabels.redo) return
-    undoLabels = next
-    buildMenu()
+    if (next.undo === w.undoLabels.undo && next.redo === w.undoLabels.redo) return
+    w.undoLabels = next
+    if (w === current()) buildMenu()
   })
   ipcMain.on('document:state', (e, state: unknown) => {
-    if (e.sender !== mainWindow?.webContents) return
-    const before = documentState.browserDoc
-    documentState = sanitizeDocumentState(state)
-    const browserDoc = documentState.browserDoc
-    // Like KeePassXC: the extension asks for the database hash again and re-tests its
-    // connection whenever the database answering it changes (tab switch, lock, unlock).
-    if (before !== browserDoc) browserServer.broadcastLockState(browserDoc !== null)
-    mainWindow?.setTitle(documentState.title)
-    if (isMac) mainWindow?.setDocumentEdited(documentState.edited)
+    const w = senderWindow(e)
+    if (!w) return
+    const tabsBefore = w.state.tabs.length
+    w.state = sanitizeDocumentState(state)
+    // Move Tab to New Window needs two tabs; the Window menu lists the open databases.
+    if ((w.state.tabs.length !== tabsBefore && w === current()) || openDatabasesKey() !== menuShows) buildMenu()
+    w.win.setTitle(w.state.title)
+    if (isMac) w.win.setDocumentEdited(w.state.edited)
+    browserStateChanged()
     panel.changed()
+    clearTimeout(windowStateTimer)
+    windowStateTimer = setTimeout(saveWindowState, 500)
   })
+  registerWindowIpc()
+}
+
+// ---------------------------------------------------------------- moving tabs between windows (CR-059)
+
+/** Tabs a window was asked to let go of, by request number. */
+const releasing = new Map<number, { from: AppWindow; resolve: (r: { tab: TabHandoff; remaining: number } | null) => void }>()
+let nextRelease = 1
+
+/** Asks a window to let go of a tab: it applies an edit in progress and waits for a save first. Null if it can't. */
+function release(from: AppWindow, doc: string): Promise<{ tab: TabHandoff; remaining: number } | null> {
+  if (!from.ready) return Promise.resolve(null)
+  const id = nextRelease++
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      releasing.delete(id)
+      resolve(null)
+    }, 30_000)
+    releasing.set(id, {
+      from,
+      resolve: (r) => {
+        clearTimeout(timer)
+        resolve(r)
+      }
+    })
+    from.wc.send('tab:release', id, doc)
+  })
+}
+
+/**
+ * Moves a tab to another window (`into`, at `index`), or to a new one (`at` a point on the screen, or near the window
+ * it leaves). The database stays in the vault engine: the engine is told which window it belongs to now.
+ */
+async function moveTab(from: AppWindow, doc: string, dest: { into: AppWindow; index: number | null } | { at: { x: number; y: number } | null }): Promise<void> {
+  if (!from.state.tabs.some((t) => t.id === doc)) return
+  // Never a database the engine holds for another window.
+  const owner = await engine.request({ action: 'ownerOf', doc })
+  if (!owner.ok || (owner.value !== null && owner.value !== from.key)) return
+  const released = await release(from, doc)
+  if (!released) return
+  let to = 'into' in dest && !dest.into.win.isDestroyed() ? dest.into : null
+  to ??= createWindow({ at: 'at' in dest ? (dest.at ?? undefined) : undefined, near: from.win })
+  await engine.request({ action: 'transfer', doc, to: to.key })
+  const target = to
+  whenReady(target, () => target.wc.send('tab:adopt', released.tab, 'into' in dest ? dest.index : null))
+  focusWindow(target)
+  // A window whose last tab left closes.
+  if (released.remaining === 0 && from !== target && !from.win.isDestroyed()) from.win.close()
+}
+
+/** Window > Merge All Windows: the tabs of the other windows join the one in front, which keeps its own first. */
+let merging = false
+async function mergeAllWindows(): Promise<void> {
+  const into = current()
+  if (!into || merging) return
+  merging = true
+  try {
+    for (const w of appWindows().sort((a, b) => a.serial - b.serial)) {
+      if (w === into) continue
+      // A window with no database (its start screen) just closes.
+      if (!w.state.tabs.length) w.win.close()
+      for (const tab of [...w.state.tabs]) if (!into.win.isDestroyed()) await moveTab(w, tab.id, { into, index: null })
+    }
+  } finally {
+    merging = false
+  }
+  focusWindow(into)
+}
+
+function registerWindowIpc(): void {
+  ipcMain.on('window:ready', (e) => {
+    const w = senderWindow(e)
+    if (w && !w.ready) w.markReady()
+  })
+  ipcMain.on('window:new', (e) => {
+    const from = senderWindow(e)
+    createWindow(from ? { near: from.win } : {})
+  })
+  // A database open in another window: that window and tab come to the front instead.
+  ipcMain.handle('tab:open-elsewhere', (e, path: unknown) => {
+    const from = senderWindow(e)
+    if (!from || typeof path !== 'string') return false
+    const holder = appWindows().find((w) => w !== from && w.state.tabs.some((t) => t.path === path))
+    if (!holder) return false
+    const tab = holder.state.tabs.find((t) => t.path === path)!
+    focusWindow(holder)
+    holder.wc.send('tab:show', tab.id)
+    return true
+  })
+  // Open in New Window, or a tab dragged out of the window and dropped where no window took it.
+  ipcMain.on('tab:tear-off', (e, doc: unknown, dragged: unknown) => {
+    const from = senderWindow(e)
+    if (!from || typeof doc !== 'string') return
+    if (dragged !== true) return void moveTab(from, doc, { at: null })
+    const at = screen.getCursorScreenPoint()
+    const b = from.win.getBounds()
+    // Dropped back on its own window: it stays.
+    if (at.x >= b.x && at.x < b.x + b.width && at.y >= b.y && at.y < b.y + b.height) return
+    void moveTab(from, doc, { at })
+  })
+  // A tab of another window dropped on this window's tab bar.
+  ipcMain.on('tab:take', (e, fromSerial: unknown, doc: unknown, index: unknown) => {
+    const into = senderWindow(e)
+    const from = appWindows().find((w) => w.serial === fromSerial)
+    if (!into || !from || from === into || typeof doc !== 'string') return
+    void moveTab(from, doc, { into, index: Number.isSafeInteger(index) && (index as number) >= 0 ? (index as number) : null })
+  })
+  ipcMain.on('tab:released', (e, id: unknown, tab: unknown, remaining: unknown) => {
+    const asked = typeof id === 'number' ? releasing.get(id) : undefined
+    if (!asked || e.sender !== asked.from.wc) return
+    releasing.delete(id as number)
+    const handoff = sanitizeHandoff(tab)
+    asked.resolve(handoff ? { tab: handoff, remaining: Number.isSafeInteger(remaining) ? (remaining as number) : 1 } : null)
+  })
+}
+
+/** The databases the browser extension is answered from changed: it is told (CR-059: every window's count). */
+let browserDocBefore: string | null = null
+function browserStateChanged(): void {
+  const browserDoc = documents().browserDoc
+  // Like KeePassXC: the extension asks for the database hash again and re-tests its
+  // connection whenever the database answering it changes (tab switch, lock, unlock).
+  if (browserDoc !== browserDocBefore) browserServer.broadcastLockState(browserDoc !== null)
+  browserDocBefore = browserDoc
+}
+
+/** Databases watched for changes made elsewhere: location → the windows watching it, and how to stop. */
+function watchFor(w: AppWindow, locations: unknown[]): void {
+  w.watching = new Set(locations.filter((l): l is string => typeof l === 'string' && allowedPaths.has(l)))
+  const wanted = new Set(appWindows().flatMap((x) => [...x.watching]))
+  for (const [l, stop] of watched) {
+    if (!wanted.has(l)) {
+      stop()
+      watched.delete(l)
+    }
+  }
+  for (const l of wanted) {
+    if (!watched.has(l)) watched.set(l, providerFor(l).watch(l, () => appWindows().forEach((x) => x.watching.has(l) && x.wc.send('db:changed', l))))
+  }
 }
 
 // ---------------------------------------------------------------- browser integration
 
-/** Questions shown in the main window for the browser extension, by their number. */
-const pendingBrowserQuestions = new Map<number, (answer: unknown) => void>()
+/** Questions shown in a window for the browser extension, by their number, with the window asked. */
+const pendingBrowserQuestions = new Map<number, { resolve: (answer: unknown) => void; w: AppWindow }>()
 
 const browserRelay = new BrowserRelay({
-  docs: () => (mainWindow ? unlockedDocs(documentState) : []),
+  docs: () => unlockedDocs(documents()),
   decisions: () => settings.browserDecisions,
   vault: (request) => engine.request(request),
+  // Asked in the window in front (CR-059): the extension's questions are about the site, any database may answer.
   ask: (id, question) =>
     new Promise((resolve) => {
-      if (!mainWindow) return resolve(null)
-      pendingBrowserQuestions.set(id, resolve)
-      mainWindow.webContents.send('browser:ask', id, question)
+      const w = current()
+      if (!w || !w.ready) return resolve(null)
+      pendingBrowserQuestions.set(id, { resolve, w })
+      w.wc.send('browser:ask', id, question)
     }),
   remember: async (decided) => {
     const all = { ...settings.browserDecisions }
@@ -1042,23 +1398,33 @@ const browserRelay = new BrowserRelay({
       delete all[id] // so it moves to the end: the oldest decisions are dropped first
       all[id] = allow
     }
-    send('settings:changed', await updateSettings({ browserDecisions: all }))
+    broadcast('settings:changed', await updateSettings({ browserDecisions: all }))
   },
-  changed: (docs) => send('browser:changed', docs),
-  saved: (ids) => send('browser:saved', ids),
-  lock: (doc) => send('browser:lock', doc)
+  // Each database's own window saves it and drops its undo steps, or locks it.
+  changed: (docs) => {
+    for (const w of appWindows()) {
+      const own = docs.filter((doc) => w.state.tabs.some((t) => t.id === doc))
+      if (own.length) w.wc.send('browser:changed', own)
+    }
+  },
+  // The window that kept the generated password forgets it; the others don't know the name.
+  saved: (ids) => broadcast('browser:saved', ids),
+  lock: (doc) => windowOfDoc(doc)?.wc.send('browser:lock', doc)
 })
 
 const browserServer = new BrowserServer({
-  isOpen: () => documentState.open && !!mainWindow,
-  focus: focusWindow,
+  isOpen: () => appWindows().some((w) => w.state.open),
+  focus: () => focusWindow(),
   handle: (request) => browserRelay.handle(request)
 })
 
-/** The questions shown will not be answered: the window's page is gone, or the integration was turned off. */
-function failBrowserRequests(): void {
-  for (const resolve of pendingBrowserQuestions.values()) resolve(null)
-  pendingBrowserQuestions.clear()
+/** The questions shown will not be answered: a window's page is gone (all windows' for none), or the integration was turned off. */
+function failBrowserRequests(w?: AppWindow): void {
+  for (const [id, q] of pendingBrowserQuestions) {
+    if (w && q.w !== w) continue
+    pendingBrowserQuestions.delete(id)
+    q.resolve(null)
+  }
 }
 
 function applyBrowserIntegration(): void {
@@ -1069,32 +1435,32 @@ function applyBrowserIntegration(): void {
   }
 }
 
-function focusWindow(): void {
-  if (!mainWindow) return
-  if (mainWindow.isMinimized()) mainWindow.restore()
-  mainWindow.show()
+/** Brings a window (the one in front, or last in front) to the front. */
+function focusWindow(w: AppWindow | null = current()): void {
+  if (!w || w.win.isDestroyed()) return
+  if (w.win.isMinimized()) w.win.restore()
+  w.win.show()
   if (isMac) app.focus({ steal: true })
-  mainWindow.focus()
+  w.win.focus()
 }
 
 function registerBrowserIpc(): void {
   ipcMain.on('browser:answer', (e, id: unknown, answer: unknown) => {
-    if (e.sender !== mainWindow?.webContents || typeof id !== 'number') return
-    const resolve = pendingBrowserQuestions.get(id)
-    if (!resolve) return
-    pendingBrowserQuestions.delete(id)
-    resolve(answer)
+    const q = typeof id === 'number' ? pendingBrowserQuestions.get(id) : undefined
+    if (!q || e.sender !== q.w.wc) return
+    pendingBrowserQuestions.delete(id as number)
+    q.resolve(answer)
   })
   ipcMain.handle('browser:hosts', () => browserHosts())
   ipcMain.handle('browser:set-host', (_e, id: unknown, enabled: unknown) => setBrowserHost(String(id), !!enabled))
-  ipcMain.on('window:focus', focusWindow)
+  ipcMain.on('window:focus', (e) => focusWindow(senderWindow(e)))
 
 
   ipcMain.handle('autotype:permission', askAutoTypePermission)
 
   registerVaultSecrets({
-    ask: (request) => engine.request(request),
-    fromMainPage: (e) => !!mainWindow && e.sender === mainWindow.webContents && e.senderFrame === e.sender.mainFrame,
+    ask: (request, as) => engine.request(request, as),
+    windowOf: (e) => senderWindow(e),
     touchIdOn: () => settings.touchId && touchIdAvailable(),
     sshAgentOn: () => settings.sshAgent,
     copySecret,
@@ -1111,12 +1477,13 @@ function registerBrowserIpc(): void {
   })
 }
 
-/** Types into the application behind the main window, only if the main window is in front. */
-async function typeInFront(value: unknown): Promise<TypeResult> {
+/** Types into the application behind the window that asked, only if that window is in front. */
+async function typeInFront(value: unknown, e: { sender: WebContents }): Promise<TypeResult> {
   const steps = sanitizeSteps(value)
   // Only from the window in front: the application behind it is the one the user came from.
-  const window = mainWindow
-  if (!steps || !window?.isFocused()) return 'failed'
+  const from = windows.get(e.sender.id) ?? null
+  const window = from?.win
+  if (!steps || !window || window.isDestroyed() || !window.isFocused()) return 'failed'
   let result: TypeResult
   try {
     result = await autoType.run(() => typist(window), steps)
@@ -1124,7 +1491,7 @@ async function typeInFront(value: unknown): Promise<TypeResult> {
     console.error(e)
     result = e instanceof NativeLibraryError ? 'library' : 'failed'
   }
-  if (!['done', 'busy', 'untrusted', 'wayland', 'library'].includes(result)) focusWindow()
+  if (!['done', 'busy', 'untrusted', 'wayland', 'library'].includes(result)) focusWindow(from)
   return result
 }
 
@@ -1209,15 +1576,17 @@ if (nativeHost) {
   app.on('second-instance', (_e, argv) => {
     // A system shortcut or a taskbar task asks for the panel.
     if (argv.includes(PANEL_ARG)) {
-      if (!mainWindow || pageReady) panel.show()
+      const w = current()
+      if (!w || w.ready) panel.show()
       else panelWanted = true
       return
     }
     const file = fileFromArgv(argv)
-    if (file) openWhenReady(file)
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
+    if (file) return openWhenReady(file)
+    const w = current()
+    if (w) {
+      if (w.win.isMinimized()) w.win.restore()
+      w.win.focus()
     } else if (app.isReady()) {
       // macOS keeps KeeStore running without a window: a launch opens one (BUG-016).
       createWindow()
@@ -1235,15 +1604,9 @@ if (nativeHost) {
     await loadSettings()
     openedFiles.cleanLeftovers()
     const argFile = fileFromArgv(process.argv)
-    if (argFile) {
-      allowedPaths.add(argFile)
-      pendingOpenPath = argFile
-    }
-    if (!pendingOpenPath) {
-      const last = await lastDatabase()
-      // A file opened from the Finder in the meantime wins.
-      pendingOpenPath ??= last
-    }
+    if (argFile) pendingOpenPaths.push(argFile)
+    // A file opened from the Finder or the command line wins over the last session.
+    const restored = pendingOpenPaths.length ? [] : await lastSession()
     // Electron quits at the first of these signals, but a second one ends it at once, before it has
     // cleaned up, and Ctrl+C on npm run dev sends two. Electron sets its own handlers before it is ready.
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => app.quit())
@@ -1252,7 +1615,9 @@ if (nativeHost) {
     panel.applyShortcut()
     panelWanted = process.argv.includes(PANEL_ARG)
     buildMenu()
-    createWindow()
+    // The windows of the last session, their databases locked (CR-059); a file asked for, in one window.
+    if (restored.length) for (const w of restored) createWindow({ bounds: w.state, files: w.files })
+    else createWindow({ files: pendingOpenPaths.splice(0) })
     // Windows: the panel from the taskbar's menu.
     if (process.platform === 'win32' && app.isPackaged)
       app.setUserTasks([{ program: process.execPath, arguments: PANEL_ARG, title: t('menu.searchPanel'), description: t('panel.taskText'), iconPath: process.execPath, iconIndex: 0 }])
@@ -1264,7 +1629,7 @@ if (nativeHost) {
     if (app.isPackaged) void refreshBrowserHosts()
     app.on('activate', () => {
       // The panel is a window too, often hidden.
-      if (!mainWindow) createWindow()
+      if (!appWindows().length) createWindow()
     })
   })
 
@@ -1278,6 +1643,8 @@ if (nativeHost) {
       return
     }
     saveWindowState()
+    // The windows closing now stay in the session.
+    quitting = true
     const clearing = lastSecret !== null && settings.clipboardClearOnQuit
     if (!clearing && pendingSettingsWrites === 0) return
     e.preventDefault()

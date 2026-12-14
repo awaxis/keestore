@@ -254,6 +254,10 @@ export type EngineRequest =
   | { action: 'masterKey'; doc: string }
   /** Main process only: a new random key file (KeePass XML version 2), for the main process to save. */
   | { action: 'newKeyFile' }
+  /** Main process only (CR-059): a database's tab moves to another window, which may ask for it from now on. */
+  | { action: 'transfer'; doc: string; to: string }
+  /** Main process only (CR-059): the window a database belongs to, null if none. */
+  | { action: 'ownerOf'; doc: string }
   /** Main process only: a field's value to copy, and whether it is a secret (cleared from the clipboard later). */
   | { action: 'forClipboard'; doc: string; entry: string; field: string; version: number | null }
   /** Database settings (part 2, area 9): what the dialog shows, and its changes applied at once. */
@@ -301,11 +305,16 @@ export type EngineAction = EngineRequest['action']
 export type EngineRole = 'window' | 'main'
 
 /** Actions only the main process may ask for. */
-export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer'])
+export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer', 'transfer', 'ownerOf'])
 
 export interface EngineEnvelope {
   id: number
   request: EngineRequest
+  /**
+   * Main process only (CR-059): the window it asks for. A database it opens or creates belongs to that window, and
+   * the databases it names must be that window's.
+   */
+  as?: string
 }
 
 // ---------------------------------------------------------------- replies

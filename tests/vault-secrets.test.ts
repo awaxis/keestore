@@ -18,6 +18,7 @@ const chosenKeyFile = join(dir, 'chosen.keyx')
 writeFileSync(chosenKeyFile, 'key file bytes')
 
 let asked: EngineRequest[]
+let askedAs: (string | undefined)[]
 let answers: Partial<Record<string, (r: EngineRequest) => EngineResult>>
 let copied: { text: string; secret: boolean }[]
 let typed: unknown[]
@@ -33,6 +34,7 @@ const call = (channel: string, ...args: unknown[]): Promise<unknown> => handlers
 beforeEach(() => {
   handlers.clear()
   asked = []
+  askedAs = []
   answers = {}
   copied = []
   typed = []
@@ -42,11 +44,12 @@ beforeEach(() => {
   agent = { ok: true, keys: 0 }
   added = []
   registerVaultSecrets({
-    ask: async (r) => {
+    ask: async (r, as) => {
       asked.push(r)
+      askedAs.push(as)
       return answers[r.action]?.(r) ?? { ok: false, error: 'unknown-item' }
     },
-    fromMainPage: (e) => (e as unknown as { main: boolean }).main,
+    windowOf: (e) => ((e as unknown as { main: boolean }).main ? { key: 'w1' } : null),
     touchIdOn: () => touchOn,
     sshAgentOn: () => true,
     copySecret: async (text) => void copied.push({ text, secret: true }),
@@ -70,9 +73,12 @@ beforeEach(() => {
 })
 
 describe('main process: secrets from the vault (CR-057 part 3)', () => {
-  it('answers the main window only', async () => {
+  it('answers KeeStore windows only, and asks the vault for the window that sent the message (CR-059)', async () => {
     await expect(handlers.get('vault:copy')!(OTHER, 'd', 'e', 'Password')).rejects.toThrow()
     expect(asked).toEqual([])
+    await call('vault:copy', 'd', 'e', 'Password')
+    expect(askedAs.length).toBeGreaterThan(0)
+    expect(askedAs.every((as) => as === 'w1')).toBe(true)
   })
 
   it('copies as a secret what the vault says is one, and one-time codes', async () => {

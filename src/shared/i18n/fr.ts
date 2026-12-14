@@ -78,6 +78,11 @@ export const fr: Dictionary = {
   'menu.databaseSettings': 'Réglages de la base de données…',
   'menu.lock': 'Verrouiller la base de données',
   'menu.close': 'Fermer la base de données',
+  'menu.newWindow': 'Nouvelle fenêtre',
+  'menu.openInNewWindow': 'Ouvrir dans une nouvelle fenêtre',
+  'menu.tabToNewWindow': 'Déplacer l’onglet dans une nouvelle fenêtre',
+  'menu.mergeAllWindows': 'Fusionner toutes les fenêtres',
+  'menu.alwaysShowTabBar': 'Toujours afficher la barre d’onglets',
   'menu.edit': 'Édition',
   'menu.undo': 'Annuler',
   'menu.undoStep': 'Annuler {step}',
@@ -242,6 +247,7 @@ export const fr: Dictionary = {
   'toolbar.inspector': 'Inspecteur',
   'tab.locked': 'Verrouillée',
   'tab.readOnly': 'Lecture seule',
+  'tab.add': 'Ouvrir ou créer une base de données',
   'tab.unsaved': 'Modifications non enregistrées',
 
   // Start and unlock screens

@@ -120,6 +120,8 @@ export interface Settings {
   inspectorPosition: InspectorPosition
   toolbarStyle: ToolbarStyle
   showInspector: boolean
+  /** The tab bar even with one database (CR-059): to drag a tab to this window, or from it. */
+  alwaysShowTabBar: boolean
   /** Show the last database, ready to unlock, when KeeStore starts. */
   reopenLast: boolean
   autoSave: AutoSave
@@ -155,6 +157,11 @@ export interface Settings {
   browserDecisions: Record<string, boolean>
   /** Size and position of the window. Managed by the main process; null until there has been a window. */
   windowState: WindowState | null
+  /**
+   * The windows open at the last quit, and the databases each held (CR-059): reopened, locked, when `reopenLast` is
+   * on. Kept by the main process only; a window can't change it.
+   */
+  session: SessionWindow[]
   /** The global shortcut that opens the search panel, as an Electron accelerator. '' for none. Null until chosen: the system's default. */
   panelShortcut: string | null
   /** The search panel shows the selected result's one-time code (CR-024). */
@@ -178,6 +185,7 @@ export const defaultSettings: Settings = {
   inspectorPosition: 'right',
   toolbarStyle: 'icons-text',
   showInspector: true,
+  alwaysShowTabBar: false,
   reopenLast: false,
   autoSave: 'off',
   clipboardClearSeconds: 30,
@@ -197,6 +205,7 @@ export const defaultSettings: Settings = {
   generatorStartPreset: DEFAULT_PRESET_ID,
   browserDecisions: {},
   windowState: null,
+  session: [],
   panelShortcut: null,
   panelTotp: true,
   confirmOpenFile: true,
@@ -240,6 +249,7 @@ export type MenuCommand =
   | 'preferences'
   | 'database-settings'
   | 'next-tab'
+  | 'tab-new-window'
   | 'previous-tab'
 
 /** Where a menu opens in the window, in CSS pixels from its top left corner (CR-034). */
@@ -400,6 +410,100 @@ export function sanitizeDocumentState(raw: unknown): DocumentState {
   }
 }
 
+/**
+ * What the main process tells the search panel and the browser relay about every window (CR-059): all their tabs,
+ * the window in front's first; its active tab, search options and sidebar choice.
+ */
+export function combinedDocuments(states: DocumentState[]): DocumentState {
+  const [front] = states
+  if (!front) return NO_DOCUMENT
+  return {
+    ...front,
+    edited: states.some((s) => s.edited),
+    open: states.some((s) => s.open),
+    browserDoc: front.browserDoc ?? states.find((s) => s.browserDoc !== null)?.browserDoc ?? null,
+    tabs: states.flatMap((s) => s.tabs)
+  }
+}
+
+/** A window of the last session: where it was, and the databases it held, the active one last. */
+export interface SessionWindow {
+  state: WindowState
+  files: string[]
+}
+
+export function sanitizeSession(raw: unknown, sanitizeState: (v: unknown) => WindowState | null): SessionWindow[] {
+  if (!Array.isArray(raw)) return []
+  return raw.slice(0, 20).flatMap((w): SessionWindow[] => {
+    const o = (w ?? {}) as Record<string, unknown>
+    const state = sanitizeState(o.state)
+    const files = Array.isArray(o.files) ? o.files.filter((f): f is string => typeof f === 'string' && f.length > 0 && f.length <= 4096).slice(0, 50) : []
+    return state ? [{ state, files }] : []
+  })
+}
+
+/**
+ * A tab moving to another window (CR-059). Its database stays in the vault engine: only what the window shows of it
+ * moves, and the engine is told which window it belongs to. No secret in it.
+ */
+export interface TabHandoff {
+  doc: string
+  filePath: string | null
+  readOnly: boolean
+  /** The root group of the unlocked database; null when the tab is locked. */
+  root: string | null
+  dirty: boolean
+  diskLacks: boolean
+  saveError: string | null
+  stripeDismissed: boolean
+  selectedGroupId: string | null
+  selectedEntryId: string | null
+  focus: 'group' | 'entry'
+  expanded: string[]
+  search: string
+  diskHash: string | null
+  diskVersion: string | null
+  failedHash: string | null
+  unlockedAt: number | null
+  keyChanged: boolean
+  /** The tree when it was locked, for the next unlock. */
+  tree: { expanded: string[]; known: string[] } | null
+}
+
+/** Keeps a well-formed hand-off from a window: bounded strings and lists, nothing else. */
+export function sanitizeHandoff(raw: unknown): TabHandoff | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const id = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z0-9+/=_-]{1,64}$/.test(v) ? v : null)
+  const str = (v: unknown, max = 4096): string | null => (typeof v === 'string' && v.length <= max ? v : null)
+  const ids = (v: unknown): string[] => (Array.isArray(v) ? v.slice(0, 100_000).flatMap((x) => (id(x) ? [x as string] : [])) : [])
+  const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+  const doc = id(r.doc)
+  if (!doc) return null
+  const tree = r.tree && typeof r.tree === 'object' ? (r.tree as Record<string, unknown>) : null
+  return {
+    doc,
+    filePath: str(r.filePath),
+    readOnly: r.readOnly === true,
+    root: id(r.root),
+    dirty: r.dirty === true,
+    diskLacks: r.diskLacks === true,
+    saveError: str(r.saveError, 2000),
+    stripeDismissed: r.stripeDismissed === true,
+    selectedGroupId: id(r.selectedGroupId),
+    selectedEntryId: id(r.selectedEntryId),
+    focus: r.focus === 'entry' ? 'entry' : 'group',
+    expanded: ids(r.expanded),
+    search: str(r.search, 4096) ?? '',
+    diskHash: str(r.diskHash, 128),
+    diskVersion: str(r.diskVersion, 1024),
+    failedHash: str(r.failedHash, 128),
+    unlockedAt: num(r.unlockedAt),
+    keyChanged: r.keyChanged === true,
+    tree: tree ? { expanded: ids(tree.expanded), known: ids(tree.known) } : null
+  }
+}
+
 /** The unlocked databases, the active one first, as the vault engine takes them. */
 export function unlockedDocs(state: DocumentState): { doc: string; name: string; readOnly: boolean }[] {
   const open = state.tabs.filter((t) => !t.locked)
@@ -421,6 +525,8 @@ export interface KeeStoreApi {
   systemLocale: string
   /** KeeStore's version, for example 1.5.2. */
   version: string
+  /** This window's number in the session (CR-059): its new databases are named after it. */
+  windowSerial: number
   openDatabaseDialog(): Promise<string | null>
   saveDatabaseDialog(defaultName: string): Promise<string | null>
   /** Asks the user for a key file. Only its name and path come back: the main process reads it when it is used. */
@@ -517,6 +623,22 @@ export interface KeeStoreApi {
   onMenuCommand(cb: (cmd: MenuCommand) => void): () => void
   onLockRequest(cb: (reason: LockReason) => void): () => void
   onOpenFile(cb: (path: string) => void): () => void
+  /** Several windows (CR-059). */
+  /** The page listens to main now: files to open and tabs to adopt can come. */
+  pageReady(): void
+  newWindow(): void
+  /** Brings up the window and tab showing this database, if another window shows it. */
+  openElsewhere(path: string): Promise<boolean>
+  /** Moves a tab to a new window: Open in New Window, or dragged out of the window (`dragged`: where the pointer is). */
+  tearOffTab(doc: string, dragged: boolean): void
+  /** A tab of another window was dropped on this window's tab bar, at `index`. */
+  takeTab(fromWindow: number, doc: string, index: number): void
+  onShowTab(cb: (doc: string) => void): () => void
+  /** The main process asks this window to let go of a tab: answer with tabReleased (null keeps it). */
+  onReleaseTab(cb: (asked: { id: number; doc: string }) => void): () => void
+  tabReleased(id: number, tab: TabHandoff | null, remaining: number): void
+  /** A tab coming from another window: its database is this window's now. */
+  onAdoptTab(cb: (moved: { tab: TabHandoff; index: number | null }) => void): () => void
   /** Settings changed from the main process (for example from the View menu). */
   onSettingsChanged(cb: (settings: Settings) => void): () => void
   onUpdateNotice(cb: (notice: UpdateNotice) => void): () => void

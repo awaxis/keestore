@@ -1,12 +1,13 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { ClipboardClear } from '../shared/clipboardClear'
-import type { EngineApi, EngineResult, KeeStoreApi, LockReason, MenuCommand, Settings } from '../shared/api'
+import type { EngineApi, EngineResult, KeeStoreApi, LockReason, MenuCommand, Settings, TabHandoff } from '../shared/api'
 import type { BrowserQuestion, EngineReply } from '../shared/engine'
 import type { PanelRequest } from '../shared/panel'
 import type { UpdateNotice } from '../shared/updates'
 
 const LOCALE_ARG = '--keestore-locale='
 const VERSION_ARG = '--keestore-version='
+const WINDOW_ARG = '--keestore-window='
 
 function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, value: T): void => cb(value)
@@ -67,6 +68,7 @@ const api: KeeStoreApi = {
   platform: process.platform,
   systemLocale: process.argv.find((a) => a.startsWith(LOCALE_ARG))?.slice(LOCALE_ARG.length) ?? 'en',
   version: process.argv.find((a) => a.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? '',
+  windowSerial: Number(process.argv.find((a) => a.startsWith(WINDOW_ARG))?.slice(WINDOW_ARG.length)) || 1,
   openDatabaseDialog: () => ipcRenderer.invoke('dialog:open-database'),
   saveDatabaseDialog: (name) => ipcRenderer.invoke('dialog:save-database', name),
   openKeyFileDialog: () => ipcRenderer.invoke('dialog:open-keyfile'),
@@ -121,6 +123,23 @@ const api: KeeStoreApi = {
   onMenuCommand: (cb) => subscribe<MenuCommand>('menu:command', cb),
   onLockRequest: (cb) => subscribe<LockReason>('app:lock', cb),
   onOpenFile: (cb) => subscribe<string>('app:open-file', cb),
+  pageReady: () => ipcRenderer.send('window:ready'),
+  newWindow: () => ipcRenderer.send('window:new'),
+  openElsewhere: (path) => ipcRenderer.invoke('tab:open-elsewhere', path),
+  tearOffTab: (doc, dragged) => ipcRenderer.send('tab:tear-off', doc, dragged),
+  takeTab: (fromWindow, doc, index) => ipcRenderer.send('tab:take', fromWindow, doc, index),
+  onShowTab: (cb) => subscribe<string>('tab:show', cb),
+  onReleaseTab: (cb) => {
+    const listener = (_e: IpcRendererEvent, id: number, doc: string): void => cb({ id, doc })
+    ipcRenderer.on('tab:release', listener)
+    return () => void ipcRenderer.removeListener('tab:release', listener)
+  },
+  tabReleased: (id, tab, remaining) => ipcRenderer.send('tab:released', id, tab, remaining),
+  onAdoptTab: (cb) => {
+    const listener = (_e: IpcRendererEvent, tab: TabHandoff, index: number | null): void => cb({ tab, index })
+    ipcRenderer.on('tab:adopt', listener)
+    return () => void ipcRenderer.removeListener('tab:adopt', listener)
+  },
   onSettingsChanged: (cb) => subscribe<Settings>('settings:changed', cb),
   onUpdateNotice: (cb) => subscribe<UpdateNotice>('update:notice', cb),
   onBrowserQuestion: (cb) => {

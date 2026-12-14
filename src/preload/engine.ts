@@ -11,10 +11,12 @@ interface PageWindow {
 }
 const page = globalThis as unknown as PageWindow
 
-let ready = false
-const waiting: { data: { kind: string; role?: string }; ports: MessagePort[] }[] = []
+type Delivery = { kind: string; role?: string; client?: string }
 
-function deliver(data: { kind: string; role?: string }, ports: MessagePort[] = []): void {
+let ready = false
+const waiting: { data: Delivery; ports: MessagePort[] }[] = []
+
+function deliver(data: Delivery, ports: MessagePort[] = []): void {
   if (!ready) waiting.push({ data, ports })
   // The page has no other frame: '*' is this window only.
   else page.postMessage(data, '*', ports)
@@ -26,8 +28,13 @@ page.addEventListener('message', (e) => {
   for (const w of waiting.splice(0)) deliver(w.data, w.ports)
 })
 
-// `role`: 'main' for the main process's own port, else a window's.
-ipcRenderer.on('engine:port', (e, role: unknown) => {
-  if (e.ports.length === 1) deliver({ kind: 'engine:port', role: role === 'main' ? 'main' : 'window' }, [e.ports[0]])
+const key = (v: unknown): string | undefined => (typeof v === 'string' && /^w\d{1,9}$/.test(v) ? v : undefined)
+
+// 'main' for the main process's own port, else the window's key (CR-059): a window asks only for its own databases.
+ipcRenderer.on('engine:port', (e, owner: unknown) => {
+  if (e.ports.length !== 1) return
+  if (owner === 'main') deliver({ kind: 'engine:port', role: 'main' }, [e.ports[0]])
+  else if (key(owner)) deliver({ kind: 'engine:port', role: 'window', client: key(owner) }, [e.ports[0]])
 })
-ipcRenderer.on('engine:reset', () => deliver({ kind: 'engine:reset' }))
+// A window's page reloaded or closed: its databases lock. Without a key, all of them.
+ipcRenderer.on('engine:reset', (_e, owner: unknown) => deliver({ kind: 'engine:reset', client: key(owner) }))

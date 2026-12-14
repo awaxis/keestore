@@ -24,10 +24,13 @@ export interface PanelHost {
   wayland(): boolean
   locale(): string
   settings(): Settings
-  /** The window holding the databases, if its page has loaded. */
-  mainPage(): BrowserWindow | null
-  /** Brings up the main window, opening one if there is none. */
-  showMain(): void
+  /**
+   * The window showing a database (CR-059), or the window in front for `null`, if its page has loaded. It unlocks,
+   * shows and edits for the panel.
+   */
+  mainPage(doc: string | null): BrowserWindow | null
+  /** Brings up the window showing a database (the one in front for none), opening one if there is none. */
+  showMain(doc?: string): void
   /** Opens a database from the recent list in the main window. */
   openRecent(path: string): void
   /** What the main window holds: its tabs, which are unlocked, its search options. */
@@ -36,8 +39,8 @@ export interface PanelHost {
   vault(request: EngineRequest): Promise<EngineResult>
   /** Copies a field of an entry ('totp': its current code) from the vault to the clipboard. */
   copy(doc: string, entry: string, field: 'UserName' | 'Password' | 'URL' | 'totp'): Promise<VaultCopyResult>
-  /** The main window says what was copied, as when it copies itself. */
-  copied(what: 'user' | 'password' | 'url' | 'totp'): void
+  /** The window showing the database says what was copied, as when it copies itself. */
+  copied(what: 'user' | 'password' | 'url' | 'totp', doc: string): void
   /** Whether Touch ID can unlock this database now. */
   touchIdReady(doc: string): boolean
   /** Opens an http(s) address in the browser. */
@@ -89,7 +92,7 @@ const timeoutOf = (r: PanelRequest): number => (r.type === 'unlock' || r.type ==
 export class SearchPanel {
   private window: BrowserWindow | null = null
   private next = 1
-  private readonly pending = new Map<number, (reply: PanelReply | null) => void>()
+  private readonly pending = new Map<number, { resolve: (reply: PanelReply | null) => void; from: Electron.WebContents }>()
   /** While above zero, losing the focus does not hide the panel: a menu or Touch ID is up. */
   private holding = 0
   private shortcut: string | null = null
@@ -209,7 +212,7 @@ export class SearchPanel {
 
   /** The main window's page is gone: its answers will not come. */
   pageGone(): void {
-    for (const resolve of this.pending.values()) resolve(null)
+    for (const { resolve } of this.pending.values()) resolve(null)
     this.pending.clear()
     this.changed()
   }
@@ -272,30 +275,32 @@ export class SearchPanel {
 
   /** Asks the main window's page. Null if it can't answer. */
   private ask(request: PanelRequest): Promise<PanelReply | null> {
-    const main = this.host.mainPage()
+    const main = this.host.mainPage('doc' in request ? request.doc : null)
     if (!main) return Promise.resolve(null)
     const id = this.next++
+    const from = main.webContents
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         resolve(null)
       }, timeoutOf(request))
-      this.pending.set(id, (reply) => {
-        clearTimeout(timer)
-        resolve(reply)
+      this.pending.set(id, {
+        from,
+        resolve: (reply) => {
+          clearTimeout(timer)
+          resolve(reply)
+        }
       })
-      main.webContents.send('panel:request', { id, request })
+      from.send('panel:request', { id, request })
     })
   }
 
-  /** The main window's page answers. */
+  /** The window's page answers: only the one asked. */
   private reply(e: IpcMainEvent, id: unknown, reply: unknown): void {
-    const main = this.host.mainPage()
-    if (!main || e.sender !== main.webContents || typeof id !== 'number') return
-    const resolve = this.pending.get(id)
-    if (!resolve) return
-    this.pending.delete(id)
-    resolve(reply && typeof reply === 'object' ? (reply as PanelReply) : null)
+    const asked = typeof id === 'number' ? this.pending.get(id) : undefined
+    if (!asked || e.sender !== asked.from) return
+    this.pending.delete(id as number)
+    asked.resolve(reply && typeof reply === 'object' ? (reply as PanelReply) : null)
   }
 
   private async state(): Promise<PanelState> {
@@ -349,7 +354,7 @@ export class SearchPanel {
     const result = await this.host.copy(doc, id, field)
     if (result === 'gone') return t('panel.gone')
     if (result === 'empty') return t('toast.nothing')
-    this.host.copied(action)
+    this.host.copied(action, doc)
     return null
   }
 
@@ -358,7 +363,7 @@ export class SearchPanel {
     if (!action) return t('autotype.failed')
     if (action === 'show' || action === 'edit') {
       const error = await this.simple(sanitizePanelRequest({ type: 'action', doc, id, action }))
-      if (error === null) this.host.showMain()
+      if (error === null) this.host.showMain(doc as string)
       return error
     }
     if (!this.unlocked(doc, id)) return t('panel.gone')
@@ -395,7 +400,7 @@ export class SearchPanel {
     if (!steps) return { message: t('autotype.failed') }
     // Typed only while the panel is up and in front: the user is looking at what will be typed.
     if (w.isDestroyed() || !w.isVisible() || !w.isFocused()) return { message: t('autotype.stopped') }
-    const main = this.host.mainPage()
+    const main = this.host.mainPage(null)
     const leaving: Leaving = { leave: () => w.hide(), windows: main ? [w, main] : [w] }
     let result: TypeResult | 'library'
     try {
@@ -444,7 +449,7 @@ export class SearchPanel {
       fromPanel(undefined, async (path: unknown) => {
         // Only the database the panel was told about: the most recent one.
         if (typeof path !== 'string' || path !== this.host.settings().recentFiles[0]) return
-        if (this.host.mainPage()) await this.simple(sanitizePanelRequest({ type: 'open-last', path }))
+        if (this.host.mainPage(null)) await this.simple(sanitizePanelRequest({ type: 'open-last', path }))
         else this.host.openRecent(path)
       })
     )

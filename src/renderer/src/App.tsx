@@ -39,6 +39,10 @@ import {
   showOpenFile,
   syncDocumentState,
   switchTabBy,
+  switchTab,
+  releaseTab,
+  adoptTab,
+  tabCount,
   undoOrRedo,
   updateSettings,
   useStore
@@ -249,6 +253,11 @@ function runMenuCommand(cmd: MenuCommand): void {
       return switchTabBy(1)
     case 'previous-tab':
       return switchTabBy(-1)
+    case 'tab-new-window': {
+      const { docId } = useStore.getState()
+      if (docId && tabCount() > 1) window.keestore.tearOffTab(docId, false)
+      return
+    }
   }
   if (!db) return
   switch (cmd) {
@@ -317,6 +326,10 @@ export default function App(): ReactNode {
       }),
       api.onLockRequest(() => void autoLock()),
       api.onOpenFile((path) => showOpenFile(path)),
+      // Several windows (CR-059): a tab shown, given to another window, or coming from one.
+      api.onShowTab((doc) => switchTab(doc)),
+      api.onReleaseTab(({ id, doc }) => void releaseTab(doc).then((tab) => api.tabReleased(id, tab, tabCount()))),
+      api.onAdoptTab(({ tab, index }) => adoptTab(tab, index)),
       api.onSettingsChanged((settings) => useStore.setState({ settings })),
       api.onClipboardClear((clipboardClear) => useStore.setState({ clipboardClear })),
       startBrowserBridge(),
@@ -324,6 +337,8 @@ export default function App(): ReactNode {
       api.onFileChanged(fileChanged),
       startUpdateNotices()
     ]
+    // Now it listens: main may send the files to open and the tabs to adopt.
+    api.pageReady()
 
     const onKey = (e: KeyboardEvent): void => {
       const { db, draft, modal, focus, browserPrompts } = useStore.getState()

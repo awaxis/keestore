@@ -997,3 +997,77 @@ describe('vault engine: what a window may have (part 3)', () => {
     expect(created.key).toBeNull()
   })
 })
+
+describe('vault engine: one window per database (CR-059)', () => {
+  const as = async <T = unknown>(vault: Vault, client: string, request: unknown): Promise<EngineReply & { value?: T }> =>
+    (await vault.handle({ id: ++seq, request }, 'window', client)) as EngineReply & { value?: T }
+  const forWindow = async <T = unknown>(vault: Vault, client: string, request: unknown): Promise<EngineReply & { value?: T }> =>
+    (await vault.handle({ id: ++seq, request, as: client })) as EngineReply & { value?: T }
+  const openAs = async (vault: Vault, client: string, doc: string): Promise<void> => {
+    const { data } = await sample()
+    expect((await as(vault, client, { action: 'open', doc, data, password: 'master', keyFile: null, key: null, name: doc, tree: null, keep: false })).ok).toBe(true)
+  }
+
+  it("refuses a window another window's database, and lists only its own", async () => {
+    const vault = new Vault()
+    await openAs(vault, 'w1', 'doc1')
+    await openAs(vault, 'w2', 'w2-doc1')
+    expect((await as(vault, 'w1', { action: 'sidebar', doc: 'doc1', counts: false })).ok).toBe(true)
+    expect(await as(vault, 'w2', { action: 'sidebar', doc: 'doc1', counts: false })).toMatchObject({ ok: false, error: 'unknown-doc' })
+    // Nor may a window open over a database another one holds.
+    const { data } = await sample()
+    expect(await as(vault, 'w2', { action: 'open', doc: 'doc1', data, password: 'master', keyFile: null, key: null, name: 'x', tree: null, keep: false })).toMatchObject({ ok: false, error: 'unknown-doc' })
+    expect((await as<DocInfo[]>(vault, 'w1', { action: 'docs' })).value!.map((d) => d.doc)).toEqual(['doc1'])
+    expect((await ask<DocInfo[]>(vault, { action: 'docs' })).value!.map((d) => d.doc).sort()).toEqual(['doc1', 'w2-doc1'])
+  })
+
+  it('lets only the main process name a window, move a database and ask who has it', async () => {
+    const vault = new Vault()
+    await openAs(vault, 'w1', 'doc1')
+    expect(await vault.handle({ id: ++seq, request: { action: 'docs' }, as: 'w1' }, 'window', 'w2')).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await as(vault, 'w2', { action: 'transfer', doc: 'doc1', to: 'w2' })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await as(vault, 'w2', { action: 'ownerOf', doc: 'doc1' })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect((await ask(vault, { action: 'ownerOf', doc: 'doc1' })).value).toBe('w1')
+    expect((await forWindow(vault, 'w1', { action: 'sidebar', doc: 'doc1', counts: false })).ok).toBe(true)
+    expect(await forWindow(vault, 'w2', { action: 'sidebar', doc: 'doc1', counts: false })).toMatchObject({ ok: false, error: 'unknown-doc' })
+
+    expect((await ask(vault, { action: 'transfer', doc: 'doc1', to: 'w2' })).ok).toBe(true)
+    expect((await ask(vault, { action: 'ownerOf', doc: 'doc1' })).value).toBe('w2')
+    expect((await as(vault, 'w2', { action: 'sidebar', doc: 'doc1', counts: false })).ok).toBe(true)
+    expect(await as(vault, 'w1', { action: 'sidebar', doc: 'doc1', counts: false })).toMatchObject({ ok: false, error: 'unknown-doc' })
+    expect((await ask(vault, { action: 'ownerOf', doc: 'nothing' })).value).toBeNull()
+  })
+
+  it('gives the main process a database it opens for a window', async () => {
+    const vault = new Vault()
+    const { data } = await sample()
+    expect((await forWindow(vault, 'w3', { action: 'open', doc: 'w3-doc1', data, password: 'master', keyFile: null, key: null, name: 'x', tree: null, keep: false })).ok).toBe(true)
+    expect((await ask(vault, { action: 'ownerOf', doc: 'w3-doc1' })).value).toBe('w3')
+    expect((await as(vault, 'w3', { action: 'sidebar', doc: 'w3-doc1', counts: false })).ok).toBe(true)
+  })
+
+  it("locks one window's databases when it goes, and only its own on Lock All", async () => {
+    const vault = new Vault()
+    await openAs(vault, 'w1', 'doc1')
+    await openAs(vault, 'w1', 'doc2')
+    await openAs(vault, 'w2', 'w2-doc1')
+    expect((await as(vault, 'w1', { action: 'lockAll' })).ok).toBe(true)
+    expect((await ask<DocInfo[]>(vault, { action: 'docs' })).value!.map((d) => d.doc)).toEqual(['w2-doc1'])
+    await openAs(vault, 'w1', 'doc1')
+    vault.lockClient('w2')
+    expect((await ask<DocInfo[]>(vault, { action: 'docs' })).value!.map((d) => d.doc)).toEqual(['doc1'])
+    expect((await ask(vault, { action: 'ownerOf', doc: 'w2-doc1' })).value).toBeNull()
+    vault.lockAll()
+    expect(vault.size).toBe(0)
+    expect((await ask(vault, { action: 'ownerOf', doc: 'doc1' })).value).toBeNull()
+  })
+
+  it('checks the window an envelope names, and the shapes of transfer and ownerOf', () => {
+    expect(checkEnvelope({ id: 1, request: {}, as: 'w1' })).toMatchObject({ as: 'w1' })
+    expect(checkEnvelope({ id: 1, request: {}, as: 5 })).toBeNull()
+    expect(checkEnvelope({ id: 1, request: {}, extra: 1 })).toBeNull()
+    expect(checkRequest({ action: 'transfer', doc: 'd', to: 'w1' })).not.toBeNull()
+    expect(checkRequest({ action: 'transfer', doc: 'd' })).toBeNull()
+    expect(checkRequest({ action: 'ownerOf', doc: 7 })).toBeNull()
+  })
+})

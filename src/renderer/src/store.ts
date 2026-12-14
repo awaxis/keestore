@@ -2,7 +2,7 @@ import type { ClipboardClear } from '@shared/clipboardClear'
 import { currentLanguage, setLanguage, t } from '@shared/i18n'
 import { create } from 'zustand'
 import type { TypeResult } from '@shared/autotype'
-import { DEFAULT_PRESET_ID, defaultSettings, type KeyFileRef, type KeyedRequest, type ContextMenuItem, type GeneratorPreset, type MenuAt, type Settings } from '@shared/api'
+import { DEFAULT_PRESET_ID, defaultSettings, type TabHandoff, type KeyFileRef, type KeyedRequest, type ContextMenuItem, type GeneratorPreset, type MenuAt, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
 import { isExecutable } from '@shared/attachments'
 import * as Q from './kdbx/search'
@@ -304,6 +304,9 @@ const parked = new Map<string, DocFields>()
 const docMeta = new Map<string, DocMeta>()
 let tabOrder: string[] = []
 let nextDocId = 1
+/** The first window's databases are doc1, doc2…; another window's wN-doc1… (CR-059): no two windows use the same name. */
+const docPrefix = api.windowSerial > 1 ? `w${api.windowSerial}-` : ''
+const newDocId = (): string => `${docPrefix}doc${nextDocId++}`
 
 function snapshot(): DocFields {
   const s = get()
@@ -404,12 +407,122 @@ export function switchTabBy(step: number): void {
 }
 
 /** Opens a new tab and shows it. */
-function openTab(fields: DocFields, id = `doc${nextDocId++}`, at = tabOrder.length): string {
+function openTab(fields: DocFields, id = newDocId(), at = tabOrder.length): string {
   tabOrder = [...tabOrder.slice(0, at), id, ...tabOrder.slice(at)]
   parked.set(id, fields)
   metaOf(id)
   showTab(id)
   return id
+}
+
+/** How many tabs this window has. */
+export const tabCount = (): number => tabOrder.length
+
+/** Moves a tab to another place in this window's tab bar. */
+export function moveTabTo(id: string, index: number): void {
+  if (!tabOrder.includes(id)) return
+  const rest = tabOrder.filter((x) => x !== id)
+  const at = Math.max(0, Math.min(rest.length, index))
+  tabOrder = [...rest.slice(0, at), id, ...rest.slice(at)]
+  syncDocumentState()
+}
+
+/**
+ * Lets another window have a tab (CR-059): applies an edit in progress and waits for saves under way, then removes
+ * the tab without locking its database: the vault engine keeps it for the window it goes to. Null if it must stay.
+ */
+export async function releaseTab(id: string): Promise<TabHandoff | null> {
+  if (!tabOrder.includes(id) || (id === get().docId && get().modal)) return null
+  await commitDraftOf(id)
+  // Saves and merges under way finish first.
+  await enqueue(async () => undefined)
+  const meta = metaOf(id)
+  await meta.locking
+  const d = docOf(id)
+  if (!d || d.draft || !tabOrder.includes(id) || (id === get().docId && get().modal)) return null
+  const tab: TabHandoff = {
+    doc: id,
+    filePath: d.filePath,
+    readOnly: d.readOnly,
+    root: d.db?.root ?? null,
+    dirty: d.dirty,
+    diskLacks: d.diskLacks,
+    saveError: d.saveError,
+    stripeDismissed: d.stripeDismissed,
+    selectedGroupId: d.selectedGroupId,
+    selectedEntryId: d.selectedEntryId,
+    focus: d.focus,
+    expanded: [...d.expanded],
+    search: d.search,
+    diskHash: meta.diskHash,
+    diskVersion: meta.diskVersion,
+    failedHash: meta.failedHash,
+    unlockedAt: meta.unlockedAt,
+    keyChanged: meta.keyChanged,
+    tree: meta.tree && { expanded: [...meta.tree.expanded], known: [...meta.tree.known] }
+  }
+  detachTab(id)
+  return tab
+}
+
+/** A tab from another window (CR-059): its database is this window's now, as it was there. */
+export function adoptTab(tab: TabHandoff, index: number | null): void {
+  if (tabOrder.includes(tab.doc)) return
+  const fields: DocFields = {
+    ...blankDoc(tab.filePath, tab.root ? 'main' : 'unlock'),
+    readOnly: tab.readOnly,
+    db: tab.root ? { root: tab.root } : null,
+    dirty: tab.dirty,
+    diskLacks: tab.diskLacks,
+    saveError: tab.saveError,
+    stripeDismissed: tab.stripeDismissed,
+    selectedGroupId: tab.selectedGroupId ?? tab.root,
+    selectedEntryId: tab.selectedEntryId,
+    focus: tab.focus,
+    expanded: new Set(tab.expanded),
+    search: tab.search
+  }
+  const meta = metaOf(tab.doc)
+  meta.diskHash = tab.diskHash
+  meta.diskVersion = tab.diskVersion
+  meta.failedHash = tab.failedHash
+  meta.unlockedAt = tab.unlockedAt
+  meta.keyChanged = tab.keyChanged
+  meta.tree = tab.tree && { expanded: new Set(tab.tree.expanded), known: new Set(tab.tree.known) }
+  const at = index === null ? tabOrder.length : Math.max(0, Math.min(tabOrder.length, index))
+  // A dialog open here: the tab waits behind it.
+  if (get().modal) {
+    tabOrder = [...tabOrder.slice(0, at), tab.doc, ...tabOrder.slice(at)]
+    parked.set(tab.doc, fields)
+    set({ rev: get().rev + 1 })
+  } else openTab(fields, tab.doc, at)
+  if (tab.dirty) scheduleAutoSave(tab.doc)
+  syncDocumentState()
+}
+
+/** Removes a tab whose database another window takes: nothing is locked or released. */
+function detachTab(id: string): void {
+  const i = tabOrder.indexOf(id)
+  tabOrder = tabOrder.filter((x) => x !== id)
+  docMeta.delete(id)
+  forgetTimers(id)
+  if (copiedFrom === id) copiedFrom = null
+  if (get().docId !== id) {
+    parked.delete(id)
+    set({ rev: get().rev + 1 })
+  } else {
+    const nextId = tabOrder[Math.min(i, tabOrder.length - 1)]
+    if (nextId) {
+      const next = parked.get(nextId)!
+      parked.delete(nextId)
+      set({ ...next, docId: nextId, modal: null, rev: get().rev + 1 })
+    } else {
+      set({ ...blankDoc(null, 'welcome'), docId: null, modal: null, rev: get().rev + 1 })
+    }
+  }
+  // Secrets: not kept while no database is unlocked here (CR-050).
+  if (!openDocs().length) clearGenerated()
+  syncDocumentState()
 }
 
 /** Removes the active tab and shows its neighbour, or the welcome screen. */
@@ -763,7 +876,13 @@ export function showOpenFile(path: string): void {
   const existing = tabOrder.find((id) => docOf(id)?.filePath === path)
   if (existing) return switchTab(existing)
   if (get().modal) return
-  openTab(blankDoc(path))
+  // Open in another window (CR-059): that window and tab come to the front instead.
+  void api.openElsewhere(path).then((elsewhere) => {
+    if (elsewhere || get().modal) return
+    const shown = tabOrder.find((id) => docOf(id)?.filePath === path)
+    if (shown) switchTab(shown)
+    else openTab(blankDoc(path))
+  })
 }
 
 export async function chooseAndOpen(): Promise<void> {
@@ -911,7 +1030,7 @@ async function createAndOpen(make: (doc: string) => KeyedRequest, suggestedName:
   const path = await api.saveDatabaseDialog(suggestedName)
   if (!path) return false
   set({ busy: t('toast.creating') })
-  const doc = `doc${nextDocId++}`
+  const doc = newDocId()
   let kept = false
   try {
     const created = await keyed<Created>(make(doc))

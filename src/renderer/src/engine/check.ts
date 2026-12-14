@@ -131,6 +131,8 @@ const shapes: Record<EngineAction, Shape> = {
   },
   lock: { doc: isId },
   lockAll: {},
+  transfer: { doc: isId, to: isId },
+  ownerOf: { doc: isId },
   docs: {},
   groups: { doc: isId },
   icons: { doc: isId },
@@ -222,8 +224,10 @@ export function checkRequest(raw: unknown): CheckedRequest | null {
 }
 
 /** The envelope if it is well formed (its request still to be checked), otherwise null. */
-export function checkEnvelope(raw: unknown): { id: number; request: unknown } | null {
+export function checkEnvelope(raw: unknown): { id: number; request: unknown; as?: string } | null {
   if (!isPlainObject(raw) || !Number.isSafeInteger(raw.id) || (raw.id as number) < 0) return null
-  if (Object.keys(raw).length !== 2 || !('request' in raw)) return null
-  return { id: raw.id as number, request: raw.request }
+  const keys = Object.keys(raw)
+  if (!('request' in raw) || !keys.every((k) => k === 'id' || k === 'request' || k === 'as')) return null
+  if ('as' in raw && !isId(raw.as)) return null
+  return { id: raw.id as number, request: raw.request, ...('as' in raw ? { as: raw.as as string } : {}) }
 }

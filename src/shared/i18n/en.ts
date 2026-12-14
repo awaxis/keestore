@@ -77,6 +77,11 @@ export const en = {
   'menu.databaseSettings': 'Database Settings…',
   'menu.lock': 'Lock Database',
   'menu.close': 'Close Database',
+  'menu.newWindow': 'New Window',
+  'menu.openInNewWindow': 'Open in New Window',
+  'menu.tabToNewWindow': 'Move Tab to New Window',
+  'menu.mergeAllWindows': 'Merge All Windows',
+  'menu.alwaysShowTabBar': 'Always Show Tab Bar',
   'menu.edit': 'Edit',
   'menu.undo': 'Undo',
   'menu.undoStep': 'Undo {step}',
@@ -241,6 +246,7 @@ export const en = {
   'toolbar.inspector': 'Inspector',
   'tab.locked': 'Locked',
   'tab.readOnly': 'Read only',
+  'tab.add': 'Open or create a database',
   'tab.unsaved': 'Unsaved changes',
 
   // Start and unlock screens

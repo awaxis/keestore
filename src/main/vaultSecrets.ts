@@ -11,16 +11,16 @@ import type { AutoTypeView, EngineRequest, SshKeyView, SshSettings, TotpView } f
 import { t } from '../shared/i18n'
 
 export interface VaultSecretsHost {
-  /** Asks the vault engine as the main process. */
-  ask(request: EngineRequest): Promise<EngineResult>
-  /** Whether an IPC message comes from the main window's own page. */
-  fromMainPage(e: IpcMainInvokeEvent): boolean
+  /** Asks the vault engine as the main process; `as`: for that window (CR-059), which must own the databases named. */
+  ask(request: EngineRequest, as?: string): Promise<EngineResult>
+  /** The KeeStore window an IPC message comes from (its page's main frame), by the name the engine knows it by. */
+  windowOf(e: IpcMainInvokeEvent): { key: string } | null
   touchIdOn(): boolean
   sshAgentOn(): boolean
   copySecret(text: string): Promise<void>
   copyText(text: string): Promise<void>
-  /** Types into the application behind the main window, if it is in front. */
-  typeSteps(steps: TypeStep[]): Promise<TypeResult>
+  /** Types into the application behind the window that asked, if it is in front. */
+  typeSteps(steps: TypeStep[], e: IpcMainInvokeEvent): Promise<TypeResult>
   ssh: {
     status(): Promise<SshStatus>
     info(file: Uint8Array, passphrase: string): Promise<SshKeyInfo>
@@ -75,28 +75,39 @@ export async function copyFromVault(
 }
 
 export function registerVaultSecrets(host: VaultSecretsHost): void {
-  const handle = <A extends unknown[], R>(channel: string, handler: (...args: A) => Promise<R>): void => {
-    ipcMain.handle(channel, async (e, ...args) => {
-      if (!host.fromMainPage(e)) throw new Error(t('main.notFromWindow'))
-      return handler(...(args as A))
-    })
+  /**
+   * What a handler asks the vault through: for the window that sent the message, so the engine refuses databases
+   * another window holds (CR-059).
+   */
+  interface Asking {
+    ask(request: EngineRequest): Promise<EngineResult>
+    value<T>(request: EngineRequest): Promise<T | null>
+    e: IpcMainInvokeEvent
   }
-  const value = async <T>(request: EngineRequest): Promise<T | null> => {
-    const r = await host.ask(request)
-    return r.ok ? (r.value as T) : null
+  const handle = <A extends unknown[], R>(channel: string, handler: (c: Asking, ...args: A) => Promise<R>): void => {
+    ipcMain.handle(channel, async (e, ...args) => {
+      const w = host.windowOf(e)
+      if (!w) throw new Error(t('main.notFromWindow'))
+      const ask = (request: EngineRequest): Promise<EngineResult> => host.ask(request, w.key)
+      const value = async <T>(request: EngineRequest): Promise<T | null> => {
+        const r = await ask(request)
+        return r.ok ? (r.value as T) : null
+      }
+      return handler({ ask, value, e }, ...(args as A))
+    })
   }
 
   // ---------------------------------------------------------------- clipboard and auto-type
 
-  handle('vault:copy', (doc: unknown, entry: unknown, field: unknown, version: unknown): Promise<VaultCopyResult> =>
-    copyFromVault(host, id(doc), id(entry), field, typeof version === 'number' ? version : null)
+  handle('vault:copy', (c, doc: unknown, entry: unknown, field: unknown, version: unknown): Promise<VaultCopyResult> =>
+    copyFromVault({ ask: c.ask, copySecret: host.copySecret, copyText: host.copyText }, id(doc), id(entry), field, typeof version === 'number' ? version : null)
   )
 
-  handle('vault:auto-type', async (doc: unknown, entry: unknown, sequence: unknown): Promise<TypeResult | 'off' | 'gone'> => {
-    const typed = await value<AutoTypeView>({ action: 'autoType', doc: id(doc), entry: id(entry), sequence: typeof sequence === 'string' ? sequence : null, window: null })
+  handle('vault:auto-type', async (c, doc: unknown, entry: unknown, sequence: unknown): Promise<TypeResult | 'off' | 'gone'> => {
+    const typed = await c.value<AutoTypeView>({ action: 'autoType', doc: id(doc), entry: id(entry), sequence: typeof sequence === 'string' ? sequence : null, window: null })
     if (!typed) return 'gone'
     if ('off' in typed) return 'off'
-    return host.typeSteps(typed.steps)
+    return host.typeSteps(typed.steps, c.e)
   })
 
   // ---------------------------------------------------------------- SSH agent
@@ -104,8 +115,8 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
   const sshOn = (): void => {
     if (!host.sshAgentOn()) throw new Error(t('ssh.off'))
   }
-  const keyOf = async (doc: string, entry: string): Promise<SshKeyView> => {
-    const key = await value<SshKeyView>({ action: 'sshKey', doc, entry })
+  const keyOf = async (c: Asking, doc: string, entry: string): Promise<SshKeyView> => {
+    const key = await c.value<SshKeyView>({ action: 'sshKey', doc, entry })
     if (!key) throw new Error(t('panel.gone'))
     return key
   }
@@ -121,34 +132,34 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
     await host.ssh.add(doc, file, key.passphrase, { confirm: s.confirm, lifetime: s.useLifetime ? s.lifetime : 0, removeAtClose: s.removeAtClose, again })
   }
 
-  handle('vault:ssh-info', async (doc: unknown, entry: unknown): Promise<SshKeyInfo | null> => {
+  handle('vault:ssh-info', async (c, doc: unknown, entry: unknown): Promise<SshKeyInfo | null> => {
     sshOn()
-    const key = await keyOf(id(doc), id(entry))
+    const key = await keyOf(c, id(doc), id(entry))
     return key.file ? host.ssh.info(new Uint8Array(key.file), key.passphrase) : null
   })
 
-  handle('vault:ssh-add', async (doc: unknown, entry: unknown): Promise<void> => {
+  handle('vault:ssh-add', async (c, doc: unknown, entry: unknown): Promise<void> => {
     sshOn()
     const d = id(doc)
-    await give(d, await keyOf(d, id(entry)), true)
+    await give(d, await keyOf(c, d, id(entry)), true)
   })
 
-  handle('vault:ssh-remove', async (doc: unknown, entry: unknown): Promise<void> => {
+  handle('vault:ssh-remove', async (c, doc: unknown, entry: unknown): Promise<void> => {
     sshOn()
-    const key = await keyOf(id(doc), id(entry))
+    const key = await keyOf(c, id(doc), id(entry))
     if (!key.file) throw new Error(t('ssh.missing', { name: key.settings?.attachment ?? '' }))
     await host.ssh.remove(new Uint8Array(key.file), key.passphrase)
   })
 
-  handle('vault:ssh-add-at-open', async (doc: unknown): Promise<SshAddedAtOpen> => {
+  handle('vault:ssh-add-at-open', async (c, doc: unknown): Promise<SshAddedAtOpen> => {
     const d = id(doc)
     const none: SshAddedAtOpen = { noAgent: null, failed: [] }
-    if (!host.sshAgentOn() || !(await value<SshKeyView[]>({ action: 'sshAutoKeys', doc: d }))?.length) return none
+    if (!host.sshAgentOn() || !(await c.value<SshKeyView[]>({ action: 'sshAutoKeys', doc: d }))?.length) return none
     // No agent: said once, not for each key.
     const status = await host.ssh.status()
     if (!status.ok) return { noAgent: status.message, failed: [] }
     // Asked again: the database may have been locked while the agent was asked.
-    const keys = (await value<SshKeyView[]>({ action: 'sshAutoKeys', doc: d })) ?? []
+    const keys = (await c.value<SshKeyView[]>({ action: 'sshAutoKeys', doc: d })) ?? []
     const failed: SshAddedAtOpen['failed'] = []
     for (const key of keys) {
       if (!host.sshAgentOn()) break
@@ -182,7 +193,7 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
   /** The reply as the window may have it: without the master key. */
   const withoutKey = (r: EngineResult): EngineResult => (r.ok && r.value && typeof r.value === 'object' ? { ok: true, value: { ...r.value, key: null } } : r)
 
-  handle('vault:keyed', async (raw: unknown): Promise<KeyedResult> => {
+  handle('vault:keyed', async (c, raw: unknown): Promise<KeyedResult> => {
     if (!raw || typeof raw !== 'object') return { ok: false, error: 'bad-request' }
     const r = raw as Record<string, unknown>
     const keep = r.keep === true && host.touchIdOn()
@@ -204,7 +215,7 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
             key: fromTouch ? ownBuffer(fromTouch.secret) : null,
             keep
           } as EngineRequest
-          const result = await host.ask(request)
+          const result = await c.ask(request)
           if (result.ok) keepKey(doc, (result.value as { key: ArrayBuffer | null }).key, keep)
           // The file can't be read for now (a drive that is away): the fingerprint can serve again.
           else if (fromTouch && result.error !== 'wrong-key' && result.error !== 'bad-request') host.quickUnlock.keep(doc, fromTouch.secret, fromTouch.at)
@@ -215,25 +226,25 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
       }
       case 'create':
       case 'exportGroup': {
-        const result = await host.ask({ ...r, keyFile: await keyFile(r.keyFile), keep } as EngineRequest)
+        const result = await c.ask({ ...r, keyFile: await keyFile(r.keyFile), keep } as EngineRequest)
         if (result.ok) keepKey(id(r.action === 'create' ? r.doc : r.into), (result.value as { key: ArrayBuffer | null }).key, keep)
         return withoutKey(result)
       }
       case 'applySettings': {
         const key = r.key as { password?: unknown; keyFile?: unknown } | null
         const change = key && { ...key, keyFile: key.keyFile === 'keep' ? 'keep' : await keyFile(key.keyFile) }
-        return host.ask({ ...r, key: change } as EngineRequest)
+        return c.ask({ ...r, key: change } as EngineRequest)
       }
       default:
         return { ok: false, error: 'bad-request' }
     }
   })
 
-  handle('vault:keep-keys', async (docs: unknown): Promise<void> => {
+  handle('vault:keep-keys', async (c, docs: unknown): Promise<void> => {
     if (!Array.isArray(docs) || !host.touchIdOn()) return
     for (const item of docs.slice(0, 100)) {
       const { doc, unlockedAt } = (item ?? {}) as { doc?: unknown; unlockedAt?: unknown }
-      const key = await value<ArrayBuffer>({ action: 'masterKey', doc: id(doc) })
+      const key = await c.value<ArrayBuffer>({ action: 'masterKey', doc: id(doc) })
       keepKey(id(doc), key, true, typeof unlockedAt === 'number' && Number.isFinite(unlockedAt) ? unlockedAt : undefined)
     }
   })

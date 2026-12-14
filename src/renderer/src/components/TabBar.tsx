@@ -1,7 +1,12 @@
 import { t } from '@shared/i18n'
-import type { ReactNode } from 'react'
-import { closeDatabase, fileName, lock, switchTab, useStore, type Tab } from '../store'
+import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
+import { chooseAndOpen, closeDatabase, fileName, lock, moveTabTo, showOpenFile, switchTab, useStore, type Tab } from '../store'
 import { Glyph } from './Icons'
+
+const api = window.keestore
+
+/** What a dragged tab carries (CR-059): its window and its database, nothing else. */
+const TAB_TYPE = 'application/x-keestore-tab'
 
 /** Closes a tab (asking about unsaved changes, so it is shown first). */
 function closeTab(id: string): void {
@@ -11,28 +16,136 @@ function closeTab(id: string): void {
 
 async function tabMenu(tab: Tab): Promise<void> {
   switchTab(tab.id)
-  const choice = await window.keestore.showContextMenu([
+  const several = useStore.getState().tabs.length > 1
+  const choice = await api.showContextMenu([
     { id: 'lock', label: t('menu.lock'), enabled: !tab.locked },
+    { id: 'new-window', label: t('menu.openInNewWindow'), enabled: several },
     { type: 'separator' },
     { id: 'close', label: t('menu.close') }
   ])
   if (choice === 'lock') lock()
+  if (choice === 'new-window') api.tearOffTab(tab.id, false)
   if (choice === 'close') closeTab(tab.id)
 }
 
-/** One tab per open database, shown when more than one is open. */
+/** The "+" button: open or create a database, or open a recent one, in this window. */
+async function addMenu(): Promise<void> {
+  const recent = useStore.getState().settings.recentFiles.slice(0, 10)
+  const choice = await api.showContextMenu([
+    { id: 'open', label: t('menu.openDatabase') },
+    { id: 'new', label: t('menu.newDatabase') },
+    ...(recent.length ? [{ type: 'separator' as const }, ...recent.map((path, i) => ({ id: `recent:${i}`, label: fileName(path) }))] : [])
+  ])
+  if (choice === 'open') void chooseAndOpen()
+  else if (choice === 'new') useStore.setState({ modal: { type: 'new-database' } })
+  else if (choice?.startsWith('recent:')) {
+    const path = recent[Number(choice.slice(7))]
+    if (path) showOpenFile(path)
+  }
+}
+
+/** Where a tab dropped at `x` goes: the number of tabs (other than `moving`) whose middle is left of it. */
+function dropIndex(bar: HTMLElement, x: number, moving: string | null): number {
+  let index = 0
+  for (const el of bar.querySelectorAll<HTMLElement>('.doc-tab')) {
+    if (el.dataset.doc === moving) continue
+    const r = el.getBoundingClientRect()
+    if (r.left + r.width / 2 < x) index++
+  }
+  return index
+}
+
+/** Whether a tab (of this window or another) is being dragged over this window. */
+function useTabDragged(): boolean {
+  const [dragged, setDragged] = useState(false)
+  useEffect(() => {
+    // Entering a child leaves its parent: count, and stop at 0.
+    let depth = 0
+    const enter = (e: globalThis.DragEvent): void => {
+      if (!e.dataTransfer?.types.includes(TAB_TYPE)) return
+      depth++
+      setDragged(true)
+    }
+    const leave = (e: globalThis.DragEvent): void => {
+      if (!e.dataTransfer?.types.includes(TAB_TYPE)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDragged(false)
+    }
+    const end = (): void => {
+      depth = 0
+      setDragged(false)
+    }
+    window.addEventListener('dragenter', enter)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', end)
+    window.addEventListener('dragend', end)
+    return () => {
+      window.removeEventListener('dragenter', enter)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', end)
+      window.removeEventListener('dragend', end)
+    }
+  }, [])
+  return dragged
+}
+
+/**
+ * One tab per open database, and the "+" button. Tabs move by dragging, within the window or to another (CR-059).
+ * Shown with two databases or more, when the user wants it always (View menu), or while a tab is dragged over the
+ * window, so that it can be dropped there.
+ */
 export function TabBar(): ReactNode {
   const { tabs, docId } = useStore()
-  if (tabs.length < 2) return null
+  const always = useStore((s) => s.settings.alwaysShowTabBar)
+  const [over, setOver] = useState(false)
+  const [dragging, setDragging] = useState<string | null>(null)
+  const tabDragged = useTabDragged()
+  if (tabs.length < 2 && !always && !tabDragged) return null
+
+  const dragOver = (e: DragEvent<HTMLDivElement>): void => {
+    if (!e.dataTransfer.types.includes(TAB_TYPE)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    setOver(true)
+  }
+  const drop = (e: DragEvent<HTMLDivElement>): void => {
+    setOver(false)
+    if (!e.dataTransfer.types.includes(TAB_TYPE)) return
+    e.preventDefault()
+    let moved: { window?: unknown; doc?: unknown }
+    try {
+      moved = JSON.parse(e.dataTransfer.getData(TAB_TYPE))
+    } catch {
+      return
+    }
+    if (typeof moved.doc !== 'string' || typeof moved.window !== 'number') return
+    const mine = moved.window === api.windowSerial
+    const index = dropIndex(e.currentTarget, e.clientX, mine ? moved.doc : null)
+    if (mine) moveTabTo(moved.doc, index)
+    else api.takeTab(moved.window, moved.doc, index)
+  }
+
   return (
-    <div className="tab-bar" role="tablist">
+    <div className={`tab-bar${over ? ' drop-target' : ''}`} role="tablist" onDragOver={dragOver} onDragLeave={() => setOver(false)} onDrop={drop}>
       {tabs.map((tab) => (
         <div
           key={tab.id}
           role="tab"
+          data-doc={tab.id}
           aria-selected={tab.id === docId}
-          className={`doc-tab${tab.id === docId ? ' active' : ''}${tab.locked ? ' locked' : ''}`}
+          className={`doc-tab${tab.id === docId ? ' active' : ''}${tab.locked ? ' locked' : ''}${dragging === tab.id ? ' dragging' : ''}`}
           title={tab.filePath ?? ''}
+          draggable
+          onDragStart={(e) => {
+            e.dataTransfer.setData(TAB_TYPE, JSON.stringify({ window: api.windowSerial, doc: tab.id }))
+            e.dataTransfer.effectAllowed = 'move'
+            setDragging(tab.id)
+          }}
+          onDragEnd={(e) => {
+            setDragging(null)
+            // Taken by no tab bar: out of the window, it opens in a new one there.
+            if (e.dataTransfer.dropEffect === 'none') api.tearOffTab(tab.id, true)
+          }}
           onClick={() => switchTab(tab.id)}
           onAuxClick={(e) => e.button === 1 && closeTab(tab.id)}
           onContextMenu={(e) => {
@@ -61,6 +174,9 @@ export function TabBar(): ReactNode {
           {tab.dirty && <span className="doc-tab-dirty" title={t('tab.unsaved')} />}
         </div>
       ))}
+      <button className="doc-tab-add" title={t('tab.add')} aria-label={t('tab.add')} onClick={() => void addMenu()}>
+        <Glyph name="plus" size={12} />
+      </button>
     </div>
   )
 }
