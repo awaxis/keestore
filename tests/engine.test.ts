@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import type { DocInfo, EngineReply, EntryRow, EntryView, GroupView, SidebarView } from '../src/shared/engine'
+import type { DocInfo, EngineReply, EntryRow, EntryView, GroupDetails, GroupView, SidebarView } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
 import { addCustomIcon, addEntry, addGroup, createDatabase, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
+import { pushHistory } from '../src/renderer/src/kdbx/itemData'
 import { PK } from '../src/renderer/src/kdbx/passkey'
 import { defaultSearchOptions, pinSearch } from '../src/renderer/src/kdbx/search'
 
@@ -83,7 +84,7 @@ describe('vault engine: requests', () => {
     expect(checkRequest({ action: 'lock' })).toBeNull()
     expect(checkRequest({ action: 'lock', doc: '../x' })).toBeNull()
     expect(checkRequest({ action: 'lock', doc: 'a'.repeat(65) })).toBeNull()
-    expect(checkRequest({ action: 'reveal', doc: 'd', entry: 'e', field: 'x'.repeat(LIMITS.field + 1) })).toBeNull()
+    expect(checkRequest({ action: 'reveal', doc: 'd', entry: 'e', field: 'x'.repeat(LIMITS.field + 1), version: null })).toBeNull()
     expect(checkRequest({ action: 'open', data: 'bytes', password: '', keyFile: null, name: 'x' })).toBeNull()
     expect(checkRequest({ action: 'open', data: new ArrayBuffer(4), password: '', keyFile: new Uint8Array(2), name: 'x' })).toBeNull()
     expect(checkRequest(Object.assign(Object.create({ polluted: true }), { action: 'docs' }))).toBeNull()
@@ -138,21 +139,23 @@ describe('vault engine: databases', () => {
     expect(rows[0]).toMatchObject({ title: 'Mailbox', userName: 'sam@example.com', groupPath: 'Mail', tags: ['mail', 'important'], hasPassword: true, hasTotp: true })
 
     const a = (await ask<EntryView>(vault, { action: 'entry', doc, entry: ids.a })).value!
-    expect(a.password).toEqual({ key: 'Password', hidden: true })
-    const byKey = Object.fromEntries(a.fields.map((f) => [f.key, f]))
-    expect(byKey.Room).toEqual({ key: 'Room', hidden: false, value: '4B' })
-    expect(byKey.Notes).toEqual({ key: 'Notes', hidden: false, value: 'Recovery phone ends in 42.' })
-    expect(byKey.PIN).toEqual({ key: 'PIN', hidden: true })
-    expect(byKey['TOTP Seed']).toEqual({ key: 'TOTP Seed', hidden: true })
-    expect(byKey.otp).toEqual({ key: 'otp', hidden: true })
+    expect(a.password).toEqual({ value: '', hidden: true, filled: true })
+    expect(a.notes).toEqual({ value: 'Recovery phone ends in 42.', hidden: false, filled: true })
+    expect(a.path).toEqual([{ id: ids.mail, name: 'Mail' }])
+    expect(a.hasTotp).toBe(true)
+    const byKey = Object.fromEntries(a.custom.map((f) => [f.key, f]))
+    expect(byKey.Room).toMatchObject({ value: '4B', hidden: false })
+    expect(byKey.PIN).toMatchObject({ value: '', hidden: true, filled: true, protected: true })
+    expect(byKey['TOTP Seed']).toMatchObject({ value: '', hidden: true, protected: false })
+    expect(byKey.otp).toMatchObject({ value: '', hidden: true })
     expect(byKey.Title).toBeUndefined()
 
     const b = (await ask<EntryView>(vault, { action: 'entry', doc, entry: ids.b })).value!
-    expect(b.userName).toBe('')
-    expect(b.fields.find((f) => f.key === 'UserName')).toEqual({ key: 'UserName', hidden: true })
-    expect(b.fields.find((f) => f.key === 'Notes')).toEqual({ key: 'Notes', hidden: true })
-    expect(b.fields.find((f) => f.key === PK.PRIVATE_KEY)).toEqual({ key: PK.PRIVATE_KEY, hidden: true })
-    expect(b.password).toEqual({ key: 'Password', hidden: true })
+    expect(b.username).toEqual({ value: '', hidden: true, filled: true })
+    expect(b.notes).toEqual({ value: '', hidden: true, filled: true })
+    expect(b.custom.find((f) => f.key === PK.PRIVATE_KEY)).toMatchObject({ value: '', hidden: true })
+    expect(b.password).toMatchObject({ hidden: true })
+    expect(b.path).toEqual([{ id: ids.root, name: 'Sample' }])
 
     // Searches: rows only, and a search in protected fields still sends no secret.
     const found = (await ask<EntryRow[]>(vault, { action: 'entries', doc, group: null, query: 'pin-9183', options: { protectedFields: true } })).value!
@@ -164,10 +167,10 @@ describe('vault engine: databases', () => {
 
   it('reveals one field on request', async () => {
     const { vault, doc, ids } = await opened()
-    expect((await ask(vault, { action: 'reveal', doc, entry: ids.a, field: 'Password' })).value).toBe('pw-mail-0451')
-    expect((await ask(vault, { action: 'reveal', doc, entry: ids.a, field: 'PIN' })).value).toBe('pin-9183')
-    expect(await ask(vault, { action: 'reveal', doc, entry: ids.a, field: 'Nope' })).toMatchObject({ ok: false, error: 'unknown-item' })
-    expect(await ask(vault, { action: 'reveal', doc, entry: 'AAAAAAAAAAAAAAAAAAAAAA==', field: 'Password' })).toMatchObject({ ok: false, error: 'unknown-item' })
+    expect((await ask(vault, { action: 'reveal', doc, entry: ids.a, field: 'Password', version: null })).value).toBe('pw-mail-0451')
+    expect((await ask(vault, { action: 'reveal', doc, entry: ids.a, field: 'PIN', version: null })).value).toBe('pin-9183')
+    expect(await ask(vault, { action: 'reveal', doc, entry: ids.a, field: 'Nope', version: null })).toMatchObject({ ok: false, error: 'unknown-item' })
+    expect(await ask(vault, { action: 'reveal', doc, entry: 'AAAAAAAAAAAAAAAAAAAAAA==', field: 'Password', version: null })).toMatchObject({ ok: false, error: 'unknown-item' })
   })
 
   it('locks everything at once', async () => {
@@ -265,5 +268,83 @@ describe('vault engine: searches and tags (part 2, area 3)', () => {
     expect(view.pinned).toEqual([{ query: 'tag:Work', options: { ...defaultSearchOptions, caseSensitive: true } }])
     expect((await ask<SidebarView>(vault, { action: 'sidebar', doc: 'd', counts: false })).value!.counts).toBeNull()
     expect(checkRequest({ action: 'sidebar', doc: 'd', counts: 'yes' })).toBeNull()
+  })
+})
+
+describe('vault engine: the inspector (part 2, area 4)', () => {
+  async function inspected(): Promise<{ vault: Vault; db: ReturnType<typeof createDatabase>; e: ReturnType<typeof addEntry>; sent: string[] }> {
+    const db = createDatabase('Insp', 'pw', null, fastKdf)
+    const root = db.getDefaultGroup()
+    const work = addGroup(db, root)
+    work.name = 'Work'
+    work.defaultAutoTypeSeq = '{USERNAME}{ENTER}'
+    const e = addEntry(db, work)
+    e.fields.set('Title', 'Old title')
+    e.fields.set('Password', kdbxweb.ProtectedValue.fromString('first-secret-1234'))
+    pushHistory(e)
+    e.fields.set('Title', 'Site')
+    e.fields.set('Password', kdbxweb.ProtectedValue.fromString('second-secret-5678'))
+    e.fields.set('otp', 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP')
+    e.fields.set('Room', '4B')
+    e.binaries.set('key.txt', await db.createBinary(new TextEncoder().encode('file-secret-9911').buffer as ArrayBuffer))
+    const vault = new Vault(undefined, { get: () => ({ db, name: 'x' }), list: () => [] })
+    const sent: string[] = []
+    const handle = vault.handle.bind(vault)
+    vault.handle = async (raw) => {
+      const reply = await handle(raw)
+      const action = (raw as { request?: { action?: string } }).request?.action
+      if (reply && action !== 'reveal' && action !== 'attachment' && action !== 'totp') sent.push(JSON.stringify(reply))
+      return reply
+    }
+    return { vault, db, e, sent }
+  }
+
+  it('gives an entry with its place, history, attachments and one-time password, but no secret', async () => {
+    const { vault, e, sent } = await inspected()
+    const v = (await ask<EntryView>(vault, { action: 'entry', doc: 'd', entry: e.uuid.id })).value!
+    expect(v.title.value).toBe('Site')
+    expect(v.path.map((p) => p.name)).toEqual(['Work'])
+    expect(v.inheritedSequence).toBe('{USERNAME}{ENTER}')
+    expect(v.totpFields).toEqual(['otp'])
+    expect(v.attachments).toEqual([{ name: 'key.txt', size: 16 }])
+    expect(v.history).toHaveLength(1)
+    expect(v.history[0].changed).toEqual(expect.arrayContaining(['title', 'password', 'totp', 'files']))
+
+    const old = (await ask<EntryView>(vault, { action: 'version', doc: 'd', entry: e.uuid.id, index: 0 })).value!
+    expect(old.title.value).toBe('Old title')
+    expect(old.history).toEqual([])
+    expect(await ask(vault, { action: 'version', doc: 'd', entry: e.uuid.id, index: 1 })).toMatchObject({ ok: false, error: 'unknown-item' })
+
+    expect(sent.join('\n')).not.toMatch(/first-secret|second-secret|JBSWY3DPEHPK3PXP|file-secret/)
+  })
+
+  it('reveals a field of a version, the code and an attachment on request', async () => {
+    const { vault, e } = await inspected()
+    const reveal = (version: number | null) => ask(vault, { action: 'reveal', doc: 'd', entry: e.uuid.id, field: 'Password', version })
+    expect((await reveal(null)).value).toBe('second-secret-5678')
+    expect((await reveal(0)).value).toBe('first-secret-1234')
+    expect(await reveal(3)).toMatchObject({ ok: false, error: 'unknown-item' })
+    const totp = (await ask<{ code: string; period: number }>(vault, { action: 'totp', doc: 'd', entry: e.uuid.id })).value!
+    expect(totp.code).toMatch(/^\d{6}$/)
+    expect(totp.period).toBe(30)
+    const file = (await ask<ArrayBuffer>(vault, { action: 'attachment', doc: 'd', entry: e.uuid.id, name: 'key.txt' })).value!
+    expect(new TextDecoder().decode(file)).toBe('file-secret-9911')
+    expect(await ask(vault, { action: 'attachment', doc: 'd', entry: e.uuid.id, name: 'nope' })).toMatchObject({ ok: false, error: 'unknown-item' })
+  })
+
+  it('gives a group, the field names in use and whether a deletion is for good', async () => {
+    const { vault, db, e } = await inspected()
+    const work = e.parentGroup!
+    const g = (await ask<GroupDetails>(vault, { action: 'group', doc: 'd', group: work.uuid.id })).value!
+    expect(g).toMatchObject({ name: 'Work', entries: 1, groups: 0, allEntries: 1, recycleBin: false, defaultAutoTypeSeq: '{USERNAME}{ENTER}' })
+    expect(g.path?.map((p) => p.name)).toEqual(['Insp'])
+    const root = (await ask<GroupDetails>(vault, { action: 'group', doc: 'd', group: db.getDefaultGroup().uuid.id })).value!
+    expect(root.path).toBeNull()
+    expect((await ask(vault, { action: 'fieldNames', doc: 'd' })).value).toEqual(['Room'])
+    expect((await ask(vault, { action: 'deletesPermanently', doc: 'd', kind: 'entry', ids: [e.uuid.id] })).value).toBe(false)
+    removeItem(db, e)
+    expect((await ask(vault, { action: 'deletesPermanently', doc: 'd', kind: 'entry', ids: [e.uuid.id] })).value).toBe(true)
+    expect(checkRequest({ action: 'deletesPermanently', doc: 'd', kind: 'meta', ids: [] })).toBeNull()
+    expect(checkRequest({ action: 'version', doc: 'd', entry: 'e', index: -1 })).toBeNull()
   })
 })

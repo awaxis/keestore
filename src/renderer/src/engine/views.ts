@@ -2,11 +2,15 @@
  * What the vault engine sends a window about groups and entries (CR-057): what the window shows,
  * never a secret. Passwords and protected fields go out as "hidden", without their value.
  */
-import type { EntryRow, EntryView, FieldView, GroupView } from '@shared/engine'
-import { attachments, customIconOf, entryTotp, fieldText, isExpired, isInside, isProtected, recycleBin, StdField, type Entry, type Group, type Kdbx } from '../kdbx/database'
-import { pathText } from '../kdbx/groupPath'
-import { hasPasskey, PK } from '../kdbx/passkey'
-import { isTotpField } from '../kdbx/totp'
+import type { ChangedPart, EntryRow, EntryView, GroupDetails, GroupView, PathItem, TextView } from '@shared/engine'
+import { inheritedSequence } from '../kdbx/autotype'
+import { associations, attachments, customFields, customIconOf, entryTotp, fieldText, formatUuid, isExpired, isInside, isProtected, recycleBin, StdField, type Entry, type Group, type Kdbx } from '../kdbx/database'
+import { groupPath, pathText } from '../kdbx/groupPath'
+import { notesMonospace } from '../kdbx/notes'
+import { draftPasskey, hasPasskey, isPasskeyField, PK } from '../kdbx/passkey'
+import { hidesMeta, templateLayout, templateOf } from '../kdbx/templates'
+import { isTotpField, usedTotpFields } from '../kdbx/totp'
+import { isUrlField } from '../kdbx/urls'
 
 /** A standard field shown in the list: empty when it is protected (its value is never sent). */
 const shown = (e: Entry, key: string): string => (isProtected(e, key) ? '' : fieldText(e, key))
@@ -65,30 +69,109 @@ export function entryRow(db: Kdbx, e: Entry): EntryRow {
   }
 }
 
-/** The list's own fields: sent in the row, unless protected. */
-const rowFields = new Set<string>([StdField.Title, StdField.UserName, StdField.URL])
-
 /**
  * Secrets whatever their protection flag: other apps often store one-time password secrets and
  * passkey keys unprotected.
  */
 export const alwaysHidden = (key: string): boolean => key === StdField.Password || key === PK.PRIVATE_KEY || isTotpField(key)
 
-function fieldView(e: Entry, key: string): FieldView {
-  return isProtected(e, key) || alwaysHidden(key) ? { key, hidden: true } : { key, hidden: false, value: fieldText(e, key) }
+function textView(e: Entry, key: string): TextView {
+  const value = fieldText(e, key)
+  return isProtected(e, key) || alwaysHidden(key) ? { value: '', hidden: true, filled: value !== '' } : { value, hidden: false, filled: value !== '' }
 }
 
-export function entryView(db: Kdbx, e: Entry): EntryView {
-  const fields: FieldView[] = []
-  for (const key of e.fields.keys()) {
-    if (key === StdField.Password || (rowFields.has(key) && !isProtected(e, key))) continue
-    fields.push(fieldView(e, key))
-  }
+const pathOf = (groups: Group[]): PathItem[] => groups.map((g) => ({ id: g.uuid.id, name: g.name ?? '' }))
+
+const sameFields = (a: Entry, b: Entry, test: (key: string) => boolean): boolean =>
+  JSON.stringify(customFields(a).filter((f) => test(f.key))) === JSON.stringify(customFields(b).filter((f) => test(f.key)))
+
+/** What the edit after `version` changed, `next` being the version after it (or the entry). */
+export function changedParts(version: Entry, next: Entry): ChangedPart[] {
+  const parts: ChangedPart[] = []
+  const std: [string, ChangedPart][] = [
+    [StdField.Title, 'title'],
+    [StdField.UserName, 'username'],
+    [StdField.Password, 'password'],
+    [StdField.URL, 'url'],
+    [StdField.Notes, 'notes']
+  ]
+  for (const [key, part] of std) if (fieldText(version, key) !== fieldText(next, key)) parts.push(part)
+  if (!sameFields(version, next, isUrlField)) parts.push('urls')
+  if (!sameFields(version, next, isTotpField)) parts.push('totp')
+  if (!sameFields(version, next, isPasskeyField)) parts.push('passkey')
+  const autoTypeOf = (e: Entry): string => JSON.stringify([e.autoType.enabled, e.autoType.defaultSequence || '', associations(e)])
+  if (autoTypeOf(version) !== autoTypeOf(next)) parts.push('autotype')
+  if (version.binaries.size !== next.binaries.size) parts.push('files')
+  if ((version.fgColor ?? '') !== (next.fgColor ?? '') || (version.bgColor ?? '') !== (next.bgColor ?? '')) parts.push('colors')
+  return parts
+}
+
+/**
+ * What the inspector shows of an entry. `version`: one of its versions, shown with the entry's
+ * place (its path and inherited sequence) and without a history of its own.
+ */
+export function entryView(db: Kdbx, entry: Entry, version?: Entry): EntryView {
+  const e = version ?? entry
+  const group = entry.parentGroup
+  const passkey = draftPasskey(customFields(e))
+  const template = version ? undefined : templateOf(db, e)
   return {
-    ...entryRow(db, e),
-    fields,
-    password: e.fields.has(StdField.Password) ? { key: StdField.Password, hidden: true } : null,
-    attachmentList: attachments(e),
-    history: e.history.length
+    id: entry.uuid.id,
+    path: group ? pathOf(groupPath(group)) : [],
+    uuid: formatUuid(entry.uuid),
+    created: time(e.times.creationTime),
+    modified: time(e.times.lastModTime),
+    icon: e.icon ?? 0,
+    customIcon: customIconOf(db, e),
+    title: textView(e, StdField.Title),
+    username: textView(e, StdField.UserName),
+    password: textView(e, StdField.Password),
+    url: textView(e, StdField.URL),
+    notes: textView(e, StdField.Notes),
+    notesMonospace: notesMonospace(e),
+    tags: [...e.tags],
+    expires: e.times.expires && e.times.expiryTime ? e.times.expiryTime.getTime() : null,
+    expired: isExpired(e),
+    fgColor: e.fgColor ?? '',
+    bgColor: e.bgColor ?? '',
+    autoType: e.autoType.enabled,
+    autoTypeSeq: e.autoType.defaultSequence ?? '',
+    inheritedSequence: inheritedSequence(entry),
+    windows: associations(e),
+    custom: customFields(e).map((f) => ({ ...textView(e, f.key), key: f.key, protected: f.protected })),
+    totpFields: [...usedTotpFields(customFields(e))],
+    hasTotp: !!entryTotp(e),
+    passkey: passkey && { relyingParty: passkey.relyingParty, username: passkey.username, credentialId: passkey.credentialId },
+    hidesMeta: hidesMeta(e),
+    layout: template ? templateLayout(template) : [],
+    attachments: attachments(e),
+    history: version
+      ? []
+      : entry.history.map((h, i) => ({ modified: time(h.times.lastModTime), icon: h.icon ?? 0, customIcon: customIconOf(db, h), changed: changedParts(h, entry.history[i + 1] ?? entry) }))
+  }
+}
+
+export function groupDetails(db: Kdbx, g: Group): GroupDetails {
+  const parent = g.parentGroup
+  return {
+    id: g.uuid.id,
+    path: parent ? pathOf(groupPath(parent)) : null,
+    uuid: formatUuid(g.uuid),
+    created: time(g.times.creationTime),
+    modified: time(g.times.lastModTime),
+    icon: g.icon ?? 48,
+    customIcon: customIconOf(db, g),
+    name: g.name ?? '',
+    notes: g.notes ?? '',
+    notesMonospace: notesMonospace(g),
+    expires: g.times.expires && g.times.expiryTime ? g.times.expiryTime.getTime() : null,
+    expired: isExpired(g),
+    enableAutoType: g.enableAutoType ?? null,
+    defaultAutoTypeSeq: g.defaultAutoTypeSeq ?? '',
+    enableSearching: g.enableSearching ?? null,
+    recycleBin: g === recycleBin(db),
+    entries: g.entries.length,
+    groups: g.groups.length,
+    allEntries: [...g.allEntries()].length
   }
 }

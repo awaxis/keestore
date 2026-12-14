@@ -29,6 +29,7 @@ const text = (max: number) => (v: unknown): boolean => typeof v === 'string' && 
 const bytes = (max: number) => (v: unknown): boolean => v instanceof ArrayBuffer && v.byteLength <= max
 const orNull = (test: (v: unknown) => boolean) => (v: unknown): boolean => v === null || test(v)
 const idList = (v: unknown): boolean => Array.isArray(v) && v.length <= LIMITS.ids && v.every(isId)
+const isIndex = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >= 0
 const isOptions = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v)
 
 const shapes: Record<EngineAction, Shape> = {
@@ -43,7 +44,13 @@ const shapes: Record<EngineAction, Shape> = {
   expired: { doc: isId },
   sidebar: { doc: isId, counts: (v) => typeof v === 'boolean' },
   entry: { doc: isId, entry: isId },
-  reveal: { doc: isId, entry: isId, field: text(LIMITS.field) }
+  version: { doc: isId, entry: isId, index: isIndex },
+  reveal: { doc: isId, entry: isId, field: text(LIMITS.field), version: orNull(isIndex) },
+  totp: { doc: isId, entry: isId },
+  attachment: { doc: isId, entry: isId, name: text(LIMITS.field) },
+  group: { doc: isId, group: isId },
+  fieldNames: { doc: isId },
+  deletesPermanently: { doc: isId, kind: (v) => v === 'entry' || v === 'group', ids: idList }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>

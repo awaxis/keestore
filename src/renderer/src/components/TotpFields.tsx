@@ -6,6 +6,8 @@ import { imageIn, readQrImage } from '../qrImage'
 import { copyTotp, copyTotpCode, updateDraft } from '../store'
 import { Dialog } from './Modals'
 import { Glyph } from './Icons'
+import type { TotpView } from '@shared/engine'
+import { useVault } from '../vaultLink'
 
 const mod = window.keestore.platform === 'darwin' ? '⌘' : 'Ctrl+'
 
@@ -34,13 +36,12 @@ function useTotpCode(totp: T.Totp): { code: string; left: number } {
 }
 
 /** The code with its countdown and a copy button; a click on the code copies it too. */
-function CodeView({ totp, onCopy, children }: { totp: T.Totp; onCopy: () => void; children?: ReactNode }): ReactNode {
-  const { code, left } = useTotpCode(totp)
+function CodeView({ code, left, steam, onCopy, children }: { code: string; left: number; steam: boolean; onCopy: () => void; children?: ReactNode }): ReactNode {
   const half = Math.ceil(code.length / 2)
   return (
     <div className="field-value totp">
       <span className="field-text monospace totp-code copyable" data-secret role="button" tabIndex={0} title={t('totp.copy')} onClick={onCopy} onKeyDown={(e) => e.key === 'Enter' && onCopy()}>
-        {totp.steam ? code : `${code.slice(0, half)} ${code.slice(half)}`}
+        {steam ? code : `${code.slice(0, half)} ${code.slice(half)}`}
       </span>
       <span className={`totp-left${left <= 5 ? ' ending' : ''}`} title={t('totp.left', { n: left })}>
         {left} s
@@ -55,12 +56,40 @@ function CodeView({ totp, onCopy, children }: { totp: T.Totp; onCopy: () => void
   )
 }
 
-/** The current code with its countdown. */
-export function TotpField({ entry, totp }: { entry: K.Entry; totp: T.Totp }): ReactNode {
+/** The code of a one-time password being edited, computed here from the edit. */
+function DraftCode({ totp, onCopy, children }: { totp: T.Totp; onCopy: () => void; children?: ReactNode }): ReactNode {
+  const { code, left } = useTotpCode(totp)
+  return (
+    <CodeView code={code} left={left} steam={totp.steam} onCopy={onCopy}>
+      {children}
+    </CodeView>
+  )
+}
+
+/** A second counter, for the countdown. */
+function useNow(): number {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
+/** The current code of an entry's one-time password: the vault computes it, the secret stays there. */
+export function TotpField({ doc, entry }: { doc: string; entry: string }): ReactNode {
+  const now = useNow()
+  const [period, setPeriod] = useState(30)
+  const step = Math.floor(now / 1000 / period)
+  const view = useVault<TotpView>({ action: 'totp', doc, entry }, step)
+  useEffect(() => {
+    if (view && view.period !== period) setPeriod(view.period)
+  }, [view, period])
+  if (!view) return null
   return (
     <div className="field">
       <div className="field-label">{t('totp.code')}</div>
-      <CodeView totp={totp} onCopy={() => void copyTotp(entry.uuid.id)} />
+      <CodeView code={view.code} left={view.period - (Math.floor(now / 1000) % view.period)} steam={view.steam} onCopy={() => void copyTotp(entry)} />
     </div>
   )
 }
@@ -84,9 +113,9 @@ export function TotpEdit({ draft }: { draft: K.EntryDraft }): ReactNode {
     <div className="field">
       <div className="field-label">{t('totp.code')}</div>
       {totp && !invalid ? (
-        <CodeView totp={totp} onCopy={() => void copyTotpCode(totp)}>
+        <DraftCode totp={totp} onCopy={() => void copyTotpCode(totp)}>
           {gear}
-        </CodeView>
+        </DraftCode>
       ) : invalid ? (
         <div className="field-value totp">
           <span className="error">{t('totp.invalid')}</span>
@@ -137,7 +166,7 @@ function TotpSettings({ draft, onClose }: { draft: K.EntryDraft; onClose: () => 
       {totp && !invalid && (
         <div className="field">
           <div className="field-label">{t('totp.code')}</div>
-          <CodeView totp={totp} onCopy={() => void copyTotpCode(totp)} />
+          <DraftCode totp={totp} onCopy={() => void copyTotpCode(totp)} />
         </div>
       )}
       <div className="modal-buttons">

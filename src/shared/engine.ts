@@ -30,9 +30,25 @@ export type EngineRequest =
   | { action: 'expired'; doc: string }
   /** The sidebar's searches and tags. `counts`: also count the predefined searches (when they are shown). */
   | { action: 'sidebar'; doc: string; counts: boolean }
+  /** What the inspector shows of an entry. */
   | { action: 'entry'; doc: string; entry: string }
-  /** The value of one hidden field, on an explicit action of the user (eye button, edit). */
-  | { action: 'reveal'; doc: string; entry: string; field: string }
+  /** A version from an entry's history: `index` as in `EntryView.history`. */
+  | { action: 'version'; doc: string; entry: string; index: number }
+  /**
+   * The value of one hidden field, on an explicit action of the user (eye button, copy, preview).
+   * `version`: of that version in the entry's history, otherwise of the entry itself.
+   */
+  | { action: 'reveal'; doc: string; entry: string; field: string; version: number | null }
+  /** The current code of the entry's one-time password, never its secret. */
+  | { action: 'totp'; doc: string; entry: string }
+  /** The bytes of an attachment, on an explicit action of the user (preview, open, save). */
+  | { action: 'attachment'; doc: string; entry: string; name: string }
+  /** What the inspector shows of a group. */
+  | { action: 'group'; doc: string; group: string }
+  /** The custom field names used in the database, offered while editing. */
+  | { action: 'fieldNames'; doc: string }
+  /** Whether deleting these items removes them for good, rather than moving them to the recycle bin. */
+  | { action: 'deletesPermanently'; doc: string; kind: 'entry' | 'group'; ids: string[] }
 
 export type EngineAction = EngineRequest['action']
 
@@ -106,14 +122,110 @@ export interface EntryRow {
   hasPasskey: boolean
 }
 
-/** A field of an entry. A hidden one carries no value: ask for it with `reveal`. */
-export type FieldView = { key: string; hidden: false; value: string } | { key: string; hidden: true }
+/** A text of an item. A hidden one (a secret) comes without its value: ask for it with `reveal`. */
+export interface TextView {
+  /** '' when hidden. */
+  value: string
+  hidden: boolean
+  /** Whether there is a value at all, hidden or not. */
+  filled: boolean
+}
 
-export interface EntryView extends EntryRow {
-  /** Every field but Title, UserName, URL and the password: custom fields, Notes, additional URLs. */
-  fields: FieldView[]
-  /** The password, always hidden. Present when the entry has one. */
-  password: FieldView | null
-  attachmentList: { name: string; size: number }[]
-  history: number
+export interface CustomFieldView extends TextView {
+  key: string
+  protected: boolean
+}
+
+/** A group in a path, with what is shown of it. */
+export interface PathItem {
+  id: string
+  name: string
+}
+
+/** What changed in the edit that followed a version (the history list). */
+export type ChangedPart = 'title' | 'username' | 'password' | 'url' | 'notes' | 'urls' | 'totp' | 'passkey' | 'autotype' | 'files' | 'colors'
+
+export interface VersionView {
+  modified: number
+  icon: number
+  customIcon: string | null
+  changed: ChangedPart[]
+}
+
+/** What the inspector shows of an entry (or of one of its versions). Secrets are hidden. */
+export interface EntryView {
+  id: string
+  /** The groups from the root's child down to its group: the root alone for an entry in the root. */
+  path: PathItem[]
+  /** The UUID as KeePass shows it. */
+  uuid: string
+  created: number
+  modified: number
+  icon: number
+  customIcon: string | null
+  title: TextView
+  username: TextView
+  password: TextView
+  url: TextView
+  notes: TextView
+  notesMonospace: boolean
+  tags: string[]
+  expires: number | null
+  expired: boolean
+  /** `#RRGGBB`, '' for none. */
+  fgColor: string
+  bgColor: string
+  autoType: boolean
+  /** Its own sequence: '' for the one of its groups. */
+  autoTypeSeq: string
+  /** The sequence of its groups. */
+  inheritedSequence: string
+  windows: { window: string; sequence: string }[]
+  /** Every field but the standard ones, in their order. */
+  custom: CustomFieldView[]
+  /** The custom fields that make up its one-time password. */
+  totpFields: string[]
+  hasTotp: boolean
+  /** What its passkey is for, never its key. */
+  passkey: { relyingParty: string; username: string; credentialId: string } | null
+  /** Made from a template: the template's own fields are not shown. */
+  hidesMeta: boolean
+  /** The template's arrangement of the fields. */
+  layout: { key: string; label: string; divider: boolean; secret: boolean }[]
+  attachments: { name: string; size: number }[]
+  /** Its earlier versions, oldest first. Empty for a version. */
+  history: VersionView[]
+}
+
+/** The current code of a one-time password. */
+export interface TotpView {
+  code: string
+  period: number
+  steam: boolean
+}
+
+/** What the inspector shows of a group. */
+export interface GroupDetails {
+  id: string
+  /** The path of its parent group; null for the root. */
+  path: PathItem[] | null
+  uuid: string
+  created: number
+  modified: number
+  icon: number
+  customIcon: string | null
+  name: string
+  notes: string
+  notesMonospace: boolean
+  expires: number | null
+  expired: boolean
+  /** null: as its parent. */
+  enableAutoType: boolean | null
+  defaultAutoTypeSeq: string
+  enableSearching: boolean | null
+  recycleBin: boolean
+  /** Entries directly in it, groups directly in it, entries in it and below. */
+  entries: number
+  groups: number
+  allEntries: number
 }

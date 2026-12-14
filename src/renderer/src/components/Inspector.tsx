@@ -1,19 +1,20 @@
 import { isExecutable } from '@shared/attachments'
 import { formatDate, formatDecimal, t } from '@shared/i18n'
+import type { ChangedPart, CustomFieldView, EntryView, GroupDetails, PathItem, TextView } from '@shared/engine'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { DEFAULT_SEQUENCE, inheritedSequence } from '../kdbx/autotype'
+import { DEFAULT_SEQUENCE } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
 import { readDropped, useFileDrop } from '../fileDrop'
 import { attachFiles, beginEdit, cancelEdit, commitDraft, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
-import { collapsePath, groupPath, PATH_SEPARATOR } from '../kdbx/groupPath'
-import { arrangeFields, hidesMeta, templateLayout, templateOf } from '../kdbx/templates'
-import { isTotpField, readTotp, usedTotpFields } from '../kdbx/totp'
-import { draftPasskey, isPasskeyField, PASSKEY_TAG, type PasskeyInfo } from '../kdbx/passkey'
+import { collapsePath, PATH_SEPARATOR } from '../kdbx/groupPath'
+import { arrangeFields } from '../kdbx/templates'
+import { isTotpField, usedTotpFields } from '../kdbx/totp'
+import { draftPasskey, isPasskeyField, PASSKEY_TAG } from '../kdbx/passkey'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon, type GlyphName } from './Icons'
-import { useCustomIcons } from '../vaultLink'
+import { attachmentBytes, revealField, useCustomIcons, useVault, useVaultState } from '../vaultLink'
 import { CustomFieldEdit, FieldNamesList } from './CustomFieldEdit'
-import { fieldNamesInUse, nextFieldName } from '../kdbx/fieldNames'
+import { nextFieldName } from '../kdbx/fieldNames'
 import { ColorsEdit, ReadColors } from './EntryColors'
 import { NotesEdit, NotesPreviewButton, NotesText } from './Notes'
 import { SequenceEdit } from './SequenceEdit'
@@ -24,7 +25,7 @@ import { TotpEdit, TotpField } from './TotpFields'
 import { UrlsEdit } from './UrlFields'
 
 const api = window.keestore
-const fmt = (d: Date | undefined | null): string => (d ? formatDate(d) : '—')
+const fmt = (d: Date | number | undefined | null): string => (d ? formatDate(typeof d === 'number' ? new Date(d) : d) : '—')
 
 /** Date ↔ value of an <input type="datetime-local">. */
 function toLocalInput(d: Date | null): string {
@@ -49,32 +50,64 @@ function IconButton(props: { glyph: Parameters<typeof Glyph>[0]['name']; title: 
   )
 }
 
-/** A read-only value with an optional copy button. */
-function ReadField(props: { label: string; value: string; secret?: boolean; copy?: boolean; link?: boolean; multiline?: boolean; monospace?: boolean; hideLabel?: boolean; onPreview?: () => void }): ReactNode {
-  const [revealed, setRevealed] = useState(false)
-  const { label, value, secret, copy = true, link, multiline } = props
-  const shown = secret && !revealed ? (value ? '••••••••••••' : '') : value
+/**
+ * A read-only value with an optional copy button. A hidden value (a secret the vault kept) is asked
+ * for with `reveal` when the user shows, copies or previews it.
+ */
+function ReadField(props: {
+  label: string
+  value: string | TextView
+  secret?: boolean
+  reveal?: () => Promise<string | null>
+  copy?: boolean
+  link?: boolean
+  multiline?: boolean
+  monospace?: boolean
+  hideLabel?: boolean
+  onPreview?: (value: string) => void
+}): ReactNode {
+  const text: TextView = typeof props.value === 'string' ? { value: props.value, hidden: false, filled: props.value !== '' } : props.value
+  /** The value while shown; for a hidden one, as the vault gave it. */
+  const [revealed, setRevealed] = useState<string | null>(null)
+  const { label, copy = true, link, multiline } = props
+  const secret = !!props.secret || text.hidden
+  const open = revealed !== null
+  const shown = secret && !open ? (text.filled ? '••••••••••••' : '') : text.hidden ? (revealed ?? '') : text.value
+  const get = async (): Promise<string | null> => (text.hidden ? (revealed ?? (await props.reveal?.()) ?? null) : text.value)
+  const toggle = async (): Promise<void> => {
+    if (open) return setRevealed(null)
+    const v = await get()
+    if (v !== null) setRevealed(v)
+  }
+  const copyIt = async (): Promise<void> => {
+    const v = await get()
+    if (v) await copyValue(v, secret, t('field.copied', { label }))
+  }
+  const preview = async (): Promise<void> => {
+    const v = await get()
+    if (v !== null) props.onPreview?.(v)
+  }
   return (
     <div className={`field${props.hideLabel ? ' follows' : ''}`}>
       {!props.hideLabel && (
-        <div className={`field-label${props.onPreview && value ? ' with-button' : ''}`}>
+        <div className={`field-label${props.onPreview && text.filled ? ' with-button' : ''}`}>
           {label}
           {/* Notes: the buttons go by the label, so the text takes the whole width (CR-039). */}
-          {props.onPreview && value && (
+          {props.onPreview && text.filled && (
             <span className="field-label-actions">
-              <NotesPreviewButton onClick={props.onPreview} />
-              {copy && <IconButton glyph="copy" title={t('field.copy', { label })} onClick={() => void copyValue(value, !!secret, t('field.copied', { label }))} />}
+              <NotesPreviewButton onClick={() => void preview()} />
+              {copy && <IconButton glyph="copy" title={t('field.copy', { label })} onClick={() => void copyIt()} />}
             </span>
           )}
         </div>
       )}
-      <div className={`field-value${multiline ? ' multiline' : ''}${props.monospace ? ' code' : ''}${secret && revealed ? ' monospace' : ''}`}>
-        <span className={`field-text${value ? '' : ' placeholder'}`} data-secret={secret && revealed ? true : undefined}>{multiline && shown ? <NotesText text={shown} /> : shown || t('none')}</span>
-        {value && !props.onPreview && (
+      <div className={`field-value${multiline ? ' multiline' : ''}${props.monospace ? ' code' : ''}${secret && open ? ' monospace' : ''}`}>
+        <span className={`field-text${text.filled ? '' : ' placeholder'}`} data-secret={secret && open ? true : undefined}>{multiline && shown ? <NotesText text={shown} /> : shown || t('none')}</span>
+        {text.filled && !props.onPreview && (
           <span className="field-actions">
-            {secret && <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)} />}
-            {link && /^https?:\/\//i.test(value) && <IconButton glyph="link" title={t('field.open')} onClick={() => window.open(value)} />}
-            {copy && <IconButton glyph="copy" title={t('field.copy', { label })} onClick={() => void copyValue(value, !!secret, t('field.copied', { label }))} />}
+            {secret && <IconButton glyph={open ? 'eye-off' : 'eye'} title={open ? t('hide') : t('show')} onClick={() => void toggle()} />}
+            {link && /^https?:\/\//i.test(shown) && <IconButton glyph="link" title={t('field.open')} onClick={() => window.open(shown)} />}
+            {copy && <IconButton glyph="copy" title={t('field.copy', { label })} onClick={() => void copyIt()} />}
           </span>
         )}
       </div>
@@ -83,7 +116,7 @@ function ReadField(props: { label: string; value: string; secret?: boolean; copy
 }
 
 /** An entry's passkey: what it is for, never its private key. */
-function PasskeyFields({ info, onRemove }: { info: PasskeyInfo; onRemove?: () => void }): ReactNode {
+function PasskeyFields({ info, onRemove }: { info: { relyingParty: string; username: string; credentialId: string }; onRemove?: () => void }): ReactNode {
   const [confirming, setConfirming] = useState(false)
   return (
     <div className="passkey-fields">
@@ -113,10 +146,10 @@ function PasskeyFields({ info, onRemove }: { info: PasskeyInfo; onRemove?: () =>
 }
 
 /** The additional URLs, under one label. Nothing when there are none. */
-function ReadUrls({ fields, link }: { fields: K.CustomField[]; link?: boolean }): ReactNode {
+function ReadUrls({ fields, link, reveal }: { fields: CustomFieldView[]; link?: boolean; reveal: (key: string) => () => Promise<string | null> }): ReactNode {
   return fields
-    .filter((f) => f.url && f.value.trim())
-    .map((f, i) => <ReadField key={f.key} label={t('urls.label')} hideLabel={i > 0} value={f.value} link={link} />)
+    .filter((f) => isUrlField(f.key) && (f.hidden ? f.filled : f.value.trim()))
+    .map((f, i) => <ReadField key={f.key} label={t('urls.label')} hideLabel={i > 0} value={f} reveal={reveal(f.key)} link={link} />)
 }
 
 function EditField(props: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; placeholder?: string; select?: boolean }): ReactNode {
@@ -177,12 +210,12 @@ function ExpiryEdit(props: { expires: boolean; expiryTime: Date | null; onChange
  * Where an item is: its groups from the root's child down, separated by PATH_SEPARATOR (CR-027). When it does not fit,
  * the middle groups give way to "…"; the whole path is the tooltip. Each group selects it, unless editing.
  */
-function GroupPath({ groups, clickable }: { groups: K.Group[]; clickable: boolean }): ReactNode {
+function GroupPath({ groups, clickable }: { groups: PathItem[]; clickable: boolean }): ReactNode {
   const ref = useRef<HTMLDivElement>(null)
   const [collapsed, setCollapsed] = useState(false)
   const down = useRef<{ x: number; y: number } | null>(null)
-  const key = groups.map((g) => g.uuid.id).join('/')
-  const full = groups.map((g) => g.name ?? '').join(PATH_SEPARATOR)
+  const key = groups.map((g) => g.id).join('/')
+  const full = groups.map((g) => g.name).join(PATH_SEPARATOR)
   // A new path, or a new width, is first shown whole, then collapsed if it overflows.
   useLayoutEffect(() => setCollapsed(false), [key, full])
   useLayoutEffect(() => {
@@ -206,7 +239,7 @@ function GroupPath({ groups, clickable }: { groups: K.Group[]; clickable: boolea
   return (
     <div className="header-subtitle group-path" ref={ref} title={full}>
       {shown.map((g, i) => (
-        <span key={g ? g.uuid.id : 'more'} className="group-path-part">
+        <span key={g ? g.id : 'more'} className="group-path-part">
           {i > 0 && <span className="group-path-sep">{PATH_SEPARATOR}</span>}
           {!g ? (
             <span className="group-path-more">…</span>
@@ -219,13 +252,13 @@ function GroupPath({ groups, clickable }: { groups: K.Group[]; clickable: boolea
                 const d = down.current
                 down.current = null
                 if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 4) return
-                showGroup(g.uuid.id)
+                showGroup(g.id)
               }}
             >
-              {g.name ?? ''}
+              {g.name}
             </button>
           ) : (
-            <span>{g.name ?? ''}</span>
+            <span>{g.name}</span>
           )}
         </span>
       ))}
@@ -238,7 +271,7 @@ function Header(props: {
   customIcon: string | null
   title: string
   /** Text, or the groups of a path (CR-027). */
-  subtitle: string | K.Group[]
+  subtitle: string | PathItem[]
   editing: boolean
   onIcon?: (n: number, customIcon: string | null) => void
   /** Where Load from URL finds the icon. Entries only. */
@@ -324,13 +357,13 @@ function Tabs<T extends string>(props: { tabs: { id: T; label: string; icon: Gly
  * The Autotype tab, read-only (CR-054): on or off, the sequence (the entry's own or the one it inherits), the windows.
  * `brief` (a version in the history): only what differs from the usual.
  */
-function ReadAutoType({ entry, draft, brief }: { entry: K.Entry; draft: K.EntryDraft; brief?: boolean }): ReactNode {
-  const sequence = brief ? draft.autoTypeSeq : draft.autoTypeSeq || inheritedSequence(entry)
+function ReadAutoType(props: { autoType: boolean; sequence: string; windows: K.WindowAssociation[]; brief?: boolean }): ReactNode {
+  const { autoType, sequence, windows, brief } = props
   return (
     <>
-      {(!brief || !draft.autoType) && <ReadField label={t('group.autotype')} value={draft.autoType ? t('group.enabled') : t('group.disabled')} copy={false} />}
-      {draft.autoType && sequence && <ReadField label={t('autotype.sequence')} value={sequence} monospace copy={false} />}
-      {draft.autoType && <ReadWindows windows={draft.windows} />}
+      {(!brief || !autoType) && <ReadField label={t('group.autotype')} value={autoType ? t('group.enabled') : t('group.disabled')} copy={false} />}
+      {autoType && sequence && <ReadField label={t('autotype.sequence')} value={sequence} monospace copy={false} />}
+      {autoType && <ReadWindows windows={windows} />}
     </>
   )
 }
@@ -360,7 +393,14 @@ type EntryTab = 'general' | 'custom' | 'autotype' | 'passkey' | 'ssh' | 'files' 
 /** The tab last chosen: another entry opens on it too, for the session. */
 let lastEntryTab: EntryTab = 'general'
 
-function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft | null }): ReactNode {
+/** A field of the entry shown: its view, an additional URL marked as such (as in a draft). */
+type ShownField = CustomFieldView & { url?: true; typed?: true }
+
+/**
+ * An entry, as the vault shows it (`v`), or being edited (`draft`, held in the window while editing). Hidden values
+ * are asked of the vault when the user shows or copies them.
+ */
+function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K.EntryDraft | null }): ReactNode {
   const [chosen, setChosen] = useState<EntryTab>(() => lastEntryTab)
   const setTab = (tab: EntryTab): void => {
     lastEntryTab = tab
@@ -368,66 +408,68 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
   }
   const ssh = useStore((s) => s.settings.sshAgent)
   const editing = !!draft
-  const d = draft ?? K.entryDraft(entry)
-  const passkey = draftPasskey(d.custom)
+  const reveal = (field: string) => () => revealField(doc, v.id, field)
+  const passkey = draft ? draftPasskey(draft.custom) : v.passkey
   // While editing, the tab stays after Remove until Done, so the change can be seen.
-  const passkeyTab = !!passkey || (editing && !!draftPasskey(K.customFields(entry)))
+  const passkeyTab = !!passkey || (editing && !!v.passkey)
   // A tab this entry doesn't have shows General; the choice stays for the next entry.
   const tab = (chosen === 'ssh' && !ssh) || (chosen === 'passkey' && !passkeyTab) ? 'general' : chosen
   const set = (p: Partial<K.EntryDraft>): void => updateDraft<K.EntryDraft>(p)
-  const group = entry.parentGroup
-  const totp = readTotp(d.custom)
+  const readFields = useMemo<ShownField[]>(() => v.custom.map((f) => (isUrlField(f.key) ? { ...f, url: true } : f)), [v])
+  const fields: (K.CustomField | ShownField)[] = draft ? draft.custom : readFields
   // The additional URLs and the fields of a one-time password appear in General. One that cannot be read stays here as it is.
   // While editing, a field typed in Custom stays there: only those General already handles are left out.
-  const handled = usedTotpFields(editing && d.totpText === undefined ? K.customFields(entry) : d.custom)
-  const db = useStore((s) => s.db)
-  const rev = useStore((s) => s.rev)
+  const handled = !draft || draft.totpText === undefined ? new Set(v.totpFields) : usedTotpFields(draft.custom)
   const selectTitle = useStore((s) => s.draft?.kind === 'entry' && !!s.draft.selectTitle)
-  const layout = useMemo(() => {
-    const template = db && templateOf(db, entry)
-    return template ? templateLayout(template) : []
-  }, [db, entry, rev])
-  const noMeta = hidesMeta(entry)
-  const isMeta = (f: K.CustomField): boolean => noMeta && !f.typed && K.isMetaField(f.key)
-  const shownHere = (f: K.CustomField): boolean => !f.url && !handled.has(f.key) && !isMeta(f) && !isPasskeyField(f.key)
-  const totpProblem = K.invalidTotp(d) ? t('inspector.totpInvalid') : undefined
-  const windowsProblem = windowsBlocked(d.windows)
-  const arranged = arrangeFields(layout, d.custom, shownHere)
+  const isMeta = (f: { key: string; typed?: true }): boolean => v.hidesMeta && !f.typed && K.isMetaField(f.key)
+  const shownHere = (f: { key: string; url?: true; typed?: true }): boolean => !f.url && !handled.has(f.key) && !isMeta(f) && !isPasskeyField(f.key)
+  const totpProblem = draft && K.invalidTotp(draft) ? t('inspector.totpInvalid') : undefined
+  const windowsProblem = windowsBlocked(draft ? draft.windows : v.windows)
+  const arranged = arrangeFields(v.layout, fields, shownHere)
   // The field just added starts with its name being edited.
   const [justAdded, setJustAdded] = useState<number | null>(null)
   if (!editing && justAdded !== null) setJustAdded(null)
-  const fieldNames = useMemo(() => (editing && db ? fieldNamesInUse(db) : []), [editing, db, rev])
+  const fieldNames = useVault<string[]>(editing ? { action: 'fieldNames', doc } : null) ?? []
   // Under the list and wide enough (CR-055): Notes and the dates go to a column of their own, whatever the tab.
   const atBottom = useStore((s) => s.settings.inspectorPosition === 'bottom')
   const [bodyRef, bodyWidth] = useWidth()
   const side = atBottom && bodyWidth >= SIDE_COLUMN_FROM
-  const notesField = editing ? (
-    <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
+  const notesField = draft ? (
+    <NotesEdit value={draft.notes} monospace={draft.notesMonospace} onChange={set} />
   ) : (
-    <ReadField label={t('notes')} value={d.notes} monospace={d.notesMonospace} multiline onPreview={() => previewNotes(d.title, d.notes, d.notesMonospace)} />
+    <ReadField
+      label={t('notes')}
+      value={v.notes}
+      reveal={reveal('Notes')}
+      monospace={v.notesMonospace}
+      multiline
+      onPreview={(notes) => previewNotes(v.title.value, notes, v.notesMonospace)}
+    />
   )
   const audit = (
     <div className="meta-grid">
       <span>{t('created')}</span>
-      <span>{fmt(entry.times.creationTime)}</span>
+      <span>{fmt(v.created)}</span>
       <span>{t('modified')}</span>
-      <span>{fmt(entry.times.lastModTime)}</span>
+      <span>{fmt(v.modified)}</span>
       <span>{t('uuid')}</span>
-      <span className="monospace selectable uuid" title={K.formatUuid(entry.uuid)}>
-        {K.formatUuid(entry.uuid)}
+      <span className="monospace selectable uuid" title={v.uuid}>
+        {v.uuid}
       </span>
     </div>
   )
+  const withData = (name: string, then: (data: ArrayBuffer) => void) => (): void =>
+    void attachmentBytes(doc, v.id, name).then((data) => data && then(data))
 
   return (
     <>
       <Header
-        icon={d.icon}
-        customIcon={d.customIcon}
-        title={d.title}
-        subtitle={group ? groupPath(group) : ''}
+        icon={draft ? draft.icon : v.icon}
+        customIcon={draft ? draft.customIcon : v.customIcon}
+        title={draft ? draft.title : v.title.value}
+        subtitle={v.path}
         editing={editing}
-        iconUrl={d.url}
+        iconUrl={draft ? draft.url : v.url.value}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
         blocked={totpProblem ?? windowsProblem}
       />
@@ -436,39 +478,40 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
         onChange={setTab}
         tabs={[
           { id: 'general', label: t('general'), icon: 'id-card', warning: totpProblem },
-          { id: 'custom', label: t('inspector.custom'), icon: 'custom-fields', count: d.custom.filter(shownHere).length },
+          { id: 'custom', label: t('inspector.custom'), icon: 'custom-fields', count: fields.filter(shownHere).length },
           { id: 'autotype', label: t('group.autotype'), icon: 'keyboard', warning: windowsProblem },
           ...(passkeyTab ? [{ id: 'passkey' as const, label: t('passkey.title'), icon: 'passkey' as const }] : []),
           ...(ssh ? [{ id: 'ssh' as const, label: t('ssh.tab'), icon: 'terminal' as const }] : []),
-          { id: 'files', label: t('files'), icon: 'paperclip', count: d.attachments.length },
-          { id: 'history', label: t('history'), icon: 'recent', count: entry.history.length }
+          { id: 'files', label: t('files'), icon: 'paperclip', count: draft ? draft.attachments.length : v.attachments.length },
+          { id: 'history', label: t('history'), icon: 'recent', count: v.history.length }
         ]}
       />
       <div className={`inspector-body${side ? ' with-side' : ''}`} ref={bodyRef}>
-        <div className="inspector-main">
+        {/* Shown again from scratch after every change, so no value revealed before stays. */}
+        <div className="inspector-main" key={editing ? 'editing' : v.modified}>
         {tab === 'general' &&
-          (editing ? (
+          (draft ? (
             <>
-              <EditField label={t('title')} value={d.title} onChange={(title) => set({ title })} autoFocus select={selectTitle} />
-              <EditField label={t('username')} value={d.username} onChange={(username) => set({ username })} />
-              <PasswordEdit value={d.password} onChange={(password) => set({ password })} />
-              <TotpEdit draft={d} />
-              <EditField label={t('history.url')} value={d.url} onChange={(url) => set({ url })} placeholder="https://" />
-              <UrlsEdit draft={d} />
-              <TagsEdit tags={d.tags} onChange={(tags) => set({ tags })} />
-              <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
+              <EditField label={t('title')} value={draft.title} onChange={(title) => set({ title })} autoFocus select={selectTitle} />
+              <EditField label={t('username')} value={draft.username} onChange={(username) => set({ username })} />
+              <PasswordEdit value={draft.password} onChange={(password) => set({ password })} />
+              <TotpEdit draft={draft} />
+              <EditField label={t('history.url')} value={draft.url} onChange={(url) => set({ url })} placeholder="https://" />
+              <UrlsEdit draft={draft} />
+              <TagsEdit tags={draft.tags} onChange={(tags) => set({ tags })} />
+              <ExpiryEdit expires={draft.expires} expiryTime={draft.expiryTime} onChange={set} />
               {!side && notesField}
             </>
           ) : (
             <>
-              <ReadField label={t('username')} value={d.username} />
-              <ReadField label={t('password')} value={d.password} secret />
-              {totp && <TotpField entry={entry} totp={totp} />}
-              {d.tags.length > 0 && (
+              <ReadField label={t('username')} value={v.username} reveal={reveal('UserName')} />
+              <ReadField label={t('password')} value={v.password} reveal={reveal('Password')} secret />
+              {v.hasTotp && <TotpField doc={doc} entry={v.id} />}
+              {v.tags.length > 0 && (
                 <div className="field">
                   <div className="field-label">{t('tags')}</div>
                   <div className="tags">
-                    {d.tags.map((t) => (
+                    {v.tags.map((t) => (
                       <span key={t} className="tag">
                         {t}
                       </span>
@@ -476,12 +519,12 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
                   </div>
                 </div>
               )}
-              <ReadField label={t('history.url')} value={d.url} link />
-              <ReadUrls fields={d.custom} link />
-              {d.expires && (
+              <ReadField label={t('history.url')} value={v.url} reveal={reveal('URL')} link />
+              <ReadUrls fields={v.custom} reveal={reveal} link />
+              {v.expires !== null && (
                 <div className="field">
                   <div className="field-label">{t('expires')}</div>
-                  <div className={`field-value${K.isExpired(entry) ? ' expired-text' : ''}`}>{fmt(d.expiryTime)}</div>
+                  <div className={`field-value${v.expired ? ' expired-text' : ''}`}>{fmt(v.expires)}</div>
                 </div>
               )}
               {!side && notesField}
@@ -490,119 +533,132 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
           ))}
 
         {tab === 'autotype' &&
-          (editing ? (
+          (draft ? (
             <>
               <div className="field">
                 <label className="checkbox">
-                  <input type="checkbox" checked={d.autoType} onChange={(e) => set({ autoType: e.target.checked })} />
+                  <input type="checkbox" checked={draft.autoType} onChange={(e) => set({ autoType: e.target.checked })} />
                   {t('group.autotype')}
                 </label>
               </div>
-              {d.autoType && <SequenceEdit label={t('autotype.sequence')} value={d.autoTypeSeq} inherited={inheritedSequence(entry)} custom={d.custom.filter((f) => !isMeta(f))} onChange={(autoTypeSeq) => set({ autoTypeSeq })} />}
-              {d.autoType && (
-                <WindowsEdit windows={d.windows} sequence={d.autoTypeSeq || inheritedSequence(entry)} custom={d.custom.filter((f) => !isMeta(f))} onChange={(windows) => set({ windows })} />
+              {draft.autoType && (
+                <SequenceEdit label={t('autotype.sequence')} value={draft.autoTypeSeq} inherited={v.inheritedSequence} custom={draft.custom.filter((f) => !isMeta(f))} onChange={(autoTypeSeq) => set({ autoTypeSeq })} />
+              )}
+              {draft.autoType && (
+                <WindowsEdit windows={draft.windows} sequence={draft.autoTypeSeq || v.inheritedSequence} custom={draft.custom.filter((f) => !isMeta(f))} onChange={(windows) => set({ windows })} />
               )}
             </>
           ) : (
-            <ReadAutoType entry={entry} draft={d} />
+            <ReadAutoType autoType={v.autoType} sequence={v.autoTypeSeq || v.inheritedSequence} windows={v.windows} />
           ))}
 
         {tab === 'passkey' &&
           (passkey ? (
             <PasskeyFields
               info={passkey}
-              onRemove={editing ? () => set({ custom: d.custom.filter((f) => !isPasskeyField(f.key)), tags: d.tags.filter((x) => x !== PASSKEY_TAG) }) : undefined}
+              onRemove={draft ? () => set({ custom: draft.custom.filter((f) => !isPasskeyField(f.key)), tags: draft.tags.filter((x) => x !== PASSKEY_TAG) }) : undefined}
             />
           ) : (
             <div className="empty-note">{t('passkey.removed')}</div>
           ))}
 
-        {tab === 'files' && (
-          <div className="list">
-            {d.attachments.length === 0 && <div className="empty-note">{t('inspector.noFiles')}</div>}
-            {d.attachments.map((a) => (
-              <div key={a.name} className="list-row" onDoubleClick={editing ? undefined : () => previewAttachment(a.name, a.data)}>
-                <span className="list-main">{a.name}</span>
-                <span className="list-dim">{formatSize(a.data.byteLength)}</span>
-                {editing ? (
-                  <IconButton glyph="minus" title={t('remove')} onClick={() => set({ attachments: d.attachments.filter((x) => x !== a) })} />
-                ) : (
-                  <>
-                    <IconButton glyph="eye" title={t('file.preview')} onClick={() => previewAttachment(a.name, a.data)} />
-                    {isExecutable(a.name) ? (
-                      <button className="icon-button" disabled title={t('file.refused')} aria-label={t('file.refused')}>
-                        <Glyph name="export" size={14} />
-                      </button>
-                    ) : (
-                      <IconButton glyph="export" title={t('file.openTip')} onClick={() => openAttachment(a.name, a.data)} />
-                    )}
-                    <IconButton glyph="download" title={t('inspector.saveFile')} onClick={() => void api.saveAttachment(a.name, a.data).then((ok) => ok && showToast(t('toast.attachment')))} />
-                  </>
-                )}
-              </div>
-            ))}
-            {editing && (
+        {tab === 'files' &&
+          (draft ? (
+            <div className="list">
+              {draft.attachments.length === 0 && <div className="empty-note">{t('inspector.noFiles')}</div>}
+              {draft.attachments.map((a) => (
+                <div key={a.name} className="list-row">
+                  <span className="list-main">{a.name}</span>
+                  <span className="list-dim">{formatSize(a.data.byteLength)}</span>
+                  <IconButton glyph="minus" title={t('remove')} onClick={() => set({ attachments: draft.attachments.filter((x) => x !== a) })} />
+                </div>
+              ))}
               <button
                 className="button add-row"
                 onClick={async () => {
                   const f = await api.openAttachmentDialog()
                   if (!f) return
-                  set({ attachments: K.withAttachments(d.attachments, [f]) })
+                  set({ attachments: K.withAttachments(draft.attachments, [f]) })
                 }}
               >
                 <Glyph name="plus" size={12} /> {t('inspector.addFile')}
               </button>
-            )}
-          </div>
-        )}
+            </div>
+          ) : (
+            <div className="list">
+              {v.attachments.length === 0 && <div className="empty-note">{t('inspector.noFiles')}</div>}
+              {v.attachments.map((a) => (
+                <div key={a.name} className="list-row" onDoubleClick={withData(a.name, (data) => previewAttachment(a.name, data))}>
+                  <span className="list-main">{a.name}</span>
+                  <span className="list-dim">{formatSize(a.size)}</span>
+                  <IconButton glyph="eye" title={t('file.preview')} onClick={withData(a.name, (data) => previewAttachment(a.name, data))} />
+                  {isExecutable(a.name) ? (
+                    <button className="icon-button" disabled title={t('file.refused')} aria-label={t('file.refused')}>
+                      <Glyph name="export" size={14} />
+                    </button>
+                  ) : (
+                    <IconButton glyph="export" title={t('file.openTip')} onClick={withData(a.name, (data) => openAttachment(a.name, data))} />
+                  )}
+                  <IconButton
+                    glyph="download"
+                    title={t('inspector.saveFile')}
+                    onClick={withData(a.name, (data) => void api.saveAttachment(a.name, data).then((ok) => ok && showToast(t('toast.attachment'))))}
+                  />
+                </div>
+              ))}
+            </div>
+          ))}
 
         {tab === 'custom' && (
           <div className="list">
-            {editing ? <ColorsEdit fgColor={d.fgColor} bgColor={d.bgColor} onChange={set} /> : <ReadColors fgColor={d.fgColor} bgColor={d.bgColor} />}
-            {!d.custom.some(shownHere) && !editing && <div className="empty-note">{t('inspector.noCustom')}</div>}
+            {draft ? <ColorsEdit fgColor={draft.fgColor} bgColor={draft.bgColor} onChange={set} /> : <ReadColors fgColor={v.fgColor} bgColor={v.bgColor} />}
+            {!fields.some(shownHere) && !editing && <div className="empty-note">{t('inspector.noCustom')}</div>}
             {arranged.map((item) => {
               if ('divider' in item) return <div key={`divider-${item.divider}`} className="custom-divider">{item.divider}</div>
               const { index: i, label } = item
-              const f = d.custom[i]
-              if (!editing) return <ReadField key={f.key} label={label ?? f.key} value={f.value} secret={f.protected} multiline={f.value.includes('\n')} />
+              if (!draft) {
+                const f = readFields[i]
+                return <ReadField key={f.key} label={label ?? f.key} value={f} reveal={reveal(f.key)} secret={f.protected} multiline={f.value.includes('\n')} />
+              }
+              const f = draft.custom[i]
               return (
                 <CustomFieldEdit
                   key={i}
                   field={f}
                   fixedLabel={label}
-                  others={d.custom.filter((_, j) => j !== i).map((x) => x.key)}
+                  others={draft.custom.filter((_, j) => j !== i).map((x) => x.key)}
                   editName={i === justAdded}
-                  onChange={(p) => set({ custom: d.custom.map((x, j) => (j === i ? { ...x, ...p } : x)) })}
+                  onChange={(p) => set({ custom: draft.custom.map((x, j) => (j === i ? { ...x, ...p } : x)) })}
                   onRemove={() => {
                     // Asked in a dialog first: the draft is read again, it may be another entry's by then.
                     const now = useStore.getState().draft
-                    if (now?.kind !== 'entry' || now.id !== entry.uuid.id) return
+                    if (now?.kind !== 'entry' || now.id !== v.id) return
                     setJustAdded(null)
                     set({ custom: now.data.custom.filter((_, j) => j !== i) })
                   }}
                 />
               )
             })}
-            {editing && (
+            {draft && (
               <>
                 <button
                   className="button add-row"
                   onClick={() => {
-                    setJustAdded(d.custom.length)
-                    set({ custom: [...d.custom, { key: nextFieldName(t('field.newName'), d.custom.map((x) => x.key)), value: '', protected: false, typed: true }] })
+                    setJustAdded(draft.custom.length)
+                    set({ custom: [...draft.custom, { key: nextFieldName(t('field.newName'), draft.custom.map((x) => x.key)), value: '', protected: false, typed: true }] })
                   }}
                 >
                   <Glyph name="plus" size={12} /> {t('inspector.addField')}
                 </button>
-                <FieldNamesList names={fieldNames.filter((n) => !d.custom.some((x) => x.key === n))} />
+                <FieldNamesList names={fieldNames.filter((n) => !draft.custom.some((x) => x.key === n))} />
               </>
             )}
           </div>
         )}
 
-        {tab === 'ssh' && <SshTab entry={entry} draft={d} editing={editing} />}
+        {tab === 'ssh' && <SshTab entryId={v.id} draft={draft} />}
 
-        {tab === 'history' && <HistoryTab entry={entry} editing={editing} />}
+        {tab === 'history' && <HistoryTab doc={doc} v={v} editing={editing} />}
         </div>
         {side && (
           <aside className="inspector-side">
@@ -617,50 +673,59 @@ function EntryInspector({ entry, draft }: { entry: K.Entry; draft: K.EntryDraft 
 
 // ---------------------------------------------------------------- history
 
-/** What differs between a version and the one after it, for the history list. */
-function changedFields(version: K.Entry, next: K.Entry): string {
-  const labels: [string, string][] = [
-    ['Title', t('history.title')],
-    ['UserName', t('history.username')],
-    ['Password', t('history.password')],
-    ['URL', t('history.url')],
-    ['Notes', t('history.notes')]
-  ]
-  const changed = labels.filter(([k]) => K.fieldText(version, k) !== K.fieldText(next, k)).map(([, label]) => label)
-  const urlsOf = (e: K.Entry): string => JSON.stringify(K.customFields(e).filter((f) => isUrlField(f.key)))
-  if (urlsOf(version) !== urlsOf(next)) changed.push(t('history.urls'))
-  const totpOf = (e: K.Entry): string => JSON.stringify(K.customFields(e).filter((f) => isTotpField(f.key)))
-  if (totpOf(version) !== totpOf(next)) changed.push(t('history.totp'))
-  const passkeyOf = (e: K.Entry): string => JSON.stringify(K.customFields(e).filter((f) => isPasskeyField(f.key)))
-  if (passkeyOf(version) !== passkeyOf(next)) changed.push(t('history.passkey'))
-  const autoTypeOf = (e: K.Entry): string => JSON.stringify([e.autoType.enabled, e.autoType.defaultSequence || '', K.associations(e)])
-  if (autoTypeOf(version) !== autoTypeOf(next)) changed.push(t('history.autotype'))
-  if (version.binaries.size !== next.binaries.size) changed.push(t('history.files'))
-  if ((version.fgColor ?? '') !== (next.fgColor ?? '') || (version.bgColor ?? '') !== (next.bgColor ?? '')) changed.push(t('history.colors'))
-  return changed.length ? t('history.changed', { list: changed.join(', ') }) : t('history.other')
+
+function changedLabel(part: ChangedPart): string {
+  switch (part) {
+    case 'title':
+      return t('history.title')
+    case 'username':
+      return t('history.username')
+    case 'password':
+      return t('history.password')
+    case 'url':
+      return t('history.url')
+    case 'notes':
+      return t('history.notes')
+    case 'urls':
+      return t('history.urls')
+    case 'totp':
+      return t('history.totp')
+    case 'passkey':
+      return t('history.passkey')
+    case 'autotype':
+      return t('history.autotype')
+    case 'files':
+      return t('history.files')
+    case 'colors':
+      return t('history.colors')
+  }
 }
 
-function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): ReactNode {
+/** What the edit after a version changed, for the history list. */
+const changedText = (parts: ChangedPart[]): string => (parts.length ? t('history.changed', { list: parts.map(changedLabel).join(', ') }) : t('history.other'))
+
+function HistoryTab({ doc, v, editing }: { doc: string; v: EntryView; editing: boolean }): ReactNode {
   const icons = useCustomIcons()
-  /** Index into entry.history of the version being viewed. */
+  /** Index into the entry's history of the version being viewed. */
   const [selected, setSelected] = useState<number | null>(null)
   const [confirming, setConfirming] = useState(false)
-  const version = selected !== null ? entry.history[selected] : undefined
+  const asked = useVaultState<EntryView>(selected !== null ? { action: 'version', doc, entry: v.id, index: selected } : null)
+  const version = asked.value
 
-  if (!version) {
-    if (entry.history.length === 0) return <div className="empty-note">{t('history.none')}</div>
+  if (selected === null || (asked.settled && !version)) {
+    if (v.history.length === 0) return <div className="empty-note">{t('history.none')}</div>
     // Newest first. Each row says what the following edit changed.
     return (
       <div className="list">
-        {entry.history
+        {v.history
           .map((h, i) => ({ h, i }))
           .reverse()
           .map(({ h, i }) => (
             <button key={i} className="list-row history-row" onClick={() => setSelected(i)}>
-              <ItemIcon icons={icons} n={h.icon ?? 0} custom={h.customIcon?.id} />
+              <ItemIcon icons={icons} n={h.icon} custom={h.customIcon} />
               <span className="list-main">
-                <span className="history-date">{fmt(h.times.lastModTime)}</span>
-                <span className="list-dim">{changedFields(h, entry.history[i + 1] ?? entry)}</span>
+                <span className="history-date">{fmt(h.modified)}</span>
+                <span className="list-dim">{changedText(h.changed)}</span>
               </span>
               <Glyph name="chevron" size={10} />
             </button>
@@ -668,31 +733,34 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
       </div>
     )
   }
+  if (!version) return null
 
-  const v = K.entryDraft(version)
+  const reveal = (field: string) => () => revealField(doc, v.id, field, selected)
   return (
     <div className="history-version">
       <div className="history-bar">
         <button className="button" onClick={() => (setSelected(null), setConfirming(false))}>
           ‹ {t('history.all')}
         </button>
-        <span className="list-dim">{fmt(version.times.lastModTime)}</span>
+        <span className="list-dim">{fmt(version.modified)}</span>
       </div>
-      <ReadField label={t('title')} value={v.title} />
-      <ReadField label={t('username')} value={v.username} />
-      <ReadField label={t('password')} value={v.password} secret />
-      <ReadField label={t('history.url')} value={v.url} />
-      <ReadUrls fields={v.custom} />
-      <ReadAutoType entry={entry} draft={v} brief />
-      <ReadField label={t('notes')} value={v.notes} monospace={v.notesMonospace} multiline />
-      {draftPasskey(v.custom) && <ReadField label={t('passkey.title')} value={draftPasskey(v.custom)!.relyingParty} />}
-      {v.custom.filter((f) => !f.url && !isPasskeyField(f.key) && !(hidesMeta(version) && K.isMetaField(f.key))).map((f) => (
-        <ReadField key={f.key} label={f.key} value={f.value} secret={f.protected || isTotpField(f.key)} />
-      ))}
-      {v.attachments.length > 0 && (
+      <ReadField label={t('title')} value={version.title} reveal={reveal('Title')} />
+      <ReadField label={t('username')} value={version.username} reveal={reveal('UserName')} />
+      <ReadField label={t('password')} value={version.password} reveal={reveal('Password')} secret />
+      <ReadField label={t('history.url')} value={version.url} reveal={reveal('URL')} />
+      <ReadUrls fields={version.custom} reveal={reveal} />
+      <ReadAutoType autoType={version.autoType} sequence={version.autoTypeSeq} windows={version.windows} brief />
+      <ReadField label={t('notes')} value={version.notes} reveal={reveal('Notes')} monospace={version.notesMonospace} multiline />
+      {version.passkey && <ReadField label={t('passkey.title')} value={version.passkey.relyingParty} />}
+      {version.custom
+        .filter((f) => !isUrlField(f.key) && !isPasskeyField(f.key) && !(version.hidesMeta && K.isMetaField(f.key)))
+        .map((f) => (
+          <ReadField key={f.key} label={f.key} value={f} reveal={reveal(f.key)} secret={f.protected || isTotpField(f.key)} />
+        ))}
+      {version.attachments.length > 0 && (
         <div className="field">
           <div className="field-label">{t('files')}</div>
-          <div className="field-value">{v.attachments.map((a) => a.name).join(', ')}</div>
+          <div className="field-value">{version.attachments.map((a) => a.name).join(', ')}</div>
         </div>
       )}
       {confirming ? (
@@ -704,7 +772,7 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
           <button
             className="button danger"
             onClick={() => {
-              deleteVersion(entry, selected!)
+              deleteVersion(v.id, selected)
               setSelected(null)
               setConfirming(false)
             }}
@@ -719,7 +787,7 @@ function HistoryTab({ entry, editing }: { entry: K.Entry; editing: boolean }): R
             disabled={editing}
             title={editing ? t('history.finishFirst') : t('history.kept')}
             onClick={() => {
-              restoreVersion(entry, selected!)
+              restoreVersion(v.id, selected)
               setSelected(null)
             }}
           >
@@ -752,72 +820,69 @@ function TriSelect(props: { label: string; value: Tri; onChange: (v: Tri) => voi
   )
 }
 
-function GroupInspector({ db, group, draft }: { db: K.Kdbx; group: K.Group; draft: K.GroupDraft | null }): ReactNode {
+function GroupInspector({ g, draft }: { g: GroupDetails; draft: K.GroupDraft | null }): ReactNode {
   const editing = !!draft
-  const d = draft ?? K.groupDraft(group)
   const set = (p: Partial<K.GroupDraft>): void => updateDraft<K.GroupDraft>(p)
-  const isBin = group === K.recycleBin(db)
-  const allEntries = [...group.allEntries()].length
 
   return (
     <>
       <Header
-        icon={isBin ? 43 : d.icon}
-        customIcon={d.customIcon}
-        title={d.name}
-        subtitle={group.parentGroup ? groupPath(group.parentGroup) : t('group.root')}
+        icon={g.recycleBin ? 43 : draft ? draft.icon : g.icon}
+        customIcon={draft ? draft.customIcon : g.customIcon}
+        title={draft ? draft.name : g.name}
+        subtitle={g.path ?? t('group.root')}
         editing={editing}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
       />
       <div className="inspector-body">
-        {editing ? (
+        {draft ? (
           <>
-            <EditField label={t('name')} value={d.name} onChange={(name) => set({ name })} autoFocus />
-            <ExpiryEdit expires={d.expires} expiryTime={d.expiryTime} onChange={set} />
-            <TriSelect label={t('group.autotype')} value={d.enableAutoType} onChange={(enableAutoType) => set({ enableAutoType })} />
-            <SequenceEdit label={t('group.sequence')} value={d.defaultAutoTypeSeq} inherited={DEFAULT_SEQUENCE} onChange={(defaultAutoTypeSeq) => set({ defaultAutoTypeSeq })} />
-            <TriSelect label={t('group.search')} value={d.enableSearching} onChange={(enableSearching) => set({ enableSearching })} />
-            <NotesEdit value={d.notes} monospace={d.notesMonospace} onChange={set} />
+            <EditField label={t('name')} value={draft.name} onChange={(name) => set({ name })} autoFocus />
+            <ExpiryEdit expires={draft.expires} expiryTime={draft.expiryTime} onChange={set} />
+            <TriSelect label={t('group.autotype')} value={draft.enableAutoType} onChange={(enableAutoType) => set({ enableAutoType })} />
+            <SequenceEdit label={t('group.sequence')} value={draft.defaultAutoTypeSeq} inherited={DEFAULT_SEQUENCE} onChange={(defaultAutoTypeSeq) => set({ defaultAutoTypeSeq })} />
+            <TriSelect label={t('group.search')} value={draft.enableSearching} onChange={(enableSearching) => set({ enableSearching })} />
+            <NotesEdit value={draft.notes} monospace={draft.notesMonospace} onChange={set} />
           </>
         ) : (
           <>
             <div className="stats">
               <div>
-                <strong>{group.entries.length}</strong>
+                <strong>{g.entries}</strong>
                 <span>{t('group.entriesHere')}</span>
               </div>
               <div>
-                <strong>{group.groups.length}</strong>
+                <strong>{g.groups}</strong>
                 <span>{t('group.subgroups')}</span>
               </div>
               <div>
-                <strong>{allEntries}</strong>
+                <strong>{g.allEntries}</strong>
                 <span>{t('group.entriesTotal')}</span>
               </div>
             </div>
-            {d.expires && (
+            {g.expires !== null && (
               <div className="field">
                 <div className="field-label">{t('expires')}</div>
-                <div className={`field-value${K.isExpired(group) ? ' expired-text' : ''}`}>{fmt(d.expiryTime)}</div>
+                <div className={`field-value${g.expired ? ' expired-text' : ''}`}>{fmt(g.expires)}</div>
               </div>
             )}
             <div className="field">
               <div className="field-label">{t('group.autotype')}</div>
-              <div className="field-value">{triLabel(d.enableAutoType)}</div>
+              <div className="field-value">{triLabel(g.enableAutoType)}</div>
             </div>
-            {d.defaultAutoTypeSeq && <ReadField label={t('group.sequence')} value={d.defaultAutoTypeSeq} copy={false} />}
+            {g.defaultAutoTypeSeq && <ReadField label={t('group.sequence')} value={g.defaultAutoTypeSeq} copy={false} />}
             <div className="field">
               <div className="field-label">{t('group.search')}</div>
-              <div className="field-value">{triLabel(d.enableSearching)}</div>
+              <div className="field-value">{triLabel(g.enableSearching)}</div>
             </div>
-            <ReadField label={t('notes')} value={d.notes} monospace={d.notesMonospace} multiline copy={false} onPreview={() => previewNotes(d.name, d.notes, d.notesMonospace)} />
+            <ReadField label={t('notes')} value={g.notes} monospace={g.notesMonospace} multiline copy={false} onPreview={(notes) => previewNotes(g.name, notes, g.notesMonospace)} />
             <div className="meta-grid">
               <span>{t('created')}</span>
-              <span>{fmt(group.times.creationTime)}</span>
+              <span>{fmt(g.created)}</span>
               <span>{t('modified')}</span>
-              <span>{fmt(group.times.lastModTime)}</span>
+              <span>{fmt(g.modified)}</span>
               <span>{t('uuid')}</span>
-              <span className="monospace selectable uuid" title={K.formatUuid(group.uuid)}>{K.formatUuid(group.uuid)}</span>
+              <span className="monospace selectable uuid" title={g.uuid}>{g.uuid}</span>
             </div>
           </>
         )}
@@ -828,8 +893,8 @@ function GroupInspector({ db, group, draft }: { db: K.Kdbx; group: K.Group; draf
 
 // ---------------------------------------------------------------- several items
 
-function MultiInspector({ db, multi }: { db: K.Kdbx; multi: Multi }): ReactNode {
-  const permanent = K.itemsOf(db, multi.kind, multi.ids).every((item) => K.deletesPermanently(db, item))
+function MultiInspector({ doc, multi }: { doc: string; multi: Multi }): ReactNode {
+  const permanent = useVault<boolean>({ action: 'deletesPermanently', doc, kind: multi.kind, ids: multi.ids }) ?? false
   const run = (action: () => void) => () => {
     setFocus(multi.kind)
     action()
@@ -853,22 +918,37 @@ function MultiInspector({ db, multi }: { db: K.Kdbx; multi: Multi }): ReactNode 
 
 // ---------------------------------------------------------------- container
 
+type Shown = { doc: string; entry: EntryView } | { doc: string; group: GroupDetails } | null
+
 export function Inspector(): ReactNode {
-  const { db, rev, focus, multi, selectedEntryId, selectedGroupId, draft, search } = useStore()
-  void rev
-  if (!db) return null
-  if (multi && (multi.kind === focus || multi.kind === 'group')) return <MultiInspector db={db} multi={multi} />
-  const entry = focus === 'entry' ? K.findEntry(db, selectedEntryId) : undefined
-  const group = !entry && !search ? K.findGroup(db, selectedGroupId) : undefined
-  const entryDraft = (draft?.kind === 'entry' && entry && draft.id === entry.uuid.id ? draft.data : null) as K.EntryDraft | null
-  const groupDraft = (draft?.kind === 'group' && group && draft.id === group.uuid.id ? draft.data : null) as K.GroupDraft | null
+  const { docId, focus, multi, selectedEntryId, selectedGroupId, draft, search } = useStore()
+  const many = !!multi && (multi.kind === focus || multi.kind === 'group')
+  const entryRequest = docId && !many && focus === 'entry' && selectedEntryId ? ({ action: 'entry', doc: docId, entry: selectedEntryId } as const) : null
+  const entry = useVaultState<EntryView>(entryRequest)
+  // No entry to show (none selected, or gone): the selected group, outside a search.
+  const groupRequest =
+    docId && !many && !search && selectedGroupId && (!entryRequest || (entry.settled && !entry.value)) ? ({ action: 'group', doc: docId, group: selectedGroupId } as const) : null
+  const group = useVaultState<GroupDetails>(groupRequest)
+  // While the vault answers about a new selection, what was shown stays, so nothing flickers.
+  const last = useRef<Shown>(null)
+  let shown: Shown = null
+  if (docId && entry.value) shown = { doc: docId, entry: entry.value }
+  else if (docId && group.value) shown = { doc: docId, group: group.value }
+  else if ((entryRequest && !entry.settled) || (groupRequest && !group.settled)) shown = last.current?.doc === docId ? last.current : null
+  last.current = shown
+  if (!docId) return null
+  if (multi && many) return <MultiInspector doc={docId} multi={multi} />
+  const shownEntry = shown && 'entry' in shown ? shown.entry : null
+  const shownGroup = shown && 'group' in shown ? shown.group : null
+  const entryDraft = (draft?.kind === 'entry' && shownEntry && draft.id === shownEntry.id ? draft.data : null) as K.EntryDraft | null
+  const groupDraft = (draft?.kind === 'group' && shownGroup && draft.id === shownGroup.id ? draft.data : null) as K.GroupDraft | null
 
   return (
-    <EntryDropZone entryId={entry?.uuid.id ?? null} className={`inspector${draft ? ' editing' : ''}`}>
-      {entry ? (
-        <EntryInspector key={entry.uuid.id} entry={entry} draft={entryDraft} />
-      ) : group ? (
-        <GroupInspector key={group.uuid.id} db={db} group={group} draft={groupDraft} />
+    <EntryDropZone entryId={shownEntry?.id ?? null} className={`inspector${draft ? ' editing' : ''}`}>
+      {shownEntry ? (
+        <EntryInspector key={shownEntry.id} doc={docId} v={shownEntry} draft={entryDraft} />
+      ) : shownGroup ? (
+        <GroupInspector key={shownGroup.id} g={shownGroup} draft={groupDraft} />
       ) : (
         <div className="inspector-empty">{t('inspector.none')}</div>
       )}

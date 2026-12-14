@@ -2,11 +2,13 @@
  * The vault engine's databases (CR-057): it unlocks them, keeps them, and answers what a window may
  * see. Nothing here touches the page or the network: the engine's page only passes messages in and out.
  */
-import type { DocInfo, EngineErrorCode, EngineReply, SidebarView } from '@shared/engine'
-import { findEntry, findGroup, isInside, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import type { DocInfo, EngineErrorCode, EngineReply, SidebarView, TotpView } from '@shared/engine'
+import { attachmentData, deletesPermanently, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, pinnedSearches, searchEntries } from '../kdbx/search'
+import { fieldNamesInUse } from '../kdbx/fieldNames'
+import { totpCode } from '../kdbx/totp'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
-import { entryRow, entryView, groupViews } from './views'
+import { entryRow, entryView, groupDetails, groupViews } from './views'
 
 export interface Doc {
   db: Kdbx
@@ -36,6 +38,12 @@ export class Vault {
     private readonly newId: () => string = () => crypto.randomUUID(),
     private readonly source: DocSource | null = null
   ) {}
+
+  private entry(doc: string, id: string): Entry {
+    const entry = findEntry(this.doc(doc).db, id)
+    if (!entry) throw new Refusal('unknown-item')
+    return entry
+  }
 
   /** Answers one message from a window. Never throws: a bad message gets a refusal. */
   async handle(raw: unknown): Promise<EngineReply | null> {
@@ -131,18 +139,44 @@ export class Vault {
         }
         return view
       }
-      case 'entry': {
+      case 'entry':
+        return entryView(this.doc(r.doc).db, this.entry(r.doc, r.entry))
+      case 'version': {
         const { db } = this.doc(r.doc)
-        const entry = findEntry(db, r.entry)
-        if (!entry) throw new Refusal('unknown-item')
-        return entryView(db, entry)
+        const entry = this.entry(r.doc, r.entry)
+        const version = entry.history[r.index]
+        if (!version) throw new Refusal('unknown-item')
+        return entryView(db, entry, version)
       }
       case 'reveal': {
+        const entry = this.entry(r.doc, r.entry)
+        const item = r.version === null ? entry : entry.history[r.version]
+        if (!item || !item.fields.has(r.field)) throw new Refusal('unknown-item')
+        return fieldText(item, r.field)
+      }
+      case 'totp': {
+        const totp = entryTotp(this.entry(r.doc, r.entry))
+        if (!totp) throw new Refusal('unknown-item')
+        const view: TotpView = { code: await totpCode(totp), period: totp.period, steam: totp.steam }
+        return view
+      }
+      case 'attachment': {
+        const data = attachmentData(this.entry(r.doc, r.entry), r.name)
+        if (!data) throw new Refusal('unknown-item')
+        return data
+      }
+      case 'group': {
         const { db } = this.doc(r.doc)
-        const entry = findEntry(db, r.entry)
-        if (!entry || !entry.fields.has(r.field)) throw new Refusal('unknown-item')
-        const v = entry.fields.get(r.field)
-        return typeof v === 'string' ? v : (v?.getText() ?? '')
+        const group = findGroup(db, r.group)
+        if (!group) throw new Refusal('unknown-item')
+        return groupDetails(db, group)
+      }
+      case 'fieldNames':
+        return fieldNamesInUse(this.doc(r.doc).db)
+      case 'deletesPermanently': {
+        const { db } = this.doc(r.doc)
+        const items = itemsOf(db, r.kind, r.ids)
+        return items.every((item) => deletesPermanently(db, item))
       }
     }
   }

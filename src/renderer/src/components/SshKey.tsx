@@ -1,7 +1,7 @@
 import { t } from '@shared/i18n'
 import type { SshKeyInfo } from '@shared/api'
 import { useEffect, useState, type ReactNode } from 'react'
-import type * as K from '../kdbx/database'
+import * as K from '../kdbx/database'
 import * as S from '../kdbx/ssh'
 import { addSshKey, copyValue, errorMessage, removeSshKey, updateDraft, useStore } from '../store'
 import { Glyph } from './Icons'
@@ -184,6 +184,11 @@ function SshEdit({ draft: d }: { draft: K.EntryDraft }): ReactNode {
   )
 }
 
-export function SshTab({ entry, draft, editing }: { entry: K.Entry; draft: K.EntryDraft; editing: boolean }): ReactNode {
-  return editing ? <SshEdit draft={draft} /> : <SshRead key={entry.uuid.id} entry={entry} draft={draft} />
+/** The SSH tab. Shown, it reads the key from the window's own database until the SSH agent moves to the vault (CR-057). */
+export function SshTab({ entryId, draft }: { entryId: string; draft: K.EntryDraft | null }): ReactNode {
+  const db = useStore((s) => s.db)
+  useStore((s) => s.rev)
+  if (draft) return <SshEdit draft={draft} />
+  const entry = db && K.findEntry(db, entryId)
+  return entry ? <SshRead key={entryId} entry={entry} draft={K.entryDraft(entry)} /> : null
 }

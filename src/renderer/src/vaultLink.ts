@@ -34,6 +34,11 @@ export async function vaultRequest(request: EngineRequest): Promise<EngineResult
  * on its way, the previous one stays, so nothing flickers. A refused request gives undefined.
  */
 export function useVault<T>(request: EngineRequest | null, refresh?: unknown): T | undefined {
+  return useVaultState<T>(request, refresh).value
+}
+
+/** As useVault, and whether the answer to this very request has come (`value` undefined then: refused). */
+export function useVaultState<T>(request: EngineRequest | null, refresh?: unknown): { value: T | undefined; settled: boolean } {
   const rev = useStore((s) => s.rev)
   const key = request ? JSON.stringify(request) : ''
   const [state, setState] = useState<{ key: string; value: T | undefined }>({ key: '', value: undefined })
@@ -51,7 +56,19 @@ export function useVault<T>(request: EngineRequest | null, refresh?: unknown): T
     // `request` is described by `key`. `refresh`: asked again when it changes too.
   }, [key, rev, refresh])
   // Another request (another database): the old answer doesn't apply.
-  return state.key === key ? state.value : undefined
+  return state.key === key ? { value: state.value, settled: true } : { value: undefined, settled: false }
+}
+
+/** The value of a hidden field, asked for on an action of the user; null if the vault refuses. */
+export async function revealField(doc: string, entry: string, field: string, version: number | null = null): Promise<string | null> {
+  const r = await vaultRequest({ action: 'reveal', doc, entry, field, version })
+  return r.ok ? (r.value as string) : null
+}
+
+/** The bytes of an attachment, asked for on an action of the user; null if the vault refuses. */
+export async function attachmentBytes(doc: string, entry: string, name: string): Promise<ArrayBuffer | null> {
+  const r = await vaultRequest({ action: 'attachment', doc, entry, name })
+  return r.ok ? (r.value as ArrayBuffer) : null
 }
 
 /** The active database's custom icons, by id. */

@@ -563,10 +563,11 @@ export function markChanged(): void {
 }
 
 /** Makes an old version of an entry current. The current one goes into the history. */
-export function restoreVersion(entry: K.Entry, index: number): void {
+export function restoreVersion(entryId: string, index: number): void {
   if (refusedReadOnly()) return
   const { db, draft } = get()
-  if (!db || draft || !entry.history[index]) return
+  const entry = db && K.findEntry(db, entryId)
+  if (!db || !entry || draft || !entry.history[index]) return
   const before = K.entrySnapshot(entry)
   K.restoreHistory(db, entry, index)
   step(U.entryEdited(db, t('undo.restoreVersion'), entry, before))
@@ -574,10 +575,12 @@ export function restoreVersion(entry: K.Entry, index: number): void {
   showToast(t('toast.restored'))
 }
 
-export function deleteVersion(entry: K.Entry, index: number): void {
+export function deleteVersion(entryId: string, index: number): void {
   if (refusedReadOnly()) return
-  const version = entry.history[index]
-  if (get().draft || !version) return
+  const { db } = get()
+  const entry = db && K.findEntry(db, entryId)
+  const version = entry?.history[index]
+  if (!entry || get().draft || !version) return
   K.deleteHistory(entry, index)
   step(U.versionDeleted(t('undo.deleteVersion'), entry, index, version))
   touch()
