@@ -5,6 +5,68 @@
  * Types only: the engine checks every request on arrival (src/renderer/src/engine/check.ts).
  */
 
+// ---------------------------------------------------------------- drafts
+
+/** A custom field of an entry, as edited. */
+export interface CustomField {
+  key: string
+  value: string
+  protected: boolean
+  /** In a draft: an additional URL, edited in General. A field typed in Custom isn't one until the edit is applied. */
+  url?: true
+  /** In a draft: named by the user. It keeps its place, whatever its name becomes. */
+  typed?: true
+}
+
+/** A window association of an entry (CR-030): a title pattern, and the sequence to type there. Empty: the entry's. */
+export interface WindowAssociation {
+  window: string
+  sequence: string
+}
+
+/** An entry being edited: the window holds it, secrets included, until Done or Cancel. */
+export interface EntryDraft {
+  icon: number
+  /** Id of a custom icon from the database; when set it is shown instead of `icon`. */
+  customIcon: string | null
+  title: string
+  username: string
+  password: string
+  url: string
+  notes: string
+  notesMonospace: boolean
+  tags: string[]
+  expires: boolean
+  expiryTime: Date | null
+  autoType: boolean
+  /** The entry's own sequence. Empty: that of its groups. */
+  autoTypeSeq: string
+  /** Its window associations (CR-030), as edited: those without a pattern are left out when saved. */
+  windows: WindowAssociation[]
+  custom: CustomField[]
+  attachments: { name: string; data: ArrayBuffer }[]
+  /** The entry's text and background colors (CR-031), as stored: `#RRGGBB`, '' for none. */
+  fgColor: string
+  bgColor: string
+  /** The one-time password secret as typed. What can be read of it is already in `custom`. */
+  totpText?: string
+}
+
+/** A group being edited. */
+export interface GroupDraft {
+  icon: number
+  customIcon: string | null
+  name: string
+  notes: string
+  notesMonospace: boolean
+  expires: boolean
+  expiryTime: Date | null
+  /** null = inherit from parent group */
+  enableAutoType: boolean | null
+  defaultAutoTypeSeq: string
+  enableSearching: boolean | null
+}
+
 // ---------------------------------------------------------------- requests
 
 export type EngineRequest =
@@ -47,6 +109,23 @@ export type EngineRequest =
   | { action: 'group'; doc: string; group: string }
   /** The custom field names used in the database, offered while editing. */
   | { action: 'fieldNames'; doc: string }
+  /** Starts an edit: the item's values, secrets included (the window holds them until Done or Cancel). */
+  | { action: 'edit'; doc: string; kind: 'entry' | 'group'; id: string }
+  /** Applies an edit, as one step to undo. Answers whether the item was still there. */
+  | { action: 'commitEntry'; doc: string; id: string; draft: EntryDraft }
+  | { action: 'commitGroup'; doc: string; id: string; draft: GroupDraft }
+  /**
+   * A new entry for `group` (the root if null or in the recycle bin), to be edited. It stays apart from the database,
+   * held by the vault, until applied with `commitEntry`; `discard` drops it without a trace. `template`: a copy of that
+   * template. `password`: a password generated for the browser (CR-050).
+   */
+  | { action: 'newEntry'; doc: string; group: string | null; template: string | null; password: string | null }
+  /** A new group for `parent`, as `newEntry`: applied with `commitGroup`. */
+  | { action: 'newGroup'; doc: string; parent: string | null }
+  /** Gives up a new item that was never applied. */
+  | { action: 'discard'; doc: string; id: string }
+  /** Files attached to an entry at once, as one step to undo (CR-051). */
+  | { action: 'attach'; doc: string; entry: string; files: { name: string; data: ArrayBuffer }[] }
   /** Whether deleting these items removes them for good, rather than moving them to the recycle bin. */
   | { action: 'deletesPermanently'; doc: string; kind: 'entry' | 'group'; ids: string[] }
 
@@ -195,6 +274,14 @@ export interface EntryView {
   attachments: { name: string; size: number }[]
   /** Its earlier versions, oldest first. Empty for a version. */
   history: VersionView[]
+}
+
+/** A new item, and the draft it opens with. */
+export interface Added<D> {
+  id: string
+  /** Where it went. */
+  group: string
+  draft: D
 }
 
 /** The current code of a one-time password. */

@@ -230,8 +230,8 @@ export const fr: Dictionary = {
   'main.unknownBrowser': 'Navigateur inconnu.',
 
   // Toolbar and tabs
-  'toolbar.addEntry': 'Nouvelle entrée',
-  'toolbar.addGroup': 'Nouveau groupe',
+  'toolbar.add': 'Ajouter',
+  'toolbar.addTip': 'Ajouter une entrée, depuis un modèle, ou un groupe',
   'toolbar.generator': 'Générateur',
   'toolbar.generatorTip': 'Générateur de mots de passe',
   'toolbar.database': 'Base',

@@ -111,8 +111,10 @@ function forgetBrowser(e: Entry): void {
 }
 
 /** Adds a copy of a template to a group. Inside the templates group the copy is a template too. */
-export function addFromTemplate(db: Kdbx, template: Entry, target: Group): Entry {
-  const e = cloneEntry(template, target)
+/** A copy of a template in `target`. `apart`: made apart from the database, as K.newEntry. */
+export function addFromTemplate(db: Kdbx, template: Entry, target: Group, apart = false): Entry {
+  const e = cloneEntry(template, apart ? undefined : target)
+  if (apart) e.parentGroup = target
   forgetBrowser(e)
   if (isExpired(e)) e.times.expires = false
   if (!isTemplate(template) || isInside(target, templatesGroup(db))) return e

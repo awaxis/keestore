@@ -1,7 +1,7 @@
 import { isExecutable } from '@shared/attachments'
 import { formatDate, formatDecimal, t } from '@shared/i18n'
 import type { ChangedPart, CustomFieldView, EntryView, GroupDetails, PathItem, TextView } from '@shared/engine'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { DEFAULT_SEQUENCE } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
 import { readDropped, useFileDrop } from '../fileDrop'
@@ -12,7 +12,7 @@ import { isTotpField, usedTotpFields } from '../kdbx/totp'
 import { draftPasskey, isPasskeyField, PASSKEY_TAG } from '../kdbx/passkey'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, ItemIcon, type GlyphName } from './Icons'
-import { attachmentBytes, revealField, useCustomIcons, useVault, useVaultState } from '../vaultLink'
+import { attachmentBytes, entryRequest, groupRequest, revealField, useCustomIcons, useVault, useVaultState } from '../vaultLink'
 import { CustomFieldEdit, FieldNamesList } from './CustomFieldEdit'
 import { nextFieldName } from '../kdbx/fieldNames'
 import { ColorsEdit, ReadColors } from './EntryColors'
@@ -308,7 +308,7 @@ function Header(props: {
         ) : (
           <button
             className="button"
-            onClick={beginEdit}
+            onClick={() => void beginEdit()}
             disabled={readOnly}
             title={readOnly ? t('db.readOnly') : `${t('edit')} (${api.platform === 'darwin' ? '⌘' : 'Ctrl+'}E)`}
           >
@@ -378,9 +378,11 @@ const SIDE_COLUMN_FROM = 760 + 28
 function useWidth(): [RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
-  useEffect(() => {
+  // Measured before the first paint, so Notes don't show below first and then move to the side column.
+  useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
+    setWidth(el.clientWidth)
     const observer = new ResizeObserver(() => setWidth(el.clientWidth))
     observer.observe(el)
     return () => observer.disconnect()
@@ -922,19 +924,21 @@ type Shown = { doc: string; entry: EntryView } | { doc: string; group: GroupDeta
 
 export function Inspector(): ReactNode {
   const { docId, focus, multi, selectedEntryId, selectedGroupId, draft, search } = useStore()
-  const many = !!multi && (multi.kind === focus || multi.kind === 'group')
-  const entryRequest = docId && !many && focus === 'entry' && selectedEntryId ? ({ action: 'entry', doc: docId, entry: selectedEntryId } as const) : null
-  const entry = useVaultState<EntryView>(entryRequest)
+  // A new item being edited is shown whatever is selected: it isn't in the database yet.
+  const fresh = draft?.fresh ? draft : null
+  const many = !fresh && !!multi && (multi.kind === focus || multi.kind === 'group')
+  const askEntry = !docId || many ? null : fresh ? (fresh.kind === 'entry' ? entryRequest(docId, fresh.id) : null) : focus === 'entry' && selectedEntryId ? entryRequest(docId, selectedEntryId) : null
+  const entry = useVaultState<EntryView>(askEntry)
   // No entry to show (none selected, or gone): the selected group, outside a search.
-  const groupRequest =
-    docId && !many && !search && selectedGroupId && (!entryRequest || (entry.settled && !entry.value)) ? ({ action: 'group', doc: docId, group: selectedGroupId } as const) : null
-  const group = useVaultState<GroupDetails>(groupRequest)
+  const groupAsked = fresh?.kind === 'group' ? fresh.id : !fresh && !search && (!askEntry || (entry.settled && !entry.value)) ? selectedGroupId : null
+  const askGroup = docId && !many && groupAsked ? groupRequest(docId, groupAsked) : null
+  const group = useVaultState<GroupDetails>(askGroup)
   // While the vault answers about a new selection, what was shown stays, so nothing flickers.
   const last = useRef<Shown>(null)
   let shown: Shown = null
   if (docId && entry.value) shown = { doc: docId, entry: entry.value }
   else if (docId && group.value) shown = { doc: docId, group: group.value }
-  else if ((entryRequest && !entry.settled) || (groupRequest && !group.settled)) shown = last.current?.doc === docId ? last.current : null
+  else if ((askEntry && !entry.settled) || (askGroup && !group.settled)) shown = last.current?.doc === docId ? last.current : null
   last.current = shown
   if (!docId) return null
   if (multi && many) return <MultiInspector doc={docId} multi={multi} />

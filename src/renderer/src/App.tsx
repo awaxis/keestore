@@ -265,7 +265,7 @@ function runMenuCommand(cmd: MenuCommand): void {
     case 'delete':
       return requestDelete()
     case 'edit':
-      return beginEdit()
+      return void beginEdit()
     case 'find':
       return find()
     case 'duplicate':
@@ -349,7 +349,7 @@ export default function App(): ReactNode {
       }
       if (e.key === 'Enter' && !draft && !isTextInput(document.activeElement) && document.activeElement?.closest('.table-body, .tree')) {
         e.preventDefault()
-        beginEdit()
+        void beginEdit()
       }
     }
     window.addEventListener('keydown', onKey)

@@ -16,7 +16,11 @@ export const LIMITS = {
   name: 1024,
   ids: 100_000,
   query: 4096,
-  field: 1024
+  field: 1024,
+  /** The value of a field, notes included. */
+  value: 16 * 1024 * 1024,
+  /** Fields, tags, window associations or attachments of one entry. */
+  items: 10_000
 } as const
 
 /** Ids are the engine's own document ids, or KeePass UUIDs in base64. */
@@ -30,6 +34,65 @@ const bytes = (max: number) => (v: unknown): boolean => v instanceof ArrayBuffer
 const orNull = (test: (v: unknown) => boolean) => (v: unknown): boolean => v === null || test(v)
 const idList = (v: unknown): boolean => Array.isArray(v) && v.length <= LIMITS.ids && v.every(isId)
 const isIndex = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >= 0
+const bool = (v: unknown): boolean => typeof v === 'boolean'
+const triState = (v: unknown): boolean => v === null || typeof v === 'boolean'
+const isIcon = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) < 1000
+const isDate = (v: unknown): boolean => v instanceof Date && !Number.isNaN(v.getTime())
+const list = (test: (v: unknown) => boolean) => (v: unknown): boolean => Array.isArray(v) && v.length <= LIMITS.items && v.every(test)
+const value = text(LIMITS.value)
+const isTrue = (v: unknown): boolean => v === true
+
+/** An object with exactly these fields, and maybe the optional ones. */
+const record =
+  (shape: Shape, optional: Shape = {}) =>
+  (v: unknown): boolean =>
+    isPlainObject(v) &&
+    Object.keys(shape).every((k) => Object.hasOwn(v, k) && shape[k](v[k])) &&
+    Object.keys(v).every((k) => Object.hasOwn(shape, k) || (Object.hasOwn(optional, k) && optional[k](v[k])))
+
+/** Attachments: their total stays within what a database may hold. */
+const files = (v: unknown): boolean =>
+  list(record({ name: text(LIMITS.field), data: bytes(LIMITS.database) }))(v) &&
+  (v as { data: ArrayBuffer }[]).reduce((n, f) => n + f.data.byteLength, 0) <= LIMITS.database
+
+const isEntryDraft = record(
+  {
+    icon: isIcon,
+    customIcon: orNull(isId),
+    title: value,
+    username: value,
+    password: text(LIMITS.password),
+    url: value,
+    notes: value,
+    notesMonospace: bool,
+    tags: list(text(LIMITS.field)),
+    expires: bool,
+    expiryTime: orNull(isDate),
+    autoType: bool,
+    autoTypeSeq: value,
+    windows: list(record({ window: value, sequence: value })),
+    custom: list(record({ key: text(LIMITS.field), value, protected: bool }, { url: isTrue, typed: isTrue })),
+    attachments: files,
+    fgColor: text(16),
+    bgColor: text(16)
+  },
+  { totpText: value }
+)
+
+const isGroupDraft = record({
+  icon: isIcon,
+  customIcon: orNull(isId),
+  name: value,
+  notes: value,
+  notesMonospace: bool,
+  expires: bool,
+  expiryTime: orNull(isDate),
+  enableAutoType: triState,
+  defaultAutoTypeSeq: value,
+  enableSearching: triState
+})
+
+const isKind = (v: unknown): boolean => v === 'entry' || v === 'group'
 const isOptions = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v)
 
 const shapes: Record<EngineAction, Shape> = {
@@ -50,7 +113,14 @@ const shapes: Record<EngineAction, Shape> = {
   attachment: { doc: isId, entry: isId, name: text(LIMITS.field) },
   group: { doc: isId, group: isId },
   fieldNames: { doc: isId },
-  deletesPermanently: { doc: isId, kind: (v) => v === 'entry' || v === 'group', ids: idList }
+  edit: { doc: isId, kind: isKind, id: isId },
+  commitEntry: { doc: isId, id: isId, draft: isEntryDraft },
+  commitGroup: { doc: isId, id: isId, draft: isGroupDraft },
+  newEntry: { doc: isId, group: orNull(isId), template: orNull(isId), password: orNull(text(LIMITS.password)) },
+  newGroup: { doc: isId, parent: orNull(isId) },
+  discard: { doc: isId, id: isId },
+  attach: { doc: isId, entry: isId, files },
+  deletesPermanently: { doc: isId, kind: isKind, ids: idList }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>

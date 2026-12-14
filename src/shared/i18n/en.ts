@@ -229,8 +229,8 @@ export const en = {
   'main.unknownBrowser': 'Unknown browser.',
 
   // Toolbar and tabs
-  'toolbar.addEntry': 'Add Entry',
-  'toolbar.addGroup': 'Add Group',
+  'toolbar.add': 'Add',
+  'toolbar.addTip': 'Add an entry, from a template, or a group',
   'toolbar.generator': 'Password Generator',
   'toolbar.generatorTip': 'Password Generator',
   'toolbar.database': 'Database',

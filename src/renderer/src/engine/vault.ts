@@ -2,10 +2,14 @@
  * The vault engine's databases (CR-057): it unlocks them, keeps them, and answers what a window may
  * see. Nothing here touches the page or the network: the engine's page only passes messages in and out.
  */
-import type { DocInfo, EngineErrorCode, EngineReply, SidebarView, TotpView } from '@shared/engine'
-import { attachmentData, deletesPermanently, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import * as kdbxweb from 'kdbxweb'
+import type { Added, DocInfo, EngineErrorCode, EngineReply, EntryDraft, GroupDraft, SidebarView, TotpView } from '@shared/engine'
+import { t } from '../../../shared/i18n'
+import { applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, pinnedSearches, searchEntries } from '../kdbx/search'
 import { fieldNamesInUse } from '../kdbx/fieldNames'
+import * as Tpl from '../kdbx/templates'
+import * as U from '../undo'
 import { totpCode } from '../kdbx/totp'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
 import { entryRow, entryView, groupDetails, groupViews } from './views'
@@ -33,6 +37,8 @@ class Refusal extends Error {
 
 export class Vault {
   private readonly docs = new Map<string, Doc>()
+  /** New items being edited, not in their database yet (see `newEntry`). Dropped with their database. */
+  private readonly pending = new Map<string, { doc: string; db: Kdbx; item: Entry | Group }>()
 
   constructor(
     private readonly newId: () => string = () => crypto.randomUUID(),
@@ -40,9 +46,22 @@ export class Vault {
   ) {}
 
   private entry(doc: string, id: string): Entry {
-    const entry = findEntry(this.doc(doc).db, id)
+    const fresh = this.pendingItem(doc, id)
+    const entry = fresh instanceof kdbxweb.KdbxEntry ? fresh : findEntry(this.doc(doc).db, id)
     if (!entry) throw new Refusal('unknown-item')
     return entry
+  }
+
+  /** A new item not applied yet, of that database. */
+  private pendingItem(doc: string, id: string): Entry | Group | undefined {
+    const p = this.pending.get(id)
+    return p?.doc === doc ? p.item : undefined
+  }
+
+  /** Where a new item goes: the group asked for, the root if there is none, or if it is in the recycle bin. */
+  private target(db: Kdbx, id: string | null): Group {
+    const group = (id === null ? undefined : findGroup(db, id)) ?? db.getDefaultGroup()
+    return isInside(group, recycleBin(db)) ? db.getDefaultGroup() : group
   }
 
   /** Answers one message from a window. Never throws: a bad message gets a refusal. */
@@ -51,6 +70,8 @@ export class Vault {
     if (!envelope) return null
     const request = checkRequest(envelope.request)
     if (!request) return { id: envelope.id, ok: false, error: 'bad-request' }
+    // New items of a database locked or closed since (unlocked again, it is another object) go with it.
+    for (const [id, p] of this.pending) if ((this.docs.get(p.doc) ?? this.source?.get(p.doc))?.db !== p.db) this.pending.delete(id)
     try {
       return { id: envelope.id, ok: true, value: await this.run(request) }
     } catch (err) {
@@ -167,12 +188,96 @@ export class Vault {
       }
       case 'group': {
         const { db } = this.doc(r.doc)
-        const group = findGroup(db, r.group)
+        const fresh = this.pendingItem(r.doc, r.group)
+        const group = fresh instanceof kdbxweb.KdbxGroup ? fresh : findGroup(db, r.group)
         if (!group) throw new Refusal('unknown-item')
         return groupDetails(db, group)
       }
       case 'fieldNames':
         return fieldNamesInUse(this.doc(r.doc).db)
+      case 'edit': {
+        const { db } = this.doc(r.doc)
+        if (r.kind === 'group') {
+          const group = findGroup(db, r.id)
+          if (!group) throw new Refusal('unknown-item')
+          return groupDraft(group)
+        }
+        const entry = this.entry(r.doc, r.id)
+        const draft = entryDraft(entry)
+        const template = Tpl.templateOf(db, entry)
+        if (template) draft.custom = Tpl.hideSecrets(Tpl.templateLayout(template), draft.custom)
+        return draft
+      }
+      case 'commitEntry': {
+        const { db } = this.doc(r.doc)
+        const fresh = this.pendingItem(r.doc, r.id)
+        const entry = fresh instanceof kdbxweb.KdbxEntry ? fresh : findEntry(db, r.id)
+        if (!entry) return false
+        if (entry === fresh) {
+          // A new entry goes in with its values, without an empty first version in its history.
+          await applyEntryDraft(db, entry, r.draft)
+          entry.history = []
+          insertNew(db, entry)
+          this.pending.delete(r.id)
+          U.record(r.doc, U.created(db, t('undo.addEntry'), [entry]))
+          return true
+        }
+        const before = entrySnapshot(entry)
+        await applyEntryDraft(db, entry, r.draft)
+        U.record(r.doc, U.entryEdited(db, t('undo.edit'), entry, before))
+        return true
+      }
+      case 'commitGroup': {
+        const { db } = this.doc(r.doc)
+        const fresh = this.pendingItem(r.doc, r.id)
+        const group = fresh instanceof kdbxweb.KdbxGroup ? fresh : findGroup(db, r.id)
+        if (!group) return false
+        if (group === fresh) {
+          applyGroupDraft(group, r.draft)
+          insertNew(db, group)
+          this.pending.delete(r.id)
+          U.record(r.doc, U.created(db, t('undo.addGroup'), [group]))
+          return true
+        }
+        const before = groupDraft(group)
+        applyGroupDraft(group, r.draft)
+        U.record(r.doc, U.groupEdited(t('undo.edit'), group, before))
+        return true
+      }
+      case 'newEntry': {
+        const { db } = this.doc(r.doc)
+        const target = this.target(db, r.group)
+        let entry: Entry
+        if (r.template === null) entry = newEntry(db, target)
+        else {
+          const template = findEntry(db, r.template)
+          if (!template || !isInside(template, templatesGroup(db)) || target !== (findGroup(db, r.group ?? '') ?? db.getDefaultGroup())) throw new Refusal('unknown-item')
+          entry = Tpl.addFromTemplate(db, template, target, true)
+        }
+        if (r.password !== null) entry.fields.set(StdField.Password, kdbxweb.ProtectedValue.fromString(r.password))
+        this.pending.set(entry.uuid.id, { doc: r.doc, db, item: entry })
+        const added: Added<EntryDraft> = { id: entry.uuid.id, group: target.uuid.id, draft: entryDraft(entry) }
+        return added
+      }
+      case 'newGroup': {
+        const { db } = this.doc(r.doc)
+        const target = this.target(db, r.parent)
+        const group = newGroup(target)
+        this.pending.set(group.uuid.id, { doc: r.doc, db, item: group })
+        const added: Added<GroupDraft> = { id: group.uuid.id, group: target.uuid.id, draft: groupDraft(group) }
+        return added
+      }
+      case 'discard':
+        return this.pending.get(r.id)?.doc === r.doc && this.pending.delete(r.id)
+      case 'attach': {
+        const { db } = this.doc(r.doc)
+        const entry = this.entry(r.doc, r.entry)
+        const before = entrySnapshot(entry)
+        const d = entryDraft(entry)
+        await applyEntryDraft(db, entry, { ...d, attachments: withAttachments(d.attachments, r.files) })
+        U.record(r.doc, U.entryEdited(db, t('undo.attach'), entry, before))
+        return fieldText(entry, StdField.Title)
+      }
       case 'deletesPermanently': {
         const { db } = this.doc(r.doc)
         const items = itemsOf(db, r.kind, r.ids)

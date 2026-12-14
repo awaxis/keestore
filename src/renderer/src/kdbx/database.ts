@@ -1,6 +1,7 @@
 import * as kdbxweb from 'kdbxweb'
 import { argon2d, argon2id } from 'hash-wasm'
 import type { GeneratorPreset } from '../../../shared/api'
+import type { CustomField, EntryDraft, GroupDraft, WindowAssociation } from '../../../shared/engine'
 import { t } from '../../../shared/i18n'
 import { collectAccess, combineAccess } from './browserAccess'
 import { customDataRead, customDataWriting, customDataWritten, mergeWithCustomData } from './customData'
@@ -458,15 +459,8 @@ export function isProtected(entry: Entry, key: string): boolean {
 /** A field that describes a template or names one, see templates.ts. */
 export const isMetaField = (key: string): boolean => key.startsWith('_etm_')
 
-export interface CustomField {
-  key: string
-  value: string
-  protected: boolean
-  /** In a draft: an additional URL, edited in General. A field typed in Custom isn't one until the edit is applied. */
-  url?: true
-  /** In a draft: named by the user. It keeps its place, whatever its name becomes. */
-  typed?: true
-}
+export type { CustomField, EntryDraft, GroupDraft, WindowAssociation }
+
 
 export function customFields(entry: Entry): CustomField[] {
   return [...entry.fields.keys()]
@@ -497,41 +491,10 @@ export function attachmentData(entry: Entry, name: string): ArrayBuffer | null {
 
 // ---------------------------------------------------------------- editing
 
-/** A window association of an entry (CR-030): a title pattern, and the sequence to type there. Empty: the entry's. */
-export interface WindowAssociation {
-  window: string
-  sequence: string
-}
 
 /** The standard KDBX AutoType/Association elements of an entry. */
 export const associations = (entry: Entry): WindowAssociation[] => entry.autoType.items.map((i) => ({ window: i.window ?? '', sequence: i.keystrokeSequence ?? '' }))
 
-export interface EntryDraft {
-  icon: number
-  /** Id of a custom icon from the database; when set it is shown instead of `icon`. */
-  customIcon: string | null
-  title: string
-  username: string
-  password: string
-  url: string
-  notes: string
-  notesMonospace: boolean
-  tags: string[]
-  expires: boolean
-  expiryTime: Date | null
-  autoType: boolean
-  /** The entry's own sequence. Empty: that of its groups. */
-  autoTypeSeq: string
-  /** Its window associations (CR-030), as edited: those without a pattern are left out when saved. */
-  windows: WindowAssociation[]
-  custom: CustomField[]
-  attachments: { name: string; data: ArrayBuffer }[]
-  /** The entry's text and background colors (CR-031), as stored: `#RRGGBB`, '' for none. */
-  fgColor: string
-  bgColor: string
-  /** The one-time password secret as typed. What can be read of it is already in `custom`. */
-  totpText?: string
-}
 
 /** Whether the one-time password secret being typed cannot be read. */
 export const invalidTotp = (d: EntryDraft): boolean => !!d.totpText?.trim() && !parseTotp(d.totpText)
@@ -649,19 +612,6 @@ export function setEntryTags(db: Kdbx, entry: Entry, tags: string[]): void {
   trimHistory(db, entry)
 }
 
-export interface GroupDraft {
-  icon: number
-  customIcon: string | null
-  name: string
-  notes: string
-  notesMonospace: boolean
-  expires: boolean
-  expiryTime: Date | null
-  /** null = inherit from parent group */
-  enableAutoType: boolean | null
-  defaultAutoTypeSeq: string
-  enableSearching: boolean | null
-}
 
 export function groupDraft(group: Group): GroupDraft {
   return {
@@ -824,6 +774,34 @@ export function addGroup(db: Kdbx, parent: Group): Group {
   const group = db.createGroup(parent, t('new.group'))
   group.icon = 48
   return group
+}
+
+/**
+ * A new entry made apart from the database: it knows its group (for its path and inherited settings) but isn't in it.
+ * It goes in with {@link insertNew} when the user applies it; given up, it leaves no trace.
+ */
+export function newEntry(db: Kdbx, group: Group): Entry {
+  const entry = kdbxweb.KdbxEntry.create(db.meta, group)
+  entry.fields.set(StdField.Title, t('new.entry'))
+  entry.icon = 0
+  return entry
+}
+
+/** A new group made apart from the database, as {@link newEntry}. */
+export function newGroup(parent: Group): Group {
+  const group = kdbxweb.KdbxGroup.create(t('new.group'), parent)
+  group.icon = 48
+  return group
+}
+
+/** Puts an item made apart into its group, last; into the root if that group is gone or in the recycle bin. */
+export function insertNew(db: Kdbx, item: Entry | Group): void {
+  const root = db.getDefaultGroup()
+  const asked = item.parentGroup
+  const parent = asked && findGroup(db, asked.uuid.id) === asked && !isInside(asked, recycleBin(db)) ? asked : root
+  item.parentGroup = parent
+  if (item instanceof kdbxweb.KdbxGroup) parent.groups.push(item)
+  else parent.entries.push(item)
 }
 
 /**

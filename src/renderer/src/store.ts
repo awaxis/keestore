@@ -18,6 +18,8 @@ import { KeepsChangingError, writeChecked } from './saveFlow'
 import * as U from './undo'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
+import type { Added } from '@shared/engine'
+import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { Release } from '@shared/updates'
 import { changedTags, hasTag, parseTags, spelled } from './kdbx/tags'
 
@@ -81,7 +83,13 @@ export type BrowserPrompt =
       resolve: (id: string | null) => void
     }
 
-export type Draft = { kind: 'entry'; id: string; data: K.EntryDraft; selectTitle?: boolean } | { kind: 'group'; id: string; data: K.GroupDraft }
+/**
+ * The item being edited. `fresh`: a new item, held by the vault apart from the database until Done (into `group`);
+ * Cancel leaves no trace of it. `generated`: the browser password it was made for (CR-050).
+ */
+export type Draft =
+  | { kind: 'entry'; id: string; data: K.EntryDraft; selectTitle?: boolean; fresh?: { group: string; generated?: string } }
+  | { kind: 'group'; id: string; data: K.GroupDraft; fresh?: { group: string } }
 
 /** A database tab, for the tab bar. */
 export interface Tab {
@@ -680,10 +688,12 @@ export async function rememberDecisions(decided: Record<string, boolean>): Promi
  * in which case the user is asked to save, discard, or stay.
  */
 export function guard(action: () => void): void {
+  // Done is being applied: the edit closes in a moment.
+  if (committing) return
   const { draft, draftChanged } = get()
   if (!draft) return action()
   if (!draftChanged) {
-    set({ draft: null })
+    dropDraft()
     return action()
   }
   set({ modal: { type: 'unsaved', then: action } })
@@ -1472,22 +1482,19 @@ function removeTagItems(db: K.Kdbx, ids: string[]): { items: ContextMenuItem[]; 
 
 // ---------------------------------------------------------------- editing
 
-export function beginEdit(): void {
+/** Opens the selected entry or group for editing: the vault gives its values, secrets included (CR-057). */
+export async function beginEdit(): Promise<void> {
   if (refusedReadOnly()) return
-  const { db, focus, selectedEntryId, selectedGroupId, draft } = get()
-  if (!db || draft || needsSingle(focus)) return
-  if (focus === 'entry') {
-    const e = K.findEntry(db, selectedEntryId)
-    if (e) {
-      const data = K.entryDraft(e)
-      const template = Tpl.templateOf(db, e)
-      if (template) data.custom = Tpl.hideSecrets(Tpl.templateLayout(template), data.custom)
-      set({ draft: { kind: 'entry', id: e.uuid.id, data }, draftChanged: false })
-    }
-  } else {
-    const g = K.findGroup(db, selectedGroupId)
-    if (g) set({ draft: { kind: 'group', id: g.uuid.id, data: K.groupDraft(g) }, draftChanged: false })
-  }
+  const { docId, focus, selectedEntryId, selectedGroupId, draft } = get()
+  if (!docId || draft || needsSingle(focus)) return
+  const kind = focus === 'entry' ? 'entry' : 'group'
+  const id = kind === 'entry' ? selectedEntryId : selectedGroupId
+  if (!id) return
+  const r = await vaultRequest({ action: 'edit', doc: docId, kind, id })
+  // Asked twice, or the selection changed meanwhile: only the edit of what is still selected opens.
+  const now = get()
+  if (!r.ok || now.draft || now.docId !== docId || (kind === 'entry' ? now.selectedEntryId : now.selectedGroupId) !== id || (now.focus === 'entry') !== (kind === 'entry')) return
+  set({ draft: kind === 'entry' ? { kind, id, data: r.value as K.EntryDraft } : { kind, id, data: r.value as K.GroupDraft }, draftChanged: false })
 }
 
 export function updateDraft<T extends Draft['data']>(patch: Partial<T>): void {
@@ -1497,31 +1504,46 @@ export function updateDraft<T extends Draft['data']>(patch: Partial<T>): void {
 }
 
 export function cancelEdit(): void {
-  set({ draft: null, draftChanged: false })
+  dropDraft()
 }
 
-/** Applies the draft to the database (in memory). Saving to disk is separate. */
-export async function commitDraft(): Promise<void> {
-  const { db, draft, draftChanged } = get()
+/** Closes the edit without applying it. A new item is given up: the vault forgets it. */
+function dropDraft(): void {
+  const { draft, docId } = get()
   set({ draft: null, draftChanged: false })
-  if (!db || !draft || !draftChanged) return
+  if (draft?.fresh && docId) void vaultRequest({ action: 'discard', doc: docId, id: draft.id })
+}
+
+/** Ends an edit with Done: the draft stays shown until the views show the change. A second Done meanwhile does nothing. */
+let committing = false
+
+/** Applies the draft to the database (in memory), in the vault. Saving to disk is separate. */
+export async function commitDraft(): Promise<void> {
+  const { docId, draft, draftChanged } = get()
+  if (committing) return
+  // A new item is applied even untouched: Done asks for it.
+  if (!docId || !draft || (!draftChanged && !draft.fresh)) return set({ draft: null, draftChanged: false })
   if (draft.kind === 'entry' && K.invalidTotp(draft.data)) showToast(t('toast.totpInvalid'))
-  if (draft.kind === 'entry') {
-    const e = K.findEntry(db, draft.id)
-    if (e) {
-      const before = K.entrySnapshot(e)
-      await K.applyEntryDraft(db, e, draft.data)
-      step(U.entryEdited(db, t('undo.edit'), e, before))
-      touch()
-    }
-  } else {
-    const g = K.findGroup(db, draft.id)
-    if (g) {
-      const before = K.groupDraft(g)
-      K.applyGroupDraft(g, draft.data)
-      step(U.groupEdited(t('undo.edit'), g, before))
-      touch()
-    }
+  committing = true
+  try {
+    const r =
+      draft.kind === 'entry'
+        ? await vaultRequest({ action: 'commitEntry', doc: docId, id: draft.id, draft: draft.data })
+        : await vaultRequest({ action: 'commitGroup', doc: docId, id: draft.id, draft: draft.data })
+    // The views show the change before the edit closes, so the old values don't show again meanwhile.
+    const applied = r.ok && !!r.value
+    if (applied) await refreshViews()
+    // A new item, now in the database, is selected as the edit closes: in one change, so nothing else shows between.
+    const select: Partial<State> = !applied || !draft.fresh || get().docId !== docId ? {} : draft.kind === 'entry'
+        ? { selectedGroupId: draft.fresh.group, selectedEntryId: draft.id, multi: null, focus: 'entry', search: '' }
+        : { selectedGroupId: draft.id, selectedEntryId: null, multi: null, focus: 'group', search: '' }
+    if (applied && draft.kind === 'group' && draft.fresh) toggleExpanded(draft.fresh.group, true)
+    if (get().draft === draft) set({ draft: null, draftChanged: false, ...select })
+    if (!applied) return
+    if (draft.kind === 'entry' && draft.fresh?.generated) forgetGenerated(draft.fresh.generated)
+    touchDoc(docId)
+  } finally {
+    committing = false
   }
 }
 
@@ -1530,18 +1552,37 @@ export async function commitDraft(): Promise<void> {
 export function addEntry(): void {
   if (refusedReadOnly()) return
   if (needsSingle('group')) return
-  guard(() => {
-    const { db, selectedGroupId } = get()
-    if (!db) return
-    const group = K.findGroup(db, selectedGroupId) ?? db.getDefaultGroup()
-    const bin = K.recycleBin(db)
-    const target = K.isInside(group, bin) ? db.getDefaultGroup() : group
-    const entry = K.addEntry(db, target)
-    step(U.created(db, t('undo.addEntry'), [entry]))
-    set({ selectedGroupId: target.uuid.id, selectedEntryId: entry.uuid.id, focus: 'entry', search: '' })
-    touch()
-    // A new entry opens straight in edit mode.
-    set({ draft: { kind: 'entry', id: entry.uuid.id, data: K.entryDraft(entry) }, draftChanged: true })
+  guard(() => void newEntry(null, null, false))
+}
+
+/**
+ * A new entry for the selected group, opened for editing. The vault holds it apart from the database until Done, so
+ * giving it up leaves nothing behind. `template`: a copy of that template. `generated`: a browser password (CR-050).
+ */
+async function newEntry(template: string | null, generated: { id: string; password: string } | null, selectTitle: boolean): Promise<void> {
+  const { docId, selectedGroupId } = get()
+  if (!docId) return
+  const r = await vaultRequest({ action: 'newEntry', doc: docId, group: selectedGroupId, template, password: generated?.password ?? null })
+  if (!r.ok || get().docId !== docId || get().draft) return
+  const added = r.value as Added<K.EntryDraft>
+  // Its view is ready before it shows, so the inspector shows it at once.
+  await prepareView(entryRequest(docId, added.id))
+  if (get().draft) return
+  set({
+    selectedGroupId: added.group,
+    selectedEntryId: null,
+    multi: null,
+    focus: 'entry',
+    search: '',
+    draft: {
+      kind: 'entry',
+      id: added.id,
+      data: added.draft,
+      ...(selectTitle ? { selectTitle: true } : {}),
+      fresh: { group: added.group, ...(generated ? { generated: generated.id } : {}) }
+    },
+    // A browser password is worth keeping: leaving the edit asks first.
+    draftChanged: !!generated
   })
 }
 
@@ -1552,25 +1593,21 @@ export function addEntry(): void {
 export async function attachFiles(entryId: string, files: K.FileData[], folders: number, confirmed = false): Promise<void> {
   if (folders && !files.length) return showToast(t('toast.dropFolder'))
   if (!files.length || refusedReadOnly()) return
-  const { db, draft } = get()
-  const entry = db && K.findEntry(db, entryId)
-  if (!db || !entry) return
+  const { docId, draft } = get()
+  if (!docId) return
   if (draft && !(draft.kind === 'entry' && draft.id === entryId)) return showToast(t('toast.dropEditing'))
   const size = files.reduce((n, f) => n + f.data.byteLength, 0)
   if (!confirmed && size > DROP_ASK_ABOVE) return set({ modal: { type: 'confirm-attach', entryId, files } })
   set({ modal: null })
-  const title = K.fieldText(entry, K.StdField.Title) || t('untitled')
-  const done = t('toast.attached', { n: files.length, title }) + (folders ? ' ' + t('toast.dropFolderSkipped') : '')
+  const done = (title: string): string => t('toast.attached', { n: files.length, title: title || t('untitled') }) + (folders ? ' ' + t('toast.dropFolderSkipped') : '')
   if (draft?.kind === 'entry') {
     updateDraft<K.EntryDraft>({ attachments: K.withAttachments(draft.data.attachments, files) })
-    return showToast(done)
+    return showToast(done(draft.data.title))
   }
-  const before = K.entrySnapshot(entry)
-  const d = K.entryDraft(entry)
-  await K.applyEntryDraft(db, entry, { ...d, attachments: K.withAttachments(d.attachments, files) })
-  step(U.entryEdited(db, t('undo.attach'), entry, before))
-  touch()
-  showToast(done)
+  const r = await vaultRequest({ action: 'attach', doc: docId, entry: entryId, files: files.map((f) => ({ name: f.name, data: f.data })) })
+  if (!r.ok) return
+  touchDoc(docId)
+  showToast(done(r.value as string))
 }
 
 /** A password generated for the browser and not saved: a new entry with it, open for editing (CR-050). */
@@ -1578,32 +1615,16 @@ export function saveGeneratedAsEntry(id: string): void {
   const recent = useRecent.getState().list.find((p) => p.id === id)
   if (!recent || refusedReadOnly()) return
   set({ modal: null })
-  addEntry()
-  const { db, draft } = get()
-  const entry = db && draft?.kind === 'entry' ? K.findEntry(db, draft.id) : undefined
-  if (!entry || draft?.kind !== 'entry') return
-  // Stored at once, so giving up the edit still keeps the password.
-  entry.fields.set(K.StdField.Password, recent.value.clone())
-  set({ draft: { ...draft, data: { ...draft.data, password: recent.value.getText() }, selectTitle: true } })
-  forgetGenerated(id)
+  if (needsSingle('group')) return
+  // It stays among the recent passwords until the entry is applied.
+  guard(() => void newEntry(null, { id, password: recent.value.getText() }, true))
 }
 
 /** Adds a copy of a template to the selected group. `item`: its id in the menu. */
 export function addFromTemplate(item: string): void {
   if (refusedReadOnly()) return
   if (needsSingle('group')) return
-  guard(() => {
-    const { db, selectedGroupId } = get()
-    const template = db && K.findEntry(db, item.slice(Tpl.TEMPLATE_ITEM.length))
-    if (!db || !template || !K.isInside(template, K.templatesGroup(db))) return
-    const target = K.findGroup(db, selectedGroupId) ?? db.getDefaultGroup()
-    if (K.isInside(target, K.recycleBin(db))) return
-    const entry = Tpl.addFromTemplate(db, template, target)
-    step(U.created(db, t('undo.addEntry'), [entry]))
-    set({ selectedGroupId: target.uuid.id, selectedEntryId: entry.uuid.id, focus: 'entry', search: '' })
-    touch()
-    set({ draft: { kind: 'entry', id: entry.uuid.id, data: K.entryDraft(entry), selectTitle: true }, draftChanged: true })
-  })
+  guard(() => void newEntry(item.slice(Tpl.TEMPLATE_ITEM.length), null, true))
 }
 
 /** The templates can be used: there are some, and one group to add to. */
@@ -1624,6 +1645,11 @@ function templateItems(): { items: ContextMenuItem[]; actions: Record<string, ()
     actions: Object.fromEntries(ids(submenu).map((id) => [id, () => addFromTemplate(id)]))
   }
 }
+
+// What the window shows comes from the vault (CR-057): after every change, every view is asked again.
+useStore.subscribe((s, prev) => {
+  if (s.rev !== prev.rev) void refreshViews()
+})
 
 // The Entry menu belongs to the main process: it gets the titles and ids of the templates of the
 // active database, and loses them when that one is locked or closed or another becomes active.
@@ -1664,18 +1690,26 @@ export function makeTemplate(entryId: string, keep: boolean): void {
 export function addGroup(): void {
   if (refusedReadOnly()) return
   if (needsSingle('group')) return
-  guard(() => {
-    const { db, selectedGroupId } = get()
-    if (!db) return
-    const parent = K.findGroup(db, selectedGroupId) ?? db.getDefaultGroup()
-    const bin = K.recycleBin(db)
-    const target = K.isInside(parent, bin) ? db.getDefaultGroup() : parent
-    const group = K.addGroup(db, target)
-    step(U.created(db, t('undo.addGroup'), [group]))
-    toggleExpanded(target.uuid.id, true)
-    set({ selectedGroupId: group.uuid.id, selectedEntryId: null, focus: 'group', search: '' })
-    touch()
-    set({ draft: { kind: 'group', id: group.uuid.id, data: K.groupDraft(group) }, draftChanged: true })
+  guard(() => void newGroup())
+}
+
+/** A new group in the selected one, opened for editing, held by the vault until Done as a new entry is. */
+async function newGroup(): Promise<void> {
+  const { docId, selectedGroupId } = get()
+  if (!docId) return
+  const r = await vaultRequest({ action: 'newGroup', doc: docId, parent: selectedGroupId })
+  if (!r.ok || get().docId !== docId || get().draft) return
+  const added = r.value as Added<K.GroupDraft>
+  await prepareView(groupRequest(docId, added.id))
+  if (get().draft) return
+  set({
+    selectedGroupId: added.group,
+    selectedEntryId: null,
+    multi: null,
+    focus: 'group',
+    search: '',
+    draft: { kind: 'group', id: added.id, data: added.draft, fresh: { group: added.group } },
+    draftChanged: false
   })
 }
 
@@ -2201,6 +2235,26 @@ export function entryContextMenu(id: string | null): void {
  * The toolbar's Actions button (CR-034): the right-click menu of what is selected, opened at `at`.
  * The sidebar's group when it has the focus, else the list's entry or entries, else the list's empty area.
  */
+/** The toolbar's Add button: a new entry, one from a template, or a new group. */
+export function addMenu(at: MenuAt): void {
+  if (!get().db || refusedReadOnly()) return
+  const templates = templateItems()
+  popupAt = at
+  try {
+    void popup(
+      [
+        { id: 'add-entry', label: t('menu.addEntry'), accelerator: accel.addEntry },
+        ...templates.items,
+        sep,
+        { id: 'add-group', label: t('menu.addGroup'), accelerator: accel.addGroup }
+      ],
+      { 'add-entry': addEntry, 'add-group': addGroup, ...templates.actions }
+    )
+  } finally {
+    popupAt = undefined
+  }
+}
+
 export function actionsMenu(at: MenuAt): void {
   const { db, focus, selectedGroupId, selectedEntryId, multi } = get()
   if (!db) return

@@ -1,6 +1,6 @@
 import { t } from '@shared/i18n'
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { actionsMenu, addEntry, addGroup, fileName, guard, lock, requestDelete, save, toolbarContextMenu, updateSettings, useStore } from '../store'
+import { actionsMenu, addMenu, fileName, guard, lock, requestDelete, save, toolbarContextMenu, updateSettings, useStore } from '../store'
 import { SAVING_MIN_SHOWN, saveButtonState, type SaveButton } from '../unsaved'
 import { Glyph, type GlyphName } from './Icons'
 import { SearchBox } from './SearchBox'
@@ -112,8 +112,18 @@ export function Toolbar(): ReactNode {
       }}
     >
       <div className="toolbar-group">
-        <ToolButton icon="add-entry" label={t('toolbar.addEntry')} title={`${t('menu.addEntry')} (${mod}N)`} onClick={addEntry} disabled={readOnly} />
-        <ToolButton icon="add-group" label={t('toolbar.addGroup')} title={t('menu.addGroup')} onClick={addGroup} disabled={readOnly} />
+        <ToolButton
+          icon="add-entry"
+          label={t('toolbar.add')}
+          title={t('toolbar.addTip')}
+          menu
+          disabled={readOnly || !db}
+          onClick={(e) => {
+            // A menu, not an action: a click by mistake adds nothing.
+            const r = e.currentTarget.getBoundingClientRect()
+            addMenu({ x: r.left, y: r.bottom + 2 })
+          }}
+        />
         <ToolButton icon="delete" label={t('delete')} title={t('delete')} onClick={requestDelete} disabled={!canDelete || !!draft || readOnly} />
         <SaveToolButton />
         <ToolButton

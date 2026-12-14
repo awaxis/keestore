@@ -87,7 +87,7 @@ async function act(doc: string, id: string, action: Exclude<PanelAction, 'autoty
       switchTab(doc)
       if (useStore.getState().docId !== doc) return { error: t('panel.busy') }
       showInGroup(id)
-      if (action === 'edit' && useStore.getState().selectedEntryId === id) beginEdit()
+      if (action === 'edit' && useStore.getState().selectedEntryId === id) void beginEdit()
       return { ok: true }
     }
   }

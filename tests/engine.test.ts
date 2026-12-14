@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import type { DocInfo, EngineReply, EntryRow, EntryView, GroupDetails, GroupView, SidebarView } from '../src/shared/engine'
+import type { Added, DocInfo, EngineReply, EntryDraft, EntryRow, EntryView, GroupDetails, GroupDraft, GroupView, SidebarView } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
-import { addCustomIcon, addEntry, addGroup, createDatabase, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
+import { addCustomIcon, addEntry, addGroup, createDatabase, findEntry as findEntryIn, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
+import * as U from '../src/renderer/src/undo'
 import { pushHistory } from '../src/renderer/src/kdbx/itemData'
 import { PK } from '../src/renderer/src/kdbx/passkey'
 import { defaultSearchOptions, pinSearch } from '../src/renderer/src/kdbx/search'
@@ -346,5 +347,128 @@ describe('vault engine: the inspector (part 2, area 4)', () => {
     expect((await ask(vault, { action: 'deletesPermanently', doc: 'd', kind: 'entry', ids: [e.uuid.id] })).value).toBe(true)
     expect(checkRequest({ action: 'deletesPermanently', doc: 'd', kind: 'meta', ids: [] })).toBeNull()
     expect(checkRequest({ action: 'version', doc: 'd', entry: 'e', index: -1 })).toBeNull()
+  })
+})
+
+describe('vault engine: editing (part 2, area 5)', () => {
+  function editable(): { vault: Vault; db: ReturnType<typeof createDatabase>; e: ReturnType<typeof addEntry>; doc: string } {
+    const db = createDatabase('Edit', 'pw', null, fastKdf)
+    const root = db.getDefaultGroup()
+    const e = addEntry(db, root)
+    e.fields.set('Title', 'Before')
+    e.fields.set('Password', kdbxweb.ProtectedValue.fromString('secret-before'))
+    const doc = 'doc-' + ++seq
+    const vault = new Vault(undefined, { get: (id) => (id === doc ? { db, name: 'x' } : undefined), list: () => [] })
+    return { vault, db, e, doc }
+  }
+
+  it('gives a draft with its secrets, applies it as one step to undo', async () => {
+    const { vault, e, doc } = editable()
+    const draft = (await ask<EntryDraft>(vault, { action: 'edit', doc, kind: 'entry', id: e.uuid.id })).value!
+    expect(draft).toMatchObject({ title: 'Before', password: 'secret-before' })
+    const r = await ask(vault, { action: 'commitEntry', doc, id: e.uuid.id, draft: { ...draft, title: 'After', password: 'secret-after' } })
+    expect(r.value).toBe(true)
+    expect(e.fields.get('Title')).toBe('After')
+    expect(e.history).toHaveLength(1)
+    expect(U.nextLabels(doc).undo).not.toBeNull()
+    U.undoStep(doc)
+    expect(e.fields.get('Title')).toBe('Before')
+    expect((await ask(vault, { action: 'commitEntry', doc, id: 'AAAAAAAAAAAAAAAAAAAAAA==', draft })).value).toBe(false)
+  })
+
+  it('edits a group', async () => {
+    const { vault, db, doc } = editable()
+    const g = addGroup(db, db.getDefaultGroup())
+    const draft = (await ask<GroupDraft>(vault, { action: 'edit', doc, kind: 'group', id: g.uuid.id })).value!
+    expect((await ask(vault, { action: 'commitGroup', doc, id: g.uuid.id, draft: { ...draft, name: 'Renamed', enableSearching: false } })).value).toBe(true)
+    expect(g.name).toBe('Renamed')
+    expect(g.enableSearching).toBe(false)
+  })
+
+  it('refuses a malformed draft', async () => {
+    const { vault, e, doc } = editable()
+    const draft = (await ask<EntryDraft>(vault, { action: 'edit', doc, kind: 'entry', id: e.uuid.id })).value!
+    const bad = (patch: Record<string, unknown>): Promise<unknown> => ask(vault, { action: 'commitEntry', doc, id: e.uuid.id, draft: { ...draft, ...patch } })
+    expect(await bad({ evil: 1 })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await bad({ title: 42 })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await bad({ expiryTime: new Date(NaN) })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await bad({ custom: [{ key: 'x', value: 'y' }] })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await bad({ custom: [{ key: 'x', value: 'y', protected: false, url: false }] })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await bad({ attachments: [{ name: 'a', data: new Uint8Array(2) }] })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await bad({ totpText: 'JBSWY3DPEHPK3PXP', expiryTime: new Date(), custom: [{ key: 'x', value: 'y', protected: true, typed: true }] })).toMatchObject({ ok: true })
+    expect(e.fields.get('Title')).toBe('Before')
+  })
+
+  it('keeps a new entry apart until it is applied, and forgets it when given up', async () => {
+    const { vault, db, doc } = editable()
+    const root = db.getDefaultGroup()
+    const work = addGroup(db, root)
+    const count = (): number => [...root.allEntries()].length
+    const before = count()
+    const a = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: work.uuid.id, template: null, password: null })).value!
+    expect(a.group).toBe(work.uuid.id)
+    expect(count()).toBe(before)
+    // Shown like any entry meanwhile, with its place.
+    const view = (await ask<EntryView>(vault, { action: 'entry', doc, entry: a.id })).value!
+    expect(view.path.map((p) => p.id)).toEqual([work.uuid.id])
+    expect((await ask(vault, { action: 'discard', doc, id: a.id })).value).toBe(true)
+    expect(await ask(vault, { action: 'entry', doc, entry: a.id })).toMatchObject({ ok: false, error: 'unknown-item' })
+    expect(count()).toBe(before)
+
+    const b = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: work.uuid.id, template: null, password: 'from-browser' })).value!
+    expect(b.draft.password).toBe('from-browser')
+    expect((await ask(vault, { action: 'commitEntry', doc, id: b.id, draft: { ...b.draft, title: 'Made' } })).value).toBe(true)
+    const made = findEntryIn(db, b.id)!
+    expect(made.parentGroup).toBe(work)
+    expect(made.fields.get('Title')).toBe('Made')
+    expect(made.history).toEqual([])
+    // Undone, it goes to the recycle bin (CR-048).
+    U.undoStep(doc)
+    expect(findEntryIn(db, b.id)?.parentGroup).toBe(recycleBin(db))
+    U.redoStep(doc)
+    expect(findEntryIn(db, b.id)?.parentGroup).toBe(work)
+  })
+
+  it('makes new items for the root out of the recycle bin, from templates only, and new groups the same way', async () => {
+    const { vault, db, doc } = editable()
+    const root = db.getDefaultGroup()
+    const binned = addGroup(db, root)
+    removeItem(db, binned)
+    const a = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: binned.uuid.id, template: null, password: null })).value!
+    expect(a.group).toBe(root.uuid.id)
+    const g = (await ask<Added<GroupDraft>>(vault, { action: 'newGroup', doc, parent: null })).value!
+    expect(g.group).toBe(root.uuid.id)
+    expect(db.getGroup(g.id)).toBeUndefined()
+    expect((await ask<GroupDetails>(vault, { action: 'group', doc, group: g.id })).value!.name.length).toBeGreaterThan(0)
+    expect((await ask(vault, { action: 'commitGroup', doc, id: g.id, draft: { ...g.draft, name: 'Fresh' } })).value).toBe(true)
+    expect(db.getGroup(g.id)?.name).toBe('Fresh')
+    const templates = addGroup(db, root)
+    db.meta.entryTemplatesGroup = templates.uuid
+    const tpl = addEntry(db, templates)
+    tpl.fields.set('Title', 'Server')
+    const work = addGroup(db, root)
+    const c = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: work.uuid.id, template: tpl.uuid.id, password: null })).value!
+    expect(c.draft.title).toBe('Server')
+    expect(work.entries).toHaveLength(0)
+    expect(await ask(vault, { action: 'newEntry', doc, group: work.uuid.id, template: a.id, password: null })).toMatchObject({ ok: false, error: 'unknown-item' })
+  })
+
+  it('forgets new items when their database goes', async () => {
+    const db = createDatabase('Gone', 'pw', null, fastKdf)
+    let current: typeof db | undefined = db
+    const vault = new Vault(undefined, { get: () => (current ? { db: current, name: 'x' } : undefined), list: () => [] })
+    const a = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc: 'd', group: null, template: null, password: 'kept-secret' })).value!
+    current = createDatabase('Gone', 'pw', null, fastKdf) // locked and unlocked: another object
+    expect(await ask(vault, { action: 'entry', doc: 'd', entry: a.id })).toMatchObject({ ok: false, error: 'unknown-item' })
+    expect((await ask(vault, { action: 'commitEntry', doc: 'd', id: a.id, draft: a.draft })).value).toBe(false)
+  })
+
+  it('attaches files as one step to undo', async () => {
+    const { vault, e, doc } = editable()
+    const data = new TextEncoder().encode('hello').buffer as ArrayBuffer
+    expect((await ask(vault, { action: 'attach', doc, entry: e.uuid.id, files: [{ name: 'a.txt', data }] })).value).toBe('Before')
+    expect([...e.binaries.keys()]).toEqual(['a.txt'])
+    U.undoStep(doc)
+    expect(e.binaries.size).toBe(0)
   })
 })
