@@ -46,8 +46,10 @@ export function TitleBar(): ReactNode {
 
   return (
     <div ref={bar} className="title-bar" style={{ height: mac ? TITLE_BAR_HEIGHT.mac : TITLE_BAR_HEIGHT.other }}>
-      {mac ? <div className="title-bar-room" style={{ width: full ? 8 : TRAFFIC_LIGHTS }} /> : <MenuBar key={language} />}
+      {/* First: it spans the whole bar and moves the window, and a later element's region wins over an earlier one's.
+          After the menus, Windows took them for part of the bar: they got no click and no hover. */}
       <div className="title-bar-title">{title}</div>
+      {mac ? <div className="title-bar-room" style={{ width: full ? 8 : TRAFFIC_LIGHTS }} /> : <MenuBar key={language} />}
       <span className="title-bar-spacer" />
       <InspectorButton />
     </div>
