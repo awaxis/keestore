@@ -6,7 +6,7 @@ import * as kdbxweb from 'kdbxweb'
 import { MAIN_ONLY, type EngineRole } from '../../../shared/engine'
 import type { Added, CsvPreview, ImportContents, ImportKind, ImportLoaded, ImportSummary, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { setLanguage, t } from '../../../shared/i18n'
-import { addCustomIcon, createKeyFile, isProtected, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import { addCustomIcon, createKeyFile, isProtected, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, makeCredentials, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
 import { changedTags, hasTag } from '../kdbx/tags'
 import { fieldNamesInUse } from '../kdbx/fieldNames'
@@ -26,6 +26,7 @@ import { runBrowser, type BrowserDoc } from './browser'
 import { alwaysHidden, entryRow, entryView, groupDetails, groupViews } from './views'
 import { previewRows, readTable, rowsToEntries, suggestMapping, tableWidth } from '../kdbx/csvImport'
 import { addImported, addKdbx, kdbxCounts } from './imports'
+import { exportCount, ScopeGoneError, toCsv, toKeePass1Xml, toKeePass2Xml } from '../kdbx/exportFile'
 import { ImportRefused, NeedsPasswordError, readApp, WrongPasswordError, type AppImport } from '../kdbx/importApps'
 import type { ImportedEntry } from '../kdbx/importEntry'
 
@@ -204,6 +205,17 @@ export class Vault {
   }
 
   /** Where a new item goes: the group asked for, the root if there is none, or if it is in the recycle bin. */
+  /** Runs an export's step; the scope's group gone is an unknown item. */
+  private async exported<T>(doc: string, run: () => T | Promise<T>): Promise<T> {
+    this.doc(doc)
+    try {
+      return await run()
+    } catch (err) {
+      if (err instanceof ScopeGoneError) throw new Refusal('unknown-item')
+      throw err
+    }
+  }
+
   private target(db: Kdbx, id: string | null): Group {
     const group = (id === null ? undefined : findGroup(db, id)) ?? db.getDefaultGroup()
     return isInside(group, recycleBin(db)) ? db.getDefaultGroup() : group
@@ -922,6 +934,37 @@ export class Vault {
         this.imports.delete(r.token)
         const summary: ImportSummary = { group: made.group.uuid.id, entries: source ? kdbxCounts(source).entries : entries.length, groups: made.groups, skipped: empty.map((row) => ({ row, reason: 'empty' })), duplicates: made.duplicates, inClear: file.kind === 'csv' || !file.read?.encrypted }
         return summary
+      }
+      case 'exportCount':
+        return this.exported(r.doc, () => exportCount(this.doc(r.doc).db, r.options))
+      case 'exportData': {
+        const { db } = this.doc(r.doc)
+        const text = await this.exported(r.doc, async () => (r.options.format === 'csv' ? toCsv(db, r.options) : r.options.format === 'xml1' ? toKeePass1Xml(db, r.options) : await toKeePass2Xml(db, r.options)))
+        return { data: new TextEncoder().encode(text).buffer, entries: exportCount(db, r.options).entries }
+      }
+      case 'checkKey': {
+        const { db } = this.doc(r.doc)
+        const mine = new Uint8Array(exportKey(db))
+        let given: Uint8Array
+        if (r.key) given = new Uint8Array(r.key)
+        else {
+          const credentials = makeCredentials(r.password ?? '', r.keyFile)
+          await credentials.ready
+          given = new Uint8Array(exportKey(credentials))
+        }
+        const same = mine.length === given.length && mine.every((b, i) => b === given[i])
+        mine.fill(0)
+        given.fill(0)
+        return same
+      }
+      case 'exportKept': {
+        const { db } = this.doc(r.doc)
+        const entry = db.createEntry(db.getDefaultGroup())
+        entry.fields.set(StdField.Title, t('export.keptTitle', { file: r.file, date: new Date().toLocaleDateString() }))
+        entry.fields.set(StdField.Password, kdbxweb.ProtectedValue.fromString(r.password))
+        entry.fields.set(StdField.Notes, t('export.keptNotes', { path: r.path }))
+        U.record(r.doc, U.created(db, t('undo.exportKept'), [entry]))
+        return entry.uuid.id
       }
       case 'importDrop':
         if (this.imports.get(r.token)?.owner === asking || asking === null) this.imports.delete(r.token)

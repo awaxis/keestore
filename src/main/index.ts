@@ -763,6 +763,16 @@ function buildMenu(): void {
             cmd('import-proton', t('menu.importProton'))
           ]
         },
+        {
+          label: t('menu.exportMenu'),
+          submenu: [
+            cmd('export-csv', t('menu.exportCsv')),
+            cmd('export-xml2', t('menu.exportXml2')),
+            cmd('export-xml1', t('menu.exportXml1')),
+            { type: 'separator' },
+            cmd('export-group', t('menu.exportGroup'))
+          ]
+        },
         { type: 'separator' },
         cmd('database-settings', t('menu.databaseSettings'), 'CmdOrCtrl+Shift+,'),
         { type: 'separator' },
@@ -1599,6 +1609,13 @@ function registerBrowserIpc(): void {
       if (chosenKeyFiles.has(path)) return path
       if (typeof db === 'string' && settings.keyFiles[requireAllowed(db)] === path) return path
       throw new Error(t('main.keyFileUnknown'))
+    },
+    chooseExportPath: async (e, name, ext) => {
+      const parent = parentOf(e)
+      const filter: Electron.FileFilter = ext === 'zip' ? { name: t('main.zipFiles'), extensions: ['zip'] } : ext === 'csv' ? { name: t('main.csvFiles'), extensions: ['csv'] } : { name: t('main.xmlFiles'), extensions: ['xml'] }
+      const options: Electron.SaveDialogOptions = { title: t('main.exportTitle'), defaultPath: name, filters: [filter] }
+      const r = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options)
+      return r.canceled || !r.filePath ? null : r.filePath
     },
     chooseImportFile: async (e, kind) => {
       const parent = parentOf(e)

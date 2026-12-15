@@ -74,6 +74,7 @@ const api: KeeStoreApi = {
   openKeyFileDialog: () => ipcRenderer.invoke('dialog:open-keyfile'),
   createKeyFile: () => ipcRenderer.invoke('keyfile:create'),
   importFile: (kind) => ipcRenderer.invoke('vault:import-file', kind),
+  exportFile: (request) => ipcRenderer.invoke('vault:export', request),
   vaultKeyed: (request) => ipcRenderer.invoke('vault:keyed', request),
   vaultKeepKeys: (docs) => ipcRenderer.invoke('vault:keep-keys', docs),
   vaultCopy: (doc, entry, field, version) => ipcRenderer.invoke('vault:copy', doc, entry, field, version ?? null),

@@ -142,6 +142,35 @@ export type ColumnTarget = { kind: 'ignore' } | { kind: 'field'; field: ImportFi
 /** What a file to import is (CR-063, CR-064). Browser exports are CSV files. */
 export type ImportKind = 'csv' | '1pux' | 'opvault' | 'bitwarden' | 'proton' | 'keepass-xml' | 'kdb' | 'kdbx'
 
+/** What an export writes (CR-066): CSV, or a KeePass XML file. */
+export type ExportFormat = 'csv' | 'xml2' | 'xml1'
+/** The columns of a CSV export: KeePass 2.x / KeePassXC, KeePass 1.x, or a browser's. */
+export type CsvStyle = 'keepass' | 'keepass1' | 'browser'
+
+export interface ExportOptions {
+  format: ExportFormat
+  /** The whole database, a group with its subgroups, or entries. */
+  scope: { kind: 'database' } | { kind: 'group'; group: string } | { kind: 'entries'; entries: string[] }
+  /** The Recycle Bin and what is in it. */
+  recycleBin: boolean
+  /** KeePass-style CSV only: more columns. */
+  csv: { style: CsvStyle; customFields: boolean; tags: boolean; expiry: boolean; urls: boolean } | null
+}
+
+/** What an export would hold, before it is made. */
+export interface ExportCount {
+  entries: number
+  groups: number
+}
+
+/** What an export did (CR-066). `kept`: the entry made for the ZIP's password. */
+export interface ExportDone {
+  path: string
+  entries: number
+  encrypted: boolean
+  kept: string | null
+}
+
 /** A file loaded for import, held by the engine under `token` until imported or dropped. */
 export interface ImportLoaded {
   token: string
@@ -409,6 +438,14 @@ export type EngineRequest =
   | { action: 'importRun'; token: string; doc: string; group: string | null; csv: { options: CsvOptions; mapping: ColumnTarget[] } | null }
   /** Forgets a loaded file. */
   | { action: 'importDrop'; token: string }
+  /** What an export would hold (CR-066): counts only. */
+  | { action: 'exportCount'; doc: string; options: ExportOptions }
+  /** Main process only: the export's file, in clear. */
+  | { action: 'exportData'; doc: string; options: ExportOptions }
+  /** Main process only: whether these credentials (or this Touch ID key) open the database, before a clear export. */
+  | { action: 'checkKey'; doc: string; password: string | null; keyFile: ArrayBuffer | null; key: ArrayBuffer | null }
+  /** Main process only: an entry keeping an encrypted export's password, as one step to undo. Answers its id. */
+  | { action: 'exportKept'; doc: string; file: string; path: string; password: string }
 
 export type EngineAction = EngineRequest['action']
 
@@ -419,7 +456,7 @@ export type EngineAction = EngineRequest['action']
 export type EngineRole = 'window' | 'main'
 
 /** Actions only the main process may ask for. */
-export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer', 'transfer', 'ownerOf', 'importLoad'])
+export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer', 'transfer', 'ownerOf', 'importLoad', 'exportData', 'checkKey', 'exportKept'])
 
 export interface EngineEnvelope {
   id: number

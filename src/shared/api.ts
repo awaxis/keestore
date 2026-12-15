@@ -285,6 +285,10 @@ export type MenuCommand =
   | 'import-keepass-xml'
   | 'import-kdb'
   | 'import-kdbx'
+  | 'export-csv'
+  | 'export-xml2'
+  | 'export-xml1'
+  | 'export-group'
   | 'close-database'
   | 'lock'
   | 'add-entry'
@@ -405,6 +409,23 @@ export type KeyedRequest =
   | Keyed<'exportGroup', 'keyFile', { keyFile: KeyFileRef | null }>
   | Keyed<'importRead', 'keyFile', { keyFile: KeyFileRef | null }>
   | (Omit<Extract<EngineRequest, { action: 'applySettings' }>, 'key'> & { key: { password: string; keyFile: KeyFileRef | null | 'keep' } | null })
+
+/**
+ * An export, as the window asks for it (CR-066). The main process makes the file with the vault engine, encrypts it
+ * when asked and writes it: its content never reaches a window. `zip`: a ZIP encrypted with this password, kept in a new
+ * entry if asked. `auth`: for a clear export, the master key again (password and key file), or Touch ID. `name`: the
+ * database's, for the file's name.
+ */
+export interface ExportRequest {
+  doc: string
+  name: string
+  options: import('./engine').ExportOptions
+  zip: { password: string; keep: boolean } | null
+  auth: { password: string | null; keyFile: KeyFileRef | null } | { touchId: true } | null
+}
+
+/** What an export request did: done, cancelled (null), refused for a wrong key or fingerprint, or failed. */
+export type ExportResult = import('./engine').ExportDone | null | { wrongKey: true } | { touch: 'cancelled' } | { touch: 'refused'; left: number } | { error: string }
 
 /** A keyed request's outcome; with Touch ID, the finger may be refused or the prompt cancelled. */
 export type KeyedResult = EngineResult | { touch: 'cancelled' } | { touch: 'refused'; left: number }
@@ -604,6 +625,8 @@ export interface KeeStoreApi {
    * `error`: it couldn't be read (too big, gone). The file's content never comes to the window.
    */
   importFile(kind: import('./engine').ImportKind | 'browser'): Promise<import('./engine').ImportLoaded | { error: string } | null>
+  /** Exports from a database to a file the user chooses (CR-066). */
+  exportFile(request: ExportRequest): Promise<ExportResult>
   /** Touch ID was turned on: the main process keeps the master keys of these open databases. */
   vaultKeepKeys(docs: { doc: string; unlockedAt: number }[]): Promise<void>
   /**

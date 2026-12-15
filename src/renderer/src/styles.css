@@ -3108,3 +3108,19 @@ button.custom-label.renamable:hover {
 .import-contents p {
   margin: 4px 0;
 }
+/* Exports (CR-066) */
+.modal.export-dialog {
+  width: min(520px, calc(100vw - 40px));
+}
+.export-more {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+}
+.export-encrypt {
+  margin-top: 6px;
+  font-weight: 600;
+}
+.export-clear .import-warning {
+  color: var(--warning);
+}

@@ -131,6 +131,12 @@ const isCsvOptions = record({
   dateOrder: oneOf('auto', 'dmy', 'mdy', 'ymd'),
   groupSeparator: oneOf('/', '\\', '.')
 })
+const isExportOptions = record({
+  format: oneOf('csv', 'xml2', 'xml1'),
+  scope: (v) => record({ kind: oneOf('database') })(v) || record({ kind: oneOf('group'), group: isId })(v) || record({ kind: oneOf('entries'), entries: idList })(v),
+  recycleBin: bool,
+  csv: orNull(record({ style: oneOf('keepass', 'keepass1', 'browser'), customFields: bool, tags: bool, expiry: bool, urls: bool }))
+})
 const isTarget = (v: unknown): boolean =>
   record({ kind: oneOf('ignore') })(v) ||
   record({ kind: oneOf('field'), field: oneOf('title', 'username', 'email', 'password', 'url', 'notes', 'group', 'tags', 'totp', 'created', 'modified', 'expires', 'icon', 'fields') })(v) ||
@@ -231,7 +237,11 @@ const shapes: Record<EngineAction, Shape> = {
   importPreview: { token: isId, options: isCsvOptions, mapping: orNull(isMapping) },
   importRead: { token: isId, password: orNull(text(LIMITS.password)), keyFile: orNull(bytes(LIMITS.keyFile)) },
   importRun: { token: isId, doc: isId, group: orNull(isId), csv: orNull(record({ options: isCsvOptions, mapping: isMapping })) },
-  importDrop: { token: isId }
+  importDrop: { token: isId },
+  exportCount: { doc: isId, options: isExportOptions },
+  exportData: { doc: isId, options: isExportOptions },
+  checkKey: { doc: isId, password: orNull(text(LIMITS.password)), keyFile: orNull(bytes(LIMITS.keyFile)), key: orNull(bytes(LIMITS.keyFile)) },
+  exportKept: { doc: isId, file: text(LIMITS.name), path: text(LIMITS.value), password: text(LIMITS.password) }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>

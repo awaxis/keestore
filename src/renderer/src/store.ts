@@ -15,7 +15,7 @@ import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsave
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added, ColumnTarget, CsvOptions, ImportKind, ImportLoaded, ImportSummary, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import type { Added, ColumnTarget, CsvOptions, ExportDone, ExportFormat, ImportKind, ImportLoaded, ImportSummary, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
 import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
@@ -37,6 +37,8 @@ export type Modal =
   | { type: 'database-settings' }
   | { type: 'autotype-permission' }
   | { type: 'export-group'; groupId: string }
+  | { type: 'export'; format: ExportFormat }
+  | { type: 'export-done'; done: ExportDone }
   | { type: 'import'; loaded: ImportLoaded }
   | { type: 'import-summary'; summary: ImportSummary; name: string }
   | { type: 'template'; entryId: string; keep: boolean }
@@ -598,7 +600,7 @@ function touch(dirty = true): void {
 
 /** A change to a document that may not be the active tab (browser requests, merges). */
 /** A change the vault made to a database: marks it changed. Says whether it is still the active tab. */
-function changedBy(id: string): boolean {
+export function changedBy(id: string): boolean {
   touchDoc(id)
   return get().docId === id
 }

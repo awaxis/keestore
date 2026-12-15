@@ -319,6 +319,16 @@ function runMenuCommand(cmd: MenuCommand): void {
       return autoType()
     case 'database-settings':
       return guard(() => useStore.setState({ modal: { type: 'database-settings' } }))
+    case 'export-csv':
+      return guard(() => useStore.setState({ modal: { type: 'export', format: 'csv' } }))
+    case 'export-xml2':
+      return guard(() => useStore.setState({ modal: { type: 'export', format: 'xml2' } }))
+    case 'export-xml1':
+      return guard(() => useStore.setState({ modal: { type: 'export', format: 'xml1' } }))
+    case 'export-group': {
+      const groupId = useStore.getState().selectedGroupId
+      return guard(() => groupId && useStore.setState({ modal: { type: 'export-group', groupId } }))
+    }
     case 'toggle-inspector':
       return void updateSettings({ showInspector: !useStore.getState().settings.showInspector })
   }

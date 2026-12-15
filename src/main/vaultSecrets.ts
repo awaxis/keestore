@@ -4,12 +4,13 @@
  * secret goes from there to the clipboard, the keyboard, the agent or the sealed store. It never reaches a window.
  */
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import type { EngineResult, KeyedResult, SshAddedAtOpen, SshKeyInfo, SshStatus, VaultCopyResult } from '../shared/api'
+import type { EngineResult, ExportRequest, ExportResult, KeyedResult, SshAddedAtOpen, SshKeyInfo, SshStatus, VaultCopyResult } from '../shared/api'
 import type { TypeResult, TypeStep } from '../shared/autotype'
-import type { AutoTypeView, EngineRequest, ImportKind, ImportLoaded, SshKeyView, SshSettings, TotpView } from '../shared/engine'
+import type { AutoTypeView, EngineRequest, ExportOptions, ImportKind, ImportLoaded, SshKeyView, SshSettings, TotpView } from '../shared/engine'
 import { t } from '../shared/i18n'
+import { zipAes } from './zipAes'
 
 export interface VaultSecretsHost {
   /** Asks the vault engine as the main process; `as`: for that window (CR-059), which must own the databases named. */
@@ -38,6 +39,8 @@ export interface VaultSecretsHost {
   keyFilePath(path: unknown, db: unknown): string
   /** Asks the user for a file to import (CR-063, CR-064), over the window that asked; a folder for 'opvault'. Null if cancelled. */
   chooseImportFile(e: IpcMainInvokeEvent, kind: ImportKind | 'browser'): Promise<string | null>
+  /** Asks where to write an export (CR-066): `name` is the file's suggested name, `ext` its extension. Null if cancelled. */
+  chooseExportPath(e: IpcMainInvokeEvent, name: string, ext: 'csv' | 'xml' | 'zip'): Promise<string | null>
 }
 
 export const IMPORT_KINDS: readonly (ImportKind | 'browser')[] = ['csv', 'browser', 'keepass-xml', 'kdb', 'kdbx', '1pux', 'opvault', 'bitwarden', 'proton']
@@ -294,6 +297,59 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
     } catch {
       return { error: t('import.unreadable', { name }) }
     }
+  })
+
+  // ---------------------------------------------------------------- export (CR-066)
+
+  /**
+   * The export's file goes from the engine to the disk through here, encrypted in a ZIP if asked; a clear export first
+   * needs the master key again (or the finger). The window learns where the file went, never what it holds.
+   */
+  handle('vault:export', async (c, raw: unknown): Promise<ExportResult> => {
+    const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<ExportRequest>
+    const doc = id(r.doc)
+    const options = r.options as ExportOptions
+    const zip = r.zip && typeof r.zip.password === 'string' && r.zip.password ? { password: r.zip.password, keep: r.zip.keep === true } : null
+    if (r.zip && !zip) return { error: t('export.noPassword') }
+    if (!zip) {
+      const auth = r.auth
+      if (!auth || typeof auth !== 'object') return { wrongKey: true }
+      let same: boolean | null
+      if ('touchId' in auth) {
+        const opened = await host.quickUnlock.open(doc)
+        if (!('secret' in opened)) return 'cancelled' in opened ? { touch: 'cancelled' } : { touch: 'refused', left: opened.left }
+        try {
+          same = await c.value<boolean>({ action: 'checkKey', doc, password: null, keyFile: null, key: ownBuffer(opened.secret) })
+        } finally {
+          // The finger may serve again: the key is kept as it was.
+          host.quickUnlock.keep(doc, opened.secret, opened.at)
+          opened.secret.fill(0)
+        }
+      } else {
+        const password = typeof auth.password === 'string' ? auth.password : null
+        same = await c.value<boolean>({ action: 'checkKey', doc, password, keyFile: await keyFile(auth.keyFile), key: null })
+      }
+      if (!same) return { wrongKey: true }
+    }
+    // The scope must be there before a file is chosen.
+    const count = await c.ask({ action: 'exportCount', doc, options })
+    if (!count.ok) return { error: t('export.failed') }
+    const ext = options.format === 'csv' ? 'csv' : 'xml'
+    const base = `${String(r.name || t('database')).replace(/[\\/:*?"<>|]/g, '_')} ${t('export.fileSuffix')}`
+    const path = await host.chooseExportPath(c.e, `${base}.${zip ? 'zip' : ext}`, zip ? 'zip' : ext)
+    if (!path) return null
+    const made = await c.value<{ data: ArrayBuffer; entries: number }>({ action: 'exportData', doc, options })
+    if (!made) return { error: t('export.failed') }
+    const clear = Buffer.from(made.data)
+    try {
+      await writeFile(path, zip ? zipAes([{ name: `${base}.${ext}`, data: clear }], zip.password) : clear, { mode: 0o600 })
+    } catch (err) {
+      return { error: t('export.notWritten', { detail: err instanceof Error ? err.message : String(err) }) }
+    } finally {
+      clear.fill(0)
+    }
+    const kept = zip?.keep ? await c.value<string>({ action: 'exportKept', doc, file: basename(path), path, password: zip.password }) : null
+    return { path, entries: made.entries, encrypted: !!zip, kept }
   })
 
   handle('vault:keep-keys', async (c, docs: unknown): Promise<void> => {

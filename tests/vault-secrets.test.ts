@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { EngineResult } from '../src/shared/api'
@@ -18,6 +18,7 @@ const chosenKeyFile = join(dir, 'chosen.keyx')
 writeFileSync(chosenKeyFile, 'key file bytes')
 const csvFile = join(dir, 'export.csv')
 writeFileSync(csvFile, 'title,password\nA,secret\n')
+let exportChoice: string | null = null
 let importChoice: string | null = null
 
 let asked: EngineRequest[]
@@ -75,7 +76,63 @@ beforeEach(() => {
       if (path === chosenKeyFile && (db === null || db === '/db.kdbx')) return chosenKeyFile
       throw new Error('not chosen')
     },
-    chooseImportFile: async () => importChoice
+    chooseImportFile: async () => importChoice,
+    chooseExportPath: async () => exportChoice
+  })
+})
+
+describe('main process: exports (CR-066)', () => {
+  const options = { format: 'csv', scope: { kind: 'database' }, recycleBin: false, csv: { style: 'browser', customFields: false, tags: false, expiry: false, urls: false } }
+  const csv = 'name,url,username,password,note\nA,,,export-secret-1,\n'
+  beforeEach(() => {
+    answers.exportCount = () => ok({ entries: 1, groups: 0 })
+    answers.exportData = () => ok({ data: new TextEncoder().encode(csv).buffer, entries: 1 })
+    answers.checkKey = (r) => ok((r as { password: string | null; key: ArrayBuffer | null }).password === 'master' || (r as { key: ArrayBuffer | null }).key !== null)
+    answers.exportKept = () => ok('kept-id')
+  })
+
+  it('asks the master key again before a clear export, and writes the file only the user can read', async () => {
+    exportChoice = join(dir, 'clear.csv')
+    expect(await call('vault:export', { doc: 'd', name: 'Vault', options, zip: null, auth: null })).toEqual({ wrongKey: true })
+    expect(await call('vault:export', { doc: 'd', name: 'Vault', options, zip: null, auth: { password: 'nope', keyFile: null } })).toEqual({ wrongKey: true })
+    expect(asked.some((r) => r.action === 'exportData')).toBe(false)
+    const done = await call('vault:export', { doc: 'd', name: 'Vault', options, zip: null, auth: { password: 'master', keyFile: { path: chosenKeyFile, db: null } } })
+    expect(done).toEqual({ path: exportChoice, entries: 1, encrypted: false, kept: null })
+    expect(readFileSync(exportChoice, 'utf8')).toBe(csv)
+    expect(statSync(exportChoice).mode & 0o777).toBe(0o600)
+    const check = asked.find((r) => r.action === 'checkKey' && (r as { password: string | null }).password === 'master') as Extract<EngineRequest, { action: 'checkKey' }>
+    expect(new TextDecoder().decode(check.keyFile!)).toBe('key file bytes')
+    // The window only learns where the file went.
+    expect(JSON.stringify(done)).not.toContain('export-secret-1')
+  })
+
+  it('takes the finger instead, and keeps the Touch ID key as it was', async () => {
+    exportChoice = join(dir, 'touch.csv')
+    expect(await call('vault:export', { doc: 'd', name: 'Vault', options, zip: null, auth: { touchId: true } })).toMatchObject({ encrypted: false })
+    expect(kept).toEqual([{ doc: 'd', secret: 'touch key', at: 1000 }])
+    touch = { cancelled: true }
+    expect(await call('vault:export', { doc: 'd', name: 'Vault', options, zip: null, auth: { touchId: true } })).toEqual({ touch: 'cancelled' })
+  })
+
+  it('writes an encrypted ZIP without asking the master key, and keeps its password in a new entry if asked', async () => {
+    exportChoice = join(dir, 'export.zip')
+    const done = await call('vault:export', { doc: 'd', name: 'Vault', options, zip: { password: 'zip-pw', keep: true }, auth: null })
+    expect(done).toEqual({ path: exportChoice, entries: 1, encrypted: true, kept: 'kept-id' })
+    expect(asked.some((r) => r.action === 'checkKey')).toBe(false)
+    const zip = readFileSync(exportChoice)
+    expect(zip.readUInt32LE(0)).toBe(0x04034b50)
+    expect(zip.includes(Buffer.from('export-secret-1'))).toBe(false)
+    expect(zip.includes(Buffer.from('Vault export.csv'))).toBe(true)
+    expect(asked.find((r) => r.action === 'exportKept')).toMatchObject({ file: 'export.zip', path: exportChoice, password: 'zip-pw' })
+  })
+
+  it('writes nothing when the save dialog is cancelled, and refuses an empty ZIP password', async () => {
+    exportChoice = null
+    expect(await call('vault:export', { doc: 'd', name: 'Vault', options, zip: { password: 'x', keep: false }, auth: null })).toBeNull()
+    expect(asked.some((r) => r.action === 'exportData')).toBe(false)
+    expect(await call('vault:export', { doc: 'd', name: 'Vault', options, zip: { password: '', keep: false }, auth: null })).toMatchObject({ error: expect.any(String) })
+    expect(existsSync(join(dir, 'never.zip'))).toBe(false)
+    await expect(handlers.get('vault:export')!(OTHER, { doc: 'd' })).rejects.toThrow()
   })
 })
 
