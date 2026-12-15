@@ -4,11 +4,11 @@
  * secret goes from there to the clipboard, the keyboard, the agent or the sealed store. It never reaches a window.
  */
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { readFile, stat } from 'node:fs/promises'
-import { basename } from 'node:path'
+import { readdir, readFile, stat } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import type { EngineResult, KeyedResult, SshAddedAtOpen, SshKeyInfo, SshStatus, VaultCopyResult } from '../shared/api'
 import type { TypeResult, TypeStep } from '../shared/autotype'
-import type { AutoTypeView, EngineRequest, ImportLoaded, SshKeyView, SshSettings, TotpView } from '../shared/engine'
+import type { AutoTypeView, EngineRequest, ImportKind, ImportLoaded, SshKeyView, SshSettings, TotpView } from '../shared/engine'
 import { t } from '../shared/i18n'
 
 export interface VaultSecretsHost {
@@ -36,8 +36,32 @@ export interface VaultSecretsHost {
   }
   /** The key file a request names, if the user chose it or it is remembered for that database; else it throws. */
   keyFilePath(path: unknown, db: unknown): string
-  /** Asks the user for a file to import (CR-063), over the window that asked; null if cancelled. */
-  chooseImportFile(e: IpcMainInvokeEvent, kind: 'csv'): Promise<string | null>
+  /** Asks the user for a file to import (CR-063, CR-064), over the window that asked; a folder for 'opvault'. Null if cancelled. */
+  chooseImportFile(e: IpcMainInvokeEvent, kind: ImportKind | 'browser'): Promise<string | null>
+}
+
+export const IMPORT_KINDS: readonly (ImportKind | 'browser')[] = ['csv', 'browser', '1pux', 'opvault', 'bitwarden', 'proton']
+
+/**
+ * The files of a 1Password vault (.opvault): those of its "default" profile, from the vault folder, the profile
+ * folder or a file in it. Attachments are listed without their content: they aren't imported. Null if too big.
+ */
+export async function opvaultFiles(path: string): Promise<{ name: string; data: ArrayBuffer }[] | null> {
+  let dir = path
+  if ((await stat(dir)).isFile()) dir = join(dir, '..')
+  else if ((await readdir(dir)).includes('default')) dir = join(dir, 'default')
+  const out: { name: string; data: ArrayBuffer }[] = []
+  let total = 0
+  for (const name of (await readdir(dir)).sort()) {
+    if (name.endsWith('.attachment')) out.push({ name, data: new ArrayBuffer(0) })
+    else if (name === 'profile.js' || name === 'folders.js' || /^band_[0-9A-F]\.js$/i.test(name)) {
+      const data = ownBuffer(await readFile(join(dir, name)))
+      total += data.byteLength
+      if (total > IMPORT_MAX_BYTES) return null
+      out.push({ name, data })
+    }
+  }
+  return out
 }
 
 /** The biggest file an import reads. */
@@ -253,16 +277,20 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
   // ---------------------------------------------------------------- import (CR-063)
 
   /** The file goes from the disk to the engine, which keeps it for the window that asked: the window gets a token. */
-  handle('vault:import-file', async (c, kind: unknown): Promise<ImportLoaded | { error: string } | null> => {
-    if (kind !== 'csv') return null
+  handle('vault:import-file', async (c, asked: unknown): Promise<ImportLoaded | { error: string } | null> => {
+    const kind = IMPORT_KINDS.find((k) => k === asked)
+    if (!kind) return null
     const path = await host.chooseImportFile(c.e, kind)
     if (!path) return null
+    const name = basename(path)
     try {
-      if ((await stat(path)).size > IMPORT_MAX_BYTES) return { error: t('import.tooBig', { name: basename(path), size: '64 MB' }) }
-      const loaded = await c.value<ImportLoaded>({ action: 'importLoad', name: basename(path), data: ownBuffer(await readFile(path)) })
-      return loaded ?? { error: t('import.unreadable', { name: basename(path) }) }
+      const tooBig = (await stat(path)).size > IMPORT_MAX_BYTES
+      const files = kind === 'opvault' ? await opvaultFiles(path) : tooBig ? null : [{ name, data: ownBuffer(await readFile(path)) }]
+      if (!files) return { error: t('import.tooBig', { name, size: '64 MB' }) }
+      const loaded = await c.value<ImportLoaded>({ action: 'importLoad', kind: kind === 'browser' ? 'csv' : kind, name, files })
+      return loaded ?? { error: t('import.unreadable', { name }) }
     } catch {
-      return { error: t('import.unreadable', { name: basename(path) }) }
+      return { error: t('import.unreadable', { name }) }
     }
   })
 

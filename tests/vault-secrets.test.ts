@@ -82,10 +82,11 @@ beforeEach(() => {
 describe('main process: files to import (CR-063)', () => {
   it('reads the file chosen and hands it to the vault for the window that asked; the window gets the token only', async () => {
     importChoice = csvFile
-    answers.importLoad = (r) => ok({ token: 'tok', name: (r as { name: string }).name, size: (r as { data: ArrayBuffer }).data.byteLength })
+    answers.importLoad = (r) => ok({ token: 'tok', name: (r as { name: string }).name, size: (r as { files: { data: ArrayBuffer }[] }).files[0].data.byteLength })
     expect(await call('vault:import-file', 'csv')).toEqual({ token: 'tok', name: 'export.csv', size: 24 })
     const load = asked.find((r) => r.action === 'importLoad') as Extract<EngineRequest, { action: 'importLoad' }>
-    expect(new TextDecoder().decode(load.data)).toBe('title,password\nA,secret\n')
+    expect(load.kind).toBe('csv')
+    expect(new TextDecoder().decode(load.files[0].data)).toBe('title,password\nA,secret\n')
     expect(askedAs.at(-1)).toBe('w1')
   })
 

@@ -277,6 +277,11 @@ export type MenuCommand =
   | 'save'
   | 'save-as'
   | 'import-csv'
+  | 'import-browser'
+  | 'import-1pux'
+  | 'import-opvault'
+  | 'import-bitwarden'
+  | 'import-proton'
   | 'close-database'
   | 'lock'
   | 'add-entry'
@@ -594,7 +599,7 @@ export interface KeeStoreApi {
    * File → Import (CR-063): asks the user for a file and hands it to the vault engine for this window. Null: cancelled;
    * `error`: it couldn't be read (too big, gone). The file's content never comes to the window.
    */
-  importFile(kind: 'csv'): Promise<import('./engine').ImportLoaded | { error: string } | null>
+  importFile(kind: import('./engine').ImportKind | 'browser'): Promise<import('./engine').ImportLoaded | { error: string } | null>
   /** Touch ID was turned on: the main process keeps the master keys of these open databases. */
   vaultKeepKeys(docs: { doc: string; unlockedAt: number }[]): Promise<void>
   /**

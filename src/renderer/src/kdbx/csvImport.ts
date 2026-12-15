@@ -4,8 +4,9 @@
  * the vault engine runs them on the file's bytes, the window only sees a preview.
  */
 import type { ColumnTarget, CsvOptions, CsvEncoding, ImportField } from '@shared/engine'
-import { parseTotp, writeTotp } from './totp'
-import { nextUrlKey } from './urls'
+import { emptyEntry, FieldNames, giveTitle, type ImportedEntry } from './importEntry'
+
+export type { ImportedEntry } from './importEntry'
 
 // ---------------------------------------------------------------- text
 
@@ -234,40 +235,7 @@ function splitUrls(value: string): string[] {
   return v.split(/\s*[\n,]\s*/).map((u) => u.trim()).filter(Boolean)
 }
 
-/** The host of a URL, for an entry without a title. */
-function hostOf(url: string): string {
-  try {
-    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, '')
-  } catch {
-    return ''
-  }
-}
-
 // ---------------------------------------------------------------- entries
-
-export interface ImportedField {
-  key: string
-  value: string
-  protected: boolean
-}
-
-/** An entry read from a row, as the vault puts it in the database. */
-export interface ImportedEntry {
-  /** Its group, below the import's group: names from the top. */
-  path: string[]
-  title: string
-  username: string
-  password: string
-  url: string
-  notes: string
-  tags: string[]
-  icon: number | null
-  created: Date | null
-  modified: Date | null
-  expires: Date | null
-  /** Custom fields: additional URLs and the one-time password included. */
-  fields: ImportedField[]
-}
 
 export interface CsvTable {
   headers: string[] | null
@@ -300,17 +268,6 @@ export function previewRows(t: CsvTable, mapping: ColumnTarget[], count: number)
   return t.rows.slice(0, count).map((r) => r.map((v, i) => (v && hiddenColumn(mapping[i]) ? '••••••••' : v)))
 }
 
-const STANDARD = new Set(['Title', 'UserName', 'Password', 'URL', 'Notes'])
-
-/** A name no other field of the entry has. */
-function freeName(name: string, taken: Set<string>): string {
-  const base = name.trim() || 'Field'
-  let key = STANDARD.has(base) ? `${base} (2)` : base
-  for (let i = 2; taken.has(key); i++) key = `${base} (${i})`
-  taken.add(key)
-  return key
-}
-
 /**
  * The entries of the rows, as the mapping says, and the rows left out (nothing mapped in them).
  * `noTitle`: the title of an entry with neither title, URL nor user name.
@@ -334,8 +291,8 @@ export function rowsToEntries(t: CsvTable, mapping: ColumnTarget[], noTitle: str
   const entries: ImportedEntry[] = []
   const empty: number[] = []
   t.rows.forEach((row, r) => {
-    const e: ImportedEntry = { path: [], title: '', username: '', password: '', url: '', notes: '', tags: [], icon: null, created: null, modified: null, expires: null, fields: [] }
-    const taken = new Set<string>()
+    const e: ImportedEntry = emptyEntry()
+    const names = new FieldNames(e)
     const urls: string[] = []
     const notes: string[] = []
     let email = ''
@@ -347,7 +304,7 @@ export function rowsToEntries(t: CsvTable, mapping: ColumnTarget[], noTitle: str
       if (m.kind === 'ignore' || !v) return
       any = true
       if (m.kind === 'custom') {
-        e.fields.push({ key: freeName(m.name || header(i), taken), value: raw, protected: m.protected })
+        names.add(m.name || header(i), raw, m.protected)
         return
       }
       switch (m.field) {
@@ -398,7 +355,7 @@ export function rowsToEntries(t: CsvTable, mapping: ColumnTarget[], noTitle: str
           // Bitwarden writes "name: value" lines.
           for (const line of raw.split(/\r?\n/)) {
             const at = line.indexOf(': ')
-            if (at > 0) e.fields.push({ key: freeName(line.slice(0, at), taken), value: line.slice(at + 2), protected: false })
+            if (at > 0) names.add(line.slice(0, at), line.slice(at + 2))
             else if (line.trim()) notes.push(line)
           }
           break
@@ -407,23 +364,11 @@ export function rowsToEntries(t: CsvTable, mapping: ColumnTarget[], noTitle: str
     if (!any) return empty.push(r + 1)
     // An e-mail address is the user name when there is none; otherwise a field of its own.
     if (email && !e.username) e.username = email
-    else if (email) e.fields.push({ key: freeName('Email', taken), value: email, protected: false })
-    const [first, ...more] = [...new Set(urls)]
-    e.url = first ?? ''
-    for (const u of more) {
-      const key = nextUrlKey([...taken])
-      taken.add(key)
-      e.fields.push({ key, value: u, protected: false })
-    }
+    else if (email) names.add('Email', email)
+    names.urls(urls)
     e.notes = notes.join(notesColumns > 1 ? '\n\n' : '\n')
-    e.title ||= hostOf(e.url) || e.username || noTitle
-    if (totp) {
-      const parsed = parseTotp(totp)
-      if (parsed && /^otpauth:/i.test(totp)) e.fields.push({ key: freeName('otp', taken), value: totp, protected: true })
-      else if (parsed) for (const f of writeTotp([], parsed, e.title, e.username)) e.fields.push({ key: freeName(f.key, taken), value: f.value, protected: f.protected })
-      // A value that can't be read stays, as it was.
-      else e.fields.push({ key: freeName('TOTP', taken), value: totp, protected: true })
-    }
+    giveTitle(e, noTitle)
+    names.totp(totp)
     entries.push(e)
   })
   return { entries, empty }

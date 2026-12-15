@@ -242,7 +242,17 @@ function runMenuCommand(cmd: MenuCommand): void {
     case 'open-database':
       return void chooseAndOpen()
     case 'import-csv':
-      return void chooseImport()
+      return void chooseImport('csv')
+    case 'import-browser':
+      return void chooseImport('browser')
+    case 'import-1pux':
+      return void chooseImport('1pux')
+    case 'import-opvault':
+      return void chooseImport('opvault')
+    case 'import-bitwarden':
+      return void chooseImport('bitwarden')
+    case 'import-proton':
+      return void chooseImport('proton')
     case 'preferences':
       return useStore.setState({ modal: { type: 'preferences' } })
     case 'about':

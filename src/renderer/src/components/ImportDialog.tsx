@@ -5,7 +5,7 @@
  */
 import { t } from '@shared/i18n'
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import type { ColumnTarget, CsvEncoding, CsvOptions, CsvPreview, GroupView, ImportField, ImportLoaded, ImportSummary } from '@shared/engine'
+import type { ColumnTarget, CsvEncoding, CsvOptions, CsvPreview, GroupView, ImportContents, ImportField, ImportLoaded, ImportSummary } from '@shared/engine'
 import { DEFAULT_CSV_OPTIONS, FORMAT_NAMES } from '../kdbx/csvImport'
 import { dropImport, importTargets, runImport, useStore } from '../store'
 import { useVault, vaultRequest } from '../vaultLink'
@@ -66,19 +66,63 @@ function groupPaths(groups: GroupView[]): { id: string; path: string; root: bool
   return groups.filter((g) => !g.inRecycleBin).map((g) => ({ id: g.id, root: !g.parent, path: g.parent ? pathOf(g).join(' / ') : g.name }))
 }
 
-export function ImportCsv({ loaded }: { loaded: ImportLoaded }): ReactNode {
+/** Where the import goes: a database of this window, a group of it (CR-063). */
+function useDestination(): { doc: string; group: string | null; view: (name: string) => ReactNode } {
   const targets = useMemo(importTargets, [])
+  const [doc, setDoc] = useState(targets[0]?.doc ?? '')
+  const [group, setGroup] = useState<string | null>(null)
+  const groups = useVault<GroupView[]>(doc ? { action: 'groups', doc } : null)
+  const paths = useMemo(() => (groups ? groupPaths(groups) : []), [groups])
+  const view = (name: string): ReactNode => (
+    <>
+      <div className="import-into">
+        <label className="field">
+          <div className="field-label">{t('import.database')}</div>
+          <select
+            value={doc}
+            onChange={(e) => {
+              setDoc(e.target.value)
+              setGroup(null)
+            }}
+          >
+            {targets.map((d) => (
+              <option key={d.doc} value={d.doc}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <div className="field-label">{t('import.group')}</div>
+          <select value={group ?? ''} onChange={(e) => setGroup(e.target.value || null)}>
+            {paths.map((p) => (
+              <option key={p.id} value={p.root ? '' : p.id}>
+                {p.path}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p className="hint">{t('import.newGroup', { name })}</p>
+    </>
+  )
+  return { doc, group, view }
+}
+
+/** The dialog for a file loaded for import: a CSV file, or another app's export. */
+export function ImportDialog({ loaded }: { loaded: ImportLoaded }): ReactNode {
+  return loaded.kind === 'csv' ? <ImportCsv loaded={loaded} /> : <ImportApp loaded={loaded} />
+}
+
+function ImportCsv({ loaded }: { loaded: ImportLoaded }): ReactNode {
   const [options, setOptions] = useState<CsvOptions>(DEFAULT_CSV_OPTIONS)
   /** The mapping changed by hand; null: the one suggested for the file. */
   const [mapping, setMapping] = useState<ColumnTarget[] | null>(null)
   const [preview, setPreview] = useState<CsvPreview | null>(null)
-  const [doc, setDoc] = useState(targets[0]?.doc ?? '')
-  const [group, setGroup] = useState<string | null>(null)
+  const { doc, group, view: destination } = useDestination()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const formId = useId()
-  const groups = useVault<GroupView[]>(doc ? { action: 'groups', doc } : null)
-  const paths = useMemo(() => (groups ? groupPaths(groups) : []), [groups])
 
   useEffect(() => {
     let live = true
@@ -112,7 +156,7 @@ export function ImportCsv({ loaded }: { loaded: ImportLoaded }): ReactNode {
     if (!preview || !doc || busy) return
     setBusy(true)
     try {
-      await runImport(loaded, doc, group, options, preview.mapping)
+      await runImport(loaded, doc, group, { options, mapping: preview.mapping })
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
       setBusy(false)
@@ -253,35 +297,7 @@ export function ImportCsv({ loaded }: { loaded: ImportLoaded }): ReactNode {
           </>
         )}
 
-        <div className="import-into">
-          <label className="field">
-            <div className="field-label">{t('import.database')}</div>
-            <select
-              value={doc}
-              onChange={(e) => {
-                setDoc(e.target.value)
-                setGroup(null)
-              }}
-            >
-              {targets.map((d) => (
-                <option key={d.doc} value={d.doc}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <div className="field-label">{t('import.group')}</div>
-            <select value={group ?? ''} onChange={(e) => setGroup(e.target.value || null)}>
-              {paths.map((p) => (
-                <option key={p.id} value={p.root ? '' : p.id}>
-                  {p.path}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <p className="hint">{t('import.newGroup', { name: loaded.name })}</p>
+        {destination(loaded.name)}
         {error && <div className="error">{error}</div>}
       </form>
       <div className="modal-buttons">
@@ -297,6 +313,119 @@ export function ImportCsv({ loaded }: { loaded: ImportLoaded }): ReactNode {
   )
 }
 
+const KIND_NAMES: Record<Exclude<ImportLoaded['kind'], 'csv'>, () => string> = {
+  '1pux': () => t('import.kind.1pux'),
+  opvault: () => t('import.kind.opvault'),
+  bitwarden: () => t('import.kind.bitwarden'),
+  proton: () => t('import.kind.proton')
+}
+
+/** Why an export is refused, as said to the user. */
+function refusal(c: ImportContents): string {
+  switch (c.refusal) {
+    case 'account-encrypted':
+      return t('import.refused.account-encrypted')
+    case 'pgp':
+      return t('import.refused.pgp')
+    case 'damaged':
+      return t('import.refused.damaged', { detail: '' })
+    default:
+      return t('import.refused.not-format')
+  }
+}
+
+/** Another app's export (CR-064): its password if it has one, what it holds, where it goes. */
+function ImportApp({ loaded }: { loaded: ImportLoaded }): ReactNode {
+  const kind = loaded.kind as Exclude<ImportLoaded['kind'], 'csv'>
+  const [contents, setContents] = useState<ImportContents | null>(null)
+  const [password, setPassword] = useState('')
+  const [reading, setReading] = useState(true)
+  const { doc, group, view: destination } = useDestination()
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const formId = useId()
+
+  const read = async (pw: string | null): Promise<void> => {
+    setReading(true)
+    const r = await vaultRequest({ action: 'importRead', token: loaded.token, password: pw })
+    setReading(false)
+    if (!r.ok) return setError(t('import.unreadable', { name: loaded.name }))
+    setError(null)
+    setContents(r.value as ImportContents)
+  }
+  useEffect(() => {
+    void read(null)
+  }, [loaded])
+
+  const cancel = (): void => {
+    dropImport(loaded.token)
+    close()
+  }
+  const locked = contents?.state === 'needs-password' || contents?.state === 'wrong-password'
+  const submit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault()
+    if (busy || reading) return
+    if (locked) return void read(password)
+    if (contents?.state !== 'ready' || !doc) return
+    setBusy(true)
+    try {
+      await runImport(loaded, doc, group, null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog title={t('import.title', { name: loaded.name })} className="import-app" onClose={cancel}>
+      <form id={formId} onSubmit={submit} className="form">
+        <p className="hint">{KIND_NAMES[kind]()}</p>
+        {!contents && reading && <p>{t('import.reading')}</p>}
+        {locked && (
+          <label className="field">
+            <div className="field-label">{kind === 'opvault' ? t('import.passwordOpvault') : t('import.password')}</div>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus disabled={reading} />
+          </label>
+        )}
+        {contents?.state === 'wrong-password' && !reading && <div className="error">{t('import.wrongPassword')}</div>}
+        {contents?.state === 'refused' && <div className="error">{refusal(contents)}</div>}
+        {contents?.state === 'ready' && (
+          <>
+            <div className="import-contents">
+              <p>{t('import.contents', { entries: t('count.entries', { n: contents.entries }) })}</p>
+              <ul>
+                {contents.kinds.map((k) => (
+                  <li key={k.kind}>{t('import.kindLine', { kind: k.kind, n: k.n })}</li>
+                ))}
+              </ul>
+              {contents.left.archived + contents.left.deleted > 0 && <p className="hint">{t('import.left', { n: contents.left.archived + contents.left.deleted })}</p>}
+              {contents.lost.attachments > 0 && <p className="hint">{t('import.lostAttachments', { n: contents.lost.attachments })}</p>}
+              {contents.lost.passkeys > 0 && <p className="hint">{t('import.lostPasskeys', { n: contents.lost.passkeys })}</p>}
+            </div>
+            {destination(loaded.name)}
+          </>
+        )}
+        {error && <div className="error">{error}</div>}
+      </form>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button type="button" className="button" onClick={cancel}>
+          {t('cancel')}
+        </button>
+        {locked ? (
+          <button type="submit" form={formId} className="button primary" disabled={reading || !password}>
+            {reading ? t('import.reading') : t('import.open')}
+          </button>
+        ) : (
+          <button type="submit" form={formId} className="button primary" disabled={contents?.state !== 'ready' || !doc || busy || contents.entries === 0}>
+            {t('import.button')}
+          </button>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
 export function ImportDone({ summary, name }: { summary: ImportSummary; name: string }): ReactNode {
   return (
     <Dialog title={t('import.doneTitle')}>
@@ -305,7 +434,7 @@ export function ImportDone({ summary, name }: { summary: ImportSummary; name: st
         {summary.groups > 0 && <p>{t('import.doneGroups', { n: summary.groups })}</p>}
         {summary.skipped.length > 0 && <p>{t('import.skipped', { n: summary.skipped.length })}</p>}
         {summary.duplicates > 0 && <p>{t('import.duplicates', { n: summary.duplicates })}</p>}
-        <p className="import-warning">{t('import.deleteFile', { name })}</p>
+        {summary.inClear && <p className="import-warning">{t('import.deleteFile', { name })}</p>}
       </div>
       <div className="modal-buttons">
         <span className="spacer" />

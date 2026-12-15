@@ -3098,3 +3098,13 @@ button.custom-label.renamable:hover {
 .import-warning {
   color: var(--text-dim);
 }
+.modal.import-app {
+  width: min(560px, calc(100vw - 40px));
+}
+.import-contents ul {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+}
+.import-contents p {
+  margin: 4px 0;
+}

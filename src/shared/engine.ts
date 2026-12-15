@@ -139,11 +139,30 @@ export type ImportField = 'title' | 'username' | 'email' | 'password' | 'url' | 
 
 export type ColumnTarget = { kind: 'ignore' } | { kind: 'field'; field: ImportField } | { kind: 'custom'; name: string; protected: boolean }
 
+/** What a file to import is (CR-063, CR-064). Browser exports are CSV files. */
+export type ImportKind = 'csv' | '1pux' | 'opvault' | 'bitwarden' | 'proton'
+
 /** A file loaded for import, held by the engine under `token` until imported or dropped. */
 export interface ImportLoaded {
   token: string
+  kind: ImportKind
   name: string
   size: number
+}
+
+/** What an app's export holds (CR-064), once read: or why it can't be, yet. */
+export interface ImportContents {
+  state: 'ready' | 'needs-password' | 'wrong-password' | 'refused'
+  /** Why it is refused: encrypted with the Bitwarden account's key, PGP-encrypted, not this kind of file, damaged. */
+  refusal: 'account-encrypted' | 'pgp' | 'not-format' | 'damaged' | null
+  entries: number
+  groups: number
+  /** Items by kind ("Login", "Secure Note"…), most first. */
+  kinds: { kind: string; n: number }[]
+  /** Items left out: archived, or in the trash. */
+  left: { archived: number; deleted: number }
+  /** What couldn't come along. */
+  lost: { attachments: number; passkeys: number }
 }
 
 /** What the import dialog shows of a CSV file. Columns holding secrets (as mapped) come as dots. */
@@ -171,6 +190,8 @@ export interface ImportSummary {
   skipped: { row: number; reason: 'empty' }[]
   /** Entries like one already in the database (title, user name, URL and password). */
   duplicates: number
+  /** The file read holds the passwords in clear: the user is told to delete it. */
+  inClear: boolean
 }
 
 // ---------------------------------------------------------------- requests
@@ -369,12 +390,20 @@ export type EngineRequest =
       expired: boolean
     }
   | { action: 'browserAnswer'; token: string; answer: unknown }
-  /** Main process only (CR-063): a file chosen for import, read by main; the engine keeps it for the window it names. */
-  | { action: 'importLoad'; name: string; data: ArrayBuffer }
+  /**
+   * Main process only (CR-063): a file chosen for import, read by main; the engine keeps it for the window it names.
+   * `files`: one file, or those of a 1Password vault folder (.opvault).
+   */
+  | { action: 'importLoad'; kind: ImportKind; name: string; files: { name: string; data: ArrayBuffer }[] }
   /** The file read as CSV with these options; `mapping`: null for the suggested one. */
   | { action: 'importPreview'; token: string; options: CsvOptions; mapping: ColumnTarget[] | null }
-  /** Imports the file into a new group of `doc`, under `group` (the root if null), as one step to undo. */
-  | { action: 'importRun'; token: string; doc: string; group: string | null; options: CsvOptions; mapping: ColumnTarget[] }
+  /** An app's export read (CR-064), with its password if it has one; the engine keeps what it read for `importRun`. */
+  | { action: 'importRead'; token: string; password: string | null }
+  /**
+   * Imports the file into a new group of `doc`, under `group` (the root if null), as one step to undo. `csv`: how a
+   * CSV file is read; null for an app's export, read before.
+   */
+  | { action: 'importRun'; token: string; doc: string; group: string | null; csv: { options: CsvOptions; mapping: ColumnTarget[] } | null }
   /** Forgets a loaded file. */
   | { action: 'importDrop'; token: string }
 

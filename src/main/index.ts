@@ -29,7 +29,7 @@ import { SearchPanel } from './panel'
 import { clientKey, EngineHost } from './engine'
 import { copyFromVault, registerVaultSecrets } from './vaultSecrets'
 import { applyLaunchAtStartup, launchedAtLogin } from './startup'
-import type { AutoTypeView } from '../shared/engine'
+import type { AutoTypeView, ImportKind } from '../shared/engine'
 import { onWayland } from './native/typingX11'
 import { PANEL_ARG, sanitizeShortcut } from '../shared/panel'
 import { OpenedFiles } from './openedFiles'
@@ -747,7 +747,18 @@ function buildMenu(): void {
         cmd('save', t('save'), 'CmdOrCtrl+S'),
         cmd('save-as', t('menu.saveAs'), 'CmdOrCtrl+Shift+S'),
         { type: 'separator' },
-        { label: t('menu.import'), submenu: [cmd('import-csv', t('menu.importCsv'))] },
+        {
+          label: t('menu.import'),
+          submenu: [
+            cmd('import-csv', t('menu.importCsv')),
+            cmd('import-browser', t('menu.importBrowser')),
+            { type: 'separator' },
+            cmd('import-1pux', t('menu.import1pux')),
+            cmd('import-opvault', t('menu.importOpvault')),
+            cmd('import-bitwarden', t('menu.importBitwarden')),
+            cmd('import-proton', t('menu.importProton'))
+          ]
+        },
         { type: 'separator' },
         cmd('database-settings', t('menu.databaseSettings'), 'CmdOrCtrl+Shift+,'),
         { type: 'separator' },
@@ -949,6 +960,26 @@ function requireAllowed(path: unknown): string {
 
 function toArrayBuffer(buf: Buffer): ArrayBuffer {
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer
+}
+
+/** The file dialog for each kind of import (CR-063, CR-064). A 1Password vault is a folder (a package on macOS). */
+function importDialogOptions(kind: ImportKind | 'browser'): Electron.OpenDialogOptions {
+  const all: Electron.FileFilter = { name: t('allFiles'), extensions: ['*'] }
+  const csv: Electron.FileFilter = { name: t('main.csvFiles'), extensions: ['csv', 'txt', 'tsv'] }
+  switch (kind) {
+    case 'csv':
+      return { title: t('main.importCsv'), properties: ['openFile'], filters: [csv, all] }
+    case 'browser':
+      return { title: t('main.importBrowser'), properties: ['openFile'], filters: [csv, all] }
+    case '1pux':
+      return { title: t('main.import1pux'), properties: ['openFile'], filters: [{ name: '1Password (.1pux)', extensions: ['1pux'] }, all] }
+    case 'opvault':
+      return { title: t('main.importOpvault'), properties: ['openDirectory', 'treatPackageAsDirectory'], message: t('main.importOpvaultHint') }
+    case 'bitwarden':
+      return { title: t('main.importBitwarden'), properties: ['openFile'], filters: [{ name: 'Bitwarden (.json)', extensions: ['json'] }, all] }
+    case 'proton':
+      return { title: t('main.importProton'), properties: ['openFile'], filters: [{ name: 'Proton Pass (.zip, .json)', extensions: ['zip', 'json'] }, all] }
+  }
 }
 
 const kdbxFilters = (): Electron.FileFilter[] => [
@@ -1559,9 +1590,9 @@ function registerBrowserIpc(): void {
       if (typeof db === 'string' && settings.keyFiles[requireAllowed(db)] === path) return path
       throw new Error(t('main.keyFileUnknown'))
     },
-    chooseImportFile: async (e) => {
+    chooseImportFile: async (e, kind) => {
       const parent = parentOf(e)
-      const options: Electron.OpenDialogOptions = { title: t('main.importCsv'), properties: ['openFile'], filters: [{ name: t('main.csvFiles'), extensions: ['csv', 'txt', 'tsv'] }, { name: t('allFiles'), extensions: ['*'] }] }
+      const options = importDialogOptions(kind)
       const r = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
       return r.canceled ? null : (r.filePaths[0] ?? null)
     }

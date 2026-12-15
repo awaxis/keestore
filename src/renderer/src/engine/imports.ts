@@ -4,7 +4,7 @@
  */
 import * as kdbxweb from 'kdbxweb'
 import { fieldText, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from '../kdbx/database'
-import type { ImportedEntry } from '../kdbx/csvImport'
+import type { ImportedEntry } from '../kdbx/importEntry'
 
 const GROUP_ICON = 48
 
@@ -19,7 +19,7 @@ function entrySameness(e: Entry): string {
  * Makes the group `name` under `parent`, with the entries and their groups, and puts it last among the parent's
  * groups. Answers the group, how many groups were made below it, and how many entries look like one already there.
  */
-export function addImported(db: Kdbx, parent: Group, name: string, entries: ImportedEntry[]): { group: Group; groups: number; duplicates: number } {
+export async function addImported(db: Kdbx, parent: Group, name: string, entries: ImportedEntry[]): Promise<{ group: Group; groups: number; duplicates: number }> {
   const bin = recycleBin(db)
   const known = new Set<string>()
   for (const e of db.getDefaultGroup().allEntries()) if (!isInside(e, bin)) known.add(entrySameness(e))
@@ -57,6 +57,7 @@ export function addImported(db: Kdbx, parent: Group, name: string, entries: Impo
     entry.fields.set(StdField.Notes, e.notes)
     for (const f of e.fields) entry.fields.set(f.key, f.protected ? kdbxweb.ProtectedValue.fromString(f.value) : f.value)
     entry.tags = e.tags
+    for (const a of e.attachments) entry.binaries.set(a.name, await db.createBinary(a.data))
     const now = new Date()
     entry.times.creationTime = e.created ?? now
     entry.times.lastModTime = e.modified ?? e.created ?? now

@@ -227,9 +227,10 @@ const shapes: Record<EngineAction, Shape> = {
   },
   // The answer is checked against the question it answers.
   browserAnswer: { token: isId, answer: () => true },
-  importLoad: { name: text(LIMITS.name), data: bytes(LIMITS.database) },
+  importLoad: { kind: oneOf('csv', '1pux', 'opvault', 'bitwarden', 'proton'), name: text(LIMITS.name), files: (v) => Array.isArray(v) && v.length >= 1 && files(v) },
   importPreview: { token: isId, options: isCsvOptions, mapping: orNull(isMapping) },
-  importRun: { token: isId, doc: isId, group: orNull(isId), options: isCsvOptions, mapping: isMapping },
+  importRead: { token: isId, password: orNull(text(LIMITS.password)) },
+  importRun: { token: isId, doc: isId, group: orNull(isId), csv: orNull(record({ options: isCsvOptions, mapping: isMapping })) },
   importDrop: { token: isId }
 }
 

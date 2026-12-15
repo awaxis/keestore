@@ -4,7 +4,7 @@
  */
 import * as kdbxweb from 'kdbxweb'
 import { MAIN_ONLY, type EngineRole } from '../../../shared/engine'
-import type { Added, CsvPreview, ImportLoaded, ImportSummary, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
+import type { Added, CsvPreview, ImportContents, ImportKind, ImportLoaded, ImportSummary, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { setLanguage, t } from '../../../shared/i18n'
 import { addCustomIcon, createKeyFile, isProtected, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
@@ -26,6 +26,8 @@ import { runBrowser, type BrowserDoc } from './browser'
 import { alwaysHidden, entryRow, entryView, groupDetails, groupViews } from './views'
 import { previewRows, readTable, rowsToEntries, suggestMapping, tableWidth } from '../kdbx/csvImport'
 import { addImported } from './imports'
+import { ImportRefused, NeedsPasswordError, readApp, WrongPasswordError, type AppImport } from '../kdbx/importApps'
+import type { ImportedEntry } from '../kdbx/importEntry'
 
 /** Rows the import dialog previews. */
 const PREVIEW_ROWS = 50
@@ -89,6 +91,22 @@ function claimed(r: CheckedRequest): string | null {
   return null
 }
 
+/** A file loaded for import; `read`: an app's export once read (CR-064). */
+interface Loaded {
+  owner: string | null
+  kind: ImportKind
+  name: string
+  files: { name: string; data: ArrayBuffer }[]
+  read?: AppImport
+}
+
+/** Groups the entries' paths make, below the import's group. */
+function groupCount(entries: ImportedEntry[]): number {
+  const paths = new Set<string>()
+  for (const e of entries) for (let i = 1; i <= e.path.length; i++) paths.add(e.path.slice(0, i).join('\u0000'))
+  return paths.size
+}
+
 export class Vault {
   private readonly docs = new Map<string, Doc>()
   /** The window each database belongs to (CR-059): a window may ask only for its own. */
@@ -100,10 +118,10 @@ export class Vault {
   /** Browser requests waiting for the user's answer, by token: each takes the answer and gives the next step. */
   private readonly browserRuns = new Map<string, (answer: unknown) => Promise<BrowserStep>>()
   /** Files loaded for import (CR-063), by token, with the window they are for (null: the main process). */
-  private readonly imports = new Map<string, { owner: string | null; name: string; data: ArrayBuffer }>()
+  private readonly imports = new Map<string, Loaded>()
 
   /** A file loaded for import, if `asking` may use it. */
-  private loaded(token: string, asking: string | null): { name: string; data: ArrayBuffer } {
+  private loaded(token: string, asking: string | null): Loaded {
     const held = this.imports.get(token)
     if (!held || (asking !== null && held.owner !== asking)) throw new Refusal('unknown-item')
     return held
@@ -846,27 +864,61 @@ export class Vault {
         const token = crypto.randomUUID()
         const mine = [...this.imports].filter(([, held]) => held.owner === asking)
         for (const [old] of mine.slice(0, Math.max(0, mine.length - IMPORTS_PER_WINDOW + 1))) this.imports.delete(old)
-        this.imports.set(token, { owner: asking, name: r.name, data: r.data })
-        const loaded: ImportLoaded = { token, name: r.name, size: r.data.byteLength }
+        this.imports.set(token, { owner: asking, kind: r.kind, name: r.name, files: r.files })
+        const loaded: ImportLoaded = { token, kind: r.kind, name: r.name, size: r.files.reduce((n, f) => n + f.data.byteLength, 0) }
         return loaded
       }
       case 'importPreview': {
-        const table = readTable(this.loaded(r.token, asking).data, r.options)
+        const file = this.loaded(r.token, asking)
+        if (file.kind !== 'csv') throw new Refusal('bad-request')
+        const table = readTable(file.files[0].data, r.options)
         const width = tableWidth(table)
         const mapping = r.mapping?.length === width ? r.mapping : suggestMapping(table.headers, width)
         const preview: CsvPreview = { options: table.options, headers: table.headers, rows: previewRows(table, mapping, PREVIEW_ROWS), total: table.rows.length, width, format: table.format, mapping }
         return preview
       }
+      case 'importRead': {
+        const file = this.loaded(r.token, asking)
+        if (file.kind === 'csv') throw new Refusal('bad-request')
+        const contents = (state: ImportContents['state'], refusal: ImportContents['refusal'] = null, read?: AppImport): ImportContents => ({
+          state,
+          refusal,
+          entries: read?.entries.length ?? 0,
+          groups: read ? groupCount(read.entries) : 0,
+          kinds: Object.entries(read?.kinds ?? {})
+            .map(([kind, n]) => ({ kind, n }))
+            .sort((a, b) => b.n - a.n),
+          left: read?.left ?? { archived: 0, deleted: 0 },
+          lost: read?.lost ?? { attachments: 0, passkeys: 0 }
+        })
+        try {
+          file.read = await readApp(file.kind, file.files, r.password, t('import.noTitle'))
+          return contents('ready', null, file.read)
+        } catch (err) {
+          if (err instanceof NeedsPasswordError) return contents('needs-password')
+          if (err instanceof WrongPasswordError) return contents('wrong-password')
+          if (err instanceof ImportRefused) return contents('refused', err.reason)
+          if (err instanceof SyntaxError || err instanceof TypeError || err instanceof RangeError) return contents('refused', 'not-format')
+          throw err
+        }
+      }
       case 'importRun': {
         const { db } = this.doc(r.doc)
         const file = this.loaded(r.token, asking)
-        const table = readTable(file.data, r.options)
-        const { entries, empty } = rowsToEntries(table, r.mapping, t('import.noTitle'))
+        let entries: ImportedEntry[]
+        let empty: number[] = []
+        if (file.kind === 'csv') {
+          if (!r.csv) throw new Refusal('bad-request')
+          ;({ entries, empty } = rowsToEntries(readTable(file.files[0].data, r.csv.options), r.csv.mapping, t('import.noTitle')))
+        } else {
+          if (!file.read) throw new Refusal('bad-request')
+          entries = file.read.entries
+        }
         const parent = this.target(db, r.group)
-        const made = addImported(db, parent, t('import.groupName', { name: file.name }), entries)
+        const made = await addImported(db, parent, t('import.groupName', { name: file.name }), entries)
         U.record(r.doc, U.created(db, t('undo.import'), [made.group]))
         this.imports.delete(r.token)
-        const summary: ImportSummary = { group: made.group.uuid.id, entries: entries.length, groups: made.groups, skipped: empty.map((row) => ({ row, reason: 'empty' })), duplicates: made.duplicates }
+        const summary: ImportSummary = { group: made.group.uuid.id, entries: entries.length, groups: made.groups, skipped: empty.map((row) => ({ row, reason: 'empty' })), duplicates: made.duplicates, inClear: file.kind === 'csv' || !file.read?.encrypted }
         return summary
       }
       case 'importDrop':

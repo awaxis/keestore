@@ -1097,8 +1097,8 @@ describe('vault engine: CSV import (CR-063)', () => {
     const { data } = await sample()
     expect((await as(vault, 'w1', { action: 'open', doc: 'd1', data, password: 'master', keyFile: null, key: null, name: 'd1', tree: null, keep: false })).ok).toBe(true)
     // Only the main process loads a file, for a window it names.
-    expect(await as(vault, 'w1', { action: 'importLoad', name: 'x.csv', data: csv(FILE) })).toMatchObject({ ok: false, error: 'bad-request' })
-    const loaded = await forWindow<ImportLoaded>(vault, 'w1', { action: 'importLoad', name: 'export.csv', data: csv(FILE) })
+    expect(await as(vault, 'w1', { action: 'importLoad', kind: 'csv', name: 'x.csv', files: [{ name: 'x.csv', data: csv(FILE) }] })).toMatchObject({ ok: false, error: 'bad-request' })
+    const loaded = await forWindow<ImportLoaded>(vault, 'w1', { action: 'importLoad', kind: 'csv', name: 'export.csv', files: [{ name: 'export.csv', data: csv(FILE) }] })
     expect(loaded.value).toMatchObject({ name: 'export.csv', size: FILE.length })
     return { vault, token: loaded.value!.token }
   }
@@ -1119,9 +1119,9 @@ describe('vault engine: CSV import (CR-063)', () => {
     const { vault, token } = await setUp()
     const preview = (await as<CsvPreview>(vault, 'w1', { action: 'importPreview', token, options, mapping: null })).value!
     // Another window's database can't be the target.
-    expect(await as(vault, 'w2', { action: 'importRun', token, doc: 'd1', group: null, options, mapping: preview.mapping })).toMatchObject({ ok: false, error: 'unknown-doc' })
-    const summary = (await as<ImportSummary>(vault, 'w1', { action: 'importRun', token, doc: 'd1', group: null, options, mapping: preview.mapping })).value!
-    expect(summary).toMatchObject({ entries: 2, groups: 3, skipped: [], duplicates: 1 })
+    expect(await as(vault, 'w2', { action: 'importRun', token, doc: 'd1', group: null, csv: { options, mapping: preview.mapping } })).toMatchObject({ ok: false, error: 'unknown-doc' })
+    const summary = (await as<ImportSummary>(vault, 'w1', { action: 'importRun', token, doc: 'd1', group: null, csv: { options, mapping: preview.mapping } })).value!
+    expect(summary).toMatchObject({ entries: 2, groups: 3, skipped: [], duplicates: 1, inClear: true })
     const db = vault.heldDatabase('d1')!
     const top = db.getDefaultGroup().groups.find((g) => g.uuid.id === summary.group)!
     expect(top.name).toBe('Imported from export.csv')
@@ -1142,14 +1142,14 @@ describe('vault engine: CSV import (CR-063)', () => {
     const db = vault.heldDatabase('d1')!
     const mail = db.getDefaultGroup().groups.find((g) => g.name === 'Mail')!
     const preview = (await as<CsvPreview>(vault, 'w1', { action: 'importPreview', token, options, mapping: null })).value!
-    const summary = (await as<ImportSummary>(vault, 'w1', { action: 'importRun', token, doc: 'd1', group: mail.uuid.id, options, mapping: preview.mapping })).value!
+    const summary = (await as<ImportSummary>(vault, 'w1', { action: 'importRun', token, doc: 'd1', group: mail.uuid.id, csv: { options, mapping: preview.mapping } })).value!
     expect(mail.groups.some((g) => g.uuid.id === summary.group)).toBe(true)
-    const again = (await forWindow<ImportLoaded>(vault, 'w1', { action: 'importLoad', name: 'b.csv', data: csv(FILE) })).value!
+    const again = (await forWindow<ImportLoaded>(vault, 'w1', { action: 'importLoad', kind: 'csv', name: 'b.csv', files: [{ name: 'b.csv', data: csv(FILE) }] })).value!
     expect((await as(vault, 'w2', { action: 'importDrop', token: again.token })).ok).toBe(true)
     expect((await as(vault, 'w1', { action: 'importPreview', token: again.token, options, mapping: null })).ok).toBe(true)
     expect((await as(vault, 'w1', { action: 'importDrop', token: again.token })).ok).toBe(true)
     expect((await as(vault, 'w1', { action: 'importPreview', token: again.token, options, mapping: null })).ok).toBe(false)
-    const third = (await forWindow<ImportLoaded>(vault, 'w1', { action: 'importLoad', name: 'c.csv', data: csv(FILE) })).value!
+    const third = (await forWindow<ImportLoaded>(vault, 'w1', { action: 'importLoad', kind: 'csv', name: 'c.csv', files: [{ name: 'c.csv', data: csv(FILE) }] })).value!
     vault.lockClient('w1')
     expect((await ask(vault, { action: 'importPreview', token: third.token, options, mapping: null })).ok).toBe(false)
   })
@@ -1158,7 +1158,12 @@ describe('vault engine: CSV import (CR-063)', () => {
     expect(checkRequest({ action: 'importPreview', token: 't', options, mapping: null })).not.toBeNull()
     expect(checkRequest({ action: 'importPreview', token: 't', options: { ...options, separator: ';;' }, mapping: null })).toBeNull()
     expect(checkRequest({ action: 'importPreview', token: 't', options: { ...options, encoding: 'ebcdic' }, mapping: null })).toBeNull()
-    expect(checkRequest({ action: 'importRun', token: 't', doc: 'd', group: null, options, mapping: [{ kind: 'field', field: 'secret' }] })).toBeNull()
-    expect(checkRequest({ action: 'importRun', token: 't', doc: 'd', group: null, options, mapping: [{ kind: 'custom', name: 'PIN', protected: true }, { kind: 'ignore' }] })).not.toBeNull()
+    expect(checkRequest({ action: 'importRun', token: 't', doc: 'd', group: null, csv: { options, mapping: [{ kind: 'field', field: 'secret' }] } })).toBeNull()
+    expect(checkRequest({ action: 'importRun', token: 't', doc: 'd', group: null, csv: { options, mapping: [{ kind: 'custom', name: 'PIN', protected: true }, { kind: 'ignore' }] } })).not.toBeNull()
+    expect(checkRequest({ action: 'importRun', token: 't', doc: 'd', group: null, csv: null })).not.toBeNull()
+    expect(checkRequest({ action: 'importRead', token: 't', password: null })).not.toBeNull()
+    expect(checkRequest({ action: 'importRead', token: 't', password: 5 })).toBeNull()
+    expect(checkRequest({ action: 'importLoad', kind: 'lastpass', name: 'x', files: [{ name: 'x', data: new ArrayBuffer(1) }] })).toBeNull()
+    expect(checkRequest({ action: 'importLoad', kind: '1pux', name: 'x', files: [] })).toBeNull()
   })
 })
