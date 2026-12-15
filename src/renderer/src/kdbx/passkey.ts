@@ -60,7 +60,7 @@ export const isPasskeyField = (key: string): boolean => key.startsWith('KPEX_PAS
 /** The group new passkeys go to when the extension names none, as in KeePassXC. */
 export const PASSKEY_GROUP_NAME = 'KeePassXC-Browser Passkeys'
 export const PASSKEY_TAG = 'Passkey'
-const PASSKEY_ICON = 13
+export const PASSKEY_ICON = 13
 
 /** KeePassXC's authenticator model ID: sites see the same authenticator whichever app made the passkey. */
 const AAGUID = hexBytes('fdb141b25d84443e8a354698c205a502')
@@ -93,6 +93,32 @@ export function draftPasskey(fields: { key: string; value: string }[]): PasskeyI
   const credentialId = get(PK.GENERATED_USER_ID) || get(PK.CREDENTIAL_ID)
   if (!get(PK.PRIVATE_KEY).trim() || !credentialId) return null
   return { relyingParty: get(PK.RELYING_PARTY), username: get(PK.USERNAME) || get(PK.STRONGBOX_USERNAME), credentialId, userHandle: get(PK.USER_HANDLE) }
+}
+
+/** A passkey as KeePassXC keeps it, private key included: what a .passkey file holds (CR-067). */
+export interface StoredPasskey extends PasskeyInfo {
+  /** PKCS#8, PEM. */
+  privateKey: string
+}
+
+/** Puts a passkey's fields on an entry, with KeePassXC's names, in place of any passkey it had, and tags it. */
+export function setPasskeyFields(entry: Entry, p: StoredPasskey): void {
+  for (const k of [...entry.fields.keys()]) if (isPasskeyField(k)) entry.fields.delete(k)
+  const protect = (v: string): kdbxweb.ProtectedValue => kdbxweb.ProtectedValue.fromString(v)
+  entry.fields.set(PK.USERNAME, p.username)
+  entry.fields.set(PK.CREDENTIAL_ID, protect(p.credentialId))
+  entry.fields.set(PK.PRIVATE_KEY, protect(p.privateKey))
+  entry.fields.set(PK.RELYING_PARTY, p.relyingParty)
+  entry.fields.set(PK.USER_HANDLE, protect(p.userHandle))
+  entry.fields.set(PK.FLAG_BE, '1')
+  entry.fields.set(PK.FLAG_BS, '1')
+  if (!entry.tags.includes(PASSKEY_TAG)) entry.tags = [...entry.tags, PASSKEY_TAG]
+}
+
+/** An entry's passkey with its private key: for a .passkey file only, made for the main process. */
+export function storedPasskey(e: Entry): StoredPasskey | null {
+  const info = passkeyInfo(e)
+  return info && { ...info, privateKey: fieldText(e, PK.PRIVATE_KEY).trim() }
 }
 
 // ---------------------------------------------------------------- encodings
@@ -267,6 +293,15 @@ const OID_EC = hexBytes('2a8648ce3d0201')
 const OID_ED25519 = hexBytes('2b6570')
 const OID_RSA = hexBytes('2a864886f70d010101')
 
+/** The algorithm of a stored private key, if WebCrypto can sign with it; null if not. */
+export async function keyAlgorithm(pem: string): Promise<Alg | null> {
+  try {
+    return (await importKey(pem)).alg
+  } catch {
+    return null
+  }
+}
+
 /** Reads a stored private key, whichever app made it. */
 async function importKey(pem: string): Promise<{ key: CryptoKey; alg: Alg }> {
   const der = fromPem(pem)
@@ -433,15 +468,7 @@ export async function register(db: Kdbx, req: RegisterRequest, target: { entry: 
     entry.fields.set(StdField.UserName, req.userName)
     entry.fields.set(StdField.URL, req.origin)
   }
-  const protect = (v: string): kdbxweb.ProtectedValue => kdbxweb.ProtectedValue.fromString(v)
-  entry.fields.set(PK.USERNAME, req.userName)
-  entry.fields.set(PK.CREDENTIAL_ID, protect(id))
-  entry.fields.set(PK.PRIVATE_KEY, protect(key.pem))
-  entry.fields.set(PK.RELYING_PARTY, req.rpId)
-  entry.fields.set(PK.USER_HANDLE, protect(req.userId))
-  entry.fields.set(PK.FLAG_BE, '1')
-  entry.fields.set(PK.FLAG_BS, '1')
-  if (!entry.tags.includes(PASSKEY_TAG)) entry.tags = [...entry.tags, PASSKEY_TAG]
+  setPasskeyFields(entry, { relyingParty: req.rpId, username: req.userName, credentialId: id, userHandle: req.userId, privateKey: key.pem })
 
   const extensions = req.credProps ? { credProps: { rk: true } } : {}
   return {

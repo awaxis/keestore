@@ -1,6 +1,7 @@
 import { LANGUAGES, t } from '@shared/i18n'
 import { ImportDialog, ImportDone } from './ImportDialog'
 import { ExportDialog, ExportDoneDialog } from './ExportDialog'
+import { PasskeyExport, PasskeyImport, PasskeyTarget } from './PasskeyDialogs'
 import { acceleratorOf, defaultPanelShortcut, isReservedShortcut, PANEL_ARG, shortcutLabel, type ShortcutStatus } from '@shared/panel'
 import { Children, isValidElement, useEffect, useId, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
 import { HOME, limitOffset, type Offset } from '../dialogPosition'
@@ -1584,6 +1585,12 @@ export function Modals(): ReactNode {
       return <ImportDialog loaded={modal.loaded} />
     case 'import-summary':
       return <ImportDone summary={modal.summary} name={modal.name} />
+    case 'passkey-import':
+      return <PasskeyImport loaded={modal.loaded} doc={modal.doc} entryId={modal.entryId} replaces={modal.replaces} />
+    case 'passkey-export':
+      return <PasskeyExport doc={modal.doc} entryId={modal.entryId} />
+    case 'passkey-target':
+      return <PasskeyTarget entries={modal.entries} />
     case 'notes-preview':
       return <NotesPreview title={modal.title} notes={modal.notes} monospace={modal.monospace} />
     case 'attachment-preview':

@@ -766,7 +766,9 @@ function buildMenu(): void {
             cmd('import-1pux', t('menu.import1pux')),
             cmd('import-opvault', t('menu.importOpvault')),
             cmd('import-bitwarden', t('menu.importBitwarden')),
-            cmd('import-proton', t('menu.importProton'))
+            cmd('import-proton', t('menu.importProton')),
+            { type: 'separator' },
+            cmd('import-passkey-files', t('menu.importPasskeyFiles'))
           ]
         },
         {
@@ -825,6 +827,7 @@ function buildMenu(): void {
         cmd('copy-url', t('menu.copyUrl'), 'CmdOrCtrl+U'),
         cmd('auto-type', t('menu.autoType'), 'CmdOrCtrl+Shift+V'),
         { type: 'separator' },
+        cmd('import-passkey', t('menu.importPasskey')),
         cmd('password-generator', t('menu.generator'), 'CmdOrCtrl+G')
       ]
     },
@@ -1618,10 +1621,16 @@ function registerBrowserIpc(): void {
     },
     chooseExportPath: async (e, name, ext) => {
       const parent = parentOf(e)
-      const filter: Electron.FileFilter = ext === 'zip' ? { name: t('main.zipFiles'), extensions: ['zip'] } : ext === 'csv' ? { name: t('main.csvFiles'), extensions: ['csv'] } : { name: t('main.xmlFiles'), extensions: ['xml'] }
+      const filter: Electron.FileFilter = ext === 'passkey' ? { name: t('main.passkeyFiles'), extensions: ['passkey'] } : ext === 'zip' ? { name: t('main.zipFiles'), extensions: ['zip'] } : ext === 'csv' ? { name: t('main.csvFiles'), extensions: ['csv'] } : { name: t('main.xmlFiles'), extensions: ['xml'] }
       const options: Electron.SaveDialogOptions = { title: t('main.exportTitle'), defaultPath: name, filters: [filter] }
       const r = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options)
       return r.canceled || !r.filePath ? null : r.filePath
+    },
+    choosePasskeyFiles: async (e, several) => {
+      const parent = parentOf(e)
+      const options: Electron.OpenDialogOptions = { title: t('main.passkeyImportTitle'), properties: several ? ['openFile', 'multiSelections'] : ['openFile'], filters: [{ name: t('main.passkeyFiles'), extensions: ['passkey'] }] }
+      const r = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+      return r.canceled ? [] : r.filePaths
     },
     chooseImportFile: async (e, kind) => {
       const parent = parentOf(e)

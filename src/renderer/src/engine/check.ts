@@ -3,7 +3,7 @@
  * fields and nothing else, with bounded sizes. Anything else is refused without being looked at further.
  */
 import { LANGUAGES } from '../../../shared/i18n'
-import type { EngineAction, EngineRequest } from '@shared/engine'
+import { PASSKEY_FILE_MAX, PASSKEY_FILES_MAX, type EngineAction, type EngineRequest } from '../../../shared/engine'
 import { normalizeSearchOptions, type SearchOptions } from '../kdbx/search'
 
 /** A request as the engine uses it: search options normalized. */
@@ -241,7 +241,17 @@ const shapes: Record<EngineAction, Shape> = {
   exportCount: { doc: isId, options: isExportOptions },
   exportData: { doc: isId, options: isExportOptions },
   checkKey: { doc: isId, password: orNull(text(LIMITS.password)), keyFile: orNull(bytes(LIMITS.keyFile)), key: orNull(bytes(LIMITS.keyFile)) },
-  exportKept: { doc: isId, file: text(LIMITS.name), path: text(LIMITS.value), password: text(LIMITS.password) }
+  exportKept: { doc: isId, file: text(LIMITS.name), path: text(LIMITS.value), password: text(LIMITS.password) },
+  passkeysLoad: {
+    files: (v) =>
+      Array.isArray(v) &&
+      v.length >= 1 &&
+      v.length <= PASSKEY_FILES_MAX &&
+      v.every((f) => isPlainObject(f) && text(LIMITS.name)(f.name) && (f.data === null || (f.data instanceof ArrayBuffer && f.data.byteLength <= PASSKEY_FILE_MAX)) && (f.problem === null || f.problem === 'too-big' || f.problem === 'unreadable'))
+  },
+  passkeysRun: { token: isId, doc: isId, entry: orNull(isId), group: orNull(isId) },
+  passkeysDrop: { token: isId },
+  passkeyFile: { doc: isId, entry: isId }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>

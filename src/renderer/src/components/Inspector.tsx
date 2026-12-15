@@ -4,8 +4,8 @@ import type { ChangedPart, CustomFieldView, EntryView, GroupDetails, PathItem, T
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { DEFAULT_SEQUENCE } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
-import { readDropped, useFileDrop } from '../fileDrop'
-import { attachFiles, beginEdit, cancelEdit, commitDraft, copyFromVault, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
+import { droppedPasskeys, readDropped, useFileDrop } from '../fileDrop'
+import { attachFiles, exportPasskey, importPasskeys, beginEdit, cancelEdit, commitDraft, copyFromVault, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { collapsePath, PATH_SEPARATOR } from '../kdbx/groupPath'
 import { arrangeFields } from '../kdbx/templates'
 import { isTotpField, usedTotpFields } from '../kdbx/totp'
@@ -134,7 +134,7 @@ function ReadField(props: {
 }
 
 /** An entry's passkey: what it is for, never its private key. */
-function PasskeyFields({ info, onRemove }: { info: { relyingParty: string; username: string; credentialId: string }; onRemove?: () => void }): ReactNode {
+function PasskeyFields({ info, onRemove, entryId }: { info: { relyingParty: string; username: string; credentialId: string }; onRemove?: () => void; entryId?: string }): ReactNode {
   const [confirming, setConfirming] = useState(false)
   return (
     <div className="passkey-fields">
@@ -159,6 +159,16 @@ function PasskeyFields({ info, onRemove }: { info: { relyingParty: string; usern
             <Glyph name="minus" size={12} /> {t('passkey.remove')}
           </button>
         ))}
+      {entryId && (
+        <div className="passkey-buttons">
+          <button className="button" onClick={() => exportPasskey(entryId)}>
+            {t('passkey.export')}
+          </button>
+          <button className="button" onClick={() => void importPasskeys(null, entryId)}>
+            {t('passkey.import')}
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -577,6 +587,7 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
             <PasskeyFields
               info={passkey}
               onRemove={draft ? () => set({ custom: draft.custom.filter((f) => !isPasskeyField(f.key)), tags: draft.tags.filter((x) => x !== PASSKEY_TAG) }) : undefined}
+              entryId={draft ? undefined : v.id}
             />
           ) : (
             <div className="empty-note">{t('passkey.removed')}</div>
@@ -982,6 +993,8 @@ export function Inspector(): ReactNode {
 function EntryDropZone({ entryId, className, children }: { entryId: string | null; className: string; children: ReactNode }): ReactNode {
   const drop = useFileDrop((dt) => {
     if (!entryId) return
+    const passkeys = droppedPasskeys(dt)
+    if (passkeys) return void importPasskeys(passkeys, entryId)
     void readDropped(dt).then(({ files, folders }) => attachFiles(entryId, files, folders))
   })
   return (

@@ -179,6 +179,29 @@ export interface ImportLoaded {
   size: number
 }
 
+/** The biggest .passkey file read (an RSA key in PEM is under 4 KB), and the most files imported at once (CR-067). */
+export const PASSKEY_FILE_MAX = 64 * 1024
+export const PASSKEY_FILES_MAX = 100
+
+/** Why a .passkey file can't be imported (CR-067). */
+export type PasskeyFileProblem = 'not-json' | 'missing' | 'relying-party' | 'credential-id' | 'user-handle' | 'key' | 'too-big' | 'unreadable'
+
+/**
+ * .passkey files read for import (CR-067): what the window may show of each, never a key. The engine keeps the
+ * usable ones under `token` for the window that asked.
+ */
+export interface PasskeysLoaded {
+  token: string
+  files: { name: string; relyingParty: string; username: string; problem: PasskeyFileProblem | null }[]
+}
+
+/** Passkeys imported: the entries made or changed, and the group of the new ones. */
+export interface PasskeysImported {
+  entries: string[]
+  group: string | null
+  replaced: boolean
+}
+
 /** What an app's export holds (CR-064), once read: or why it can't be, yet. */
 export interface ImportContents {
   state: 'ready' | 'needs-password' | 'wrong-password' | 'refused'
@@ -446,6 +469,20 @@ export type EngineRequest =
   | { action: 'checkKey'; doc: string; password: string | null; keyFile: ArrayBuffer | null; key: ArrayBuffer | null }
   /** Main process only: an entry keeping an encrypted export's password, as one step to undo. Answers its id. */
   | { action: 'exportKept'; doc: string; file: string; path: string; password: string }
+  /**
+   * Main process only (CR-067): .passkey files chosen or dropped, read by main (`data` null: unreadable or too big).
+   * The engine checks them and keeps the usable ones for the window it names.
+   */
+  | { action: 'passkeysLoad'; files: { name: string; data: ArrayBuffer | null; problem: 'too-big' | 'unreadable' | null }[] }
+  /**
+   * Imports loaded passkeys as one step to undo: onto `entry` (one passkey, replacing the entry's own if it has
+   * one), or as new entries in `group` (the root if null or in the recycle bin).
+   */
+  | { action: 'passkeysRun'; token: string; doc: string; entry: string | null; group: string | null }
+  /** Forgets loaded passkeys. */
+  | { action: 'passkeysDrop'; token: string }
+  /** Main process only: an entry's passkey as a .passkey file, private key included, and the file's suggested name. */
+  | { action: 'passkeyFile'; doc: string; entry: string }
 
 export type EngineAction = EngineRequest['action']
 
@@ -456,7 +493,7 @@ export type EngineAction = EngineRequest['action']
 export type EngineRole = 'window' | 'main'
 
 /** Actions only the main process may ask for. */
-export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer', 'transfer', 'ownerOf', 'importLoad', 'exportData', 'checkKey', 'exportKept'])
+export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer', 'transfer', 'ownerOf', 'importLoad', 'exportData', 'checkKey', 'exportKept', 'passkeysLoad', 'passkeyFile'])
 
 export interface EngineEnvelope {
   id: number
@@ -655,6 +692,8 @@ export interface EntryMenuFacts {
     totp: boolean
     url: string
     autoType: boolean
+    /** It has a passkey (CR-067: Export Passkey…). */
+    passkey: boolean
     /** It can be made a template; `templates`: the database has a templates group. */
     canBeTemplate: boolean
     templates: boolean

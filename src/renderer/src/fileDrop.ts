@@ -21,6 +21,17 @@ export async function readDropped(dt: DataTransfer): Promise<{ files: FileData[]
 }
 
 /**
+ * Dropped .passkey files (CR-067): their paths, when every file dropped is one; else null, and they are attached.
+ * The main process reads them, so their keys never come to the window.
+ */
+export function droppedPasskeys(dt: DataTransfer): string[] | null {
+  const files = [...dt.files]
+  if (!files.length || !files.every((f) => /\.passkey$/i.test(f.name))) return null
+  const paths = window.keestore.pathsOfFiles(files)
+  return paths.length === files.length ? paths : null
+}
+
+/**
  * Handlers making an element a drop target for files, and whether files are over it (to frame it).
  * Enter and leave also fire for the element's children: a counter tells when the pointer really left.
  */

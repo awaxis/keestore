@@ -37,7 +37,7 @@ import {
   requestDelete,
   save,
   saveAs,
-  chooseImport,
+  chooseImport, importPasskeys, importPasskeyToSelection,
   showOpenFile,
   syncDocumentState,
   switchTabBy,
@@ -259,6 +259,10 @@ function runMenuCommand(cmd: MenuCommand): void {
       return void chooseImport('kdb')
     case 'import-kdbx':
       return void chooseImport('kdbx')
+    case 'import-passkey':
+      return importPasskeyToSelection()
+    case 'import-passkey-files':
+      return void importPasskeys(null, null)
     case 'preferences':
       return useStore.setState({ modal: { type: 'preferences' } })
     case 'about':

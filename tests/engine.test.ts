@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import type { Added, CsvPreview, ImportLoaded, ImportSummary, AutoTypeView, BrowserStep, Created, SshKeyView, DocInfo, SettingsView, Merged, Unlocked, EngineReply, EntryDraft, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
+import type { Added, CsvPreview, ImportLoaded, PasskeysImported, PasskeysLoaded, ImportSummary, AutoTypeView, BrowserStep, Created, SshKeyView, DocInfo, SettingsView, Merged, Unlocked, EngineReply, EntryDraft, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
 import { addCustomIcon, addEntry, addGroup, createDatabase, findEntry as findEntryIn, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
 import * as U from '../src/renderer/src/undo'
 import { pushHistory } from '../src/renderer/src/kdbx/itemData'
-import { PK } from '../src/renderer/src/kdbx/passkey'
+import { b64url, hasPasskey, passkeyInfo, PK } from '../src/renderer/src/kdbx/passkey'
 import { defaultSearchOptions, pinSearch } from '../src/renderer/src/kdbx/search'
 import * as S from '../src/renderer/src/kdbx/ssh'
 
@@ -1165,5 +1165,134 @@ describe('vault engine: CSV import (CR-063)', () => {
     expect(checkRequest({ action: 'importRead', token: 't', password: 5, keyFile: null })).toBeNull()
     expect(checkRequest({ action: 'importLoad', kind: 'lastpass', name: 'x', files: [{ name: 'x', data: new ArrayBuffer(1) }] })).toBeNull()
     expect(checkRequest({ action: 'importLoad', kind: '1pux', name: 'x', files: [] })).toBeNull()
+  })
+})
+
+describe('vault engine: .passkey files (CR-067)', () => {
+  const as = async <T = unknown>(vault: Vault, client: string, request: unknown): Promise<EngineReply & { value?: T }> =>
+    (await vault.handle({ id: ++seq, request }, 'window', client)) as EngineReply & { value?: T }
+  const forWindow = async <T = unknown>(vault: Vault, client: string, request: unknown): Promise<EngineReply & { value?: T }> =>
+    (await vault.handle({ id: ++seq, request, as: client })) as EngineReply & { value?: T }
+  const pem = async (): Promise<string> => {
+    const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
+    const der = Buffer.from(await crypto.subtle.exportKey('pkcs8', pair.privateKey)).toString('base64')
+    return `-----BEGIN PRIVATE KEY-----\n${der}\n-----END PRIVATE KEY-----`
+  }
+  const file = async (rp: string, username: string): Promise<{ text: string; key: string; id: string }> => {
+    const key = await pem()
+    const id = b64url(crypto.getRandomValues(new Uint8Array(16)))
+    return { text: JSON.stringify({ relyingParty: rp, url: '', username, credentialId: id, userHandle: 'dXNlcg', privateKey: key }), key, id }
+  }
+  const data = (text: string): ArrayBuffer => new TextEncoder().encode(text).buffer as ArrayBuffer
+
+  const setUp = async (): Promise<{ vault: Vault; sent: string[] }> => {
+    const vault = new Vault()
+    const sent: string[] = []
+    const handle = vault.handle.bind(vault)
+    vault.handle = async (raw, role, client) => {
+      const reply = await handle(raw, role, client)
+      if (role === 'window') sent.push(JSON.stringify(reply))
+      return reply
+    }
+    const { data: db } = await sample()
+    expect((await as(vault, 'w1', { action: 'open', doc: 'd1', data: db, password: 'master', keyFile: null, key: null, name: 'd1', tree: null, keep: false })).ok).toBe(true)
+    return { vault, sent }
+  }
+
+  it('loads files for the main process only, says what is wrong with each, and never shows a key to the window', async () => {
+    const { vault, sent } = await setUp()
+    const a = await file('example.com', 'me')
+    const files = [
+      { name: 'a.passkey', data: data(a.text), problem: null },
+      { name: 'b.passkey', data: data('{}'), problem: null },
+      { name: 'c.passkey', data: null, problem: 'too-big' }
+    ]
+    expect(await as(vault, 'w1', { action: 'passkeysLoad', files })).toMatchObject({ ok: false, error: 'bad-request' })
+    const loaded = (await forWindow<PasskeysLoaded>(vault, 'w1', { action: 'passkeysLoad', files })).value!
+    expect(loaded.files).toEqual([
+      { name: 'a.passkey', relyingParty: 'example.com', username: 'me', problem: null },
+      { name: 'b.passkey', relyingParty: '', username: '', problem: 'missing' },
+      { name: 'c.passkey', relyingParty: '', username: '', problem: 'too-big' }
+    ])
+    // Another window can't use them.
+    expect(await as(vault, 'w2', { action: 'passkeysRun', token: loaded.token, doc: 'd1', entry: null, group: null })).toMatchObject({ ok: false, error: 'unknown-doc' })
+    const done = (await as<PasskeysImported>(vault, 'w1', { action: 'passkeysRun', token: loaded.token, doc: 'd1', entry: null, group: null })).value!
+    const db = vault.heldDatabase('d1')!
+    expect(done).toMatchObject({ group: db.getDefaultGroup().uuid.id, replaced: false })
+    expect(done.entries).toHaveLength(1)
+    const e = findEntryIn(db, done.entries[0])!
+    expect(e.fields.get('Title')).toBe('example.com')
+    expect(e.fields.get('URL')).toBe('https://example.com')
+    expect((e.fields.get(PK.PRIVATE_KEY) as kdbxweb.ProtectedValue).getText()).toBe(a.key)
+    // Imported once: the token is gone.
+    expect((await as(vault, 'w1', { action: 'passkeysRun', token: loaded.token, doc: 'd1', entry: null, group: null })).ok).toBe(false)
+    expect((await as<{ undo: string | null }>(vault, 'w1', { action: 'undoLabels', doc: 'd1' })).value!.undo).toBe('Import Passkey')
+    await as(vault, 'w1', { action: 'undo', doc: 'd1', redo: false })
+    expect(findEntryIn(db, done.entries[0])?.parentGroup).not.toBe(db.getDefaultGroup())
+    expect(sent.join()).not.toContain(a.key.slice(40, 80))
+  })
+
+  it('puts one passkey on an entry, replacing its own as one step to undo', async () => {
+    const { vault } = await setUp()
+    const db = vault.heldDatabase('d1')!
+    const target = [...db.getDefaultGroup().allEntries()].find((x) => x.fields.get('Title') === 'Mailbox')!
+    const first = await file('mail.example.com', 'sam')
+    const run = async (text: string): Promise<PasskeysImported> => {
+      const loaded = (await forWindow<PasskeysLoaded>(vault, 'w1', { action: 'passkeysLoad', files: [{ name: 'x.passkey', data: data(text), problem: null }] })).value!
+      return (await as<PasskeysImported>(vault, 'w1', { action: 'passkeysRun', token: loaded.token, doc: 'd1', entry: target.uuid.id, group: null })).value!
+    }
+    expect(await run(first.text)).toEqual({ entries: [target.uuid.id], group: null, replaced: false })
+    expect(passkeyInfo(target)!.credentialId).toBe(first.id)
+    expect((await as<EntryMenuFacts>(vault, 'w1', { action: 'entryMenu', doc: 'd1', ids: [target.uuid.id], tag: null })).value!.one!.passkey).toBe(true)
+    const second = await file('mail.example.com', 'sam')
+    expect((await run(second.text)).replaced).toBe(true)
+    expect(passkeyInfo(target)!.credentialId).toBe(second.id)
+    expect(target.fields.get('Password')).toBeInstanceOf(kdbxweb.ProtectedValue)
+    await as(vault, 'w1', { action: 'undo', doc: 'd1', redo: false })
+    const back = findEntryIn(db, target.uuid.id)!
+    expect(passkeyInfo(back)!.credentialId).toBe(first.id)
+  })
+
+  it('exports an entry’s passkey to the main process only', async () => {
+    const { vault } = await setUp()
+    const db = vault.heldDatabase('d1')!
+    const a = await file('example.com', 'me')
+    const loaded = (await forWindow<PasskeysLoaded>(vault, 'w1', { action: 'passkeysLoad', files: [{ name: 'a.passkey', data: data(a.text), problem: null }] })).value!
+    const id = (await as<PasskeysImported>(vault, 'w1', { action: 'passkeysRun', token: loaded.token, doc: 'd1', entry: null, group: null })).value!.entries[0]
+    expect(await as(vault, 'w1', { action: 'passkeyFile', doc: 'd1', entry: id })).toMatchObject({ ok: false, error: 'bad-request' })
+    const out = (await forWindow<{ name: string; text: string }>(vault, 'w1', { action: 'passkeyFile', doc: 'd1', entry: id })).value!
+    expect(out.name).toBe('example.com-me.passkey')
+    expect(JSON.parse(out.text)).toMatchObject({ relyingParty: 'example.com', username: 'me', credentialId: a.id, privateKey: a.key, url: 'https://example.com' })
+    const plain = [...db.getDefaultGroup().allEntries()].find((x) => !hasPasskey(x))!
+    expect((await forWindow(vault, 'w1', { action: 'passkeyFile', doc: 'd1', entry: plain.uuid.id })).ok).toBe(false)
+    // Another window's database: refused.
+    expect((await forWindow(vault, 'w2', { action: 'passkeyFile', doc: 'd1', entry: id })).ok).toBe(false)
+  })
+
+  it('forgets loaded passkeys when asked, when their window goes, and at Lock All', async () => {
+    const { vault } = await setUp()
+    const a = await file('example.com', 'me')
+    const load = async (): Promise<string> =>
+      (await forWindow<PasskeysLoaded>(vault, 'w1', { action: 'passkeysLoad', files: [{ name: 'a.passkey', data: data(a.text), problem: null }] })).value!.token
+    const run = (token: string) => as(vault, 'w1', { action: 'passkeysRun', token, doc: 'd1', entry: null, group: null })
+    let token = await load()
+    expect((await as(vault, 'w2', { action: 'passkeysDrop', token })).ok).toBe(true)
+    expect((await as(vault, 'w1', { action: 'passkeysDrop', token })).ok).toBe(true)
+    expect((await run(token)).ok).toBe(false)
+    token = await load()
+    vault.lockAll()
+    expect((await forWindow(vault, 'w1', { action: 'passkeysRun', token, doc: 'd1', entry: null, group: null })).ok).toBe(false)
+  })
+
+  it('checks the shapes of passkey requests', () => {
+    const f = { name: 'a.passkey', data: new ArrayBuffer(4), problem: null }
+    expect(checkRequest({ action: 'passkeysLoad', files: [f] })).not.toBeNull()
+    expect(checkRequest({ action: 'passkeysLoad', files: [] })).toBeNull()
+    expect(checkRequest({ action: 'passkeysLoad', files: [{ ...f, data: new ArrayBuffer(64 * 1024 + 1) }] })).toBeNull()
+    expect(checkRequest({ action: 'passkeysLoad', files: [{ ...f, problem: 'key' }] })).toBeNull()
+    expect(checkRequest({ action: 'passkeysLoad', files: Array.from({ length: 101 }, () => f) })).toBeNull()
+    expect(checkRequest({ action: 'passkeysRun', token: 't', doc: 'd', entry: null, group: null })).not.toBeNull()
+    expect(checkRequest({ action: 'passkeysRun', token: 't', doc: 'd', entry: 5, group: null })).toBeNull()
+    expect(checkRequest({ action: 'passkeyFile', doc: 'd', entry: 'e' })).not.toBeNull()
   })
 })

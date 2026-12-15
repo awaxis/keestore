@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { EngineResult } from '../src/shared/api'
@@ -20,6 +20,8 @@ const csvFile = join(dir, 'export.csv')
 writeFileSync(csvFile, 'title,password\nA,secret\n')
 let exportChoice: string | null = null
 let importChoice: string | null = null
+let passkeyChoice: string[] = []
+const passkeyAsked: boolean[] = []
 
 let asked: EngineRequest[]
 let askedAs: (string | undefined)[]
@@ -77,7 +79,8 @@ beforeEach(() => {
       throw new Error('not chosen')
     },
     chooseImportFile: async () => importChoice,
-    chooseExportPath: async () => exportChoice
+    chooseExportPath: async () => exportChoice,
+    choosePasskeyFiles: async (_e, several) => (passkeyAsked.push(several), passkeyChoice)
   })
 })
 
@@ -264,5 +267,55 @@ describe('main process: secrets from the vault (CR-057 part 3)', () => {
     await call('vault:ssh-add', 'd', 'A')
     expect(added.at(-1)).toEqual({ owner: 'd', again: true })
     expect(await call('vault:ssh-info', 'd', 'A')).toMatchObject({ fingerprint: 'SHA256:x' })
+  })
+})
+
+describe('main process: .passkey files (CR-067)', () => {
+  const good = join(dir, 'site.passkey')
+  writeFileSync(good, '{"relyingParty":"example.com"}')
+  const big = join(dir, 'big.passkey')
+  writeFileSync(big, 'x'.repeat(64 * 1024 + 1))
+  const folder = join(dir, 'folder.passkey')
+  mkdirSync(folder)
+  const loaded = { token: 't', files: [] }
+
+  it('reads dropped .passkey files for the engine and leaves other files alone', async () => {
+    answers.passkeysLoad = () => ok(loaded)
+    expect(await call('vault:passkey-load', [good, csvFile, big, join(dir, 'gone.passkey'), 42])).toEqual(loaded)
+    const r = asked.find((x) => x.action === 'passkeysLoad') as Extract<EngineRequest, { action: 'passkeysLoad' }>
+    expect(r.files.map((f) => [f.name, f.problem])).toEqual([
+      ['site.passkey', null],
+      ['big.passkey', 'too-big'],
+      ['gone.passkey', 'unreadable']
+    ])
+    expect(new TextDecoder().decode(r.files[0].data!)).toContain('example.com')
+    expect(r.files[1].data).toBeNull()
+    expect(askedAs.at(-1)).toBe('w1')
+  })
+
+  it('refuses a folder, and asks the user when nothing was dropped', async () => {
+    answers.passkeysLoad = () => ok(loaded)
+    passkeyChoice = []
+    expect(await call('vault:passkey-load', null)).toBeNull()
+    expect(asked).toEqual([])
+    expect(await call('vault:passkey-load', [csvFile])).toBeNull()
+    passkeyChoice = [folder]
+    await call('vault:passkey-load', null, false)
+    expect(passkeyAsked.slice(-2)).toEqual([true, false])
+    const r = asked.find((x) => x.action === 'passkeysLoad') as Extract<EngineRequest, { action: 'passkeysLoad' }>
+    expect(r.files.map((f) => f.problem)).toEqual(['unreadable'])
+  })
+
+  it('writes an exported passkey only the user can read, and tells the window only where', async () => {
+    answers.passkeyFile = () => ok({ name: 'example.com-me.passkey', text: '{"privateKey":"passkey-secret"}' })
+    exportChoice = null
+    expect(await call('vault:passkey-export', 'd', 'e')).toBeNull()
+    exportChoice = join(dir, 'out.passkey')
+    const done = await call('vault:passkey-export', 'd', 'e')
+    expect(done).toEqual({ path: exportChoice })
+    expect(readFileSync(exportChoice, 'utf8')).toContain('passkey-secret')
+    expect(statSync(exportChoice).mode & 0o777).toBe(0o600)
+    answers.passkeyFile = undefined
+    expect(await call('vault:passkey-export', 'd', 'e')).toHaveProperty('error')
   })
 })

@@ -5,10 +5,10 @@
  */
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import type { EngineResult, ExportRequest, ExportResult, KeyedResult, SshAddedAtOpen, SshKeyInfo, SshStatus, VaultCopyResult } from '../shared/api'
 import type { TypeResult, TypeStep } from '../shared/autotype'
-import type { AutoTypeView, EngineRequest, ExportOptions, ImportKind, ImportLoaded, SshKeyView, SshSettings, TotpView } from '../shared/engine'
+import { PASSKEY_FILE_MAX, PASSKEY_FILES_MAX, type AutoTypeView, type EngineRequest, type ExportOptions, type ImportKind, type ImportLoaded, type PasskeysLoaded, type SshKeyView, type SshSettings, type TotpView } from '../shared/engine'
 import { t } from '../shared/i18n'
 import { zipAes } from './zipAes'
 
@@ -40,7 +40,9 @@ export interface VaultSecretsHost {
   /** Asks the user for a file to import (CR-063, CR-064), over the window that asked; a folder for 'opvault'. Null if cancelled. */
   chooseImportFile(e: IpcMainInvokeEvent, kind: ImportKind | 'browser'): Promise<string | null>
   /** Asks where to write an export (CR-066): `name` is the file's suggested name, `ext` its extension. Null if cancelled. */
-  chooseExportPath(e: IpcMainInvokeEvent, name: string, ext: 'csv' | 'xml' | 'zip'): Promise<string | null>
+  chooseExportPath(e: IpcMainInvokeEvent, name: string, ext: 'csv' | 'xml' | 'zip' | 'passkey'): Promise<string | null>
+  /** Asks the user for .passkey files to import (CR-067), over the window that asked. Empty if cancelled. */
+  choosePasskeyFiles(e: IpcMainInvokeEvent, several: boolean): Promise<string[]>
 }
 
 export const IMPORT_KINDS: readonly (ImportKind | 'browser')[] = ['csv', 'browser', 'keepass-xml', 'kdb', 'kdbx', '1pux', 'opvault', 'bitwarden', 'proton']
@@ -297,6 +299,48 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
     } catch {
       return { error: t('import.unreadable', { name }) }
     }
+  })
+
+  // ---------------------------------------------------------------- .passkey files (CR-067)
+
+  /**
+   * .passkey files go from the disk to the engine, which keeps those it can read for the window that asked: the window
+   * gets a token and, per file, the site and user name or what is wrong with it. `paths`: dropped files; null to choose
+   * (one file only for an entry: `several` false).
+   */
+  handle('vault:passkey-load', async (c, paths: unknown, several: unknown): Promise<PasskeysLoaded | null> => {
+    let chosen: string[]
+    if (paths === null || paths === undefined) chosen = await host.choosePasskeyFiles(c.e, several !== false)
+    else if (Array.isArray(paths)) chosen = paths.filter((p): p is string => typeof p === 'string' && extname(p).toLowerCase() === '.passkey')
+    else return null
+    if (!chosen.length) return null
+    const files: Extract<EngineRequest, { action: 'passkeysLoad' }>['files'] = []
+    for (const path of chosen.slice(0, PASSKEY_FILES_MAX)) {
+      const name = basename(path)
+      try {
+        const s = await stat(path)
+        if (!s.isFile()) files.push({ name, data: null, problem: 'unreadable' })
+        else if (s.size > PASSKEY_FILE_MAX) files.push({ name, data: null, problem: 'too-big' })
+        else files.push({ name, data: ownBuffer(await readFile(path)), problem: null })
+      } catch {
+        files.push({ name, data: null, problem: 'unreadable' })
+      }
+    }
+    return c.value<PasskeysLoaded>({ action: 'passkeysLoad', files })
+  })
+
+  /** An entry's passkey goes from the engine to a .passkey file the user names; the window learns only where it went. */
+  handle('vault:passkey-export', async (c, doc: unknown, entry: unknown): Promise<{ path: string } | { error: string } | null> => {
+    const made = await c.value<{ name: string; text: string }>({ action: 'passkeyFile', doc: id(doc), entry: id(entry) })
+    if (!made) return { error: t('passkey.exportFailed') }
+    const path = await host.chooseExportPath(c.e, made.name, 'passkey')
+    if (!path) return null
+    try {
+      await writeFile(path, made.text, { mode: 0o600 })
+    } catch (err) {
+      return { error: t('export.notWritten', { detail: err instanceof Error ? err.message : String(err) }) }
+    }
+    return { path }
   })
 
   // ---------------------------------------------------------------- export (CR-066)

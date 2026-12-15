@@ -285,6 +285,8 @@ export type MenuCommand =
   | 'import-keepass-xml'
   | 'import-kdb'
   | 'import-kdbx'
+  | 'import-passkey'
+  | 'import-passkey-files'
   | 'export-csv'
   | 'export-xml2'
   | 'export-xml1'
@@ -627,6 +629,15 @@ export interface KeeStoreApi {
   importFile(kind: import('./engine').ImportKind | 'browser'): Promise<import('./engine').ImportLoaded | { error: string } | null>
   /** Exports from a database to a file the user chooses (CR-066). */
   exportFile(request: ExportRequest): Promise<ExportResult>
+  /**
+   * Import Passkey (CR-067): `paths` are dropped .passkey files, or null to ask the user for some. The engine keeps the
+   * files it can read for this window; the window gets a token, and per file its site and user name or its problem.
+   */
+  passkeysLoad(paths: string[] | null, several?: boolean): Promise<import('./engine').PasskeysLoaded | null>
+  /** Export Passkey (CR-067): writes an entry's passkey to a .passkey file the user names. Null: cancelled. */
+  passkeyExport(doc: string, entry: string): Promise<{ path: string } | { error: string } | null>
+  /** The paths on disk of dropped files (empty for those that have none). */
+  pathsOfFiles(files: File[]): string[]
   /** Touch ID was turned on: the main process keeps the master keys of these open databases. */
   vaultKeepKeys(docs: { doc: string; unlockedAt: number }[]): Promise<void>
   /**

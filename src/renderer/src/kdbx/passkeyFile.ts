@@ -1,0 +1,100 @@
+/**
+ * .passkey files (CR-067): one passkey in a JSON object, as KeePassXC exports and imports them, so a passkey goes
+ * between the two apps, or between databases. The file holds the private key: it is read and written by the vault
+ * engine for the main process only, never in a window.
+ */
+import { parse } from 'tldts'
+import { PASSKEY_FILE_MAX, type PasskeyFileProblem } from '../../../shared/engine'
+import { addEntry, StdField, type Entry, type Group, type Kdbx } from './database'
+import { pushHistory } from './itemData'
+import { keyAlgorithm, PASSKEY_ICON, setPasskeyFields, storedPasskey, unb64url, type StoredPasskey } from './passkey'
+
+/** The keys of the file, in KeePassXC's order. Each one must be there, even empty. */
+const KEYS = ['relyingParty', 'url', 'username', 'credentialId', 'userHandle', 'privateKey'] as const
+
+
+export class PasskeyFileError extends Error {
+  constructor(readonly problem: Exclude<PasskeyFileProblem, 'too-big' | 'unreadable'>) {
+    super(`Not a usable .passkey file: ${problem}`)
+  }
+}
+
+/** A passkey read from a file, with the URL it names. */
+export interface PasskeyFile extends StoredPasskey {
+  url: string
+}
+
+/** A relying party is a domain name (or localhost), as browsers allow: no IP address, no scheme, no port. */
+function isDomain(rp: string): boolean {
+  if (!/^[a-z0-9.-]+$/.test(rp) || rp.startsWith('.') || rp.endsWith('.') || rp.includes('..')) return false
+  if (rp === 'localhost' || rp.endsWith('.localhost')) return true
+  const p = parse(rp, { allowPrivateDomains: true })
+  return !p.isIp && !!p.domain
+}
+
+/** Reads and checks a .passkey file: the JSON, each key, the relying party, the ids and a private key that can sign. */
+export async function readPasskeyFile(data: ArrayBuffer): Promise<PasskeyFile> {
+  if (data.byteLength > PASSKEY_FILE_MAX) throw new PasskeyFileError('not-json')
+  let json: unknown
+  try {
+    json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data).replace(/^\uFEFF/, ''))
+  } catch {
+    throw new PasskeyFileError('not-json')
+  }
+  if (!json || typeof json !== 'object' || Array.isArray(json)) throw new PasskeyFileError('not-json')
+  const o = json as Record<string, unknown>
+  if (KEYS.some((k) => typeof o[k] !== 'string')) throw new PasskeyFileError('missing')
+  const get = (k: (typeof KEYS)[number]): string => (o[k] as string).trim()
+  const relyingParty = get('relyingParty').toLowerCase()
+  if (!isDomain(relyingParty)) throw new PasskeyFileError('relying-party')
+  const credentialId = get('credentialId')
+  if (!unb64url(credentialId)?.length) throw new PasskeyFileError('credential-id')
+  const userHandle = get('userHandle')
+  if (userHandle && !unb64url(userHandle)?.length) throw new PasskeyFileError('user-handle')
+  const privateKey = get('privateKey')
+  if (!privateKey.startsWith('-----BEGIN PRIVATE KEY-----') || !privateKey.endsWith('-----END PRIVATE KEY-----') || !(await keyAlgorithm(privateKey))) {
+    throw new PasskeyFileError('key')
+  }
+  return { relyingParty, url: get('url'), username: get('username'), credentialId, userHandle, privateKey }
+}
+
+/** An entry's passkey as a .passkey file, with the entry's URL; null if it has none. */
+export function writePasskeyFile(e: Entry): string | null {
+  const p = storedPasskey(e)
+  if (!p) return null
+  const file: Record<(typeof KEYS)[number], string> = {
+    relyingParty: p.relyingParty,
+    url: e.fields.get(StdField.URL)?.toString() ?? '',
+    username: p.username,
+    credentialId: p.credentialId,
+    userHandle: p.userHandle,
+    privateKey: p.privateKey
+  }
+  return JSON.stringify(file, null, 4) + '\n'
+}
+
+/** The name an exported file is offered with: `<relying party>-<user name>.passkey`, without characters systems refuse. */
+export function passkeyFileName(e: Entry): string {
+  const p = storedPasskey(e)
+  const base = [p?.relyingParty, p?.username].filter(Boolean).join('-') || 'passkey'
+  // eslint-disable-next-line no-control-regex
+  return `${base.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120)}.passkey`
+}
+
+/** A new entry for a passkey read from a file, in `group`: titled after the relying party, with its user name and URL. */
+export function addPasskeyEntry(db: Kdbx, group: Group, p: PasskeyFile): Entry {
+  const entry = addEntry(db, group)
+  entry.icon = PASSKEY_ICON
+  entry.fields.set(StdField.Title, p.relyingParty)
+  entry.fields.set(StdField.UserName, p.username)
+  entry.fields.set(StdField.URL, p.url || `https://${p.relyingParty}`)
+  setPasskeyFields(entry, p)
+  return entry
+}
+
+/** Puts a passkey read from a file on an existing entry, replacing the one it had; the entry keeps a version before. */
+export function putPasskey(entry: Entry, p: PasskeyFile): void {
+  pushHistory(entry)
+  setPasskeyFields(entry, p)
+  entry.times.update()
+}

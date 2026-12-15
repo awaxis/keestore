@@ -3124,3 +3124,32 @@ button.custom-label.renamable:hover {
 .export-clear .import-warning {
   color: var(--warning);
 }
+
+/* .passkey files (CR-067) */
+.passkey-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.modal.passkey-import {
+  max-width: 520px;
+}
+.passkey-problems {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 200px;
+  overflow: auto;
+  color: var(--text-dim);
+}
+.passkey-problems .name {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.passkey-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow: auto;
+}

@@ -15,7 +15,7 @@ import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsave
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added, ColumnTarget, CsvOptions, ExportDone, ExportFormat, ImportKind, ImportLoaded, ImportSummary, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import type { Added, ColumnTarget, CsvOptions, ExportDone, ExportFormat, ImportKind, ImportLoaded, ImportSummary, PasskeysImported, PasskeysLoaded, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
 import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
@@ -41,6 +41,12 @@ export type Modal =
   | { type: 'export-done'; done: ExportDone }
   | { type: 'import'; loaded: ImportLoaded }
   | { type: 'import-summary'; summary: ImportSummary; name: string }
+  /** .passkey files (CR-067): some can't be read, or the one read would replace an entry's passkey. */
+  | { type: 'passkey-import'; loaded: PasskeysLoaded; doc: string; entryId: string | null; replaces: boolean }
+  /** Export Passkey…: the file holds the private key, said before it is written. */
+  | { type: 'passkey-export'; doc: string; entryId: string }
+  /** Import Passkey… with several entries selected: which one gets it. */
+  | { type: 'passkey-target'; doc: string; entries: ItemInfo[] }
   | { type: 'template'; entryId: string; keep: boolean }
   | { type: 'empty-bin' }
   /** Files dropped on an entry, more than the size attachments are meant for (CR-051). */
@@ -2343,7 +2349,11 @@ export function entryContextMenu(id: string | null): void {
     // Another tab, or a dialog, came meanwhile.
     if (get().docId !== docId || get().modal) return
     if (!facts?.found) {
-      void popup([{ id: 'add', label: t('menu.addEntry'), accelerator: accel.addEntry }, ...templates.items, pasteMenuItem()], { add: addEntry, paste: pasteItem, ...templates.actions }, at)
+      void popup(
+        [{ id: 'add', label: t('menu.addEntry'), accelerator: accel.addEntry }, ...templates.items, pasteMenuItem(), sep, { id: 'import-passkey', label: t('menu.importPasskey') }],
+        { add: addEntry, paste: pasteItem, 'import-passkey': () => importPasskeyToSelection([]), ...templates.actions },
+        at
+      )
       return
     }
     const removeTag = removeTagItems(tag, facts, ids)
@@ -2359,9 +2369,11 @@ export function entryContextMenu(id: string | null): void {
           sep,
           ...tags.items,
           sep,
+          { id: 'import-passkey', label: t('menu.importPasskey') },
+          sep,
           remove
         ],
-        { copy: copyItem, paste: pasteItem, delete: requestDelete, ...removeTag.actions, ...tags.actions },
+        { copy: copyItem, paste: pasteItem, delete: requestDelete, 'import-passkey': () => importPasskeyToSelection(ids), ...removeTag.actions, ...tags.actions },
         at
       )
       return
@@ -2393,6 +2405,9 @@ export function entryContextMenu(id: string | null): void {
             ]
           : []),
         sep,
+        { id: 'import-passkey', label: t('menu.importPasskey') },
+        ...(one.passkey ? [{ id: 'export-passkey', label: t('passkey.export') }] : []),
+        sep,
         remove
       ],
       {
@@ -2407,6 +2422,8 @@ export function entryContextMenu(id: string | null): void {
         duplicate: duplicateItem,
         'copy-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId, keep: true } }),
         'convert-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId, keep: false } }),
+        'import-passkey': () => importPasskeyToSelection([entryId]),
+        'export-passkey': () => exportPasskey(entryId),
         copy: copyItem,
         paste: pasteItem,
         delete: requestDelete,
@@ -2584,4 +2601,98 @@ export async function runImport(loaded: ImportLoaded, doc: string, group: string
     set({ selectedGroupId: summary.group, selectedEntryId: null, multi: null, focus: 'group', search: '' })
   }
   set({ modal: { type: 'import-summary', summary, name: loaded.name } })
+}
+
+// ---------------------------------------------------------------- .passkey files (CR-067)
+
+/**
+ * Import Passkey: .passkey files, chosen (`paths` null) or dropped. The main process reads them and hands them to the
+ * vault; the window learns each file's site and user name, never its key. `entryId`: one file dropped on an entry, or
+ * imported from its Passkey tab, goes onto it (asked first if it has a passkey); else new entries in the selected group.
+ */
+export async function importPasskeys(paths: string[] | null, entryId: string | null): Promise<void> {
+  const { docId, draft } = get()
+  if (!docId) return showToast(t('import.noDatabase'))
+  if (refusedReadOnly()) return
+  if (draft) return showToast(t('passkey.editing'))
+  try {
+    // Chosen for an entry: one file.
+    const loaded = await window.keestore.passkeysLoad(paths, !(entryId && !paths))
+    if (!loaded) return
+    // Another tab, or a dialog, came meanwhile.
+    if (get().docId !== docId || get().modal || get().draft) return void vaultRequest({ action: 'passkeysDrop', token: loaded.token })
+    const usable = loaded.files.filter((f) => !f.problem).length
+    const onto = entryId && usable === 1 ? entryId : null
+    const facts = onto ? await fromVault<EntryMenuFacts>({ action: 'entryMenu', doc: docId, ids: [onto], tag: null }) : null
+    const replaces = !!facts?.one?.passkey
+    if (!usable || usable < loaded.files.length || replaces) return set({ modal: { type: 'passkey-import', loaded, doc: docId, entryId: onto, replaces } })
+    await runPasskeyImport(loaded, docId, onto)
+  } catch (err) {
+    showToast(errorMessage(err), 5000)
+  }
+}
+
+/**
+ * Entry → Import Passkey… (and the Actions and context menus): onto the selected entry; with several selected, the
+ * user chooses one first. Without an entry selected, as File → Import → Passkeys: new entries in the selected group.
+ */
+export function importPasskeyToSelection(ids?: string[]): void {
+  const { docId, multi, selectedEntryId } = get()
+  if (!docId) return showToast(t('import.noDatabase'))
+  const chosen = ids ?? (multi?.kind === 'entry' ? multi.ids : selectedEntryId ? [selectedEntryId] : [])
+  if (chosen.length < 2) return void importPasskeys(null, chosen[0] ?? null)
+  if (refusedReadOnly()) return
+  void (async () => {
+    const entries = await fromVault<ItemInfo[]>({ action: 'itemsInfo', doc: docId, kind: 'entry', ids: chosen })
+    if (get().docId !== docId || get().modal) return
+    if (entries.length < 2) return void importPasskeys(null, entries[0]?.id ?? null)
+    set({ modal: { type: 'passkey-target', doc: docId, entries } })
+  })().catch((err) => showToast(errorMessage(err), 5000))
+}
+
+/** Forgets .passkey files loaded for import (the dialog was cancelled). */
+export function dropPasskeys(token: string): void {
+  void vaultRequest({ action: 'passkeysDrop', token })
+}
+
+/** Imports the loaded passkeys: onto `entryId`, or as new entries in the selected group; then shows them. */
+export async function runPasskeyImport(loaded: PasskeysLoaded, doc: string, entryId: string | null): Promise<void> {
+  const group = get().docId === doc ? get().selectedGroupId : null
+  const done = await fromVault<PasskeysImported>({ action: 'passkeysRun', token: loaded.token, doc, entry: entryId, group: entryId ? null : group })
+  set({ modal: null })
+  const shown = changedBy(doc)
+  const first = loaded.files.find((f) => !f.problem)
+  showToast(
+    entryId
+      ? t(done.replaced ? 'passkey.replacedToast' : 'passkey.addedToast', { site: first?.relyingParty ?? '' })
+      : t('passkey.importedToast', { n: done.entries.length }),
+    4000
+  )
+  if (!shown || !done.group) return
+  const ancestors = await fromVault<string[]>({ action: 'ancestors', doc, kind: 'group', id: done.group })
+  if (get().docId !== doc) return
+  for (const id of [...ancestors, done.group]) toggleExpanded(id, true)
+  const one = done.entries.length === 1 ? done.entries[0] : null
+  set({ selectedGroupId: done.group, selectedEntryId: one, multi: null, focus: one ? 'entry' : 'group', search: '' })
+}
+
+/** Export Passkey…: says first that the file holds the private key. */
+export function exportPasskey(entryId: string): void {
+  const { docId, draft } = get()
+  if (!docId) return
+  if (draft) return showToast(t('passkey.editing'))
+  set({ modal: { type: 'passkey-export', doc: docId, entryId } })
+}
+
+/** Writes the entry's passkey to a file the user names; the window learns where it went. */
+export async function runPasskeyExport(doc: string, entryId: string): Promise<void> {
+  set({ modal: null })
+  try {
+    const r = await window.keestore.passkeyExport(doc, entryId)
+    if (!r) return
+    if ('error' in r) return showToast(r.error, 5000)
+    showToast(t('passkey.exportedToast', { file: r.path.split(/[\\/]/).pop() ?? r.path }), 4000)
+  } catch (err) {
+    showToast(errorMessage(err), 5000)
+  }
 }

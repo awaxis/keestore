@@ -2,8 +2,8 @@ import { formatDate, t } from '@shared/i18n'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { EngineRequest, EntryRow } from '@shared/engine'
 import { rowColorsOf } from '../kdbx/database'
-import { carriesFiles, readDropped } from '../fileDrop'
-import { attachFiles, copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, setFocus, showInGroup, useStore } from '../store'
+import { carriesFiles, droppedPasskeys, readDropped } from '../fileDrop'
+import { attachFiles, importPasskeys, copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, setFocus, showInGroup, useStore } from '../store'
 import type { ContextMenuItem } from '@shared/api'
 import { byRectangle, extendBy, extendTo, rowsHit, selectAll, toggle, type Rows, type RowSpan } from '../selection'
 import { modKey, startDrag } from './GroupTree'
@@ -327,6 +327,8 @@ export function EntryTable(): ReactNode {
           const id = rowUnder(e.target)
           if (!id) return
           e.preventDefault()
+          const passkeys = droppedPasskeys(e.dataTransfer)
+          if (passkeys) return void importPasskeys(passkeys, id)
           void readDropped(e.dataTransfer).then(({ files, folders }) => attachFiles(id, files, folders))
         }}
         onFocus={() => setFocus('entry')}

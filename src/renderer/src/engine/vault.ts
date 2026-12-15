@@ -4,7 +4,7 @@
  */
 import * as kdbxweb from 'kdbxweb'
 import { MAIN_ONLY, type EngineRole } from '../../../shared/engine'
-import type { Added, CsvPreview, ImportContents, ImportKind, ImportLoaded, ImportSummary, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
+import type { Added, CsvPreview, PasskeyFileProblem, PasskeysImported, PasskeysLoaded, ImportContents, ImportKind, ImportLoaded, ImportSummary, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { setLanguage, t } from '../../../shared/i18n'
 import { addCustomIcon, createKeyFile, isProtected, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, makeCredentials, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
@@ -29,6 +29,8 @@ import { addImported, addKdbx, kdbxCounts } from './imports'
 import { exportCount, ScopeGoneError, toCsv, toKeePass1Xml, toKeePass2Xml } from '../kdbx/exportFile'
 import { ImportRefused, NeedsPasswordError, readApp, WrongPasswordError, type AppImport } from '../kdbx/importApps'
 import type { ImportedEntry } from '../kdbx/importEntry'
+import { addPasskeyEntry, passkeyFileName, PasskeyFileError, putPasskey, readPasskeyFile, writePasskeyFile, type PasskeyFile } from '../kdbx/passkeyFile'
+import { hasPasskey } from '../kdbx/passkey'
 
 /** Rows the import dialog previews. */
 const PREVIEW_ROWS = 50
@@ -120,6 +122,8 @@ export class Vault {
   private readonly browserRuns = new Map<string, (answer: unknown) => Promise<BrowserStep>>()
   /** Files loaded for import (CR-063), by token, with the window they are for (null: the main process). */
   private readonly imports = new Map<string, Loaded>()
+  /** .passkey files loaded for import (CR-067), by token, for the window that asked. */
+  private readonly passkeys = new Map<string, { owner: string | null; files: PasskeyFile[] }>()
 
   /** A file loaded for import, if `asking` may use it. */
   private loaded(token: string, asking: string | null): Loaded {
@@ -260,6 +264,7 @@ export class Vault {
   /** Locks a window's databases: its page reloaded or closed (CR-059). */
   lockClient(client: string): void {
     for (const [token, held] of [...this.imports]) if (held.owner === client) this.imports.delete(token)
+    for (const [token, held] of [...this.passkeys]) if (held.owner === client) this.passkeys.delete(token)
     for (const [doc, owner] of [...this.owners]) {
       if (owner !== client) continue
       this.owners.delete(doc)
@@ -275,6 +280,8 @@ export class Vault {
   lockAll(): void {
     for (const id of [...this.docs.keys()]) this.forget(id)
     this.owners.clear()
+    // Passkeys loaded for import hold private keys: they go with the databases.
+    this.passkeys.clear()
   }
 
   /** Lets go of a database: its undo steps go too. Its new items and copied items go at the next request. */
@@ -834,6 +841,7 @@ export class Vault {
                   totp: !!entryTotp(e),
                   url: fieldText(e, StdField.URL),
                   autoType: autoTypeEnabled(e),
+                  passkey: hasPasskey(e),
                   canBeTemplate: Tpl.canBeTemplate(db, e),
                   templates: !!templatesGroup(db)
                 }
@@ -965,6 +973,63 @@ export class Vault {
         entry.fields.set(StdField.Notes, t('export.keptNotes', { path: r.path }))
         U.record(r.doc, U.created(db, t('undo.exportKept'), [entry]))
         return entry.uuid.id
+      }
+      case 'passkeysLoad': {
+        const files: PasskeyFile[] = []
+        const shown: PasskeysLoaded['files'] = []
+        for (const f of r.files) {
+          let problem: PasskeyFileProblem | null = f.problem
+          if (f.data && !problem) {
+            try {
+              const p = await readPasskeyFile(f.data)
+              files.push(p)
+              shown.push({ name: f.name, relyingParty: p.relyingParty, username: p.username, problem: null })
+              continue
+            } catch (err) {
+              if (!(err instanceof PasskeyFileError)) throw err
+              problem = err.problem
+            }
+          }
+          shown.push({ name: f.name, relyingParty: '', username: '', problem: problem ?? 'unreadable' })
+        }
+        const token = crypto.randomUUID()
+        const mine = [...this.passkeys].filter(([, held]) => held.owner === asking)
+        for (const [old] of mine.slice(0, Math.max(0, mine.length - IMPORTS_PER_WINDOW + 1))) this.passkeys.delete(old)
+        if (files.length) this.passkeys.set(token, { owner: asking, files })
+        const loaded: PasskeysLoaded = { token, files: shown }
+        return loaded
+      }
+      case 'passkeysRun': {
+        const held = this.passkeys.get(r.token)
+        if (!held || (asking !== null && held.owner !== asking)) throw new Refusal('unknown-item')
+        const { db } = this.doc(r.doc)
+        let done: PasskeysImported
+        if (r.entry !== null) {
+          // One passkey onto an entry: the dialog asked first if it had one.
+          if (held.files.length !== 1) throw new Refusal('bad-request')
+          const entry = this.entry(r.doc, r.entry)
+          const replaced = hasPasskey(entry)
+          const before = entrySnapshot(entry)
+          putPasskey(entry, held.files[0])
+          U.record(r.doc, U.entryEdited(db, t('undo.importPasskey'), entry, before))
+          done = { entries: [entry.uuid.id], group: null, replaced }
+        } else {
+          const group = this.target(db, r.group)
+          const made = held.files.map((p) => addPasskeyEntry(db, group, p))
+          U.record(r.doc, U.created(db, t('undo.importPasskey'), made))
+          done = { entries: made.map((e) => e.uuid.id), group: group.uuid.id, replaced: false }
+        }
+        this.passkeys.delete(r.token)
+        return done
+      }
+      case 'passkeysDrop':
+        if (this.passkeys.get(r.token)?.owner === asking || asking === null) this.passkeys.delete(r.token)
+        return true
+      case 'passkeyFile': {
+        const entry = this.entry(r.doc, r.entry)
+        const text = writePasskeyFile(entry)
+        if (text === null) throw new Refusal('unknown-item')
+        return { name: passkeyFileName(entry), text }
       }
       case 'importDrop':
         if (this.imports.get(r.token)?.owner === asking || asking === null) this.imports.delete(r.token)

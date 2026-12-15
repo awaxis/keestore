@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { ClipboardClear } from '../shared/clipboardClear'
 import type { EngineApi, EngineResult, KeeStoreApi, LockReason, MenuCommand, Settings, TabHandoff } from '../shared/api'
 import type { BrowserQuestion, EngineReply } from '../shared/engine'
@@ -75,6 +75,9 @@ const api: KeeStoreApi = {
   createKeyFile: () => ipcRenderer.invoke('keyfile:create'),
   importFile: (kind) => ipcRenderer.invoke('vault:import-file', kind),
   exportFile: (request) => ipcRenderer.invoke('vault:export', request),
+  passkeysLoad: (paths, several) => ipcRenderer.invoke('vault:passkey-load', paths, several ?? true),
+  passkeyExport: (doc, entry) => ipcRenderer.invoke('vault:passkey-export', doc, entry),
+  pathsOfFiles: (files) => files.map((f) => webUtils.getPathForFile(f)).filter((p) => !!p),
   vaultKeyed: (request) => ipcRenderer.invoke('vault:keyed', request),
   vaultKeepKeys: (docs) => ipcRenderer.invoke('vault:keep-keys', docs),
   vaultCopy: (doc, entry, field, version) => ipcRenderer.invoke('vault:copy', doc, entry, field, version ?? null),
