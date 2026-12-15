@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, n
 import type { MenuItemConstructorOptions, WebContents } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { combinedDocuments, defaultSettings, NO_DOCUMENT, sanitizeDocumentState, sanitizeHandoff, sanitizeSession, unlockedDocs, type DocumentState, type SessionWindow, type TabHandoff, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
+import { combinedDocuments, defaultSettings, sanitizeTextSize, NO_DOCUMENT, sanitizeDocumentState, sanitizeHandoff, sanitizeSession, unlockedDocs, type DocumentState, type SessionWindow, type TabHandoff, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
 import { sanitizeSteps, type TypeResult } from '../shared/autotype'
 import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
 import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState, type WindowState } from '../shared/windowState'
@@ -28,6 +28,7 @@ import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/ins
 import { SearchPanel } from './panel'
 import { clientKey, EngineHost } from './engine'
 import { copyFromVault, registerVaultSecrets } from './vaultSecrets'
+import { applyLaunchAtStartup, launchedAtLogin } from './startup'
 import type { AutoTypeView } from '../shared/engine'
 import { onWayland } from './native/typingX11'
 import { PANEL_ARG, sanitizeShortcut } from '../shared/panel'
@@ -192,6 +193,10 @@ async function loadSettings(): Promise<void> {
     if (!isLanguageSetting(settings.language)) settings.language = defaultSettings.language
     settings.reopenLast = settings.reopenLast === true
     settings.alwaysShowTabBar = settings.alwaysShowTabBar === true
+    // CR-060: off unless on, or on unless off, as their defaults.
+    for (const key of ['launchAtStartup', 'launchMinimized', 'minimizeAfterUnlock', 'hideAfterCopy', 'newEntryPassword', 'newEntryGroupIcon', 'browserExpired'] as const) settings[key] = settings[key] === true
+    for (const key of ['confirmTrash', 'hideTotp', 'browserAllDatabases'] as const) settings[key] = settings[key] !== false
+    settings.textSize = sanitizeTextSize(settings.textSize)
     settings.panelTotp = settings.panelTotp !== false
     settings.confirmOpenFile = settings.confirmOpenFile !== false
     settings.matchWindowTitles = settings.matchWindowTitles === true
@@ -234,6 +239,20 @@ function saveSettings(): Promise<void> {
   return settingsWrite
 }
 
+/** The yes-or-no settings of CR-060. */
+const BOOLEANS_060 = [
+  'launchAtStartup',
+  'launchMinimized',
+  'minimizeAfterUnlock',
+  'hideAfterCopy',
+  'confirmTrash',
+  'newEntryPassword',
+  'newEntryGroupIcon',
+  'hideTotp',
+  'browserExpired',
+  'browserAllDatabases'
+] as const
+
 function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   const out: Partial<Settings> = {}
   if (isTheme(patch.theme)) out.theme = patch.theme
@@ -243,6 +262,8 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (patch.toolbarStyle === 'icons-text' || patch.toolbarStyle === 'icons' || patch.toolbarStyle === 'hidden') out.toolbarStyle = patch.toolbarStyle
   if (typeof patch.showInspector === 'boolean') out.showInspector = patch.showInspector
   if (typeof patch.alwaysShowTabBar === 'boolean') out.alwaysShowTabBar = patch.alwaysShowTabBar
+  for (const key of BOOLEANS_060) if (typeof patch[key] === 'boolean') out[key] = patch[key]
+  if (patch.textSize !== undefined) out.textSize = sanitizeTextSize(patch.textSize)
   if (typeof patch.reopenLast === 'boolean') out.reopenLast = patch.reopenLast
   if (typeof patch.panelTotp === 'boolean') out.panelTotp = patch.panelTotp
   if (typeof patch.confirmOpenFile === 'boolean') out.confirmOpenFile = patch.confirmOpenFile
@@ -282,6 +303,8 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
 /** Applies a settings change, saves it, and refreshes the menu checkmarks. */
 async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   const agentBefore = settings.sshWindowsAgent
+  const startupBefore = settings.launchAtStartup
+  const textSizeBefore = settings.textSize
   const updateCheckBefore = settings.updateCheck === true
   settings = { ...settings, ...sanitizeSettings(patch ?? {}) }
   // Also switches menus, dialogs and the title bar, and the window's prefers-color-scheme.
@@ -292,6 +315,14 @@ async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   if (!settings.touchId) quickUnlock.forgetAll()
   nativeTheme.themeSource = settings.theme
   setLanguage(settings.language, systemLocale())
+  if (settings.textSize !== textSizeBefore) for (const w of appWindows()) applyTextSize(w)
+  if (settings.launchAtStartup !== startupBefore) {
+    await applyLaunchAtStartup(settings.launchAtStartup).catch((err: unknown) => {
+      // Not registered: the checkbox says so.
+      console.error('Launch at startup:', err)
+      settings.launchAtStartup = startupBefore
+    })
+  }
   await saveSettings()
   panel.applyShortcut()
   buildMenu()
@@ -422,7 +453,7 @@ function whenReady(w: AppWindow, then: () => void): void {
   else w.queue.push(then)
 }
 
-function createWindow(o: { bounds?: WindowState | null; at?: { x: number; y: number }; near?: BrowserWindow; files?: string[] } = {}): AppWindow {
+function createWindow(o: { bounds?: WindowState | null; at?: { x: number; y: number }; near?: BrowserWindow; files?: string[]; minimized?: boolean } = {}): AppWindow {
   const placed = placeNew(o)
   const serial = nextSerial++
   const win = new BrowserWindow({
@@ -466,7 +497,9 @@ function createWindow(o: { bounds?: WindowState | null; at?: { x: number; y: num
   if (isMac) win.excludedFromShownWindowsMenu = true
   win.once('ready-to-show', () => {
     if (placed?.maximized && !isMac) win.maximize()
-    win.show()
+    // Launch minimized (CR-060). macOS: not shown, KeeStore stays in the Dock until clicked.
+    if (!o.minimized) win.show()
+    else if (!isMac) win.minimize()
     for (const event of ['resize', 'move', 'maximize', 'unmaximize'] as const) win.on(event as 'resize', () => windowChanged(w))
   })
   win.on('focus', () => {
@@ -532,6 +565,7 @@ function createWindow(o: { bounds?: WindowState | null; at?: { x: number; y: num
   // Ready once the page listens (it says so): a message sent at load could come before its listeners.
   w.markReady = () => {
     w.ready = true
+    applyTextSize(w)
     if (panelWanted) {
       panelWanted = false
       panel.show()
@@ -813,7 +847,8 @@ function buildMenu(): void {
           click: () => updateSettingsFromMenu({ alwaysShowTabBar: !settings.alwaysShowTabBar })
         },
         { type: 'separator' },
-        { role: 'resetZoom', label: t('menu.resetZoom') },
+        // Actual Size comes back to the size chosen in the settings (CR-060), not always to 100 %.
+        { label: t('menu.resetZoom'), accelerator: 'CmdOrCtrl+0', click: () => applyTextSize(current()) },
         { role: 'zoomIn', label: t('menu.zoomIn') },
         { role: 'zoomOut', label: t('menu.zoomOut') },
         { type: 'separator' },
@@ -921,6 +956,22 @@ let nativeCopy: number | null = null
 let clearAt: ClipboardClear | null = null
 /** What the window shows: nothing once something else was copied, even if the delay still runs. */
 let shownClear: ClipboardClear | null = null
+
+/** Settings → Text size (CR-060): the size a window starts with, and Actual Size comes back to. */
+function applyTextSize(w: AppWindow | null): void {
+  if (w && !w.win.isDestroyed()) w.wc.setZoomFactor(settings.textSize / 100)
+}
+
+/**
+ * Settings → Hide the window after copying (CR-060): after a copy from a KeeStore window, the app
+ * that was in front before comes back. macOS: KeeStore hides; elsewhere the window minimizes.
+ */
+function afterCopy(e: { sender: WebContents; senderFrame?: Electron.WebFrameMain | null }): void {
+  const w = senderWindow(e)
+  if (!settings.hideAfterCopy || !w) return
+  if (isMac) app.hide()
+  else w.win.minimize()
+}
 
 function showClear(clear: ClipboardClear | null): void {
   shownClear = clear
@@ -1188,14 +1239,18 @@ function registerIpc(): void {
   })
   panel.registerIpc()
 
-  ipcMain.handle('clipboard:copy-text', async (_e, text: string) => {
+  ipcMain.handle('clipboard:copy-text', async (e, text: string) => {
     await clipboard.writeText(String(text))
     showClear(null)
+    afterCopy(e)
   })
   ipcMain.handle('clipboard:clear-secret', () => clearSecretFromClipboard())
   ipcMain.on('clipboard:check', () => void checkClipboard())
   ipcMain.handle('clipboard:get-clear-at', () => shownClear)
-  ipcMain.handle('clipboard:copy-secret', (_e, text: string) => copySecret(String(text)))
+  ipcMain.handle('clipboard:copy-secret', async (e, text: string) => {
+    await copySecret(String(text))
+    afterCopy(e)
+  })
   // CR-056: the one-time password dialog only learns whether there is an image, and gets it on request.
   ipcMain.handle('clipboard:has-image', () => clipboard.has('image/png'))
   ipcMain.handle('clipboard:image', async () => {
@@ -1304,6 +1359,11 @@ async function mergeAllWindows(): Promise<void> {
 }
 
 function registerWindowIpc(): void {
+  // Settings → Minimize after unlocking (CR-060): the window asks once a database it shows is unlocked.
+  ipcMain.on('window:minimize', (e) => {
+    const w = senderWindow(e)
+    if (w && settings.minimizeAfterUnlock) w.win.minimize()
+  })
   ipcMain.on('window:ready', (e) => {
     const w = senderWindow(e)
     if (w && !w.ready) w.markReady()
@@ -1381,8 +1441,10 @@ function watchFor(w: AppWindow, locations: unknown[]): void {
 const pendingBrowserQuestions = new Map<number, { resolve: (answer: unknown) => void; w: AppWindow }>()
 
 const browserRelay = new BrowserRelay({
-  docs: () => unlockedDocs(documents()),
+  // Settings → Search all unlocked databases (CR-060); off, the active one only.
+  docs: () => unlockedDocs(documents()).slice(0, settings.browserAllDatabases ? undefined : 1),
   decisions: () => settings.browserDecisions,
+  expired: () => settings.browserExpired,
   vault: (request) => engine.request(request),
   // Asked in the window in front (CR-059): the extension's questions are about the site, any database may answer.
   ask: (id, question) =>
@@ -1465,6 +1527,7 @@ function registerBrowserIpc(): void {
     sshAgentOn: () => settings.sshAgent,
     copySecret,
     copyText,
+    afterCopy,
     typeSteps: typeInFront,
     ssh,
     quickUnlock,
@@ -1607,6 +1670,8 @@ if (nativeHost) {
     if (argFile) pendingOpenPaths.push(argFile)
     // A file opened from the Finder or the command line wins over the last session.
     const restored = pendingOpenPaths.length ? [] : await lastSession()
+    // Started small (CR-060), unless a file was asked for: it is to be seen.
+    const minimized = !pendingOpenPaths.length && (settings.launchMinimized || launchedAtLogin(process.argv))
     // Electron quits at the first of these signals, but a second one ends it at once, before it has
     // cleaned up, and Ctrl+C on npm run dev sends two. Electron sets its own handlers before it is ready.
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => app.quit())
@@ -1616,8 +1681,8 @@ if (nativeHost) {
     panelWanted = process.argv.includes(PANEL_ARG)
     buildMenu()
     // The windows of the last session, their databases locked (CR-059); a file asked for, in one window.
-    if (restored.length) for (const w of restored) createWindow({ bounds: w.state, files: w.files })
-    else createWindow({ files: pendingOpenPaths.splice(0) })
+    if (restored.length) for (const w of restored) createWindow({ bounds: w.state, files: w.files, minimized })
+    else createWindow({ files: pendingOpenPaths.splice(0), minimized })
     // Windows: the panel from the taskbar's menu.
     if (process.platform === 'win32' && app.isPackaged)
       app.setUserTasks([{ program: process.execPath, arguments: PANEL_ARG, title: t('menu.searchPanel'), description: t('panel.taskText'), iconPath: process.execPath, iconIndex: 0 }])
@@ -1627,9 +1692,11 @@ if (nativeHost) {
     // Keep the registered program path current if KeeStore was moved or updated. (Not for
     // development copies: the manifests are shared, and a test profile must not take them over.)
     if (app.isPackaged) void refreshBrowserHosts()
-    app.on('activate', () => {
+    app.on('activate', (_e, hasVisibleWindows) => {
       // The panel is a window too, often hidden.
       if (!appWindows().length) createWindow()
+      // Launched minimized on macOS: the Dock icon shows the windows.
+      else if (!hasVisibleWindows) for (const w of appWindows()) if (!w.win.isVisible()) w.win.show()
     })
   })
 

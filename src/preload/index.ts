@@ -124,6 +124,7 @@ const api: KeeStoreApi = {
   onLockRequest: (cb) => subscribe<LockReason>('app:lock', cb),
   onOpenFile: (cb) => subscribe<string>('app:open-file', cb),
   pageReady: () => ipcRenderer.send('window:ready'),
+  minimizeAfterUnlock: () => ipcRenderer.send('window:minimize'),
   newWindow: () => ipcRenderer.send('window:new'),
   openElsewhere: (path) => ipcRenderer.invoke('tab:open-elsewhere', path),
   tearOffTab: (doc, dragged) => ipcRenderer.send('tab:tear-off', doc, dragged),

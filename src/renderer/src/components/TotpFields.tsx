@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type DOMAttributes, type DragEven
 import * as K from '../kdbx/database'
 import * as T from '../kdbx/totp'
 import { imageIn, readQrImage } from '../qrImage'
-import { copyTotp, copyTotpCode, updateDraft } from '../store'
+import { copyTotp, copyTotpCode, updateDraft, useStore } from '../store'
 import { Dialog } from './Modals'
 import { Glyph } from './Icons'
 import type { TotpView } from '@shared/engine'
@@ -36,17 +36,41 @@ function useTotpCode(totp: T.Totp): { code: string; left: number } {
 }
 
 /** The code with its countdown and a copy button; a click on the code copies it too. */
-function CodeView({ code, left, steam, onCopy, children }: { code: string; left: number; steam: boolean; onCopy: () => void; children?: ReactNode }): ReactNode {
+/** A code as shown: two halves, or as dots while hidden. Steam codes are letters, in one piece. */
+export function codeText(code: string, steam: boolean, hidden: boolean): string {
+  const shown = hidden ? '•'.repeat(code.length) : code
   const half = Math.ceil(code.length / 2)
+  return steam ? shown : `${shown.slice(0, half)} ${shown.slice(half)}`
+}
+
+function CodeView({ code, left, steam, onCopy, children }: { code: string; left: number; steam: boolean; onCopy: () => void; children?: ReactNode }): ReactNode {
+  // Settings → Hide one-time codes (CR-060): shown on a click, for its period; the next code is hidden again.
+  const hide = useStore((s) => s.settings.hideTotp)
+  const [shown, setShown] = useState<string | null>(null)
+  const visible = !hide || shown === code
+  const act = visible ? onCopy : () => setShown(code)
   return (
     <div className="field-value totp">
-      <span className="field-text monospace totp-code copyable" data-secret role="button" tabIndex={0} title={t('totp.copy')} onClick={onCopy} onKeyDown={(e) => e.key === 'Enter' && onCopy()}>
-        {steam ? code : `${code.slice(0, half)} ${code.slice(half)}`}
+      <span
+        className={`field-text monospace totp-code copyable${visible ? '' : ' hidden-code'}`}
+        data-secret
+        role="button"
+        tabIndex={0}
+        title={visible ? t('totp.copy') : t('totp.show')}
+        onClick={act}
+        onKeyDown={(e) => e.key === 'Enter' && act()}
+      >
+        {codeText(code, steam, !visible)}
       </span>
       <span className={`totp-left${left <= 5 ? ' ending' : ''}`} title={t('totp.left', { n: left })}>
         {left} s
       </span>
       <span className="field-actions">
+        {hide && (
+          <button className="icon-button" title={visible ? t('totp.hide') : t('totp.show')} aria-label={visible ? t('totp.hide') : t('totp.show')} onClick={() => setShown(visible ? null : code)}>
+            <Glyph name={visible ? 'eye-off' : 'eye'} size={14} />
+          </button>
+        )}
         <button className="icon-button" title={t('totp.copy')} aria-label={t('totp.copy')} onClick={onCopy}>
           <Glyph name="copy" size={14} />
         </button>

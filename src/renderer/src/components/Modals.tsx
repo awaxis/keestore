@@ -44,6 +44,10 @@ import {
   GENERATOR_MAX_LENGTH,
   GENERATOR_MIN_LENGTH,
   PROJECT_URL,
+  sanitizeTextSize,
+  TEXT_SIZE_MAX,
+  TEXT_SIZE_MIN,
+  TEXT_SIZES,
   type BrowserHostStatus,
   type GeneratorPreset,
   type SshStatus,
@@ -927,6 +931,77 @@ function Choice<T extends string>(props: { label: string; value: T; options: rea
   )
 }
 
+function Check(props: { label: string; value: boolean; onChange: (value: boolean) => void }): ReactNode {
+  return (
+    <label className="checkbox">
+      <input type="checkbox" checked={props.value} onChange={(e) => props.onChange(e.target.checked)} />
+      {props.label}
+    </label>
+  )
+}
+
+/** Settings → Text size (CR-060): a preset, or a size of one's own in percent. */
+function TextSize(): ReactNode {
+  const size = useStore((s) => s.settings.textSize)
+  const preset = (Object.keys(TEXT_SIZES) as (keyof typeof TEXT_SIZES)[]).find((k) => TEXT_SIZES[k] === size)
+  const [custom, setCustom] = useState(!preset)
+  const [typed, setTyped] = useState(String(size))
+  const choice = custom ? 'custom' : (preset ?? 'custom')
+  const labels = { small: t('prefs.textSmall'), normal: t('prefs.textNormal'), large: t('prefs.textLarge') }
+  const apply = (value: string): void => {
+    const n = Number(value)
+    if (value.trim() && Number.isFinite(n)) void updateSettings({ textSize: sanitizeTextSize(n) })
+  }
+  return (
+    <div className="field">
+      <div className="field-label">{t('prefs.textSize')}</div>
+      <div className="input-row">
+        <select
+          value={choice}
+          onChange={(e) => {
+            const next = e.target.value
+            if (next === 'custom') {
+              setCustom(true)
+              setTyped(String(size))
+              return
+            }
+            setCustom(false)
+            void updateSettings({ textSize: TEXT_SIZES[next as keyof typeof TEXT_SIZES] })
+          }}
+        >
+          {(Object.keys(TEXT_SIZES) as (keyof typeof TEXT_SIZES)[]).map((k) => (
+            <option key={k} value={k}>
+              {labels[k]}
+            </option>
+          ))}
+          <option value="custom">{t('prefs.textCustom')}</option>
+        </select>
+        {choice === 'custom' && (
+          <>
+            <input
+              className="text-size-input"
+              type="number"
+              min={TEXT_SIZE_MIN}
+              max={TEXT_SIZE_MAX}
+              step={5}
+              value={typed}
+              aria-label={t('prefs.textSize')}
+              onChange={(e) => setTyped(e.target.value)}
+              onBlur={() => {
+                apply(typed)
+                setTyped(String(sanitizeTextSize(Number(typed) || size)))
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && apply(typed)}
+            />
+            <span className="hint">%</span>
+          </>
+        )}
+      </div>
+      <p className="hint">{t('prefs.textSizeText', { min: TEXT_SIZE_MIN, max: TEXT_SIZE_MAX })}</p>
+    </div>
+  )
+}
+
 /** Whether the system's agent answers, while its tab is shown. */
 function SshState(): ReactNode {
   const [status, setStatus] = useState<SshStatus | null>(null)
@@ -1037,6 +1112,32 @@ function Preferences(): ReactNode {
         <div className="pref-page" role="tabpanel" key={tab}>
           {tab === 'general' && (
             <div className="form">
+              <div className="section-title">{t('prefs.startup')}</div>
+              <Check label={t('prefs.launchAtStartup')} value={settings.launchAtStartup} onChange={(launchAtStartup) => void updateSettings({ launchAtStartup })} />
+              <Check
+                label={t(window.keestore.platform === 'darwin' ? 'prefs.launchMinimizedMac' : 'prefs.launchMinimized')}
+                value={settings.launchMinimized}
+                onChange={(launchMinimized) => void updateSettings({ launchMinimized })}
+              />
+              <Check label={t('prefs.reopen')} value={settings.reopenLast} onChange={(reopenLast) => void updateSettings({ reopenLast })} />
+              <Check label={t('prefs.minimizeAfterUnlock')} value={settings.minimizeAfterUnlock} onChange={(minimizeAfterUnlock) => void updateSettings({ minimizeAfterUnlock })} />
+              <Check label={t('prefs.hideAfterCopy')} value={settings.hideAfterCopy} onChange={(hideAfterCopy) => void updateSettings({ hideAfterCopy })} />
+              <Choice
+                label={t('prefs.autoSave')}
+                value={settings.autoSave}
+                options={[
+                  ['off', t('prefs.autoSaveOff')],
+                  ['change', t('prefs.autoSaveChange')]
+                ]}
+                onChange={(autoSave) => void updateSettings({ autoSave })}
+              />
+              <Check label={t('prefs.confirmOpenFile')} value={settings.confirmOpenFile} onChange={(confirmOpenFile) => void updateSettings({ confirmOpenFile })} />
+              <label className="checkbox" title={t('prefs.updateCheckTip')}>
+                <input type="checkbox" checked={settings.updateCheck === true} onChange={(e) => void updateSettings({ updateCheck: e.target.checked })} />
+                {t('prefs.updateCheck')}
+              </label>
+
+              <div className="section-title">{t('prefs.interface')}</div>
               <Choice
                 label={t('prefs.language')}
                 value={settings.language}
@@ -1062,19 +1163,15 @@ function Preferences(): ReactNode {
                 ]}
                 onChange={(inspectorPosition) => void updateSettings({ inspectorPosition })}
               />
-              <label className="checkbox">
-                <input type="checkbox" checked={settings.reopenLast} onChange={(e) => void updateSettings({ reopenLast: e.target.checked })} />
-                {t('prefs.reopen')}
-              </label>
-              <Choice
-                label={t('prefs.autoSave')}
-                value={settings.autoSave}
-                options={[
-                  ['off', t('prefs.autoSaveOff')],
-                  ['change', t('prefs.autoSaveChange')]
-                ]}
-                onChange={(autoSave) => void updateSettings({ autoSave })}
-              />
+              <Check label={t('prefs.showInspector')} value={settings.showInspector} onChange={(showInspector) => void updateSettings({ showInspector })} />
+              <TextSize />
+
+              <div className="section-title">{t('prefs.newEntries')}</div>
+              <Check label={t('prefs.confirmTrash')} value={settings.confirmTrash} onChange={(confirmTrash) => void updateSettings({ confirmTrash })} />
+              <p className="hint">{t('prefs.confirmTrashText')}</p>
+              <Check label={t('prefs.newEntryPassword')} value={settings.newEntryPassword} onChange={(newEntryPassword) => void updateSettings({ newEntryPassword })} />
+              <Check label={t('prefs.newEntryGroupIcon')} value={settings.newEntryGroupIcon} onChange={(newEntryGroupIcon) => void updateSettings({ newEntryGroupIcon })} />
+
               <PanelShortcut />
               <label className="checkbox">
                 <input type="checkbox" checked={settings.panelTotp} onChange={(e) => void updateSettings({ panelTotp: e.target.checked })} />
@@ -1083,14 +1180,6 @@ function Preferences(): ReactNode {
               <label className="checkbox" title={t('prefs.matchWindowTitlesTip')}>
                 <input type="checkbox" checked={settings.matchWindowTitles} onChange={(e) => void updateSettings({ matchWindowTitles: e.target.checked })} />
                 {t('prefs.matchWindowTitles')}
-              </label>
-              <label className="checkbox">
-                <input type="checkbox" checked={settings.confirmOpenFile} onChange={(e) => void updateSettings({ confirmOpenFile: e.target.checked })} />
-                {t('prefs.confirmOpenFile')}
-              </label>
-              <label className="checkbox" title={t('prefs.updateCheckTip')}>
-                <input type="checkbox" checked={settings.updateCheck === true} onChange={(e) => void updateSettings({ updateCheck: e.target.checked })} />
-                {t('prefs.updateCheck')}
               </label>
             </div>
           )}
@@ -1133,6 +1222,7 @@ function Preferences(): ReactNode {
                 <input type="checkbox" checked={settings.lockOnSleep} onChange={(e) => void updateSettings({ lockOnSleep: e.target.checked })} />
                 {t('prefs.sleep')}
               </label>
+              <Check label={t('prefs.hideTotp')} value={settings.hideTotp} onChange={(hideTotp) => void updateSettings({ hideTotp })} />
               {(touchId || settings.touchId) && (
                 <>
                   <label className="checkbox">
@@ -1167,6 +1257,9 @@ function Preferences(): ReactNode {
                 {t('prefs.integration')}
               </label>
               {settings.browserIntegration && <BrowserHosts />}
+              <Check label={t('prefs.browserAllDatabases')} value={settings.browserAllDatabases} onChange={(browserAllDatabases) => void updateSettings({ browserAllDatabases })} />
+              <p className="hint">{t('prefs.browserAllDatabasesText')}</p>
+              <Check label={t('prefs.browserExpired')} value={settings.browserExpired} onChange={(browserExpired) => void updateSettings({ browserExpired })} />
               <div className="field">
                 <div className="field-label">{t('prefs.access')}</div>
                 <div className="input-row">

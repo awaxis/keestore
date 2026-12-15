@@ -21,6 +21,7 @@ let asked: EngineRequest[]
 let askedAs: (string | undefined)[]
 let answers: Partial<Record<string, (r: EngineRequest) => EngineResult>>
 let copied: { text: string; secret: boolean }[]
+let afterCopies = 0
 let typed: unknown[]
 let kept: { doc: string; secret: string; at?: number }[]
 let touch: { secret: Buffer; at: number } | { cancelled: true } | { refused: true; left: number }
@@ -37,6 +38,7 @@ beforeEach(() => {
   askedAs = []
   answers = {}
   copied = []
+  afterCopies = 0
   typed = []
   kept = []
   touchOn = true
@@ -54,6 +56,7 @@ beforeEach(() => {
     sshAgentOn: () => true,
     copySecret: async (text) => void copied.push({ text, secret: true }),
     copyText: async (text) => void copied.push({ text, secret: false }),
+    afterCopy: () => void afterCopies++,
     typeSteps: async (steps) => (typed.push(steps), 'done'),
     ssh: {
       status: async () => agent,
@@ -93,8 +96,11 @@ describe('main process: secrets from the vault (CR-057 part 3)', () => {
       { text: 'sam', secret: false },
       { text: '123456', secret: true }
     ])
+    // Hide the window after copying (CR-060): told after each copy, not when there was nothing to copy.
+    expect(afterCopies).toBe(3)
     answers.forClipboard = () => ok({ text: '', secret: false })
     expect(await call('vault:copy', 'd', 'e', 'URL')).toBe('empty')
+    expect(afterCopies).toBe(3)
     delete answers.forClipboard
     expect(await call('vault:copy', 'd', 'e', 'Password')).toBe('empty')
     expect(asked.at(-1)).toMatchObject({ action: 'forClipboard', version: null })

@@ -19,6 +19,8 @@ export interface RelayHost {
   docs(): { doc: string; name: string; readOnly: boolean }[]
   /** The access answers remembered on this computer. */
   decisions(): Record<string, boolean>
+  /** Settings → Return expired logins (CR-060). */
+  expired(): boolean
   /** Asks the vault engine as the main process. */
   vault(request: EngineRequest): Promise<EngineResult>
   /** Shows a question in the main window. Null when it can't be answered. `id` names a generated password, too. */
@@ -71,7 +73,7 @@ export class BrowserRelay {
   private async run(request: BrowserRequest): Promise<BrowserReply> {
     const docs = this.host.docs()
     if (!docs.length) return { error: DATABASE_NOT_OPENED }
-    let step = await this.step({ action: 'browser', request, docs, decisions: this.host.decisions() })
+    let step = await this.step({ action: 'browser', request, docs, decisions: this.host.decisions(), expired: this.host.expired() })
     let generateQuestion: number | null = null
     while ('ask' in step) {
       const id = this.nextQuestion++

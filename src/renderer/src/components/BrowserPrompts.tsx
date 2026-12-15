@@ -64,6 +64,7 @@ function Access({ prompt }: { prompt: Extract<BrowserPrompt, { type: 'access' }>
             <span className="access-title">{e.title || t('ext.noTitle')}</span>
             {e.username && <span className="access-user">{e.username}</span>}
             {e.database && <span className="access-user">· {e.database}</span>}
+            {e.expired && <span className="access-expired">{t('sidebar.expired')}</span>}
           </label>
         ))}
       </div>

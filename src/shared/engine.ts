@@ -182,7 +182,15 @@ export type EngineRequest =
    * held by the vault, until applied with `commitEntry`; `discard` drops it without a trace. `template`: a copy of that
    * template. `password`: a password generated for the browser (CR-050).
    */
-  | { action: 'newEntry'; doc: string; group: string | null; template: string | null; password: string | null }
+  | {
+      action: 'newEntry'
+      doc: string
+      group: string | null
+      template: string | null
+      password: string | null
+      /** The group's icon instead of the key (CR-060), for a new entry not from a template. */
+      groupIcon: boolean
+    }
   /** A new group for `parent`, as `newEntry`: applied with `commitGroup`. */
   | { action: 'newGroup'; doc: string; parent: string | null }
   /** Gives up a new item that was never applied. */
@@ -293,7 +301,14 @@ export type EngineRequest =
    * question first (`BrowserStep`): `browserAnswer` gives the user's answer and goes on. `decisions`: the access
    * answers remembered on this computer.
    */
-  | { action: 'browser'; request: BrowserRequest; docs: { doc: string; name: string; readOnly: boolean }[]; decisions: Record<string, boolean> }
+  | {
+      action: 'browser'
+      request: BrowserRequest
+      docs: { doc: string; name: string; readOnly: boolean }[]
+      decisions: Record<string, boolean>
+      /** Settings → Return expired logins (CR-060). */
+      expired: boolean
+    }
   | { action: 'browserAnswer'; token: string; answer: unknown }
 
 export type EngineAction = EngineRequest['action']
@@ -583,7 +598,7 @@ export interface SshKeyView {
 export type BrowserQuestion =
   /** `database`: its name; `taken`: names of its connections already. */
   | { type: 'associate'; database: string; taken: string[] }
-  | { type: 'access'; site: string; entries: { id: string; title: string; username: string; database?: string }[] }
+  | { type: 'access'; site: string; entries: { id: string; title: string; username: string; database?: string; expired?: boolean }[] }
   | { type: 'update-login'; title: string; oldLogin: string; login: string }
   | { type: 'create-group'; path: string }
   | { type: 'generate' }

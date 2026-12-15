@@ -107,11 +107,16 @@ export function UnlockView(): ReactNode {
     }
   }, [docId, touchOn])
 
+  /** Settings → Minimize after unlocking (CR-060): only here, not when the search panel unlocks. */
+  const unlocked = (): void => {
+    if (useStore.getState().settings.minimizeAfterUnlock) window.keestore.minimizeAfterUnlock()
+  }
+
   const touch = async (): Promise<void> => {
     setError(null)
     setTouching(true)
     try {
-      await unlockWithTouchId()
+      if (await unlockWithTouchId()) unlocked()
     } catch (err) {
       // Not on the screen of another tab.
       if (useStore.getState().docId === docId) setError(errorMessage(err))
@@ -133,6 +138,7 @@ export function UnlockView(): ReactNode {
       // Remember this key file, or forget the remembered one (unchecked, or no key file used).
       const settings = await window.keestore.rememberKeyFile(filePath, keyFile && remember ? keyFile.path : null)
       useStore.setState({ settings })
+      unlocked()
     } catch (err) {
       setError(errorMessage(err))
       inputRef.current?.select()

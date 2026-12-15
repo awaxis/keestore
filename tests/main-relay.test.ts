@@ -94,6 +94,7 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
       {
         docs: () => docs,
         decisions: () => ({ old: true }),
+        expired: () => false,
         vault: async (r) => {
           asked.push(r)
           const step = steps.shift()
@@ -123,7 +124,7 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
   it('asks the vault with the unlocked databases and the remembered answers, and passes its reply on', async () => {
     steps = [{ reply: { params: { entries: [{ login: 'me', password: 'secret' }] } }, effects: effects() }]
     expect(await relay.handle(request)).toEqual({ params: { entries: [{ login: 'me', password: 'secret' }] } })
-    expect(asked).toEqual([{ action: 'browser', request, docs, decisions: { old: true } }])
+    expect(asked).toEqual([{ action: 'browser', request, docs, decisions: { old: true }, expired: false }])
     expect(questions).toEqual([])
   })
 
@@ -346,9 +347,13 @@ describe('the search panel asks the vault itself (CR-057 part 4)', () => {
     expect(opened).toEqual(['https://example.com'])
   })
 
-  it('gives the panel only the code, its end and its kind, from unlocked databases', async () => {
+  it('gives the panel only the code, its end, its kind and whether to hide it, from unlocked databases', async () => {
     const totp = (await call('panel:totp', 'd1', 'e1')) as Record<string, unknown>
-    expect(Object.keys(totp).sort()).toEqual(['code', 'ends', 'steam'])
+    expect(Object.keys(totp).sort()).toEqual(['code', 'ends', 'hidden', 'steam'])
+    // Settings → Hide one-time codes (CR-060), on by default.
+    expect(totp.hidden).toBe(true)
+    settings = { ...settings, hideTotp: false }
+    expect(((await call('panel:totp', 'd1', 'e1')) as Record<string, unknown>).hidden).toBe(false)
     expect(await call('panel:totp', 'd2', 'e1')).toBeNull()
     settings = { ...settings, panelTotp: false }
     expect(await call('panel:totp', 'd1', 'e1')).toBeNull()

@@ -68,7 +68,7 @@ export type BrowserPrompt =
   | {
       type: 'access'
       site: string
-      entries: { id: string; title: string; username: string; database?: string }[]
+      entries: { id: string; title: string; username: string; database?: string; expired?: boolean }[]
       resolve: (answer: { allow: string[]; deny: string[]; remember: boolean } | null) => void
     }
   | { type: 'update-login'; title: string; oldLogin: string; login: string; resolve: (ok: boolean) => void }
@@ -838,6 +838,15 @@ export async function generatorPresets(): Promise<{ owner: PresetOwner; presets:
     presets: list.presets,
     start: list.presets.some((p) => p.id === list.start) ? list.start : DEFAULT_PRESET_ID
   }
+}
+
+/** A password from the generator's start preset: the database's own presets, else this computer's (CR-060). */
+async function startPassword(doc: string): Promise<string> {
+  const { settings } = get()
+  const r = await vaultRequest({ action: 'presets', doc })
+  const list = (r.ok ? (r.value as PresetList | null) : null) ?? { presets: settings.generatorPresets, start: settings.generatorStartPreset }
+  const preset = list.presets.find((p) => p.id === list.start) ?? list.presets[0]
+  return K.generatePassword(preset)
 }
 
 /** Keeps the generator's presets where they came from. A database's change marks it as edited. */
@@ -1758,9 +1767,13 @@ export function addEntry(): void {
  * giving it up leaves nothing behind. `template`: a copy of that template. `generated`: a browser password (CR-050).
  */
 async function newEntry(template: string | null, generated: { id: string; password: string } | null, selectTitle: boolean): Promise<void> {
-  const { docId, selectedGroupId } = get()
+  const { docId, selectedGroupId, settings } = get()
   if (!docId) return
-  const r = await vaultRequest({ action: 'newEntry', doc: docId, group: selectedGroupId, template, password: generated?.password ?? null })
+  // Settings → New Entries (CR-060): a generated password, and the group's icon, for a plain new entry.
+  const plain = template === null && generated === null
+  const password = generated?.password ?? (plain && settings.newEntryPassword ? await startPassword(docId) : null)
+  if (get().docId !== docId) return
+  const r = await vaultRequest({ action: 'newEntry', doc: docId, group: selectedGroupId, template, password, groupIcon: plain && settings.newEntryGroupIcon })
   if (!r.ok || get().docId !== docId || get().draft) return
   const added = r.value as Added<K.EntryDraft>
   // Its view is ready before it shows, so the inspector shows it at once.
@@ -1907,6 +1920,25 @@ async function newGroup(): Promise<void> {
   })
 }
 
+/**
+ * Asks before deleting, or, when the user doesn't want to be asked about the Recycle Bin (CR-060), moves the items
+ * there at once: Undo brings them back. Deleting for good is always asked.
+ */
+async function askDelete(kind: 'entry' | 'group', ids: string[]): Promise<void> {
+  const { docId, settings } = get()
+  if (!docId) return
+  if (!settings.confirmTrash) {
+    const r = await vaultRequest({ action: 'itemsInfo', doc: docId, kind, ids })
+    const items = r.ok ? (r.value as ItemInfo[]) : []
+    if (get().docId !== docId || get().modal) return
+    if (items.length && items.every((item) => !item.permanent)) {
+      await confirmDelete(kind, ids)
+      return showToast(t('toast.movedToBin', { items: t(kind === 'entry' ? 'count.entries' : 'count.groups', { n: items.length }) }))
+    }
+  }
+  set({ modal: { type: 'confirm-delete', ids: { kind, ids } } })
+}
+
 export function requestDelete(): void {
   if (refusedReadOnly()) return
   guard(async () => {
@@ -1914,16 +1946,16 @@ export function requestDelete(): void {
     if (!docId) return
     const multi = activeMulti()
     if (multi) {
-      set({ modal: { type: 'confirm-delete', ids: { kind: multi.kind, ids: multi.ids } } })
+      await askDelete(multi.kind, multi.ids)
     } else if (focus === 'entry' && selectedEntryId) {
-      set({ modal: { type: 'confirm-delete', ids: { kind: 'entry', ids: [selectedEntryId] } } })
+      await askDelete('entry', [selectedEntryId])
     } else if (focus === 'group' && selectedGroupId) {
       const r = await vaultRequest({ action: 'groupMenu', doc: docId, id: selectedGroupId })
       const facts = r.ok ? (r.value as GroupMenuFacts) : null
       if (!facts || get().docId !== docId || get().modal) return
       // Deleting the recycle bin itself means emptying it.
       if (facts.bin) requestEmptyBin()
-      else if (!facts.root) set({ modal: { type: 'confirm-delete', ids: { kind: 'group', ids: [selectedGroupId] } } })
+      else if (!facts.root) await askDelete('group', [selectedGroupId])
     }
   })
 }

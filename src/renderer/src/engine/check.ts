@@ -151,7 +151,7 @@ const shapes: Record<EngineAction, Shape> = {
   edit: { doc: isId, kind: isKind, id: isId },
   commitEntry: { doc: isId, id: isId, draft: isEntryDraft },
   commitGroup: { doc: isId, id: isId, draft: isGroupDraft },
-  newEntry: { doc: isId, group: orNull(isId), template: orNull(isId), password: orNull(text(LIMITS.password)) },
+  newEntry: { doc: isId, group: orNull(isId), template: orNull(isId), password: orNull(text(LIMITS.password)), groupIcon: bool },
   newGroup: { doc: isId, parent: orNull(isId) },
   discard: { doc: isId, id: isId },
   attach: { doc: isId, entry: isId, files },
@@ -203,7 +203,8 @@ const shapes: Record<EngineAction, Shape> = {
   browser: {
     request: record({ id: isCount, action: text(LIMITS.name), message: (v) => isPlainObject(v), connections: list(record({ id: text(LIMITS.field), key: text(LIMITS.field) })) }),
     docs: list(record({ doc: isId, name: text(LIMITS.name), readOnly: bool })),
-    decisions: (v) => isPlainObject(v) && Object.values(v).every((x) => typeof x === 'boolean')
+    decisions: (v) => isPlainObject(v) && Object.values(v).every((x) => typeof x === 'boolean'),
+    expired: bool
   },
   // The answer is checked against the question it answers.
   browserAnswer: { token: isId, answer: () => true }

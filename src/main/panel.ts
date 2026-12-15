@@ -378,7 +378,8 @@ export class SearchPanel {
     // Only while the panel is up, and only the code and its end reach it.
     if (!this.visible || !this.host.settings().panelTotp || !this.unlocked(doc, id)) return null
     const r = await this.host.vault({ action: 'panelTotp', doc, entry: id as string })
-    return r.ok ? sanitizeTotp(r.value) : null
+    const totp = r.ok ? sanitizeTotp(r.value) : null
+    return totp && { ...totp, hidden: this.host.settings().hideTotp !== false }
   }
 
   /** Null when done, or the reason. */

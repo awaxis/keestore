@@ -152,7 +152,7 @@ export class Vault {
         })
         report({ token, ask: question })
       })
-    void runBrowser({ request: r.request, docs, decisions: r.decisions, ask, stillOpen: (d) => held(d.id)?.db === d.db }).then((done) => report(done))
+    void runBrowser({ request: r.request, docs, decisions: r.decisions, expired: r.expired, ask, stillOpen: (d) => held(d.id)?.db === d.db }).then((done) => report(done))
     return first
   }
 
@@ -540,8 +540,13 @@ export class Vault {
         const { db } = this.doc(r.doc)
         const target = this.target(db, r.group)
         let entry: Entry
-        if (r.template === null) entry = newEntry(db, target)
-        else {
+        if (r.template === null) {
+          entry = newEntry(db, target)
+          if (r.groupIcon) {
+            entry.icon = target.icon ?? entry.icon
+            entry.customIcon = target.customIcon
+          }
+        } else {
           const template = findEntry(db, r.template)
           if (!template || !isInside(template, templatesGroup(db)) || target !== (findGroup(db, r.group ?? '') ?? db.getDefaultGroup())) throw new Refusal('unknown-item')
           entry = Tpl.addFromTemplate(db, template, target, true)

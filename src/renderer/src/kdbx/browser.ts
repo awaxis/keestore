@@ -125,8 +125,8 @@ export interface LoginMatches {
   formHost: string
 }
 
-/** `decisions` are the ones remembered on this computer. */
-export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, decisions: Decisions = {}): Promise<LoginMatches> {
+/** `decisions` are the ones remembered on this computer. `expired`: expired entries too (CR-060). */
+export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, decisions: Decisions = {}, expired = false): Promise<LoginMatches> {
   const bin = recycleBin(db)
   const templates = templatesGroup(db)
   const siteHost = hostOf(siteUrl)
@@ -142,8 +142,8 @@ export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, dec
   const allowed: Entry[] = []
   const toConfirm: Entry[] = []
   for (const { e } of scored) {
-    // As in KeePassXC: expired credentials are never sent to the browser.
-    if (isExpired(e)) continue
+    // As in KeePassXC, expired credentials aren't sent to the browser, unless the user wants them.
+    if (!expired && isExpired(e)) continue
     const answers = await Promise.all([siteHost, formHost].filter(Boolean).map((h) => decisionFor(db, e, h, decisions)))
     if (answers.includes(false)) continue
     if (answers.length && answers.every((a) => a === true)) {
@@ -196,11 +196,11 @@ export function releaseEntry(db: Kdbx, keys: Key[], e: Entry): void {
 }
 
 /** The current code of an entry this connection received. Null when it may not have it or there is none. */
-export async function codeFor(db: Kdbx, keys: Key[], hex: string): Promise<string | null> {
+export async function codeFor(db: Kdbx, keys: Key[], hex: string, expired = false): Promise<string | null> {
   const e = findEntryByHex(db, hex)
   if (!e || !keys.some((k) => isConnected(db, [k]) && released.get(db)?.get(keyName(k))?.has(e.uuid.id))) return null
   // What findLogins leaves out may have changed since.
-  if (isInside(e, recycleBin(db)) || isInside(e, templatesGroup(db)) || e.customData?.get(HIDE_ENTRY)?.value === 'true' || isExpired(e)) return null
+  if (isInside(e, recycleBin(db)) || isInside(e, templatesGroup(db)) || e.customData?.get(HIDE_ENTRY)?.value === 'true' || (!expired && isExpired(e))) return null
   const totp = entryTotp(e)
   return totp && totpCode(totp)
 }

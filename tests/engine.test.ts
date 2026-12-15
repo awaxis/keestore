@@ -400,13 +400,24 @@ describe('vault engine: editing (part 2, area 5)', () => {
     expect(e.fields.get('Title')).toBe('Before')
   })
 
+  it("gives a new entry its group's icon when asked (CR-060), not from a template", async () => {
+    const { vault, db, doc } = editable()
+    const work = addGroup(db, db.getDefaultGroup())
+    work.icon = 37
+    const plain = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: work.uuid.id, template: null, password: null, groupIcon: false })).value!
+    expect(plain.draft.icon).toBe(0)
+    const iconed = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: work.uuid.id, template: null, password: null, groupIcon: true })).value!
+    expect(iconed.draft.icon).toBe(37)
+    expect(checkRequest({ action: 'newEntry', doc, group: null, template: null, password: null })).toBeNull()
+  })
+
   it('keeps a new entry apart until it is applied, and forgets it when given up', async () => {
     const { vault, db, doc } = editable()
     const root = db.getDefaultGroup()
     const work = addGroup(db, root)
     const count = (): number => [...root.allEntries()].length
     const before = count()
-    const a = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: work.uuid.id, template: null, password: null })).value!
+    const a = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: work.uuid.id, template: null, password: null, groupIcon: false })).value!
     expect(a.group).toBe(work.uuid.id)
     expect(count()).toBe(before)
     // Shown like any entry meanwhile, with its place.
@@ -416,7 +427,7 @@ describe('vault engine: editing (part 2, area 5)', () => {
     expect(await ask(vault, { action: 'entry', doc, entry: a.id })).toMatchObject({ ok: false, error: 'unknown-item' })
     expect(count()).toBe(before)
 
-    const b = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: work.uuid.id, template: null, password: 'from-browser' })).value!
+    const b = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: work.uuid.id, template: null, password: 'from-browser', groupIcon: false })).value!
     expect(b.draft.password).toBe('from-browser')
     expect((await ask(vault, { action: 'commitEntry', doc, id: b.id, draft: { ...b.draft, title: 'Made' } })).value).toBe(true)
     const made = findEntryIn(db, b.id)!
@@ -435,7 +446,7 @@ describe('vault engine: editing (part 2, area 5)', () => {
     const root = db.getDefaultGroup()
     const binned = addGroup(db, root)
     removeItem(db, binned)
-    const a = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: binned.uuid.id, template: null, password: null })).value!
+    const a = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: binned.uuid.id, template: null, password: null, groupIcon: false })).value!
     expect(a.group).toBe(root.uuid.id)
     const g = (await ask<Added<GroupDraft>>(vault, { action: 'newGroup', doc, parent: null })).value!
     expect(g.group).toBe(root.uuid.id)
@@ -448,17 +459,17 @@ describe('vault engine: editing (part 2, area 5)', () => {
     const tpl = addEntry(db, templates)
     tpl.fields.set('Title', 'Server')
     const work = addGroup(db, root)
-    const c = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: work.uuid.id, template: tpl.uuid.id, password: null })).value!
+    const c = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc, group: work.uuid.id, template: tpl.uuid.id, password: null, groupIcon: false })).value!
     expect(c.draft.title).toBe('Server')
     expect(work.entries).toHaveLength(0)
-    expect(await ask(vault, { action: 'newEntry', doc, group: work.uuid.id, template: a.id, password: null })).toMatchObject({ ok: false, error: 'unknown-item' })
+    expect(await ask(vault, { action: 'newEntry', doc, group: work.uuid.id, template: a.id, password: null, groupIcon: false })).toMatchObject({ ok: false, error: 'unknown-item' })
   })
 
   it('forgets new items when their database goes', async () => {
     const db = createDatabase('Gone', 'pw', null, fastKdf)
     let current: typeof db | undefined = db
     const vault = new Vault({ get: () => (current ? { db: current, name: 'x' } : undefined), list: () => [] })
-    const a = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc: 'd', group: null, template: null, password: 'kept-secret' })).value!
+    const a = (await ask<Added<EntryDraft>>(vault, { action: 'newEntry', doc: 'd', group: null, template: null, password: 'kept-secret', groupIcon: false })).value!
     current = createDatabase('Gone', 'pw', null, fastKdf) // locked and unlocked: another object
     expect(await ask(vault, { action: 'entry', doc: 'd', entry: a.id })).toMatchObject({ ok: false, error: 'unknown-item' })
     expect((await ask(vault, { action: 'commitEntry', doc: 'd', id: a.id, draft: a.draft })).value).toBe(false)
@@ -774,7 +785,7 @@ describe('vault engine: unlock, lock, save and files (part 2, area 8)', () => {
     // Elsewhere: the same file opened and changed.
     const other = new Vault()
     await ask(other, opening('o', bytes, { password: 'pw' }))
-    const added = (await ask<Added<EntryDraft>>(other, { action: 'newEntry', doc: 'o', group: null, template: null, password: null })).value!
+    const added = (await ask<Added<EntryDraft>>(other, { action: 'newEntry', doc: 'o', group: null, template: null, password: null, groupIcon: false })).value!
     await ask(other, { action: 'commitEntry', doc: 'o', id: added.id, draft: { ...added.draft, title: 'From elsewhere' } })
     const changed = (await ask<ArrayBuffer>(other, { action: 'save', doc: 'o', expanded: [] })).value!
     const merged = (await ask<Merged>(vault, { action: 'merge', doc: 'new', data: changed, expanded: [root.id] })).value!
@@ -889,7 +900,7 @@ describe('vault engine: the browser bridge (part 2, area 10)', () => {
   const docsOf = (doc: string, readOnly = false): { doc: string; name: string; readOnly: boolean }[] => [{ doc, name: 'Sample.kdbx', readOnly }]
   const request = (action: string, message: Record<string, unknown> = {}, connections: { id: string; key: string }[] = []) => ({ id: 1, action, message, connections })
   const browser = async (vault: Vault, doc: string, r: ReturnType<typeof request>, readOnly = false): Promise<BrowserStep> =>
-    (await ask<BrowserStep>(vault, { action: 'browser', request: r, docs: docsOf(doc, readOnly), decisions: {} })).value!
+    (await ask<BrowserStep>(vault, { action: 'browser', request: r, docs: docsOf(doc, readOnly), decisions: {}, expired: false })).value!
   const answer = async (vault: Vault, step: BrowserStep, given: unknown): Promise<BrowserStep> => {
     if (!('ask' in step)) throw new Error('no question')
     return (await ask<BrowserStep>(vault, { action: 'browserAnswer', token: step.token, answer: given })).value!
@@ -929,7 +940,7 @@ describe('vault engine: the browser bridge (part 2, area 10)', () => {
     expect(await answer(vault, await browser(vault, doc, request('generate-password')), 42)).toMatchObject({ reply: { error: 6 } })
     expect(await browser(vault, doc, request('lock-database'))).toMatchObject({ effects: { lock: doc } })
     expect(await browser(vault, doc, request('no-such-action'))).toMatchObject({ reply: { error: 12 } })
-    expect(await ask(vault, { action: 'browser', request: { id: 1, action: 'x', message: [], connections: [] }, docs: docsOf(doc), decisions: {} })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await ask(vault, { action: 'browser', request: { id: 1, action: 'x', message: [], connections: [] }, docs: docsOf(doc), decisions: {}, expired: false })).toMatchObject({ ok: false, error: 'bad-request' })
   })
 
   it('answers "not opened" when the database locks while the user is asked', async () => {

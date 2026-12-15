@@ -50,6 +50,8 @@ export interface PanelTotp {
   /** When the code stops being valid, in milliseconds since 1970. */
   ends: number
   steam: boolean
+  /** Settings → Hide one-time codes (CR-060): dots until clicked. Set by the main process. */
+  hidden?: boolean
 }
 
 export interface LockedDatabase {

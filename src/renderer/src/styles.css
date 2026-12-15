@@ -2914,3 +2914,18 @@ button.custom-label.renamable:hover {
   color: var(--text-dim);
   font-size: 12px;
 }
+
+/* An expired entry offered to the browser extension (CR-060). */
+.access-expired {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 11px;
+  color: var(--danger, #c0392b);
+  border: 1px solid currentColor;
+}
+
+/* Settings → Text size, Custom (CR-060). */
+.text-size-input {
+  width: 64px;
+}

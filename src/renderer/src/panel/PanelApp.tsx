@@ -167,6 +167,7 @@ function Result(props: { id: string; r: PanelResult; selected: boolean; enterTyp
 function RowTotp(props: { doc: string; id: string; now: number; onCopy: () => void }): ReactNode {
   const { doc, id } = props
   const [totp, setTotp] = useState<PanelTotp | null>(null)
+  const [shown, setShown] = useState<string | null>(null)
 
   useEffect(() => {
     let current = true
@@ -188,21 +189,25 @@ function RowTotp(props: { doc: string; id: string; now: number; onCopy: () => vo
 
   if (!totp) return null
   const left = Math.max(0, Math.ceil((totp.ends - props.now) / 1000))
+  // Settings → Hide one-time codes (CR-060): a click shows it for its period; copying works either way.
+  const visible = !totp.hidden || shown === totp.code
+  const shownCode = visible ? totp.code : '•'.repeat(totp.code.length)
   const half = Math.ceil(totp.code.length / 2)
   return (
     <span className="panel-totp">
       <button
-        className="panel-totp-code"
+        className={`panel-totp-code${visible ? '' : ' hidden-code'}`}
         tabIndex={-1}
-        title={`${t('totp.copy')} (${keyHint('totp')})`}
+        title={visible ? `${t('totp.copy')} (${keyHint('totp')})` : t('totp.show')}
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           e.stopPropagation()
-          props.onCopy()
+          if (visible) props.onCopy()
+          else setShown(totp.code)
         }}
         onDoubleClick={(e) => e.stopPropagation()}
       >
-        {totp.steam ? totp.code : `${totp.code.slice(0, half)} ${totp.code.slice(half)}`}
+        {totp.steam ? shownCode : `${shownCode.slice(0, half)} ${shownCode.slice(half)}`}
       </button>
       <span className={`panel-totp-left${left <= 5 ? ' ending' : ''}`} title={t('totp.left', { n: left })}>
         {left} s

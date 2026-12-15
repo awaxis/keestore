@@ -19,6 +19,8 @@ export interface VaultSecretsHost {
   sshAgentOn(): boolean
   copySecret(text: string): Promise<void>
   copyText(text: string): Promise<void>
+  /** After a copy from a window: Settings → Hide the window after copying (CR-060). */
+  afterCopy(e: IpcMainInvokeEvent): void
   /** Types into the application behind the window that asked, if it is in front. */
   typeSteps(steps: TypeStep[], e: IpcMainInvokeEvent): Promise<TypeResult>
   ssh: {
@@ -99,9 +101,11 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
 
   // ---------------------------------------------------------------- clipboard and auto-type
 
-  handle('vault:copy', (c, doc: unknown, entry: unknown, field: unknown, version: unknown): Promise<VaultCopyResult> =>
-    copyFromVault({ ask: c.ask, copySecret: host.copySecret, copyText: host.copyText }, id(doc), id(entry), field, typeof version === 'number' ? version : null)
-  )
+  handle('vault:copy', async (c, doc: unknown, entry: unknown, field: unknown, version: unknown): Promise<VaultCopyResult> => {
+    const result = await copyFromVault({ ask: c.ask, copySecret: host.copySecret, copyText: host.copyText }, id(doc), id(entry), field, typeof version === 'number' ? version : null)
+    if (result === 'copied') host.afterCopy(c.e)
+    return result
+  })
 
   handle('vault:auto-type', async (c, doc: unknown, entry: unknown, sequence: unknown): Promise<TypeResult | 'off' | 'gone'> => {
     const typed = await c.value<AutoTypeView>({ action: 'autoType', doc: id(doc), entry: id(entry), sequence: typeof sequence === 'string' ? sequence : null, window: null })

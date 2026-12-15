@@ -76,6 +76,8 @@ describe('browser logins', () => {
     expect(gh.customData).toBe(before) // nothing written to the database
     expect(m.allowed).toEqual([gh])
     expect(m.toConfirm).toEqual([])
+    // Settings → Return expired logins (CR-060): the expired one is offered too.
+    expect((await findLogins(db, 'https://github.com/login', '', decisions, true)).toConfirm).toEqual([expired])
 
     const json = await loginJson(gh)
     expect(json).toMatchObject({ login: 'u', password: 'pw', name: 'GitHub', group: 'T' })
@@ -230,6 +232,11 @@ describe('one-time codes', () => {
       act(s)
       expect(await codeFor(s.db, [key], s.hex)).toBeNull()
     }
+    // An expired entry still gives its code when expired logins are returned (CR-060).
+    const s = setup()
+    releaseEntry(s.db, [key], s.e)
+    withdraw[2](s)
+    expect(await codeFor(s.db, [key], s.hex, true)).not.toBeNull()
   })
 
   it('end when the database is locked', async () => {

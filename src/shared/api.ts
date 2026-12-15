@@ -124,6 +124,28 @@ export interface Settings {
   alwaysShowTabBar: boolean
   /** Show the last database, ready to unlock, when KeeStore starts. */
   reopenLast: boolean
+  /** Start with the system (CR-060): login items on macOS and Windows, an autostart entry on Linux. */
+  launchAtStartup: boolean
+  /** Start minimized (macOS: hidden). Started with the system, it always does. */
+  launchMinimized: boolean
+  /** Minimize the window once a database is unlocked from it. */
+  minimizeAfterUnlock: boolean
+  /** Minimize the window (macOS: hide it) after a copy from it, so the app behind comes back. */
+  hideAfterCopy: boolean
+  /** The size the windows start with, in percent: Zoom In and Out change it for the moment, Actual Size comes back to it. */
+  textSize: number
+  /** Ask before moving entries and groups to the Recycle Bin. Deleting for good is always asked. */
+  confirmTrash: boolean
+  /** A new entry starts with a password from the generator's start preset. */
+  newEntryPassword: boolean
+  /** A new entry takes its group's icon instead of the key. */
+  newEntryGroupIcon: boolean
+  /** One-time codes show as dots until clicked, in the inspector and the search panel. */
+  hideTotp: boolean
+  /** The browser extension also gets expired entries. */
+  browserExpired: boolean
+  /** The browser extension gets logins from every unlocked database, not only the active one. */
+  browserAllDatabases: boolean
   autoSave: AutoSave
   /** Seconds before a copied secret is cleared from the clipboard. 0 disables clearing. */
   clipboardClearSeconds: number
@@ -178,6 +200,16 @@ export interface Settings {
   updateSkipped: string
 }
 
+/** Settings → Text size (CR-060): the presets, and the bounds of a custom size, in percent. */
+export const TEXT_SIZES = { small: 90, normal: 100, large: 120 } as const
+export const TEXT_SIZE_MIN = 50
+export const TEXT_SIZE_MAX = 300
+
+/** A text size in bounds, a whole percent; 100 for anything else. */
+export function sanitizeTextSize(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(TEXT_SIZE_MIN, Math.min(TEXT_SIZE_MAX, Math.round(v))) : 100
+}
+
 export const defaultSettings: Settings = {
   theme: 'system',
   language: 'system',
@@ -187,6 +219,17 @@ export const defaultSettings: Settings = {
   showInspector: true,
   alwaysShowTabBar: false,
   reopenLast: false,
+  launchAtStartup: false,
+  launchMinimized: false,
+  minimizeAfterUnlock: false,
+  hideAfterCopy: false,
+  textSize: 100,
+  confirmTrash: true,
+  newEntryPassword: false,
+  newEntryGroupIcon: false,
+  hideTotp: true,
+  browserExpired: false,
+  browserAllDatabases: true,
   autoSave: 'off',
   clipboardClearSeconds: 30,
   clipboardClearOnQuit: true,
@@ -626,6 +669,8 @@ export interface KeeStoreApi {
   /** Several windows (CR-059). */
   /** The page listens to main now: files to open and tabs to adopt can come. */
   pageReady(): void
+  /** Settings → Minimize after unlocking (CR-060): a database was unlocked from this window's unlock screen. */
+  minimizeAfterUnlock(): void
   newWindow(): void
   /** Brings up the window and tab showing this database, if another window shows it. */
   openElsewhere(path: string): Promise<boolean>

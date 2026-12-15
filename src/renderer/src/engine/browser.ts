@@ -45,6 +45,8 @@ export interface BrowserContext {
   docs: BrowserDoc[]
   /** Access answers remembered on this computer. */
   decisions: Decisions
+  /** Expired entries go to the extension too (CR-060). */
+  expired: boolean
   /** Asks the user; the answer is not checked yet. */
   ask(question: BrowserQuestion): Promise<unknown>
   /** False once the user locked or closed this database while we waited for an answer. */
@@ -118,7 +120,7 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
       const url = str(m.url)
       if (!url) return fail(NO_URL_PROVIDED)
       if (!connected.length) return fail(ASSOCIATION_FAILED)
-      const found = await Promise.all(connected.map(async (d) => ({ doc: d, ...(await B.findLogins(d.db, url, str(m.submitUrl), ctx.decisions)) })))
+      const found = await Promise.all(connected.map(async (d) => ({ doc: d, ...(await B.findLogins(d.db, url, str(m.submitUrl), ctx.decisions, ctx.expired)) })))
       if (!found.every((f) => stillOpen(f.doc))) return fail(DATABASE_NOT_OPENED)
       const entries = found.flatMap((f) => f.allowed.map((e) => ({ e, doc: f.doc as Doc })))
       const toConfirm = found.flatMap((f) => f.toConfirm.map((e) => ({ e, doc: f.doc })))
@@ -131,7 +133,8 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
             id: `${doc.id}:${e.uuid.id}`,
             title: K.fieldText(e, K.StdField.Title),
             username: K.fieldText(e, K.StdField.UserName),
-            database: docs.length > 1 ? doc.name : undefined
+            database: docs.length > 1 ? doc.name : undefined,
+            ...(K.isExpired(e) ? { expired: true } : {})
           }))
         })
         const answer =
@@ -241,7 +244,7 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
       const allowed = docs.filter(proven)
       if (!allowed.length) return fail(ASSOCIATION_FAILED)
       for (const doc of allowed) {
-        const totp = await B.codeFor(doc.db, request.connections, str(m.uuid))
+        const totp = await B.codeFor(doc.db, request.connections, str(m.uuid), ctx.expired)
         if (totp) return ok({ totp }, doc)
       }
       // An empty code: the extension says there is none. It doesn't tell a missing entry from a refused one.
@@ -265,7 +268,7 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
           const writable = connected.filter((d) => !d.readOnly)
           if (!writable.length) return passkeyFail(P.PASSKEY_ERR.REQUEST_CANCELED)
           const target = writable.find((d) => d.id === active.id) ?? writable[0]
-          const logins = await B.findLogins(target.db, req.origin, '', ctx.decisions)
+          const logins = await B.findLogins(target.db, req.origin, '', ctx.decisions, ctx.expired)
           const candidates = P.registerCandidates(target.db, req, [...logins.allowed, ...logins.toConfirm])
           const given = await ctx.ask({
             type: 'passkey-register',

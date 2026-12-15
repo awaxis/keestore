@@ -33,3 +33,14 @@ describe('several windows (CR-059)', () => {
     expect(sanitizeHandoff({ doc: 'doc2' })).toMatchObject({ readOnly: false, root: null, focus: 'group', tree: null })
   })
 })
+
+describe('text size (CR-060)', () => {
+  it('keeps a whole percent between the bounds, 100 for anything else', async () => {
+    const { sanitizeTextSize, TEXT_SIZE_MIN, TEXT_SIZE_MAX } = await import('../src/shared/api')
+    expect(sanitizeTextSize(120)).toBe(120)
+    expect(sanitizeTextSize(112.6)).toBe(113)
+    expect(sanitizeTextSize(10)).toBe(TEXT_SIZE_MIN)
+    expect(sanitizeTextSize(1000)).toBe(TEXT_SIZE_MAX)
+    for (const bad of ['120', NaN, Infinity, null, undefined]) expect(sanitizeTextSize(bad)).toBe(100)
+  })
+})
