@@ -5,6 +5,7 @@
  */
 import { t } from '@shared/i18n'
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import type { KeyFileChoice } from '@shared/api'
 import type { ColumnTarget, CsvEncoding, CsvOptions, CsvPreview, GroupView, ImportContents, ImportField, ImportLoaded, ImportSummary } from '@shared/engine'
 import { DEFAULT_CSV_OPTIONS, FORMAT_NAMES } from '../kdbx/csvImport'
 import { dropImport, importTargets, runImport, useStore } from '../store'
@@ -317,8 +318,14 @@ const KIND_NAMES: Record<Exclude<ImportLoaded['kind'], 'csv'>, () => string> = {
   '1pux': () => t('import.kind.1pux'),
   opvault: () => t('import.kind.opvault'),
   bitwarden: () => t('import.kind.bitwarden'),
-  proton: () => t('import.kind.proton')
+  proton: () => t('import.kind.proton'),
+  'keepass-xml': () => t('import.kind.keepass-xml'),
+  kdb: () => t('import.kind.kdb'),
+  kdbx: () => t('import.kind.kdbx')
 }
+
+/** KeePass databases: opened with a master password and/or a key file (CR-065). */
+const KEYED = new Set<ImportLoaded['kind']>(['kdb', 'kdbx'])
 
 /** Why an export is refused, as said to the user. */
 function refusal(c: ImportContents): string {
@@ -327,6 +334,8 @@ function refusal(c: ImportContents): string {
       return t('import.refused.account-encrypted')
     case 'pgp':
       return t('import.refused.pgp')
+    case 'twofish':
+      return t('import.refused.twofish')
     case 'damaged':
       return t('import.refused.damaged', { detail: '' })
     default:
@@ -339,6 +348,8 @@ function ImportApp({ loaded }: { loaded: ImportLoaded }): ReactNode {
   const kind = loaded.kind as Exclude<ImportLoaded['kind'], 'csv'>
   const [contents, setContents] = useState<ImportContents | null>(null)
   const [password, setPassword] = useState('')
+  const [keyFile, setKeyFile] = useState<KeyFileChoice | null>(null)
+  const keyed = KEYED.has(kind)
   const [reading, setReading] = useState(true)
   const { doc, group, view: destination } = useDestination()
   const [error, setError] = useState<string | null>(null)
@@ -347,9 +358,12 @@ function ImportApp({ loaded }: { loaded: ImportLoaded }): ReactNode {
 
   const read = async (pw: string | null): Promise<void> => {
     setReading(true)
-    const r = await vaultRequest({ action: 'importRead', token: loaded.token, password: pw })
+    // A key file's bytes are added by the main process: the window only names it.
+    const r = keyed
+      ? await window.keestore.vaultKeyed({ action: 'importRead', token: loaded.token, password: pw, keyFile: keyFile && { path: keyFile.path, db: null } })
+      : await vaultRequest({ action: 'importRead', token: loaded.token, password: pw, keyFile: null })
     setReading(false)
-    if (!r.ok) return setError(t('import.unreadable', { name: loaded.name }))
+    if ('touch' in r || !r.ok) return setError(t('import.unreadable', { name: loaded.name }))
     setError(null)
     setContents(r.value as ImportContents)
   }
@@ -365,7 +379,7 @@ function ImportApp({ loaded }: { loaded: ImportLoaded }): ReactNode {
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
     if (busy || reading) return
-    if (locked) return void read(password)
+    if (locked) return void read(keyed && !password ? null : password)
     if (contents?.state !== 'ready' || !doc) return
     setBusy(true)
     try {
@@ -383,21 +397,44 @@ function ImportApp({ loaded }: { loaded: ImportLoaded }): ReactNode {
         {!contents && reading && <p>{t('import.reading')}</p>}
         {locked && (
           <label className="field">
-            <div className="field-label">{kind === 'opvault' ? t('import.passwordOpvault') : t('import.password')}</div>
+            <div className="field-label">{kind === 'opvault' ? t('import.passwordOpvault') : keyed ? t('import.masterPassword') : t('import.password')}</div>
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus disabled={reading} />
           </label>
         )}
-        {contents?.state === 'wrong-password' && !reading && <div className="error">{t('import.wrongPassword')}</div>}
+        {locked && keyed && (
+          <div className="field">
+            <div className="field-label">{t('key.fileOptional')}</div>
+            <div className="input-row">
+              <span className="keyfile-name">{keyFile?.name ?? t('none')}</span>
+              {keyFile ? (
+                <button type="button" className="button" onClick={() => setKeyFile(null)}>
+                  {t('remove')}
+                </button>
+              ) : (
+                <button type="button" className="button" onClick={() => void window.keestore.openKeyFileDialog().then((f) => f && setKeyFile(f))}>
+                  {t('choose')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {contents?.state === 'wrong-password' && !reading && <div className="error">{keyed ? t('import.wrongKey') : t('import.wrongPassword')}</div>}
         {contents?.state === 'refused' && <div className="error">{refusal(contents)}</div>}
         {contents?.state === 'ready' && (
           <>
             <div className="import-contents">
-              <p>{t('import.contents', { entries: t('count.entries', { n: contents.entries }) })}</p>
-              <ul>
-                {contents.kinds.map((k) => (
-                  <li key={k.kind}>{t('import.kindLine', { kind: k.kind, n: k.n })}</li>
-                ))}
-              </ul>
+              {contents.kinds.length > 0 ? (
+                <>
+                  <p>{t('import.contents', { entries: t('count.entries', { n: contents.entries }) })}</p>
+                  <ul>
+                    {contents.kinds.map((k) => (
+                      <li key={k.kind}>{t('import.kindLine', { kind: k.kind, n: k.n })}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p>{t('import.contentsGroups', { entries: t('count.entries', { n: contents.entries }), groups: t('count.groups', { n: contents.groups }) })}</p>
+              )}
               {contents.left.archived + contents.left.deleted > 0 && <p className="hint">{t('import.left', { n: contents.left.archived + contents.left.deleted })}</p>}
               {contents.lost.attachments > 0 && <p className="hint">{t('import.lostAttachments', { n: contents.lost.attachments })}</p>}
               {contents.lost.passkeys > 0 && <p className="hint">{t('import.lostPasskeys', { n: contents.lost.passkeys })}</p>}
@@ -413,7 +450,7 @@ function ImportApp({ loaded }: { loaded: ImportLoaded }): ReactNode {
           {t('cancel')}
         </button>
         {locked ? (
-          <button type="submit" form={formId} className="button primary" disabled={reading || !password}>
+          <button type="submit" form={formId} className="button primary" disabled={reading || (!password && !(keyed && keyFile))}>
             {reading ? t('import.reading') : t('import.open')}
           </button>
         ) : (

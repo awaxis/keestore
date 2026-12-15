@@ -26,6 +26,8 @@ export interface ImportedEntry {
   created: Date | null
   modified: Date | null
   expires: Date | null
+  /** Last used (KeePass 1.x). */
+  accessed?: Date | null
   /** Custom fields: additional URLs, the one-time password and the passkey included. */
   fields: ImportedField[]
   attachments: { name: string; data: ArrayBuffer }[]

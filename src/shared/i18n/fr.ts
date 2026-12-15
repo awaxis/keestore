@@ -994,5 +994,18 @@ export const fr: Dictionary = {
   'import.kindLine': '{kind}\u00a0: {n}',
   'import.left': { one: '{n} élément archivé ou supprimé est laissé de côté.', other: '{n} éléments archivés ou supprimés sont laissés de côté.' },
   'import.lostAttachments': { one: '{n} fichier joint ne peut pas être importé.', other: '{n} fichiers joints ne peuvent pas être importés.' },
-  'import.lostPasskeys': { one: '{n} clé d’accès ne peut pas être importée.', other: '{n} clés d’accès ne peuvent pas être importées.' }
+  'import.lostPasskeys': { one: '{n} clé d’accès ne peut pas être importée.', other: '{n} clés d’accès ne peuvent pas être importées.' },
+  'menu.importKeePassXml': 'KeePass XML (1.x, 2.x)…',
+  'menu.importKdb': 'Base KeePass 1.x (.kdb)…',
+  'menu.importKdbx': 'Base KeePass (.kdbx)…',
+  'main.importKeePassXml': 'Importer un export XML de KeePass',
+  'main.importKdb': 'Importer une base KeePass 1.x',
+  'main.importKdbx': 'Importer une base KeePass',
+  'import.kind.keepass-xml': 'Export XML de KeePass',
+  'import.kind.kdb': 'Base KeePass 1.x (.kdb)',
+  'import.kind.kdbx': 'Base KeePass (.kdbx)\u00a0: ses groupes et entrées sont copiés, avec leur historique',
+  'import.masterPassword': 'Mot de passe principal',
+  'import.wrongKey': 'Mot de passe principal ou fichier clé incorrect.',
+  'import.refused.twofish': 'Cette base KeePass 1.x est chiffrée avec Twofish, que KeeStore ne sait pas lire. Ouvrez-la dans KeePass 1.x, choisissez AES dans ses paramètres, enregistrez-la, puis importez-la à nouveau.',
+  'import.contentsGroups': 'Contenu\u00a0: {entries} dans {groups}.'
 }

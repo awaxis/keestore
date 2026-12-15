@@ -282,6 +282,9 @@ export type MenuCommand =
   | 'import-opvault'
   | 'import-bitwarden'
   | 'import-proton'
+  | 'import-keepass-xml'
+  | 'import-kdb'
+  | 'import-kdbx'
   | 'close-database'
   | 'lock'
   | 'add-entry'
@@ -400,6 +403,7 @@ export type KeyedRequest =
   | Keyed<'open', 'keyFile' | 'key', { keyFile: KeyFileRef | null; touchId: boolean }>
   | Keyed<'create', 'keyFile', { keyFile: KeyFileRef | null }>
   | Keyed<'exportGroup', 'keyFile', { keyFile: KeyFileRef | null }>
+  | Keyed<'importRead', 'keyFile', { keyFile: KeyFileRef | null }>
   | (Omit<Extract<EngineRequest, { action: 'applySettings' }>, 'key'> & { key: { password: string; keyFile: KeyFileRef | null | 'keep' } | null })
 
 /** A keyed request's outcome; with Touch ID, the finger may be refused or the prompt cancelled. */

@@ -40,7 +40,7 @@ export interface VaultSecretsHost {
   chooseImportFile(e: IpcMainInvokeEvent, kind: ImportKind | 'browser'): Promise<string | null>
 }
 
-export const IMPORT_KINDS: readonly (ImportKind | 'browser')[] = ['csv', 'browser', '1pux', 'opvault', 'bitwarden', 'proton']
+export const IMPORT_KINDS: readonly (ImportKind | 'browser')[] = ['csv', 'browser', 'keepass-xml', 'kdb', 'kdbx', '1pux', 'opvault', 'bitwarden', 'proton']
 
 /**
  * The files of a 1Password vault (.opvault): those of its "default" profile, from the vault folder, the profile
@@ -258,6 +258,8 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
           fromTouch?.secret.fill(0)
         }
       }
+      case 'importRead':
+        return c.ask({ ...r, keyFile: await keyFile(r.keyFile) } as EngineRequest)
       case 'create':
       case 'exportGroup': {
         const result = await c.ask({ ...r, keyFile: await keyFile(r.keyFile), keep } as EngineRequest)

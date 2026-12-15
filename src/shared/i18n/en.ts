@@ -993,5 +993,18 @@ export const en = {
   'import.kindLine': '{kind}: {n}',
   'import.left': { one: '{n} archived or deleted item is left out.', other: '{n} archived or deleted items are left out.' },
   'import.lostAttachments': { one: '{n} attached file can’t be imported.', other: '{n} attached files can’t be imported.' },
-  'import.lostPasskeys': { one: '{n} passkey can’t be imported.', other: '{n} passkeys can’t be imported.' }
+  'import.lostPasskeys': { one: '{n} passkey can’t be imported.', other: '{n} passkeys can’t be imported.' },
+  'menu.importKeePassXml': 'KeePass XML (1.x, 2.x)…',
+  'menu.importKdb': 'KeePass 1.x Database (.kdb)…',
+  'menu.importKdbx': 'KeePass Database (.kdbx)…',
+  'main.importKeePassXml': 'Import a KeePass XML Export',
+  'main.importKdb': 'Import a KeePass 1.x Database',
+  'main.importKdbx': 'Import a KeePass Database',
+  'import.kind.keepass-xml': 'KeePass XML export',
+  'import.kind.kdb': 'KeePass 1.x database (.kdb)',
+  'import.kind.kdbx': 'KeePass database (.kdbx): its groups and entries are copied, with their history',
+  'import.masterPassword': 'Master password',
+  'import.wrongKey': 'Wrong master password or key file.',
+  'import.refused.twofish': 'This KeePass 1.x database is encrypted with Twofish, which KeeStore can’t read. Open it in KeePass 1.x, choose AES in its settings, save it, and import it again.',
+  'import.contentsGroups': 'Found: {entries} in {groups}.'
 } as const

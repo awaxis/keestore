@@ -753,6 +753,10 @@ function buildMenu(): void {
             cmd('import-csv', t('menu.importCsv')),
             cmd('import-browser', t('menu.importBrowser')),
             { type: 'separator' },
+            cmd('import-keepass-xml', t('menu.importKeePassXml')),
+            cmd('import-kdb', t('menu.importKdb')),
+            cmd('import-kdbx', t('menu.importKdbx')),
+            { type: 'separator' },
             cmd('import-1pux', t('menu.import1pux')),
             cmd('import-opvault', t('menu.importOpvault')),
             cmd('import-bitwarden', t('menu.importBitwarden')),
@@ -979,6 +983,12 @@ function importDialogOptions(kind: ImportKind | 'browser'): Electron.OpenDialogO
       return { title: t('main.importBitwarden'), properties: ['openFile'], filters: [{ name: 'Bitwarden (.json)', extensions: ['json'] }, all] }
     case 'proton':
       return { title: t('main.importProton'), properties: ['openFile'], filters: [{ name: 'Proton Pass (.zip, .json)', extensions: ['zip', 'json'] }, all] }
+    case 'keepass-xml':
+      return { title: t('main.importKeePassXml'), properties: ['openFile'], filters: [{ name: 'KeePass XML (.xml)', extensions: ['xml'] }, all] }
+    case 'kdb':
+      return { title: t('main.importKdb'), properties: ['openFile'], filters: [{ name: 'KeePass 1.x (.kdb)', extensions: ['kdb'] }, all] }
+    case 'kdbx':
+      return { title: t('main.importKdbx'), properties: ['openFile'], filters: kdbxFilters() }
   }
 }
 

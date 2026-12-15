@@ -253,6 +253,12 @@ function runMenuCommand(cmd: MenuCommand): void {
       return void chooseImport('bitwarden')
     case 'import-proton':
       return void chooseImport('proton')
+    case 'import-keepass-xml':
+      return void chooseImport('keepass-xml')
+    case 'import-kdb':
+      return void chooseImport('kdb')
+    case 'import-kdbx':
+      return void chooseImport('kdbx')
     case 'preferences':
       return useStore.setState({ modal: { type: 'preferences' } })
     case 'about':

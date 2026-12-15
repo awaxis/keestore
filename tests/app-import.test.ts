@@ -443,12 +443,12 @@ describe('vault engine: app imports (CR-064)', () => {
 
   it('asks for the password, says when it is wrong, then imports with attachments and passkeys', async () => {
     const { vault, token } = await setUp('bitwarden', await protectedBitwarden('export-pw', 'pbkdf2'))
-    expect(await as(vault, 'w2', { action: 'importRead', token, password: null })).toMatchObject({ ok: false, error: 'unknown-item' })
+    expect(await as(vault, 'w2', { action: 'importRead', token, password: null, keyFile: null })).toMatchObject({ ok: false, error: 'unknown-item' })
     // Nothing read yet: nothing to import.
     expect(await as(vault, 'w1', { action: 'importRun', token, doc: 'd1', group: null, csv: null })).toMatchObject({ ok: false, error: 'bad-request' })
-    expect((await as<ImportContents>(vault, 'w1', { action: 'importRead', token, password: null })).value!.state).toBe('needs-password')
-    expect((await as<ImportContents>(vault, 'w1', { action: 'importRead', token, password: 'no' })).value!.state).toBe('wrong-password')
-    const contents = (await as<ImportContents>(vault, 'w1', { action: 'importRead', token, password: 'export-pw' })).value!
+    expect((await as<ImportContents>(vault, 'w1', { action: 'importRead', token, password: null, keyFile: null })).value!.state).toBe('needs-password')
+    expect((await as<ImportContents>(vault, 'w1', { action: 'importRead', token, password: 'no', keyFile: null })).value!.state).toBe('wrong-password')
+    const contents = (await as<ImportContents>(vault, 'w1', { action: 'importRead', token, password: 'export-pw', keyFile: null })).value!
     expect(contents).toMatchObject({ state: 'ready', refusal: null, entries: 3, left: { deleted: 1 } })
     expect(contents.kinds.map((k) => k.kind).sort()).toEqual(['Card', 'Login', 'SSH Key'])
     // No secret goes back to the window.
@@ -468,18 +468,18 @@ describe('vault engine: app imports (CR-064)', () => {
     const ssh = entries.find((e) => e.fields.get('Title') === 'Server key')!
     expect([...ssh.binaries.keys()].sort()).toEqual([SETTINGS_NAME, 'Server key.key'])
     // The file is forgotten.
-    expect(await as(vault, 'w1', { action: 'importRead', token, password: null })).toMatchObject({ ok: false, error: 'unknown-item' })
+    expect(await as(vault, 'w1', { action: 'importRead', token, password: null, keyFile: null })).toMatchObject({ ok: false, error: 'unknown-item' })
   })
 
   it('says why a file is refused', async () => {
     const { vault, token } = await setUp('proton', zip([{ name: 'a/data.pgp', data: 'x' }]))
-    expect((await as<ImportContents>(vault, 'w1', { action: 'importRead', token, password: null })).value).toMatchObject({ state: 'refused', refusal: 'pgp', entries: 0 })
+    expect((await as<ImportContents>(vault, 'w1', { action: 'importRead', token, password: null, keyFile: null })).value).toMatchObject({ state: 'refused', refusal: 'pgp', entries: 0 })
     const other = await setUp('1pux', buf(Buffer.from('not a zip')))
-    expect((await as<ImportContents>(other.vault, 'w1', { action: 'importRead', token: other.token, password: null })).value).toMatchObject({ state: 'refused', refusal: 'damaged' })
+    expect((await as<ImportContents>(other.vault, 'w1', { action: 'importRead', token: other.token, password: null, keyFile: null })).value).toMatchObject({ state: 'refused', refusal: 'damaged' })
   })
 
   it('checks the shapes of app import requests', () => {
-    expect(checkRequest({ action: 'importRead', token: 't', password: 'p' })).not.toBeNull()
+    expect(checkRequest({ action: 'importRead', token: 't', password: 'p', keyFile: null })).not.toBeNull()
     expect(checkRequest({ action: 'importRead', token: 't' })).toBeNull()
     expect(checkRequest({ action: 'importLoad', kind: 'opvault', name: 'v', files: [{ name: 'profile.js', data: new ArrayBuffer(1) }, { name: 'x.attachment', data: new ArrayBuffer(0) }] })).not.toBeNull()
     expect(checkRequest({ action: 'importLoad', kind: 'opvault', name: 'v', files: [{ name: 'profile.js', data: 'x' }] })).toBeNull()

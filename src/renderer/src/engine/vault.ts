@@ -25,7 +25,7 @@ import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
 import { runBrowser, type BrowserDoc } from './browser'
 import { alwaysHidden, entryRow, entryView, groupDetails, groupViews } from './views'
 import { previewRows, readTable, rowsToEntries, suggestMapping, tableWidth } from '../kdbx/csvImport'
-import { addImported } from './imports'
+import { addImported, addKdbx, kdbxCounts } from './imports'
 import { ImportRefused, NeedsPasswordError, readApp, WrongPasswordError, type AppImport } from '../kdbx/importApps'
 import type { ImportedEntry } from '../kdbx/importEntry'
 
@@ -883,16 +883,16 @@ export class Vault {
         const contents = (state: ImportContents['state'], refusal: ImportContents['refusal'] = null, read?: AppImport): ImportContents => ({
           state,
           refusal,
-          entries: read?.entries.length ?? 0,
-          groups: read ? groupCount(read.entries) : 0,
+          entries: read?.kdbx ? kdbxCounts(read.kdbx).entries : (read?.entries.length ?? 0),
+          groups: read?.kdbx ? kdbxCounts(read.kdbx).groups : read ? Math.max(groupCount(read.entries), read.groups?.length ?? 0) : 0,
           kinds: Object.entries(read?.kinds ?? {})
             .map(([kind, n]) => ({ kind, n }))
             .sort((a, b) => b.n - a.n),
-          left: read?.left ?? { archived: 0, deleted: 0 },
+          left: read?.kdbx ? { archived: 0, deleted: kdbxCounts(read.kdbx).deleted } : (read?.left ?? { archived: 0, deleted: 0 }),
           lost: read?.lost ?? { attachments: 0, passkeys: 0 }
         })
         try {
-          file.read = await readApp(file.kind, file.files, r.password, t('import.noTitle'))
+          file.read = await readApp(file.kind, file.files, r.password, t('import.noTitle'), r.keyFile)
           return contents('ready', null, file.read)
         } catch (err) {
           if (err instanceof NeedsPasswordError) return contents('needs-password')
@@ -905,7 +905,7 @@ export class Vault {
       case 'importRun': {
         const { db } = this.doc(r.doc)
         const file = this.loaded(r.token, asking)
-        let entries: ImportedEntry[]
+        let entries: ImportedEntry[] = []
         let empty: number[] = []
         if (file.kind === 'csv') {
           if (!r.csv) throw new Refusal('bad-request')
@@ -915,10 +915,12 @@ export class Vault {
           entries = file.read.entries
         }
         const parent = this.target(db, r.group)
-        const made = await addImported(db, parent, t('import.groupName', { name: file.name }), entries)
+        const name = t('import.groupName', { name: file.name })
+        const source = file.read?.kdbx
+        const made = source ? addKdbx(db, parent, name, source) : await addImported(db, parent, name, entries, file.read?.groups)
         U.record(r.doc, U.created(db, t('undo.import'), [made.group]))
         this.imports.delete(r.token)
-        const summary: ImportSummary = { group: made.group.uuid.id, entries: entries.length, groups: made.groups, skipped: empty.map((row) => ({ row, reason: 'empty' })), duplicates: made.duplicates, inClear: file.kind === 'csv' || !file.read?.encrypted }
+        const summary: ImportSummary = { group: made.group.uuid.id, entries: source ? kdbxCounts(source).entries : entries.length, groups: made.groups, skipped: empty.map((row) => ({ row, reason: 'empty' })), duplicates: made.duplicates, inClear: file.kind === 'csv' || !file.read?.encrypted }
         return summary
       }
       case 'importDrop':

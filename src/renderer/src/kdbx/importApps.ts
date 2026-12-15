@@ -4,13 +4,15 @@
  * groups; what has no place in KeePass becomes a custom field (protected when the app hides it), so nothing is lost.
  */
 import type { ImportKind } from '@shared/engine'
+import type { Kdbx } from './database'
 import { bitwardenDecrypt, bitwardenKeys, fromBase64, opdata01, opdataKeys, opvaultItemKeys, opvaultKeys, toBase64Url, WrongPasswordError, type BitwardenKdf, type KeyPair } from './importCrypto'
 import { emptyEntry, FieldNames, giveTitle, pkcs8Pem, type ImportedEntry } from './importEntry'
+import { isKdb, KeePassRefused, readKdb, readKdbx, readKeePass1Xml, readKeePass2Xml, xmlRoot, type ImportedGroup } from './importKeePass'
 import { newSettings, writeSettings } from './ssh'
 import { isZip, readZip, ZipError } from './zip'
 
 /** Why an export can't be read. */
-export type ImportRefusal = 'account-encrypted' | 'pgp' | 'not-format' | 'damaged'
+export type ImportRefusal = 'account-encrypted' | 'pgp' | 'twofish' | 'not-format' | 'damaged'
 
 export class ImportRefused extends Error {
   constructor(
@@ -37,6 +39,10 @@ export interface AppImport {
   lost: { attachments: number; passkeys: number }
   /** The export was encrypted: no passwords in clear on the disk. */
   encrypted: boolean
+  /** Groups to make even when empty, with their icons (KeePass 1.x). */
+  groups?: ImportedGroup[]
+  /** A KeePass 2.x file, read as a database: copied whole rather than as `entries` (CR-065). */
+  kdbx?: Kdbx
 }
 
 type Json = Record<string, unknown>
@@ -479,11 +485,50 @@ async function unzip(data: ArrayBuffer, wanted?: (name: string) => boolean): Pro
   }
 }
 
-/** Reads an app's export (not CSV) of the files loaded; `noTitle` for entries with nothing to name them by. */
-export async function readApp(kind: Exclude<ImportKind, 'csv'>, files: { name: string; data: ArrayBuffer }[], password: string | null, noTitle: string): Promise<AppImport> {
+/** A KeePass file (CR-065): KeePass 1.x as entries and groups, KeePass 2.x as a database. */
+async function readKeePass(kind: 'keepass-xml' | 'kdb' | 'kdbx', data: ArrayBuffer, password: string | null, keyFile: ArrayBuffer | null): Promise<AppImport> {
+  const r = result()
+  try {
+    if (kind === 'keepass-xml') {
+      const source = text(data)
+      const root = xmlRoot(source)
+      if (root === 'KeePassFile') r.kdbx = await readKeePass2Xml(source)
+      else if (root === 'pwlist') {
+        const read = readKeePass1Xml(source)
+        r.entries = read.entries
+        r.groups = read.groups
+      } else throw new ImportRefused('not-format')
+      return r
+    }
+    if (kind === 'kdb' && !isKdb(data)) throw new ImportRefused('not-format')
+    if (password === null && !keyFile) throw new NeedsPasswordError()
+    r.encrypted = true
+    if (kind === 'kdbx') r.kdbx = await readKdbx(data, password, keyFile)
+    else {
+      const read = await readKdb(data, password, keyFile)
+      r.entries = read.entries
+      r.groups = read.groups
+    }
+    return r
+  } catch (err) {
+    if (err instanceof KeePassRefused) throw new ImportRefused(err.reason)
+    throw err
+  }
+}
+
+/**
+ * Reads an app's export (not CSV) of the files loaded; `noTitle` for entries with nothing to name them by. `keyFile`:
+ * a KeePass database's key file.
+ */
+export async function readApp(kind: Exclude<ImportKind, 'csv'>, files: { name: string; data: ArrayBuffer }[], password: string | null, noTitle: string, keyFile: ArrayBuffer | null = null): Promise<AppImport> {
   const first = files[0]?.data ?? new ArrayBuffer(0)
   let r: AppImport
   switch (kind) {
+    case 'keepass-xml':
+    case 'kdb':
+    case 'kdbx':
+      r = await readKeePass(kind, first, password, keyFile)
+      break
     case '1pux':
       r = await read1pux(first)
       break
