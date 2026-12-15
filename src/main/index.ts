@@ -747,6 +747,8 @@ function buildMenu(): void {
         cmd('save', t('save'), 'CmdOrCtrl+S'),
         cmd('save-as', t('menu.saveAs'), 'CmdOrCtrl+Shift+S'),
         { type: 'separator' },
+        { label: t('menu.import'), submenu: [cmd('import-csv', t('menu.importCsv'))] },
+        { type: 'separator' },
         cmd('database-settings', t('menu.databaseSettings'), 'CmdOrCtrl+Shift+,'),
         { type: 'separator' },
         cmd('lock', t('menu.lock'), 'CmdOrCtrl+L'),
@@ -1556,6 +1558,12 @@ function registerBrowserIpc(): void {
       if (chosenKeyFiles.has(path)) return path
       if (typeof db === 'string' && settings.keyFiles[requireAllowed(db)] === path) return path
       throw new Error(t('main.keyFileUnknown'))
+    },
+    chooseImportFile: async (e) => {
+      const parent = parentOf(e)
+      const options: Electron.OpenDialogOptions = { title: t('main.importCsv'), properties: ['openFile'], filters: [{ name: t('main.csvFiles'), extensions: ['csv', 'txt', 'tsv'] }, { name: t('allFiles'), extensions: ['*'] }] }
+      const r = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+      return r.canceled ? null : (r.filePaths[0] ?? null)
     }
   })
 }

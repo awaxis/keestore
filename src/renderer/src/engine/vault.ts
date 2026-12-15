@@ -4,7 +4,7 @@
  */
 import * as kdbxweb from 'kdbxweb'
 import { MAIN_ONLY, type EngineRole } from '../../../shared/engine'
-import type { Added, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
+import type { Added, CsvPreview, ImportLoaded, ImportSummary, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { setLanguage, t } from '../../../shared/i18n'
 import { addCustomIcon, createKeyFile, isProtected, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
@@ -24,6 +24,13 @@ import * as S from '../kdbx/ssh'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
 import { runBrowser, type BrowserDoc } from './browser'
 import { alwaysHidden, entryRow, entryView, groupDetails, groupViews } from './views'
+import { previewRows, readTable, rowsToEntries, suggestMapping, tableWidth } from '../kdbx/csvImport'
+import { addImported } from './imports'
+
+/** Rows the import dialog previews. */
+const PREVIEW_ROWS = 50
+/** Files a window may hold for import at once: the oldest goes. */
+const IMPORTS_PER_WINDOW = 4
 
 export interface Doc {
   db: Kdbx
@@ -92,6 +99,15 @@ export class Vault {
   private copied: { doc: string; db: Kdbx; items: (Entry | Group)[] } | null = null
   /** Browser requests waiting for the user's answer, by token: each takes the answer and gives the next step. */
   private readonly browserRuns = new Map<string, (answer: unknown) => Promise<BrowserStep>>()
+  /** Files loaded for import (CR-063), by token, with the window they are for (null: the main process). */
+  private readonly imports = new Map<string, { owner: string | null; name: string; data: ArrayBuffer }>()
+
+  /** A file loaded for import, if `asking` may use it. */
+  private loaded(token: string, asking: string | null): { name: string; data: ArrayBuffer } {
+    const held = this.imports.get(token)
+    if (!held || (asking !== null && held.owner !== asking)) throw new Refusal('unknown-item')
+    return held
+  }
 
   /**
    * `source`: databases held elsewhere (tests). `regexTest`: runs a window association's regular expression
@@ -213,6 +229,7 @@ export class Vault {
 
   /** Locks a window's databases: its page reloaded or closed (CR-059). */
   lockClient(client: string): void {
+    for (const [token, held] of [...this.imports]) if (held.owner === client) this.imports.delete(token)
     for (const [doc, owner] of [...this.owners]) {
       if (owner !== client) continue
       this.owners.delete(doc)
@@ -825,6 +842,36 @@ export class Vault {
         const bin = recycleBin(this.doc(r.doc).db)
         return { entries: bin ? [...bin.allEntries()].length : 0, groups: bin ? [...bin.allGroups()].length - 1 : 0 }
       }
+      case 'importLoad': {
+        const token = crypto.randomUUID()
+        const mine = [...this.imports].filter(([, held]) => held.owner === asking)
+        for (const [old] of mine.slice(0, Math.max(0, mine.length - IMPORTS_PER_WINDOW + 1))) this.imports.delete(old)
+        this.imports.set(token, { owner: asking, name: r.name, data: r.data })
+        const loaded: ImportLoaded = { token, name: r.name, size: r.data.byteLength }
+        return loaded
+      }
+      case 'importPreview': {
+        const table = readTable(this.loaded(r.token, asking).data, r.options)
+        const width = tableWidth(table)
+        const mapping = r.mapping?.length === width ? r.mapping : suggestMapping(table.headers, width)
+        const preview: CsvPreview = { options: table.options, headers: table.headers, rows: previewRows(table, mapping, PREVIEW_ROWS), total: table.rows.length, width, format: table.format, mapping }
+        return preview
+      }
+      case 'importRun': {
+        const { db } = this.doc(r.doc)
+        const file = this.loaded(r.token, asking)
+        const table = readTable(file.data, r.options)
+        const { entries, empty } = rowsToEntries(table, r.mapping, t('import.noTitle'))
+        const parent = this.target(db, r.group)
+        const made = addImported(db, parent, t('import.groupName', { name: file.name }), entries)
+        U.record(r.doc, U.created(db, t('undo.import'), [made.group]))
+        this.imports.delete(r.token)
+        const summary: ImportSummary = { group: made.group.uuid.id, entries: entries.length, groups: made.groups, skipped: empty.map((row) => ({ row, reason: 'empty' })), duplicates: made.duplicates }
+        return summary
+      }
+      case 'importDrop':
+        if (this.imports.get(r.token)?.owner === asking || asking === null) this.imports.delete(r.token)
+        return true
       default: {
         // Every request the checks let through has its case: the compiler says so.
         const unhandled: never = r

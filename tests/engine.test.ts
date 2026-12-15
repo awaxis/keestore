@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import type { Added, AutoTypeView, BrowserStep, Created, SshKeyView, DocInfo, SettingsView, Merged, Unlocked, EngineReply, EntryDraft, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
+import type { Added, CsvPreview, ImportLoaded, ImportSummary, AutoTypeView, BrowserStep, Created, SshKeyView, DocInfo, SettingsView, Merged, Unlocked, EngineReply, EntryDraft, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
 import { addCustomIcon, addEntry, addGroup, createDatabase, findEntry as findEntryIn, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
@@ -1080,5 +1080,85 @@ describe('vault engine: one window per database (CR-059)', () => {
     expect(checkRequest({ action: 'transfer', doc: 'd', to: 'w1' })).not.toBeNull()
     expect(checkRequest({ action: 'transfer', doc: 'd' })).toBeNull()
     expect(checkRequest({ action: 'ownerOf', doc: 7 })).toBeNull()
+  })
+})
+
+describe('vault engine: CSV import (CR-063)', () => {
+  const as = async <T = unknown>(vault: Vault, client: string, request: unknown): Promise<EngineReply & { value?: T }> =>
+    (await vault.handle({ id: ++seq, request }, 'window', client)) as EngineReply & { value?: T }
+  const forWindow = async <T = unknown>(vault: Vault, client: string, request: unknown): Promise<EngineReply & { value?: T }> =>
+    (await vault.handle({ id: ++seq, request, as: client })) as EngineReply & { value?: T }
+  const csv = (text: string): ArrayBuffer => new TextEncoder().encode(text).buffer as ArrayBuffer
+  const options = { encoding: 'auto', separator: '', qualifier: '"', escape: 'double', header: null, trim: true, skipEmpty: true, dateOrder: 'auto', groupSeparator: '/' }
+  const FILE = 'Title,Username,Password,URL,Group\nMailbox,sam@example.com,pw-mail-0451,https://mail.example.com,Mail\nBank,me,csv-secret-8812,https://bank.example,Money/Banks\n'
+
+  const setUp = async (): Promise<{ vault: Vault; token: string }> => {
+    const vault = new Vault()
+    const { data } = await sample()
+    expect((await as(vault, 'w1', { action: 'open', doc: 'd1', data, password: 'master', keyFile: null, key: null, name: 'd1', tree: null, keep: false })).ok).toBe(true)
+    // Only the main process loads a file, for a window it names.
+    expect(await as(vault, 'w1', { action: 'importLoad', name: 'x.csv', data: csv(FILE) })).toMatchObject({ ok: false, error: 'bad-request' })
+    const loaded = await forWindow<ImportLoaded>(vault, 'w1', { action: 'importLoad', name: 'export.csv', data: csv(FILE) })
+    expect(loaded.value).toMatchObject({ name: 'export.csv', size: FILE.length })
+    return { vault, token: loaded.value!.token }
+  }
+
+  it('previews the file for its window only, with passwords as dots', async () => {
+    const { vault, token } = await setUp()
+    expect(await as(vault, 'w2', { action: 'importPreview', token, options, mapping: null })).toMatchObject({ ok: false, error: 'unknown-item' })
+    const preview = (await as<CsvPreview>(vault, 'w1', { action: 'importPreview', token, options, mapping: null })).value!
+    expect(preview).toMatchObject({ total: 2, width: 5, format: null, options: { separator: ',', encoding: 'utf-8', header: true } })
+    expect(JSON.stringify(preview)).not.toContain('csv-secret-8812')
+    expect(preview.rows[1]).toEqual(['Bank', 'me', '••••••••', 'https://bank.example', 'Money/Banks'])
+    // A column mapped to a protected field by hand is hidden too.
+    const mapping = [...preview.mapping.slice(0, 3), { kind: 'custom', name: 'URL', protected: true }, preview.mapping[4]]
+    expect((await as<CsvPreview>(vault, 'w1', { action: 'importPreview', token, options, mapping })).value!.rows[1][3]).toBe('••••••••')
+  })
+
+  it('imports into a new group of the database chosen, as one step to undo, and forgets the file', async () => {
+    const { vault, token } = await setUp()
+    const preview = (await as<CsvPreview>(vault, 'w1', { action: 'importPreview', token, options, mapping: null })).value!
+    // Another window's database can't be the target.
+    expect(await as(vault, 'w2', { action: 'importRun', token, doc: 'd1', group: null, options, mapping: preview.mapping })).toMatchObject({ ok: false, error: 'unknown-doc' })
+    const summary = (await as<ImportSummary>(vault, 'w1', { action: 'importRun', token, doc: 'd1', group: null, options, mapping: preview.mapping })).value!
+    expect(summary).toMatchObject({ entries: 2, groups: 3, skipped: [], duplicates: 1 })
+    const db = vault.heldDatabase('d1')!
+    const top = db.getDefaultGroup().groups.find((g) => g.uuid.id === summary.group)!
+    expect(top.name).toBe('Imported from export.csv')
+    expect(top.groups.map((g) => g.name)).toEqual(['Mail', 'Money'])
+    const bank = [...top.allEntries()].find((e) => e.fields.get('Title') === 'Bank')!
+    expect(bank.parentGroup?.name).toBe('Banks')
+    expect((bank.fields.get('Password') as kdbxweb.ProtectedValue).getText()).toBe('csv-secret-8812')
+    expect((await as<{ undo: string | null }>(vault, 'w1', { action: 'undoLabels', doc: 'd1' })).value!.undo).toBe('Import')
+    // Undo takes the whole import away.
+    await as(vault, 'w1', { action: 'undo', doc: 'd1', redo: false })
+    expect(top.parentGroup).not.toBe(db.getDefaultGroup())
+    // The file is gone once imported.
+    expect(await as(vault, 'w1', { action: 'importPreview', token, options, mapping: null })).toMatchObject({ ok: false, error: 'unknown-item' })
+  })
+
+  it('imports under the group chosen; drops files when asked, or when their window goes', async () => {
+    const { vault, token } = await setUp()
+    const db = vault.heldDatabase('d1')!
+    const mail = db.getDefaultGroup().groups.find((g) => g.name === 'Mail')!
+    const preview = (await as<CsvPreview>(vault, 'w1', { action: 'importPreview', token, options, mapping: null })).value!
+    const summary = (await as<ImportSummary>(vault, 'w1', { action: 'importRun', token, doc: 'd1', group: mail.uuid.id, options, mapping: preview.mapping })).value!
+    expect(mail.groups.some((g) => g.uuid.id === summary.group)).toBe(true)
+    const again = (await forWindow<ImportLoaded>(vault, 'w1', { action: 'importLoad', name: 'b.csv', data: csv(FILE) })).value!
+    expect((await as(vault, 'w2', { action: 'importDrop', token: again.token })).ok).toBe(true)
+    expect((await as(vault, 'w1', { action: 'importPreview', token: again.token, options, mapping: null })).ok).toBe(true)
+    expect((await as(vault, 'w1', { action: 'importDrop', token: again.token })).ok).toBe(true)
+    expect((await as(vault, 'w1', { action: 'importPreview', token: again.token, options, mapping: null })).ok).toBe(false)
+    const third = (await forWindow<ImportLoaded>(vault, 'w1', { action: 'importLoad', name: 'c.csv', data: csv(FILE) })).value!
+    vault.lockClient('w1')
+    expect((await ask(vault, { action: 'importPreview', token: third.token, options, mapping: null })).ok).toBe(false)
+  })
+
+  it('checks the shapes of import requests', () => {
+    expect(checkRequest({ action: 'importPreview', token: 't', options, mapping: null })).not.toBeNull()
+    expect(checkRequest({ action: 'importPreview', token: 't', options: { ...options, separator: ';;' }, mapping: null })).toBeNull()
+    expect(checkRequest({ action: 'importPreview', token: 't', options: { ...options, encoding: 'ebcdic' }, mapping: null })).toBeNull()
+    expect(checkRequest({ action: 'importRun', token: 't', doc: 'd', group: null, options, mapping: [{ kind: 'field', field: 'secret' }] })).toBeNull()
+    expect(checkRequest({ action: 'importRun', token: 't', doc: 'd', group: null, options, mapping: [{ kind: 'custom', name: 'PIN', protected: true }, { kind: 'ignore' }] })).not.toBeNull()
   })
 })

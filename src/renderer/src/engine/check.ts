@@ -118,6 +118,25 @@ const isSettings = record({
 const isKind = (v: unknown): boolean => v === 'entry' || v === 'group'
 const isOptions = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v)
 
+const oneOf = (...values: unknown[]) => (v: unknown): boolean => values.includes(v)
+/** How a CSV file is read (CR-063). */
+const isCsvOptions = record({
+  encoding: oneOf('auto', 'utf-8', 'utf-16le', 'utf-16be', 'windows-1252', 'iso-8859-15', 'macintosh'),
+  separator: (v) => typeof v === 'string' && v.length <= 1 && v !== '\n' && v !== '\r' && v !== '"' && v !== "'",
+  qualifier: oneOf('"', "'"),
+  escape: oneOf('double', 'backslash'),
+  header: triState,
+  trim: bool,
+  skipEmpty: bool,
+  dateOrder: oneOf('auto', 'dmy', 'mdy', 'ymd'),
+  groupSeparator: oneOf('/', '\\', '.')
+})
+const isTarget = (v: unknown): boolean =>
+  record({ kind: oneOf('ignore') })(v) ||
+  record({ kind: oneOf('field'), field: oneOf('title', 'username', 'email', 'password', 'url', 'notes', 'group', 'tags', 'totp', 'created', 'modified', 'expires', 'icon', 'fields') })(v) ||
+  record({ kind: oneOf('custom'), name: text(LIMITS.field), protected: bool })(v)
+const isMapping = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000 && v.every(isTarget)
+
 const shapes: Record<EngineAction, Shape> = {
   open: {
     doc: isId,
@@ -207,7 +226,11 @@ const shapes: Record<EngineAction, Shape> = {
     expired: bool
   },
   // The answer is checked against the question it answers.
-  browserAnswer: { token: isId, answer: () => true }
+  browserAnswer: { token: isId, answer: () => true },
+  importLoad: { name: text(LIMITS.name), data: bytes(LIMITS.database) },
+  importPreview: { token: isId, options: isCsvOptions, mapping: orNull(isMapping) },
+  importRun: { token: isId, doc: isId, group: orNull(isId), options: isCsvOptions, mapping: isMapping },
+  importDrop: { token: isId }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>

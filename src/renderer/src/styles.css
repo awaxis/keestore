@@ -3018,3 +3018,83 @@ button.custom-label.renamable:hover {
   background: var(--hover, rgba(127, 127, 127, 0.18));
   color: var(--text);
 }
+
+/* File → Import → CSV File… (CR-063): how the file is read, what each column becomes, where it goes. */
+.modal.import-dialog {
+  width: min(860px, calc(100vw - 40px));
+}
+.import-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.import-options select {
+  width: 100%;
+}
+.import-sep {
+  width: 32px;
+  text-align: center;
+}
+.import-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.import-format {
+  margin-bottom: 0;
+}
+.import-table {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.import-table table {
+  border-collapse: collapse;
+  font-size: 12px;
+  min-width: 100%;
+}
+.import-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-alt);
+  text-align: left;
+  font-weight: normal;
+  padding: 4px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.import-table th select {
+  width: 140px;
+}
+.import-column-name {
+  font-weight: 600;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 2px;
+}
+.import-table td {
+  padding: 2px 6px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+}
+.import-table td.ignored {
+  color: var(--text-faint);
+}
+.import-into {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+}
+.import-into select {
+  width: 100%;
+}
+.import-warning {
+  color: var(--text-dim);
+}

@@ -4,10 +4,11 @@
  * secret goes from there to the clipboard, the keyboard, the agent or the sealed store. It never reaches a window.
  */
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
+import { basename } from 'node:path'
 import type { EngineResult, KeyedResult, SshAddedAtOpen, SshKeyInfo, SshStatus, VaultCopyResult } from '../shared/api'
 import type { TypeResult, TypeStep } from '../shared/autotype'
-import type { AutoTypeView, EngineRequest, SshKeyView, SshSettings, TotpView } from '../shared/engine'
+import type { AutoTypeView, EngineRequest, ImportLoaded, SshKeyView, SshSettings, TotpView } from '../shared/engine'
 import { t } from '../shared/i18n'
 
 export interface VaultSecretsHost {
@@ -35,7 +36,12 @@ export interface VaultSecretsHost {
   }
   /** The key file a request names, if the user chose it or it is remembered for that database; else it throws. */
   keyFilePath(path: unknown, db: unknown): string
+  /** Asks the user for a file to import (CR-063), over the window that asked; null if cancelled. */
+  chooseImportFile(e: IpcMainInvokeEvent, kind: 'csv'): Promise<string | null>
 }
+
+/** The biggest file an import reads. */
+export const IMPORT_MAX_BYTES = 64 * 1024 * 1024
 
 const MAX_ID = 64
 const id = (v: unknown): string => {
@@ -241,6 +247,22 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
       }
       default:
         return { ok: false, error: 'bad-request' }
+    }
+  })
+
+  // ---------------------------------------------------------------- import (CR-063)
+
+  /** The file goes from the disk to the engine, which keeps it for the window that asked: the window gets a token. */
+  handle('vault:import-file', async (c, kind: unknown): Promise<ImportLoaded | { error: string } | null> => {
+    if (kind !== 'csv') return null
+    const path = await host.chooseImportFile(c.e, kind)
+    if (!path) return null
+    try {
+      if ((await stat(path)).size > IMPORT_MAX_BYTES) return { error: t('import.tooBig', { name: basename(path), size: '64 MB' }) }
+      const loaded = await c.value<ImportLoaded>({ action: 'importLoad', name: basename(path), data: ownBuffer(await readFile(path)) })
+      return loaded ?? { error: t('import.unreadable', { name: basename(path) }) }
+    } catch {
+      return { error: t('import.unreadable', { name: basename(path) }) }
     }
   })
 

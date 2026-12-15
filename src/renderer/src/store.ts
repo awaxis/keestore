@@ -15,7 +15,7 @@ import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsave
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import type { Added, ColumnTarget, CsvOptions, ImportLoaded, ImportSummary, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
 import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
@@ -37,6 +37,8 @@ export type Modal =
   | { type: 'database-settings' }
   | { type: 'autotype-permission' }
   | { type: 'export-group'; groupId: string }
+  | { type: 'import-csv'; loaded: ImportLoaded }
+  | { type: 'import-summary'; summary: ImportSummary; name: string }
   | { type: 'template'; entryId: string; keep: boolean }
   | { type: 'empty-bin' }
   /** Files dropped on an entry, more than the size attachments are meant for (CR-051). */
@@ -2534,4 +2536,47 @@ export function toolbarContextMenu(): void {
       bottom: () => void updateSettings({ toolbarPosition: 'bottom' })
     }
   )
+}
+
+// ---------------------------------------------------------------- import (CR-063)
+
+/** The databases of this window an import can go into: unlocked and writable, the active one first. */
+export function importTargets(): { doc: string; name: string }[] {
+  const { tabs, docId } = get()
+  const open = tabs.filter((tab) => !tab.locked && !tab.readOnly)
+  return [...open.filter((tab) => tab.id === docId), ...open.filter((tab) => tab.id !== docId)].map((tab) => ({ doc: tab.id, name: fileName(tab.filePath) }))
+}
+
+/** File → Import → CSV File…: the main process reads the file chosen and hands it to the vault; the window gets a token. */
+export async function chooseImport(): Promise<void> {
+  if (!importTargets().length) return showToast(t('import.noDatabase'))
+  const loaded = await window.keestore.importFile('csv')
+  if (!loaded) return
+  if ('error' in loaded) return showToast(loaded.error, 5000)
+  set({ modal: { type: 'import-csv', loaded } })
+}
+
+/** Forgets a file loaded for import (the dialog was cancelled). */
+export function dropImport(token: string): void {
+  void vaultRequest({ action: 'importDrop', token })
+}
+
+/**
+ * Imports the loaded file into `doc`, under `group`, then shows the new group and what came in. The database may be
+ * another tab of this window: it becomes the active one.
+ */
+export async function runImport(loaded: ImportLoaded, doc: string, group: string | null, options: CsvOptions, mapping: ColumnTarget[]): Promise<void> {
+  const r = await vaultRequest({ action: 'importRun', token: loaded.token, doc, group, options, mapping })
+  if (!r.ok) throw vaultError(r)
+  const summary = r.value as ImportSummary
+  changedBy(doc)
+  set({ modal: null })
+  if (get().docId !== doc) switchTab(doc)
+  if (get().docId === doc) {
+    const ancestors = await fromVault<string[]>({ action: 'ancestors', doc, kind: 'group', id: summary.group })
+    // The group is shown open, its own groups too.
+    for (const id of [...(ancestors ?? []), summary.group]) toggleExpanded(id, true)
+    set({ selectedGroupId: summary.group, selectedEntryId: null, multi: null, focus: 'group', search: '' })
+  }
+  set({ modal: { type: 'import-summary', summary, name: loaded.name } })
 }

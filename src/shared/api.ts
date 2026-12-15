@@ -276,6 +276,7 @@ export type MenuCommand =
   | 'open-database'
   | 'save'
   | 'save-as'
+  | 'import-csv'
   | 'close-database'
   | 'lock'
   | 'add-entry'
@@ -589,6 +590,11 @@ export interface KeeStoreApi {
   createKeyFile(): Promise<KeyFileChoice | null>
   /** Unlocks, creates, exports or changes a master key, with the key file or the Touch ID key added by the main process. */
   vaultKeyed(request: KeyedRequest): Promise<KeyedResult>
+  /**
+   * File → Import (CR-063): asks the user for a file and hands it to the vault engine for this window. Null: cancelled;
+   * `error`: it couldn't be read (too big, gone). The file's content never comes to the window.
+   */
+  importFile(kind: 'csv'): Promise<import('./engine').ImportLoaded | { error: string } | null>
   /** Touch ID was turned on: the main process keeps the master keys of these open databases. */
   vaultKeepKeys(docs: { doc: string; unlockedAt: number }[]): Promise<void>
   /**

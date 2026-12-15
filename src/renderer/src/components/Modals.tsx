@@ -1,4 +1,5 @@
 import { LANGUAGES, t } from '@shared/i18n'
+import { ImportCsv, ImportDone } from './ImportDialog'
 import { acceleratorOf, defaultPanelShortcut, isReservedShortcut, PANEL_ARG, shortcutLabel, type ShortcutStatus } from '@shared/panel'
 import { Children, isValidElement, useEffect, useId, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
 import { HOME, limitOffset, type Offset } from '../dialogPosition'
@@ -1574,6 +1575,10 @@ export function Modals(): ReactNode {
       return <NameSearch query={modal.query} />
     case 'export-group':
       return <ExportGroup groupId={modal.groupId} />
+    case 'import-csv':
+      return <ImportCsv loaded={modal.loaded} />
+    case 'import-summary':
+      return <ImportDone summary={modal.summary} name={modal.name} />
     case 'notes-preview':
       return <NotesPreview title={modal.title} notes={modal.notes} monospace={modal.monospace} />
     case 'attachment-preview':

@@ -37,6 +37,7 @@ import {
   requestDelete,
   save,
   saveAs,
+  chooseImport,
   showOpenFile,
   syncDocumentState,
   switchTabBy,
@@ -240,6 +241,8 @@ function runMenuCommand(cmd: MenuCommand): void {
       return useStore.setState({ modal: { type: 'new-database' } })
     case 'open-database':
       return void chooseAndOpen()
+    case 'import-csv':
+      return void chooseImport()
     case 'preferences':
       return useStore.setState({ modal: { type: 'preferences' } })
     case 'about':

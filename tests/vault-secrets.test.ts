@@ -16,6 +16,9 @@ const OTHER = { main: false }
 const dir = mkdtempSync(join(tmpdir(), 'keestore-vault-secrets-'))
 const chosenKeyFile = join(dir, 'chosen.keyx')
 writeFileSync(chosenKeyFile, 'key file bytes')
+const csvFile = join(dir, 'export.csv')
+writeFileSync(csvFile, 'title,password\nA,secret\n')
+let importChoice: string | null = null
 
 let asked: EngineRequest[]
 let askedAs: (string | undefined)[]
@@ -71,7 +74,33 @@ beforeEach(() => {
     keyFilePath: (path, db) => {
       if (path === chosenKeyFile && (db === null || db === '/db.kdbx')) return chosenKeyFile
       throw new Error('not chosen')
-    }
+    },
+    chooseImportFile: async () => importChoice
+  })
+})
+
+describe('main process: files to import (CR-063)', () => {
+  it('reads the file chosen and hands it to the vault for the window that asked; the window gets the token only', async () => {
+    importChoice = csvFile
+    answers.importLoad = (r) => ok({ token: 'tok', name: (r as { name: string }).name, size: (r as { data: ArrayBuffer }).data.byteLength })
+    expect(await call('vault:import-file', 'csv')).toEqual({ token: 'tok', name: 'export.csv', size: 24 })
+    const load = asked.find((r) => r.action === 'importLoad') as Extract<EngineRequest, { action: 'importLoad' }>
+    expect(new TextDecoder().decode(load.data)).toBe('title,password\nA,secret\n')
+    expect(askedAs.at(-1)).toBe('w1')
+  })
+
+  it('answers null when the dialog is cancelled or the kind is unknown, and refuses other senders', async () => {
+    importChoice = null
+    expect(await call('vault:import-file', 'csv')).toBeNull()
+    importChoice = csvFile
+    expect(await call('vault:import-file', 'xml')).toBeNull()
+    await expect(handlers.get('vault:import-file')!(OTHER, 'csv')).rejects.toThrow()
+    expect(asked).toEqual([])
+  })
+
+  it('says when the file cannot be read', async () => {
+    importChoice = join(dir, 'gone.csv')
+    expect(await call('vault:import-file', 'csv')).toEqual({ error: expect.stringContaining('gone.csv') })
   })
 })
 

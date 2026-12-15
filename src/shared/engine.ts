@@ -114,6 +114,65 @@ export interface GroupDraft {
   enableSearching: boolean | null
 }
 
+// ---------------------------------------------------------------- imports (CR-063)
+
+export type CsvEncoding = 'auto' | 'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252' | 'iso-8859-15' | 'macintosh'
+
+/** How a CSV file is read. '' or null or 'auto': found from the file. */
+export interface CsvOptions {
+  encoding: CsvEncoding
+  /** One character; '' to find it. */
+  separator: string
+  qualifier: '"' | "'"
+  /** A qualifier inside a value: doubled, or after a backslash. */
+  escape: 'double' | 'backslash'
+  /** The first record names the columns; null to find out. */
+  header: boolean | null
+  trim: boolean
+  skipEmpty: boolean
+  dateOrder: 'auto' | 'dmy' | 'mdy' | 'ymd'
+  groupSeparator: '/' | '\\' | '.'
+}
+
+/** What a column can fill. `email`: the user name when there is none, else a field "Email". `fields`: "name: value" lines. */
+export type ImportField = 'title' | 'username' | 'email' | 'password' | 'url' | 'notes' | 'group' | 'tags' | 'totp' | 'created' | 'modified' | 'expires' | 'icon' | 'fields'
+
+export type ColumnTarget = { kind: 'ignore' } | { kind: 'field'; field: ImportField } | { kind: 'custom'; name: string; protected: boolean }
+
+/** A file loaded for import, held by the engine under `token` until imported or dropped. */
+export interface ImportLoaded {
+  token: string
+  name: string
+  size: number
+}
+
+/** What the import dialog shows of a CSV file. Columns holding secrets (as mapped) come as dots. */
+export interface CsvPreview {
+  /** The options as used: what was to be found is filled in. */
+  options: CsvOptions
+  headers: string[] | null
+  rows: string[][]
+  /** Records in the file, the header left out. */
+  total: number
+  width: number
+  /** A known export recognised from its header, or null. */
+  format: string | null
+  /** The mapping asked for, or the one suggested. */
+  mapping: ColumnTarget[]
+}
+
+/** After an import: where it went and what came in. */
+export interface ImportSummary {
+  /** The group made for it. */
+  group: string
+  entries: number
+  groups: number
+  /** Rows left out, numbered from 1 after the header, with why. */
+  skipped: { row: number; reason: 'empty' }[]
+  /** Entries like one already in the database (title, user name, URL and password). */
+  duplicates: number
+}
+
 // ---------------------------------------------------------------- requests
 
 export type EngineRequest =
@@ -310,6 +369,14 @@ export type EngineRequest =
       expired: boolean
     }
   | { action: 'browserAnswer'; token: string; answer: unknown }
+  /** Main process only (CR-063): a file chosen for import, read by main; the engine keeps it for the window it names. */
+  | { action: 'importLoad'; name: string; data: ArrayBuffer }
+  /** The file read as CSV with these options; `mapping`: null for the suggested one. */
+  | { action: 'importPreview'; token: string; options: CsvOptions; mapping: ColumnTarget[] | null }
+  /** Imports the file into a new group of `doc`, under `group` (the root if null), as one step to undo. */
+  | { action: 'importRun'; token: string; doc: string; group: string | null; options: CsvOptions; mapping: ColumnTarget[] }
+  /** Forgets a loaded file. */
+  | { action: 'importDrop'; token: string }
 
 export type EngineAction = EngineRequest['action']
 
@@ -320,7 +387,7 @@ export type EngineAction = EngineRequest['action']
 export type EngineRole = 'window' | 'main'
 
 /** Actions only the main process may ask for. */
-export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer', 'transfer', 'ownerOf'])
+export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer', 'transfer', 'ownerOf', 'importLoad'])
 
 export interface EngineEnvelope {
   id: number
