@@ -562,7 +562,12 @@ function createWindow(o: { bounds?: WindowState | null; at?: { x: number; y: num
     windowGone(w)
     panel.pageGone()
   }
-  w.wc.on('did-start-loading', pageGone)
+  // Not the first load: the page had nothing yet, but a tab moved to this new window may already be its own in the
+  // engine (moveTab), and the engine could get this after the transfer. It locked that database: the window stayed empty.
+  let loaded = false
+  w.wc.on('did-start-loading', () => {
+    if (loaded) pageGone()
+  })
   w.wc.on('render-process-gone', pageGone)
 
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -571,6 +576,7 @@ function createWindow(o: { bounds?: WindowState | null; at?: { x: number; y: num
   // Ready once the page listens (it says so): a message sent at load could come before its listeners.
   w.markReady = () => {
     w.ready = true
+    loaded = true
     applyTextSize(w)
     if (panelWanted) {
       panelWanted = false
