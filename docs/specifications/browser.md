@@ -52,7 +52,7 @@ One session per connection. `change-public-keys` gives the extension's key (32 b
 
 Every other message is `{ action, message, nonce, clientID }`, where `message` is a base64 NaCl box (X25519, XSalsa20-Poly1305). The reply is encrypted with the nonce + 1 and contains the parameters plus `version`, `success: "true"` and `nonce`. `requestID` is returned if given. Errors are in clear: `{ action, errorCode, error }`. An inner action that differs from the outer is refused.
 
-Requests time out after 5 minutes, including the user's answer. They fail if the window closes or reloads. With no open database the reply is error 1, and `triggerUnlock`, or a passkey request, brings KeeStore to the front.
+Requests are answered by the vault engine (2.1), asked by the main process; questions to the user show in the window holding the database concerned. Requests time out after 5 minutes, including the user's answer. They fail if that window closes or reloads. With no open database the reply is error 1, and `triggerUnlock`, or a passkey request, brings KeeStore to the front.
 
 `get-logins`, `set-login`, `get-database-groups`, `create-new-group`, `get-totp`, `passkeys-register` and `passkeys-get` require a successful `associate` or `test-associate` in the session, and the group, `set-login` and `get-totp` requests also verify the database concerned. The session keeps up to 100 connections the extension presented (the `id` and `key` of `test-associate`, the `keys` of `get-logins` and of the passkey requests, an accepted `associate`), and the request is refused with error 8 unless the database stores one of them with the same key. A key exchange and locking the last database clear them.
 
@@ -85,7 +85,7 @@ A decision on this computer wins over the database's; in the database, Allow is 
 | Page is on a subdomain of the entry's host | 60 |
 | Otherwise | 0 |
 
-A scheme written in the entry must be the page's; a port in the entry must match. An entry without a scheme is read as https but matches any scheme. The best of an entry's URLs counts. Excluded: the recycle bin, the templates group, hidden entries, expired entries. Results are sorted by score, then title.
+A scheme written in the entry must be the page's; a port in the entry must match. An entry without a scheme is read as https but matches any scheme. The best of an entry's URLs counts. Excluded: the recycle bin, the templates group, hidden entries, and expired entries unless "Return expired logins too" is on (16, `browserExpired`); those are marked "Expired" in the access question. Results are sorted by score, then title.
 
 ### 18.8 Actions
 
@@ -96,7 +96,7 @@ The active tab answers for "the" database. If it is locked, the first unlocked t
 | `get-databasehash` | hash |
 | `associate` | `key` must be the session's key. Asks for a name ("Connect a Browser?"), warns if it exists, stores `idKey` (or `key`) |
 | `test-associate` | checks the stored key for this name |
-| `get-logins` | searches every unlocked database the extension's `keys` prove connected. Asks for undecided entries. Errors: 14 no URL, 8 not connected, 15 none found, 19 all denied. An entry with a one-time password has its current code in `totp` |
+| `get-logins` | searches every unlocked database the extension's `keys` prove connected, in every window; with "Search all unlocked databases" off (16, `browserAllDatabases`), the active database only. Asks for undecided entries. Errors: 14 no URL, 8 not connected, 15 none found, 19 all denied. An entry with a one-time password has its current code in `totp` |
 | `set-login` | without `uuid`: adds a login (title = host, with port) to the active database if connected, else the first connected one, in `groupUuid` or the browser group. With `uuid`: asks, then updates username and password, keeping history. Values containing `{REF:` are refused (34). The password saved leaves the passwords not saved yet (15.4) |
 | `generate-password` | opens the generator; one at a time per session. The password used is remembered until a login holds it (15.4) |
 | `get-database-groups` | the active database must be connected; tree without the recycle bin |

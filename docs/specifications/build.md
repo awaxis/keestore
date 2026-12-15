@@ -35,7 +35,7 @@ Every package has the koffi library of its own system (3.6). npm installs only t
 
 ### Required test coverage
 
-The database layer is tested without the interface, using a small key derivation (1 MiB, 2 iterations, parallelism 1). Tests must cover:
+The database layer and the vault engine are tested without the interface, using a small key derivation (1 MiB, 2 iterations, parallelism 1). Tests must cover:
 
 - **Database:** create, edit, save, reopen; wrong password; key file; recycle bin then permanent deletion, surviving a save; duplicate, copy and paste; custom icons; UUID form.
 - **Settings and history:** round trip, switching key derivation, master key change, restore, version limit.
@@ -81,6 +81,12 @@ The database layer is tested without the interface, using a small key derivation
 - **Standard icons:** 69 icons, one per index, the brands.
 - **Passwords not saved yet:** remembered, saved, removed, the limit, expiry, cleared.
 - **Dropped files:** files and folders, names taken, the size limit, the history.
+- **Vault engine:** requests of a wrong shape, unknown actions and main-only actions from a window refused; a window refused another window's databases; reveal on demand only; no password, protected field, one-time secret, master key or SSH key in anything sent to a window during a session (open, browse, search, copy, auto-type, lock); a reloaded window or a stopped engine locks; drafts of new items leave nothing behind (12.2).
+- **Several windows:** a tab handed to another window, merged windows, the saved session and its cleaning.
+- **Settings of 1.15.0:** text size bounds, new entries with a generated password and the group's icon, deletion without asking and its undo, expired logins and the active database only for the browser, hidden one-time codes.
+- **Rectangle selection:** the rows hit, with and without ⌘/Ctrl and Shift.
+- **Imports:** the CSV parser (separators, qualifiers, both escapes, line breaks in values, byte order marks, Windows-1252), each known header, dates, the mapping (notes joined, additional URLs, one-time passwords, custom fields, group paths); `.1pux`, `.opvault` and protected Bitwarden exports (decryption made with Node's crypto), Proton Pass, wrong passwords and refusals; KeePass 1.x and 2.x XML, `.kdb` files with a password, a key file and both (written by the tests from the published format, AES; Twofish refused), `.kdbx`; new UUIDs, meta-streams left out, the source's bin left out; ZIP limits; one undo step.
+- **Exports:** CSV in the three styles (quoting, line breaks, extra columns, one-time passwords), KeePass 1.x and 2.x XML, scopes and the recycle bin, round trips through the imports; the encrypted ZIP opened by `bsdtar` (libarchive) and refused with a wrong password; a wrong master key refused; the kept password entry and its undo.
 - **Update check:** versions (v prefix, pre-release ignored, older and equal), refused answers (bad JSON, missing tag, page elsewhere, too large), the skipped version, once a day including a clock moved back, no request while the setting is off or unanswered, silent automatic failures, release notes kept as text.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
@@ -96,7 +102,7 @@ A rebuild conforms when:
 3. killing the app during a save leaves a readable database and settings file;
 4. the unmodified KeePassXC-Browser extension connects, fills, saves and updates logins;
 5. allowing a site leaves the database file unchanged;
-6. the window cannot read a file the user did not choose;
+6. the window cannot read a file the user did not choose, and holds no database: a password reaches it only when the user shows or edits it;
 7. no network connection is made, except by Load from URL and the update check, which makes none while it is off;
 8. none of the bugs corrected so far is present.
 
@@ -104,16 +110,25 @@ A rebuild conforms when:
 
 `window.keestore` also has `platform`, `systemLocale` (the system's first preferred language, passed by main as the window argument `--keestore-locale=`) and `version` (the app's, passed as `--keestore-version=`). *Invoke* calls return a promise; *send* calls return nothing; *event* subscriptions return an unsubscribe function.
 
+**Vault engine.** `window.keestore.engine.request(request)` sends a request on the window's port to the vault engine (2.1) and returns a promise of `{ ok: true, value }` or `{ ok: false, error, detail? }`. The port comes on `engine:port`, asked for with `engine:connect`; `engine:gone` (the engine stopped) fails what is pending until a new port comes. Requests are listed in `src/shared/engine.ts`, each checked by the engine. Those only the main process may make: `masterKey`, `newKeyFile`, `autoType`, `forClipboard`, `browser`, `browserAnswer`, `transfer`, `ownerOf`, `importLoad`, `exportData`, `checkKey`, `exportKept`.
+
+`window.keestore` also has `windowSerial`, the window's number in the session (`--keestore-window=`), used to name its databases for the engine.
+
 | Method | Channel | Kind | Notes |
 |---|---|---|---|
 | `openDatabaseDialog()` | `dialog:open-database` | invoke | path or null; allows the path |
 | `saveDatabaseDialog(name)` | `dialog:save-database` | invoke | path or null; allows the path |
-| `openKeyFileDialog()` | `dialog:open-keyfile` | invoke | `{ name, path, data }` or null |
-| `saveKeyFileDialog(data)` | `dialog:save-keyfile` | invoke | path or null |
+| `openKeyFileDialog()` / `createKeyFile()` | `dialog:open-keyfile` / `keyfile:create` | invoke | the chosen or created file (`{ name, path }`) or null, never its content (3.2); create writes a new key file made by the engine |
 | `keyFileStatus(db)` | `keyfile:status` | invoke | `{ path, exists }` or null |
-| `readRememberedKeyFile(db)` | `keyfile:read` | invoke | `{ name, data }` |
-| `rememberKeyFile(db, path \| null)` | `keyfile:remember` | invoke | settings |
+| `rememberKeyFile(db, key)` | `keyfile:remember` | invoke | settings |
 | `forgetAllKeyFiles()` | `keyfile:forget-all` | invoke | settings |
+| `vaultKeyed(request)` | `vault:keyed` | invoke | an engine request that needs a key file (open, create, master key change, KeePass import) or Touch ID: main reads the key file named, or opens the Touch ID secret, and sends it to the engine |
+| `vaultKeepKeys(docs)` | `vault:keep-keys` | invoke | keeps the master keys of these databases for Touch ID (7.5), from the engine to main |
+| `vaultCopy(doc, entry, field, version?)` | `vault:copy` | invoke | main takes the value from the engine and copies it as a secret (3.3) |
+| `vaultAutoType(doc, entry, sequence)` | `vault:auto-type` | invoke | main takes the steps from the engine and types them (3.7) |
+| `vaultSshInfo`, `vaultSshAdd`, `vaultSshRemove` `(doc, entry)`, `vaultSshAddAtOpen(doc)` | `vault:ssh-info`, `vault:ssh-add`, `vault:ssh-remove`, `vault:ssh-add-at-open` | invoke | main takes the key and passphrase from the engine (12.4) |
+| `importFile(kind)` | `vault:import-file` | invoke | the system dialog for that kind, then main reads the file (64 MB at most) and hands it to the engine; a token for the import, or null (16) |
+| `exportFile(request)` | `vault:export` | invoke | checks the master key for a clear export, asks where to save, has the engine make the file, encrypts it if asked, writes it (mode 600); `{ path, entries, encrypted, kept }`, null, `{ wrongKey }`, a Touch ID failure or `{ error }` (16) |
 | `readDatabase(location)` | `db:read` | invoke | `{ data, version, readOnly }` through the location's provider (6.1); adds to recent |
 | `writeDatabase(location, data, expected)` | `db:write` | invoke | `{ version }`, or `{ conflict: true }` when the stored copy is no longer `expected` (null: no check); adds to recent |
 | `saveAttachment(name, data)` | `dialog:save-attachment` | invoke | boolean |
@@ -123,22 +138,33 @@ A rebuild conforms when:
 | `openImageDialog()` | `dialog:open-image` | invoke | 2 MB at most |
 | `showContextMenu(items, at?)` | `menu:context` | invoke | chosen id or null; at the pointer, or at `at` (`{ x, y }` in the window, rounded; the Actions button, 9.1) |
 | `getSettings()` / `setSettings(patch)` | `settings:get` / `settings:set` | invoke | settings |
-| `copySecret(text)` / `copyText(text)` | `clipboard:copy-secret` / `clipboard:copy-text` | invoke | |
+| `copySecret(text)` / `copyText(text)` | `clipboard:copy-secret` / `clipboard:copy-text` | invoke | a value the window shows (a generated password, a code) |
 | `clearSecret()` / `getClipboardClear()` | `clipboard:clear-secret` / `clipboard:get-clear-at` | invoke | boolean / `{ until, total }` or null |
 | `checkClipboard()` | `clipboard:check` | send | after an ordinary copy |
 | `clipboardHasImage()` / `clipboardImage()` | `clipboard:has-image` / `clipboard:image` | invoke | whether the clipboard holds a PNG image / that image as PNG bytes, or null; only for Paste QR Code (12.6) |
 | `loadSiteIcon(url)` / `cancelSiteIcon()` | `icon:load` / `icon:cancel` | invoke / send | bytes or null |
 | `updateNotice()` / `checkForUpdates()` | `update:notice` / `update:check` | invoke | the stripe's state (`{ kind: 'ask' }`, `{ kind: 'available', release }` or null) / `{ status: 'available', release }`, `{ status: 'latest', version }` or `{ status: 'failed', error }` (3.9) |
 | `answerUpdateCheck(check)`, `skipUpdate(version)`, `dismissUpdate()`, `openReleasePage(page)` | `update:answer`, `update:skip`, `update:dismiss`, `update:open` | send | the stripe's buttons (9.6); main opens only a KeeStore release page |
-| `sshStatus()`, `sshKeyInfo(file, passphrase?)`, `sshAdd(doc, file, passphrase, options)`, `sshRemove(file, passphrase?)` | `ssh:status`, `ssh:info`, `ssh:add`, `ssh:remove` | invoke | the passphrase of info and remove is needed only for an encrypted PEM key (12.4) |
+| `sshStatus()`, `sshKeyInfo(file, passphrase?)` | `ssh:status`, `ssh:info` | invoke | |
 | `sshRelease(doc)` | `ssh:release` | send | removes the keys added for a database |
-| `touchIdAvailable()`, `touchIdKeep(doc, secret, at)`, `touchIdReady(doc)`, `touchIdOpen(doc)` | `touch:available`, `touch:keep`, `touch:ready`, `touch:open` | invoke | |
+| `touchIdAvailable()`, `touchIdReady(doc)` | `touch:available`, `touch:ready` | invoke | |
 | `touchIdForget(doc)` | `touch:forget` | send | |
-| `autoType(steps)` / `autoTypePermission()` | `autotype:run` / `autotype:permission` | invoke | result / nothing |
+| `autoTypePermission()` | `autotype:permission` | invoke | |
 | `getBrowserHosts()` / `setBrowserHost(id, on)` | `browser:hosts` / `browser:set-host` | invoke | `[{ id, name, available, installed, otherHost, otherKeeStore }]` |
-| `setDocumentState(state)` | `document:state` | send | `{ title, edited, open, browserDoc }` |
-| `replyToBrowser(id, reply)` | `browser:reply` | send | `{ params }` or `{ error }` |
+| `onBrowserQuestion` / `answerBrowser(id, answer)` | `browser:ask` / `browser:answer` | event / send | a question to the user for a browser request (18.9), asked in the window holding the database |
+| `onBrowserChanged`, `onBrowserSaved`, `onBrowserLock` | `browser:changed`, `browser:saved`, `browser:lock` | event | databases the browser changed or saved, or asked to lock |
+| `setDocumentState(state)` | `document:state` | send | the window's title, edited mark, tabs and active database, for the menus and the Window menu |
 | `focusWindow()` | `window:focus` | send | |
+| `pageReady()` | `window:ready` | send | the page has loaded: files and the panel waiting for it come |
+| `titleColors(color, symbolColor)` | `window:title-colors` | send | Windows and Linux: the colors of the system's window buttons (9) |
+| `menuBar()` / `openMenuBar(index, x, y)` | `menu:bar` / `menu:open-bar` | invoke | Windows and Linux: the menus' names for the title bar, and opening one under its name (9) |
+| `onFullScreen` | `window:full-screen` | event | macOS: the title bar gives back the traffic lights' room |
+| `minimizeAfterUnlock()` | `window:minimize` | send | 7.4 |
+| `newWindow()` | `window:new` | send | 7.6 |
+| `openElsewhere(path)` | `tab:open-elsewhere` | invoke | whether another window holds that file: it comes to the front with its tab |
+| `tearOffTab(doc, dragged)` / `takeTab(fromWindow, doc, index)` | `tab:tear-off` / `tab:take` | send | a tab dragged out of the window, or dropped on its tab bar (7.6) |
+| `onReleaseTab` / `tabReleased(id, tab, remaining)` / `onAdoptTab` | `tab:release` / `tab:released` / `tab:adopt` | event / send / event | handing a tab over: the window giving it sends what it shows of it (no secret), the engine is told its new owner, the other window takes it |
+| `onShowTab` | `tab:show` | event | show this database's tab (Window menu, the search panel) |
 | `setTemplates(items, enabled)` | `menu:templates` | send | Add from Template of the Entry menu; null removes it |
 | `watchFiles(locations)` | `db:watch` | send | replaces the list |
 | `setUndoLabels(labels)` | `menu:undo-labels` | send | `{ undo, redo }`, the names of the next steps or null (17.1) |
@@ -148,10 +174,10 @@ A rebuild conforms when:
 | `onOpenFile` | `app:open-file` | event | path |
 | `onSettingsChanged` | `settings:changed` | event | settings |
 | `onUpdateNotice` | `update:notice` | event | the stripe's state |
-| `onBrowserRequest` | `browser:request` | event | `{ id, action, message, connections }` |
 | `onFileChanged` | `db:changed` | event | location |
 | `onClipboardClear` | `clipboard:clear-at` | event | `{ until, total }` or null |
-| `onPanelRequest` / `replyToPanel(id, reply)` | `panel:request` / `panel:reply` | event / send | the search panel's questions and their answers |
+| `onPanelRequest` / `replyToPanel(id, reply)` | `panel:request` / `panel:reply` | event / send | the search panel's requests that concern the window: show or edit an entry, unlock, Touch ID, open the last file |
+| `onPanelCopied` | `panel:copied` | event | a copy from the panel, for the toast and countdown |
 | `panelShortcutStatus()` / `showPanel()` | `panel:shortcut-status` / `panel:show` | invoke / send | `ok`, `off`, `taken` or `unsupported` |
 
 `window.keestorePanel`, in the search panel only, has `platform` and `systemLocale`. The main process answers its channels only for the panel's page.
@@ -169,6 +195,6 @@ A rebuild conforms when:
 | `onHidden(cb)` | `panel:hidden` | event | the panel was hidden: it drops its one-time codes |
 | `onShown` / `onChanged` | `panel:shown` / `panel:changed` | event | |
 
-The main window's page answers `state`, `search`, `action`, `unlock`, `touch-id`, `open-last` and, for the main process only, `steps`. The main process adds the window title (`window`) to an empty `search` and to `steps` without a variant; the panel's page cannot set it, and gets back only `results`, `error` and `forWindow`.
+The main process answers the panel's state, searches, one-time codes and actions from the vault engine; it asks the window holding the database for `action` (show, edit), `unlock`, `touch-id` and `open-last`. It adds the window title to an empty search and to auto-type without a variant; the panel's page cannot set it, and gets back only `results`, `error` and `forWindow`.
 
-Menu commands: `about`, `new-database`, `open-database`, `save`, `save-as`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-totp`, `copy-url`, `auto-type`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `previous-tab`.
+Menu commands: `undo`, `redo`, `about`, `check-updates`, `new-database`, `open-database`, `save`, `save-as`, `import-csv`, `import-browser`, `import-1pux`, `import-opvault`, `import-bitwarden`, `import-proton`, `import-keepass-xml`, `import-kdb`, `import-kdbx`, `export-csv`, `export-xml2`, `export-xml1`, `export-group`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `group-up`, `group-down`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-totp`, `copy-url`, `auto-type`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `tab-new-window`, `previous-tab`.

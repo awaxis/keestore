@@ -15,8 +15,20 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `toolbarPosition` | `top` \| `bottom` | `top` | |
 | `toolbarStyle` | `icons-text` \| `icons` \| `hidden` | `icons-text` | |
 | `showInspector` | boolean | `true` | |
+| `alwaysShowTabBar` | boolean | `false` | the tab bar shows even with one tab (7.1) |
 | `inspectorPosition` | `right` \| `bottom` | `right` | the inspector right of the list or under it (9) |
 | `reopenLast` | boolean | `false` | see 4 |
+| `launchAtStartup` | boolean | `false` | open at login (4); registered by an installed KeeStore only |
+| `launchMinimized` | boolean | `false` | see 4 |
+| `minimizeAfterUnlock` | boolean | `false` | see 7.4 |
+| `hideAfterCopy` | boolean | `false` | see 16 |
+| `textSize` | integer | 100 | percent, 50–300; out of range is brought within it (4) |
+| `confirmTrash` | boolean | `true` | ask before moving to the recycle bin (13) |
+| `newEntryPassword` | boolean | `false` | see 12.2 |
+| `newEntryGroupIcon` | boolean | `false` | see 12.2 |
+| `hideTotp` | boolean | `true` | one-time codes hidden until clicked (12.1) |
+| `browserExpired` | boolean | `false` | expired entries go to the browser too (18.7) |
+| `browserAllDatabases` | boolean | `true` | off: the browser gets logins from the active database only (18.7) |
 | `autoSave` | `off` \| `change` | `off` | see 8.5; an invalid value counts as `off` |
 | `clipboardClearSeconds` | integer | 30 | 0–600; 0 = never |
 | `clipboardClearOnQuit` | boolean | `true` | see 3.3 |
@@ -34,7 +46,8 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `generatorPresets` | presets | Default only | this computer's presets, see 15.2 |
 | `generatorStartPreset` | preset id | `default` | 64 characters at most |
 | `browserDecisions` | SHA-256 hex → boolean | `{}` | newest 5000 kept, see 18.6 |
-| `windowState` | `{ x, y, width, height, maximized }` or null | `null` | managed by main, see 4; an invalid value counts as null |
+| `windowState` | `{ x, y, width, height, maximized }` or null | `null` | the window in front; managed by main, see 4; an invalid value counts as null |
+| `session` | `[{ state, files }]` | `[]` | the windows open at the last quit (state as `windowState`) and their database paths, the active one last; 20 windows, 50 files each; managed by main, see 4 |
 | `panelShortcut` | accelerator, `''` or null | `null` | the search panel's global shortcut (14.6); null: the system's default, `''`: none. At least one modifier other than Shift, modifiers in the order Command, Control, Alt, Shift, Super; an invalid value counts as null |
 | `panelTotp` | boolean | `true` | one-time codes in the search panel (14.6) |
 | `confirmOpenFile` | boolean | `true` | ask before opening an attachment in another application (12.1, 3.8) |
@@ -43,7 +56,7 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `updateCheckedAt` | number (ms) | `0` | when the last check succeeded; set by the main process only |
 | `updateSkipped` | string | `''` | the version the user skipped, 64 characters at most; set by the main process only |
 
-Writes are serialized, one at a time. Each goes to `settings.json.tmp`, is flushed to disk, then renamed over the file, so the file is always complete. A change rebuilds the menu, applies the theme and language, registers the search panel's shortcut, and starts or stops the browser server. Changes made by the main process (menu, recent files) are sent to the window.
+Writes are serialized, one at a time. Each goes to `settings.json.tmp`, is flushed to disk, then renamed over the file, so the file is always complete. A change rebuilds the menu, applies the theme and language, registers the search panel's shortcut, and starts or stops the browser server. Changes made by the main process (menu, recent files) are sent to every window.
 
 Reading or writing a database puts its path first in the recent files and, on macOS and Windows, in the system's recent documents.
 
@@ -71,7 +84,7 @@ Database custom data: pinned searches with their optional names (`KeeStore.Pinne
 
 ### 6.1 Opening and creating
 
-- Formats: KDBX 3.1 and 4.x. KDB (KeePass 1) is not supported.
+- Formats: KDBX 3.1 and 4.x. KDB (KeePass 1) files cannot be opened, only imported (6.10).
 - Credentials: password, key file, or both. An empty password with a key file means the key file alone.
 - A wrong key gives "Wrong password or key file."; a foreign file gives "This file is not a KeePass database."
 - **New databases:** KDBX 4, AES-256, Argon2id with 64 MiB, 4 iterations and parallelism 2; root group named after the database with icon 48; a "Recycle Bin" group (named in the interface language, 9.4; icon 43, autotype and search disabled); history limits of 10 versions and 6 MiB per entry; passwords protected in memory.
@@ -163,6 +176,30 @@ Numbers are rounded and clamped. Applying the settings trims the history of ever
 ### 6.9 UUID display
 
 32 lowercase hex digits of the raw bytes in the form 8-4-4-4-12.
+
+### 6.10 Imports
+
+Every import makes a new group "Imported from *file name*" (16) under the chosen group; groups found in the file become its subgroups, and every item gets a new UUID, so importing twice makes copies. Nothing already there changes. Fields without a KeeStore place become custom fields, protected when the source hides them. The parsing is done by the vault engine (2.1).
+
+- **CSV:** see 16. Group paths split on the chosen separator. A one-time password column takes an `otpauth://` address or a secret. Dates in ISO form, or day, month and year in the chosen order.
+- **Browser CSV:** Chrome, Edge, Brave, Opera, Vivaldi (`name,url,username,password,note`), Firefox (`url,username,password,httpRealm,…,timeCreated,timePasswordChanged`) and Safari (`Title,URL,Username,Password,Notes,OTPAuth`), recognised from their header; dates and one-time passwords are kept.
+- **1Password `.1pux`** (a ZIP with `export.data` and `files/`): accounts and vaults become groups. Logins: user name and password by designation, the first URL and the others as additional URLs, notes, tags, one-time passwords, section fields as custom fields (concealed ones protected), documents and file fields as attachments, created and updated dates. Other categories (Secure Note, Credit Card, Identity, Server, Database, Wi-Fi, SSH Key, API Credential, Software License, Bank Account…) become entries with their fields as custom fields and the category as a tag. Archived and deleted items are left out and counted.
+- **1Password `.opvault`** (a folder): its master password decrypts it (PBKDF2-SHA512, `opdata01`: AES-256-CBC with HMAC-SHA256); the same mapping. Its attachments are not imported (counted).
+- **Bitwarden `.json`**, plain or password protected (PBKDF2-SHA256 or Argon2id, AES-256-CBC with HMAC-SHA256): folders, and collections of an organisation's export, become groups. Logins: user name, password, URIs (URL and additional URLs), TOTP, notes, custom fields (text, hidden ones protected, boolean; linked ones left out), passkeys (`fido2Credentials`) as KeeStore passkeys (18.10). Secure notes, cards, identities and SSH keys as for 1Password. An export encrypted with the account's key is refused.
+- **Proton Pass** `.zip` or `.json`, not encrypted: vaults become groups; logins (email and user name, password, URLs, TOTP), notes, aliases, cards, identities, extra fields (hidden ones protected). Passkeys are not imported (counted). A PGP-encrypted export is refused.
+- **KeePass 2.x XML** (also KeePassXC's) and **KeePass `.kdbx`** (with its master key): the whole tree comes in, with custom fields, attachments, history, icons and custom icons, colors, tags, expiry and auto-type settings. The source's recycle bin is left out (counted).
+- **KeePass 1.x XML** (`<pwlist>`): groups from the group path, title, user name, URL, password, notes, icon, created, modified, accessed, expires (`2999-12-28` is never), one attachment.
+- **KeePass 1.x `.kdb`:** master password and/or key file (a 32-byte key, 64 hexadecimal digits, or the SHA-256 of any other file). AES only: a Twofish file is refused ("This KeePass 1.x database is encrypted with Twofish, which KeeStore can’t read. Open it in KeePass 1.x, choose AES in its settings, save it, and import it again."). The password is tried in UTF-8, then Windows-1252, as older KeePass versions stored it. Groups (empty ones and their icons too), entries, one attachment per entry; dates are local time, 2999 meaning never. Meta-stream entries (tree state, custom icons) are left out.
+- **ZIP files** are read with the platform's `DecompressionStream('deflate-raw')`; a file over 1 GB unpacked in all, or with an entry over 100 times its packed size, is refused.
+
+### 6.11 Exports
+
+- **Scope:** the whole database, a group and its subgroups, or entries; the recycle bin only if asked, the root's entries before the subgroups.
+- **CSV:** UTF-8, every value quoted, CRLF line ends, a header row. KeePass 2.x / KeePassXC style: `Group, Title, Username, Password, URL, Notes, TOTP, Icon, Last Modified, Created`, then, as chosen, `Tags`, `Expires`, `Additional URLs` (one per line) and one column per custom field name. The TOTP column holds an `otpauth://` address. KeePass 1.x style: `Account, Login Name, Password, Web Site, Comments`. Browser style: `name, url, username, password, note`.
+- **KeePass 2.x XML:** the tree as KeePass writes it, with custom fields, attachments, history, icons and tags; protected values in clear, as KeePass does. A group exported alone becomes the root.
+- **KeePass 1.x XML:** `<pwlist>` with groups and the standard fields.
+- **Encrypted ZIP:** one file, WinZip AE-2: method 99 with the extra field `0x9901` (AE-2, strength 3: AES-256, then deflate); a 16-byte salt; PBKDF2-HMAC-SHA1, 1000 rounds, giving the AES key, the HMAC key and a 2-byte check; AES-256-CTR with a little-endian counter from 1; HMAC-SHA1 cut to 10 bytes; CRC 0, as AE-2 requires.
+- `{REF:…}` references are written as they are.
 
 ## 8. Saving, watching and merging
 

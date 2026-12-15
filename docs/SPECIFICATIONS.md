@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.13.0** (tag `v1.13.0`).
+Reference version: **1.15.0** (tag `v1.15.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.13.0 |
+| Role | Component | Version in 1.15.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -49,13 +49,15 @@ The interface is in English and French (9.4).
 | Public Suffix List, for passkeys (18.10) | tldts | 7.5.4 |
 | System calls | koffi, prebuilt library only (3.6) | 3.3.8 |
 | SSH key passphrases | bcrypt-pbkdf | 1.0.2 |
+| QR codes (12.6) | jsQR | 1.4.0 |
 | Icons | Font Awesome Free, solid and brands, SVG data only | 7.3.1 |
 | Tests | Vitest; playwright-core for end-to-end scripts | 5.1.2 / 1.65.1 |
 
 Node.js 22 or later is required to build. All packages are development dependencies with exact versions. Code style: single quotes, no semicolons, no trailing commas, lines of about 160 characters.
 
 ```
-src/main/index.ts          windows, menus, dialogs, file access, clipboard, settings, auto-lock
+src/main/index.ts          windows, menus, dialogs, file access, clipboard, settings, auto-lock; startup.ts: launch at login
+src/main/engine.ts         starts the vault engine and gives each window its port; vaultSecrets.ts: requests only the main process may make (copies, auto-type, SSH keys, Touch ID, key files, imports, exports); zipAes.ts: encrypted ZIP files
 src/main/storage.ts        storage providers: reading, versioned writing and watching databases (the file provider)
 src/main/browser/host.ts       native messaging relay (no window); relayLaunch.ts: hands launches over to KeeStore (macOS)
 src/main/browser/transport.ts  socket location and message framing
@@ -65,30 +67,41 @@ src/main/autotype.ts       runs an auto-type; quickUnlock.ts: Touch ID; siteIcon
 src/main/panel.ts          the search panel's window, global shortcut and relay to the main window
 src/main/native/           calls to the system through koffi: typing, pasteboard, Touch ID, the title of the window in front
 src/main/ssh/              SSH keys (OpenSSH and PEM) and the client of the SSH agents
-src/preload/               the API exposed to the window (index.ts) and to the search panel (panel.ts)
-src/shared/api.ts          types, default settings and sanitizers used by both sides; panel.ts: the search panel's; attachments.ts: what is shown and opened; updates.ts: versions, GitHub's answer and release notes
+src/preload/               the API exposed to the window (index.ts), to the search panel (panel.ts) and to the vault engine (engine.ts)
+src/shared/api.ts          types, default settings and sanitizers used by both sides; engine.ts: the vault engine's requests and views; panel.ts: the search panel's; attachments.ts: what is shown and opened; updates.ts: versions, GitHub's answer and release notes
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
-src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, generatorPresets, itemData, diskDiff, panel, groupPath, tags, fieldNames, windowMatch (with regexRunner and regexWorker)
-src/renderer/src/store.ts  application state and every user action
+src/renderer/src/engine/   the vault engine's page (engine.html, main.ts): vault.ts holds the unlocked databases and answers requests; check.ts checks them; views.ts builds what windows are sent; browser.ts answers the browser extension and the search panel; imports.ts adds imported items
+src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, generatorPresets, itemData, diskDiff, panel, groupPath, tags, fieldNames, windowMatch (with regexRunner and regexWorker); csvImport, importApps, importCrypto, importEntry, importKeePass, zip: imports (16); exportFile: exports (16)
+src/renderer/src/store.ts  the window's state and every user action; vaultLink.ts: the window's port to the vault engine
 src/renderer/src/saveFlow.ts  writing without overwriting a newer copy; undo.ts: undo and redo steps; recentPasswords.ts: passwords not saved yet; fileDrop.ts: files dropped on entries
 src/renderer/src/selection.ts  rules of the multiple selection; unsaved.ts: the unsaved changes stripe, auto-save and the Save button's state; sidebarSplit.ts: the sidebar's two panes; dropPlace.ts: where a drag over a group row drops
-src/renderer/src/browserBridge.ts  answers the browser extension; panelBridge.ts: answers the search panel
 src/renderer/src/panel/    the search panel's page (panel.html); zones.ts: its keyboard zones
 src/renderer/src/components, views   (components/standardIcons.ts: the standard icons; CustomFieldEdit.tsx: custom fields being edited; TotpFields.tsx: one-time codes and their settings)
 tests/
 ```
 
-**Division of work.** The *main process* reads and writes files, shows native dialogs and menus, owns the settings and clipboard, and runs the browser socket. The *renderer* (the window) decrypts, edits and encrypts databases. The *preload* script exposes one object, `window.keestore` (appendix B). A third mode of the same program, the *relay*, is started by browsers and opens no window. The *search panel* (14.6) is a second window with its own preload, `window.keestorePanel`; it holds no database and asks the main window's page through the main process.
+**Division of work.** The *main process* reads and writes files, shows native dialogs and menus, owns the settings and clipboard, and runs the browser socket. The *vault engine* (2.1) decrypts, edits, searches and encrypts the databases. The *windows* show them: they hold no database, only what they show. The *preload* script exposes one object, `window.keestore` (appendix B). A third mode of the same program, the *relay*, is started by browsers and opens no window. The *search panel* (14.6) is another window with its own preload, `window.keestorePanel`; it holds no database and asks the main process, which asks the engine.
 
-kdbxweb has no Argon2: the app plugs in hash-wasm's `argon2id` and `argon2d`. Only Argon2 version 0x13 is accepted. The Node `crypto` import of kdbxweb is aliased to an empty module, since the window has Web Crypto.
+### 2.1 Vault engine
 
-kdbxweb databases are mutated in place. The store keeps a `rev` counter that is increased after every mutation so that components render again.
+The unlocked databases live in one place, the vault engine, not in the windows, which are the most exposed part of the app (they render notes, links, previews, site icons and pasted images).
+
+- **A hidden page under Chromium's sandbox** (`sandbox`, context isolation, no Node, no WebGL), never shown, started with the first window. Its own session refuses every request that is not one of its own files, every permission, navigation, new windows and web views. It is not an Electron utility process: those run without Chromium's sandbox. It is not the main process either: Argon2, saving and regular expressions would freeze every window. Its regular expressions run in a worker of its own (3.7).
+- **Ports:** the main process gives each window its own `MessagePort` to the engine, and keeps one for itself. Requests and replies go straight between a window and the engine. Each request is checked on arrival: known action, shape, sizes (`engine/check.ts`). The engine never runs code sent to it.
+- **Windows:** the engine knows each window by a name the main process gives it, and answers a window only about the databases of its own tabs (7.1). Moving a tab to another window hands its database to that window.
+- **Main-only requests:** copies to the clipboard, auto-type steps, SSH keys, Touch ID master keys, key files, reading imports and writing exports go between the engine and the main process only. The engine refuses them to windows.
+- **Files** stay with the main process: the engine asks for encrypted bytes and gives encrypted bytes back (6.1, 8.1).
+- **Lifetime:** a window that reloads or closes locks its databases in the engine. If the engine stops (a crash), every database is locked, and each window is told and gets a new port; nothing is written half.
+
+kdbxweb has no Argon2: the engine plugs in hash-wasm's `argon2id` and `argon2d`. Only Argon2 version 0x13 is accepted. The Node `crypto` import of kdbxweb is aliased to an empty module, since the engine has Web Crypto.
+
+The window's store holds views (lists, the inspector's item, counts, menus) and is updated by the engine's answers and change events.
 
 ## 3. Security requirements
 
 ### 3.1 Window
 
-- `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, `webSecurity: true`, `spellcheck: false`. Developer tools only in development.
+- `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, `webSecurity: true`, `spellcheck: false`. Developer tools only in development. The same for the vault engine's page (2.1), with its own session.
 - Content Security Policy:
 
   ```
@@ -104,21 +117,24 @@ kdbxweb databases are mutated in place. The store keeps a `rev` counter that is 
 
 The window may read or write a database only if its path is in the main process's allow-list. A path joins the list when the user picks it in an open or save dialog, opens it from the operating system or command line, or when it is in the recent files. Any other path fails with "Access to this file was not granted."
 
-The window never names a key file to read. It names a database, and main reads the key file remembered for it. Only a key file chosen in a dialog during this session (or already remembered for that database) may be remembered.
+The window never reads a key file. It names one (chosen in a dialog during this session, created, or remembered for that database), and the main process reads it and adds its bytes to the request it sends the engine: unlock, new database, master key change, export, KeePass imports (16). Only a key file chosen in a dialog during this session (or already remembered for that database) may be remembered.
 
 Everything the window sends (settings, context menus, browser replies, watch lists) is validated in the main process and unknown fields are dropped.
 
 ### 3.3 Secrets
 
-- Passwords and protected fields are kept as kdbxweb `ProtectedValue`s.
+- Passwords and protected fields are kept as kdbxweb `ProtectedValue`s, in the vault engine (2.1).
+- **What a window receives:** titles, user names, URLs, groups, tags, icons, dates, counts, notes, and which fields exist. Passwords and protected fields come as hidden marks. A value comes to a window only when the user shows it (eye button, preview), edits the entry (the draft holds it until **Done** or **Cancel**), or generates a password. One-time codes: the current code and its end, never the secret. Attachments: their bytes only when previewed, opened or saved. The master key, the SSH key and its passphrase are never sent to a window.
+- **Copies and auto-type** go from the engine to the main process, never through a window.
 - Settings contain no password, key file content or database content. They do contain recent paths, key file paths and recent search queries in plain text.
 - Entries copied inside KeeStore never touch the system clipboard.
 - Copied secrets are cleared from the system clipboard after a delay (default 30 s), **only if the clipboard still holds that secret**. With "Clear the clipboard on quit" (default), a pending secret is also cleared on quit, whatever the delay. Time spent asleep counts: on waking, the secret is cleared at once if the delay has passed.
-- Locking drops the decrypted database. JavaScript memory cannot be wiped, so traces may remain until garbage collection. This limit is documented to users.
+- Locking drops the decrypted database from the engine. JavaScript memory cannot be wiped, so traces may remain until garbage collection. This limit is documented to users.
 - On macOS, copied secrets are marked `org.nspasteboard.ConcealedType`, for clipboard managers. With "Keep copied passwords on this Mac" (default), they are also limited to this Mac, away from Universal Clipboard; if that fails, nothing is copied. With it off, a failure falls back to an ordinary copy. Selected text that includes a secret shown on screen is copied as a secret.
 - **Touch ID** (macOS, off by default): a Secure Enclave key of the session, usable only with a currently enrolled fingerprint, encrypts the hashes of the password and key file. The result stays in the memory of the main process and is never written to disk. See 7.5.
-- **Passkeys:** private keys are decrypted, made and used only in the window, with Web Crypto. The main process and the relay carry only the encrypted messages (18.10).
+- **Passkeys:** private keys are decrypted, made and used only in the vault engine, with Web Crypto. The main process and the relay carry only the encrypted messages (18.10).
 - **SSH keys** are decrypted in memory and never written to disk. The window can only ask to add, remove and list keys, and cannot choose the socket.
+- **Imports and exports** (16): the file read for an import goes from the main process to the engine, which parses it; the window sees counts and names only. An export in clear is made by the engine for the main process only, which encrypts it if asked and writes it (mode 600); the window learns its path only. A clear export asks for the master key, or Touch ID, again.
 
 ### 3.4 Packaged program
 
@@ -138,9 +154,9 @@ Calls to the system go through koffi's prebuilt library, without its JavaScript 
 
 ### 3.7 Auto-type
 
-Secrets are never passed on a command line or through the clipboard. The sequence is worked out in the window before anything is typed, and the main process validates the steps. The application in front must be checked before every character and key, and during delays; typing stops if it changes. Nothing is typed while the screen is locked, into KeeStore (the main window or the search panel), or, on Windows, into an administrator's application. From the search panel, the main process asks for the steps itself, and types only while the panel is visible and in front: the panel's page cannot ask for steps or start typing an entry it did not choose from its results. See 12.3 and 14.6.
+Secrets are never passed on a command line or through the clipboard. The sequence is worked out in the vault engine before anything is typed, and the main process validates the steps. The application in front must be checked before every character and key, and during delays; typing stops if it changes. Nothing is typed while the screen is locked, into KeeStore (the main window or the search panel), or, on Windows, into an administrator's application. From the search panel, the main process asks for the steps itself, and types only while the panel is visible and in front: the panel's page cannot ask for steps or start typing an entry it did not choose from its results. See 12.3 and 14.6.
 
-**Window titles** (12.3, 14.6): the title of the window in front is read only when the search panel comes up, and only where the system allows it without asking: on macOS, only if KeeStore already has the Accessibility permission, which is never requested for this. It stays in the memory of the main process until the panel comes up again, and is given to the main window's page only, to find the entries for it. It is never written to disk, logged or sent to the panel. The regular expressions of window associations run in a worker, at most 500 characters each and stopped after 100 ms.
+**Window titles** (12.3, 14.6): the title of the window in front is read only when the search panel comes up, and only where the system allows it without asking: on macOS, only if KeeStore already has the Accessibility permission, which is never requested for this. It stays in the memory of the main process until the panel comes up again, and is given to the vault engine only, to find the entries for it. It is never written to disk, logged or sent to the panel. The regular expressions of window associations run in a worker, at most 500 characters each and stopped after 100 ms.
 
 ### 3.8 Attachments opened elsewhere
 
@@ -166,7 +182,7 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - Saving replaces the file by renaming: a symbolic link is replaced by a file, and permissions are those of a new file. Database writes are not explicitly flushed to disk.
 - Custom icons used by no entry or group are removed by a merge.
 - Browsers installed as Snap or Flatpak cannot start the relay.
-- `{REF:…}` field references are not resolved.
+- `{REF:…}` field references are not resolved, and are exported as they are.
 - Detailed errors from the system or kdbxweb stay in English. Buttons of system dialogs, date pickers and items macOS adds to menus may follow the system language. A message already shown keeps its language.
 - The macOS View menu offers no Fn F for full screen.
 - Custom data of entries and groups lost in a merge by a version before 1.3.0 cannot be recovered.
@@ -186,7 +202,12 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - Read only: a file is read only when it or its folder cannot be written; a change of permissions is noticed at the next opening. The browser extension can still add or update a login in a read-only database: it stays in memory, and saving it is refused.
 - Undo and redo last for the session of an unlocked tab only. Undoing an edit adds versions to the history.
 - Passwords not saved yet are lost if KeeStore quits or every database locks before the browser saves the login.
-- Search panel: it needs KeeStore running with its window. Most Wayland desktops give no global shortcut to applications: a desktop shortcut that runs `keestore --search-panel` is needed. It has not been checked on Linux, on full-screen Spaces of macOS, or with several screens.
+- Search panel: it needs KeeStore running with a window. Most Wayland desktops give no global shortcut to applications: a desktop shortcut that runs `keestore --search-panel` is needed. It has not been checked on Linux, on full-screen Spaces of macOS, or with several screens.
+
+- Several windows: dragging tabs between windows and several screens have been checked on macOS only. On Windows and Linux, the title bar KeeStore draws (9) has not been checked; some Linux window managers draw their own bar above it.
+- Launch at login: only an installed KeeStore registers itself. Not checked on Linux.
+- Imports: Twofish `.kdb` files, Proton Pass exports encrypted with PGP and Bitwarden exports encrypted with the account key are refused. `.opvault` attachments and Proton Pass passkeys are not imported. `.kdb` dates are read as local time, and two groups of the same name under the same parent become one. The `.kdb` reader is tested with files written from the published format, not by KeePass 1.x.
+- Exports: a ZIP file is protected by a password only (a key file: use **Group to a New Database…**). CSV holds no attachments.
 
 ## 22. Out of scope
 
@@ -194,4 +215,4 @@ Not included. The first two are on the roadmap:
 
 - a global auto-type shortcut that finds the entry by window title (the search panel, 14.6, finds it by search), and auto-type under Wayland;
 - signed and notarized releases, downloading and installing updates inside KeeStore (it only tells about them, 3.9);
-- KDB (KeePass 1) files, a tray or menu bar icon keeping KeeStore running without its window, editing in the search panel, plugins, synchronization services, hardware keys, passkeys for desktop applications, Windows Hello and Linux fingerprint readers, sharing, importing other formats, ready-made templates, templates from another database, Apple Silicon and universal macOS builds, languages other than English and French.
+- opening KDB (KeePass 1) files (they can be imported, 16), a tray or menu bar icon keeping KeeStore running without its window, editing in the search panel, plugins, synchronization services, hardware keys, passkeys for desktop applications, Windows Hello and Linux fingerprint readers, sharing, importing formats other than those of 16 (LastPass, Dashlane, Enpass, NordPass: through CSV), the same database in two windows at once, ready-made templates, templates from another database, universal macOS builds, languages other than English and French.

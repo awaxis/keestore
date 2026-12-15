@@ -14,11 +14,13 @@ Preserve your existing databases and workflow, but with a better experience.
 
 ## Features
 
-- Open, create, lock and save KDBX databases with a password, a key file, or both. Several databases open at once, each in its own tab. Each tab keeps its own selection and search, and you can copy entries and groups from one database to another
+- Open, create, lock and save KDBX databases with a password, a key file, or both. Several databases open at once, each in its own tab, and in several windows: drag a tab out to give it a window of its own. Each tab keeps its own selection and search, and you can copy entries and groups from one database to another
+- Your passwords stay out of the window: unlocked databases live in a separate, sandboxed part of KeeStore, and the window gets a password only when you show or edit it
 - Works with databases in a synced folder (iCloud Drive, Dropbox, OneDrive, Google Drive, Nextcloud…): when another computer changes the file, KeeStore merges those changes in, and keeps any edits you haven't saved yet. Saving merges first too, so nobody's changes are lost. Saving never overwrites changes saved elsewhere in the meantime: KeeStore merges them and saves again
 - Undo and redo (⌘/Ctrl+Z) of edits, additions, deletions and moves of entries and groups. Undoing an edit keeps every version in the history
 - Entry history: view any earlier version of an entry, restore it (the current version is kept in the history), or delete it
-- Export a group, with its subgroups, to a new database protected by its own master key
+- Import from CSV files (with every column's role shown and changeable), 1Password (.1pux, .opvault), Bitwarden (.json, also password protected), Proton Pass, browsers' exports, and KeePass (XML, KeePass 1.x .kdb, other .kdbx databases), into a new group, undone in one step
+- Export to CSV or KeePass XML, encrypted in an AES-256 ZIP file by default, or a group to a new database protected by its own master key
 - Entry templates: choose a group of templates, and create entries from them in the selected group. Templates made with KeePass's KPEntryTemplates plugin keep their field order, labels and dividers
 - Several URLs per entry: the browser extension and searches look at all of them
 - Attachments: preview text, images, audio and video inside KeeStore, open a file in its usual application (it is deleted when you lock or close the database), or save it
@@ -30,12 +32,12 @@ Preserve your existing databases and workflow, but with a better experience.
 - Search panel: a shortcut from any application (⌥⌘K on macOS, Ctrl+Alt+K on Windows and Linux) brings up a small search box over the application you are in. Type a few letters, press Enter to auto-type the entry into that application, or copy its fields with the buttons under the results. Entries with a one-time code show it on their row, with its countdown: click it to copy. It works from the keyboard alone: Tab goes from the searches to the tags, the results and the actions, ← → choose in a row, Enter uses it
 - Searches for expired entries, weak passwords, one-time codes, SSH keys and passkeys, with a warning when entries have expired
 - Tags on many entries at once: drop entries on a tag in the sidebar, or use the Tags menu on a selection to add or remove one. Pinned searches can be given a name
-- The inspector on the right of the list or under it (View menu), with its tabs as icons, and Notes and dates in a column of their own when there is room
+- The inspector on the right of the list or under it (View menu)
 - SSH keys kept in entries and given to the system's SSH agent while the database is unlocked, with the settings of KeePassXC and KeeAgent: on macOS and Linux the agent of `SSH_AUTH_SOCK`, on Windows the OpenSSH agent, Pageant (PuTTY), or both. Keys in the OpenSSH format or in PEM (`BEGIN RSA PRIVATE KEY`, PKCS#8, `BEGIN EC PRIVATE KEY`)
 - Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default). A countdown shows the time left, and a click on it clears the clipboard at once. On macOS, they stay on this Mac
 - Auto-lock after idle time, on sleep and when the screen locks
 - Unlock again with Touch ID on macOS, during a session
-- Can reopen the last database on launch
+- Can open at login, start minimized, and reopen the last databases, in their windows, on launch
 - Let KeeStore save on its own after each change (Settings > General > Save automatically): the Save button then shows the save operations. Or, save manually, a stripe under the toolbar reminds you when a database has unsaved changes, with a Save button. Saving never overwrites changes saved elsewhere in the meantime: KeeStore merges them and saves again
 - In English and French, following the system's language or your choice. The language changes at once, without a restart
 
@@ -158,7 +160,7 @@ What the extension can do once connected: fill logins, save new logins (into the
 
 KeeStore stores connections in the database, so a database works with both apps. Your answers to access requests are remembered on each computer instead, so allowing a site never changes the database; clear them in **Settings → Browser**. Permissions KeePassXC stored in the database still apply, unless you decided otherwise on this computer. Only one app can be the extension's host at a time: when KeePassXC is registered for a browser, KeeStore backs up its registration and puts it back when you uncheck that browser.
 
-How it works: the browser starts KeeStore's program as a small relay with no window (on Windows, a script that KeeStore writes in its data folder, run by Windows PowerShell). The relay forwards the extension's messages over a local socket (a named pipe on Windows) that only your user account can open, to the KeeStore window you already have open. Messages are encrypted end to end between the extension and that window with NaCl (X25519, XSalsa20-Poly1305). Browsers installed as Snap or Flatpak packages on Linux cannot start outside programs, so the integration does not work with them.
+How it works: the browser starts KeeStore's program as a small relay with no window (on Windows, a script that KeeStore writes in its data folder, run by Windows PowerShell). The relay forwards the extension's messages over a local socket (a named pipe on Windows) that only your user account can open, to the KeeStore you already have open. Messages are encrypted end to end between the extension and KeeStore with NaCl (X25519, XSalsa20-Poly1305). Browsers installed as Snap or Flatpak packages on Linux cannot start outside programs, so the integration does not work with them.
 
 ### Passkeys
 
@@ -184,11 +186,12 @@ npm run dist         # build installers for the current OS into dist/
 ### Project layout
 
 ```
-src/main/       Electron main process: windows, menus, file access, clipboard, auto-lock
+src/main/       Electron main process: windows, menus, file access, clipboard, auto-lock, the vault engine's host
   browser/      KeePassXC-Browser protocol: native messaging relay, encrypted session server, browser registration
 src/preload/    The small API the window may call (contextBridge)
 src/shared/     Types shared by both sides
 src/renderer/   React UI
+  src/engine/   The vault engine: a hidden, sandboxed page that holds the unlocked databases
   src/kdbx/     Database layer on top of kdbxweb (no UI code, unit-tested)
   src/components, src/views
 tests/          Vitest tests
@@ -197,7 +200,7 @@ tests/          Vitest tests
 ### Security model
 
 - The window runs sandboxed with context isolation, no Node.js access, a strict Content Security Policy and no remote content. It cannot navigate away or open new windows.
-- Decryption happens in the window, using [kdbxweb](https://github.com/keeweb/kdbxweb) with Argon2 from [hash-wasm](https://github.com/Daninet/hash-wasm). The main process only reads and writes files. It refuses any path the user did not choose in a dialog, open from the OS, or have in the recent-files list.
+- Decryption happens in the vault engine, a hidden page with the same sandbox, its network closed, using [kdbxweb](https://github.com/keeweb/kdbxweb) with Argon2 from [hash-wasm](https://github.com/Daninet/hash-wasm). Windows talk to it over private message ports and get only what they show: a password reaches a window only when you show or edit it. Copies, auto-type and SSH keys go from the engine to the main process, never through a window. Exports in clear are written by the main process and ask for the master key again. The main process reads and writes the encrypted files. It refuses any path the user did not choose in a dialog, open from the OS, or have in the recent-files list.
 - KeeStore makes no network request, except to an entry's own site when you click **Load from URL**, and the update check. The update check is off until you turn it on, or runs when you choose **Check for Updates…**: one request to GitHub's public API for the latest release, sent from the main process without cookies or a referrer, with the User-Agent `KeeStore`. Nothing about your databases or settings is sent; GitHub sees your IP address, as with any download.
 - Saves are atomic: KeeStore writes a temporary file, then renames it over the database.
 - Settings (`settings.json` in the app's data folder) hold no secrets, but they do list recent files, remembered key file locations and recent searches, in plain text. Remembered browser decisions are stored as hashes that don't reveal the site or the login. Clear them in Settings and from the sidebar's right-click menu.
