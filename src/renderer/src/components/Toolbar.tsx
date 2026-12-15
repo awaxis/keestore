@@ -1,6 +1,6 @@
 import { t } from '@shared/i18n'
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { actionsMenu, addMenu, fileName, guard, lock, requestDelete, save, toolbarContextMenu, updateSettings, useStore } from '../store'
+import { actionsMenu, addMenu, fileName, guard, lock, requestDelete, save, toolbarContextMenu, useStore } from '../store'
 import { SAVING_MIN_SHOWN, saveButtonState, type SaveButton } from '../unsaved'
 import { Glyph, type GlyphName } from './Icons'
 import { SearchBox } from './SearchBox'
@@ -157,13 +157,6 @@ export function Toolbar(): ReactNode {
           disabled={!db}
         />
         <ToolButton icon="lock" label={t('toolbar.lock')} title={`${t('toolbar.lock')} (${mod}L)`} onClick={lock} />
-        <ToolButton
-          icon="inspector"
-          label={t('toolbar.inspector')}
-          title={`${t('menu.toggleInspector')} (${mod}I)`}
-          active={settings.showInspector}
-          onClick={() => void updateSettings({ showInspector: !settings.showInspector })}
-        />
       </div>
     </div>
   )

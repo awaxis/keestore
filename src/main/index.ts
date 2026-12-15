@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, n
 import type { MenuItemConstructorOptions, WebContents } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { combinedDocuments, defaultSettings, sanitizeTextSize, NO_DOCUMENT, sanitizeDocumentState, sanitizeHandoff, sanitizeSession, unlockedDocs, type DocumentState, type SessionWindow, type TabHandoff, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
+import { combinedDocuments, defaultSettings, sanitizeTextSize, TITLE_BAR_HEIGHT, NO_DOCUMENT, sanitizeDocumentState, sanitizeHandoff, sanitizeSession, unlockedDocs, type DocumentState, type SessionWindow, type TabHandoff, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
 import { sanitizeSteps, type TypeResult } from '../shared/autotype'
 import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
 import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState, type WindowState } from '../shared/windowState'
@@ -463,6 +463,10 @@ function createWindow(o: { bounds?: WindowState | null; at?: { x: number; y: num
     show: false,
     title: 'KeeStore',
     backgroundColor: '#00000000',
+    // The title bar is KeeStore's (CR-061): the inspector button in its corner, and on Windows and Linux the menus.
+    // The system keeps its own window buttons: macOS's traffic lights, and the others' drawn over it.
+    titleBarStyle: 'hidden',
+    ...(isMac ? {} : { titleBarOverlay: { color: '#f3f3f3', symbolColor: '#1d1d1f', height: TITLE_BAR_HEIGHT.other } }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -502,6 +506,8 @@ function createWindow(o: { bounds?: WindowState | null; at?: { x: number; y: num
     else if (!isMac) win.minimize()
     for (const event of ['resize', 'move', 'maximize', 'unmaximize'] as const) win.on(event as 'resize', () => windowChanged(w))
   })
+  // macOS hides its traffic lights in full screen: the title bar gives back their room.
+  for (const [event, full] of [['enter-full-screen', true], ['leave-full-screen', false]] as const) win.on(event as 'enter-full-screen', () => w.wc.send('window:full-screen', full))
   win.on('focus', () => {
     lastFocused = w
     void checkClipboard()
@@ -1363,6 +1369,20 @@ function registerWindowIpc(): void {
   ipcMain.on('window:minimize', (e) => {
     const w = senderWindow(e)
     if (w && settings.minimizeAfterUnlock) w.win.minimize()
+  })
+  // The title bar's colours, as the page's theme has them (CR-061): the system draws its buttons over it.
+  ipcMain.on('window:title-colors', (e, color: unknown, symbolColor: unknown) => {
+    const w = senderWindow(e)
+    const hex = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
+    if (w && !isMac && hex(color) && hex(symbolColor)) w.win.setTitleBarOverlay({ color, symbolColor, height: TITLE_BAR_HEIGHT.other })
+  })
+  // The menus in the title bar on Windows and Linux (CR-061): their names, and one of them opened under its name.
+  ipcMain.handle('menu:bar', () => (Menu.getApplicationMenu()?.items ?? []).filter((i) => i.submenu && i.visible).map((i) => i.label.replaceAll('&&', '\u0000').replaceAll('&', '').replaceAll('\u0000', '&')))
+  ipcMain.handle('menu:open-bar', (e, index: unknown, x: unknown, y: unknown) => {
+    const w = senderWindow(e)
+    const item = (Menu.getApplicationMenu()?.items ?? []).filter((i) => i.submenu && i.visible)[Number(index)]
+    if (!w || !item?.submenu || !Number.isFinite(x) || !Number.isFinite(y)) return null
+    return new Promise<null>((resolve) => item.submenu!.popup({ window: w.win, x: Math.round(x as number), y: Math.round(y as number), callback: () => resolve(null) }))
   })
   ipcMain.on('window:ready', (e) => {
     const w = senderWindow(e)

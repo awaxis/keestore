@@ -5,6 +5,7 @@ import { EntryTable } from './components/EntryTable'
 import { GroupTree } from './components/GroupTree'
 import { Inspector } from './components/Inspector'
 import { BrowserPrompts } from './components/BrowserPrompts'
+import { TitleBar } from './components/TitleBar'
 import { TabBar } from './components/TabBar'
 import { Modals } from './components/Modals'
 import { startBrowserBridge } from './browserBridge'
@@ -377,6 +378,7 @@ export default function App(): ReactNode {
   if (!ready) return null
   return (
     <div className={`app${view === 'main' && toolbarAtBottom ? ' toolbar-at-bottom' : ''}`}>
+      <TitleBar />
       <TabBar />
       <div className="app-body">
         {view !== 'main' && <UpdateStripe />}

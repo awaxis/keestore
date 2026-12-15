@@ -1755,6 +1755,11 @@ button.custom-label.renamable:hover {
   padding-top: 10px;
   border-top: 1px solid var(--border);
 }
+.section-title:first-child {
+  margin-top: 0px;
+  padding-top: 0px;
+  border-top: none;
+}
 .form.nested {
   padding: 10px 12px;
   border: 1px solid var(--border);
@@ -2137,6 +2142,7 @@ button.custom-label.renamable:hover {
   gap: 5px;
   height: 26px;
   padding: 0 24px;
+  border-top: 1px solid var(--toolbar-border);
   font-size: 12px;
   color: var(--text-dim);
   background: color-mix(in srgb, var(--toolbar) 80%, var(--toolbar-border));
@@ -2213,6 +2219,7 @@ button.custom-label.renamable:hover {
   height: 26px;
   padding: 0;
   border: 0;
+  border-top: 1px solid var(--toolbar-border);
   border-bottom: 1px solid var(--toolbar-border);
   background: color-mix(in srgb, var(--toolbar) 80%, var(--toolbar-border));
   color: var(--text-dim);
@@ -2928,4 +2935,77 @@ button.custom-label.renamable:hover {
 /* Settings → Text size, Custom (CR-060). */
 .text-size-input {
   width: 64px;
+}
+
+/* ------------------------------------------------------------ title bar (CR-061) */
+
+/* KeeStore's own title bar: it moves the window; its buttons and menus don't. */
+.title-bar {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  /* Windows and Linux: the system's window buttons are drawn at the right, over the bar. */
+  padding: 0 calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 6px) 0 6px;
+  background: var(--toolbar);
+  color: var(--text);
+  -webkit-app-region: drag;
+}
+.title-bar button {
+  -webkit-app-region: no-drag;
+}
+.title-bar-room {
+  flex: none;
+}
+.title-bar-title {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim, var(--text));
+  pointer-events: none;
+}
+.title-bar-spacer {
+  flex: 1;
+}
+.title-bar-menus {
+  position: relative;
+  display: flex;
+  gap: 1px;
+}
+.title-bar-menu {
+  padding: 3px 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.title-bar-menu:hover,
+.title-bar-menu.open {
+  background: var(--hover, rgba(127, 127, 127, 0.18));
+}
+.title-bar-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 24px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-dim, var(--text));
+}
+.title-bar-button:hover {
+  background: var(--hover, rgba(127, 127, 127, 0.18));
+  color: var(--text);
 }

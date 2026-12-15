@@ -131,6 +131,7 @@ export const en = {
   'menu.generator': 'Password Generator…',
   'menu.view': 'View',
   'menu.toggleInspector': 'Toggle Inspector',
+  'menu.showInspector': 'Show Inspector',
   'menu.inspectorRight': 'Inspector on the Right',
   'menu.inspectorBottom': 'Inspector at the Bottom',
   'prefs.inspectorPosition': 'Inspector',

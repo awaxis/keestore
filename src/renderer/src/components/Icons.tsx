@@ -107,11 +107,36 @@ const paths: Record<string, ReactNode> = {
       <path d="M6.75 6.75h.01M17.25 6.75h.01M6.75 17.25h.01M14 14h2.5v2.5M20.5 14v.01M14 20.5h.01M17.25 17.25h3.25v3.25h-3.25z" />
     </>
   ),
+  /** A plus in a circle (CR-061): the person-like key read as something else. */
   'add-entry': (
     <>
-      <circle cx="9" cy="7" r="3.2" />
-      <path d="M9 10.2V20l-1.6-1.4M9 15.5h2" />
-      <path d="M17 12v8M13 16h8" />
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5v9M7.5 12h9" />
+    </>
+  ),
+  /** The inspector's place and state (CR-061): its side or its bottom, filled when shown. */
+  'panel-right': (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <path d="M14.5 4.5v15" />
+    </>
+  ),
+  'panel-right-shown': (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <path d="M14.5 4.5h4a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-4z" fill="currentColor" />
+    </>
+  ),
+  'panel-bottom': (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <path d="M3.5 13.5h17" />
+    </>
+  ),
+  'panel-bottom-shown': (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <path d="M3.5 13.5h17v4a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" fill="currentColor" />
     </>
   ),
   delete: (

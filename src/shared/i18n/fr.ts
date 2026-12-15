@@ -132,6 +132,7 @@ export const fr: Dictionary = {
   'menu.generator': 'Générateur de mots de passe…',
   'menu.view': 'Présentation',
   'menu.toggleInspector': 'Afficher ou masquer l’inspecteur',
+  'menu.showInspector': 'Afficher l’inspecteur',
   'menu.inspectorRight': 'Inspecteur à droite',
   'menu.inspectorBottom': 'Inspecteur en bas',
   'prefs.inspectorPosition': 'Inspecteur',

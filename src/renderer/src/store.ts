@@ -119,6 +119,8 @@ interface State {
   settings: Settings
   /** Open databases, in tab order. The active one's state is the fields below. */
   tabs: Tab[]
+  /** The window's title, shown in the title bar KeeStore draws (CR-061). */
+  title: string
   docId: string | null
   view: 'welcome' | 'unlock' | 'main'
   /** The database's location: a file path, or another storage provider's address (CR-047). */
@@ -169,6 +171,7 @@ const api = window.keestore
 export const useStore = create<State>(() => ({
   settings: defaultSettings,
   tabs: [],
+  title: 'KeeStore',
   docId: null,
   view: 'welcome',
   filePath: null,
@@ -685,8 +688,10 @@ export function syncDocumentState(): void {
   // An edit in progress is lost on closing too, so it counts.
   const anyDirty = tabs.some((t) => t.dirty) || editInProgress()
   void showUndoLabels(docId)
+  const title = dirty ? t('edited', { name }) : name
+  if (get().title !== title) set({ title })
   api.setDocumentState({
-    title: dirty ? t('edited', { name }) : name,
+    title,
     edited: anyDirty,
     open: tabs.some((t) => !t.locked),
     browserDoc: openDocs()[0]?.id ?? null,

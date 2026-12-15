@@ -200,6 +200,12 @@ export interface Settings {
   updateSkipped: string
 }
 
+/**
+ * The title bar KeeStore draws (CR-061), in CSS pixels: macOS keeps its traffic lights in it; Windows and Linux their
+ * window buttons, drawn over it by the system.
+ */
+export const TITLE_BAR_HEIGHT = { mac: 28, other: 34 } as const
+
 /** Settings → Text size (CR-060): the presets, and the bounds of a custom size, in percent. */
 export const TEXT_SIZES = { small: 90, normal: 100, large: 120 } as const
 export const TEXT_SIZE_MIN = 50
@@ -669,6 +675,14 @@ export interface KeeStoreApi {
   /** Several windows (CR-059). */
   /** The page listens to main now: files to open and tabs to adopt can come. */
   pageReady(): void
+  /** The title bar KeeStore draws (CR-061): its colours for the system's window buttons over it (Windows, Linux). */
+  titleColors(color: string, symbolColor: string): void
+  /** The names of the menus shown in the title bar (Windows, Linux). */
+  menuBar(): Promise<string[]>
+  /** Opens one of them at a place in the window; resolves when it closes. */
+  openMenuBar(index: number, x: number, y: number): Promise<null>
+  /** macOS: the window entered or left full screen, where the traffic lights hide. */
+  onFullScreen(cb: (full: boolean) => void): () => void
   /** Settings → Minimize after unlocking (CR-060): a database was unlocked from this window's unlock screen. */
   minimizeAfterUnlock(): void
   newWindow(): void
