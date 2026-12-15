@@ -1,11 +1,11 @@
 import { formatDate, t } from '@shared/i18n'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { EngineRequest, EntryRow } from '@shared/engine'
 import { rowColorsOf } from '../kdbx/database'
 import { carriesFiles, readDropped } from '../fileDrop'
 import { attachFiles, copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, setFocus, showInGroup, useStore } from '../store'
 import type { ContextMenuItem } from '@shared/api'
-import { extendBy, extendTo, selectAll, toggle, type Rows } from '../selection'
+import { byRectangle, extendBy, extendTo, rowsHit, selectAll, toggle, type Rows, type RowSpan } from '../selection'
 import { modKey, startDrag } from './GroupTree'
 import { useExpired } from '../useExpired'
 import { ClipboardCountdown } from './ClipboardCountdown'
@@ -39,6 +39,13 @@ const columns: Column[] = [
 ]
 
 const MIN_COLUMN_WIDTH = 40
+/** Height of the list's header, which stays at the top while the rows scroll. */
+const HEADER_HEIGHT = 24
+/** Pixels the pointer moves before a press on empty space draws a rectangle (CR-062). */
+const BAND_THRESHOLD = 4
+/** Distance from the list's top or bottom edge where a rectangle scrolls the list. */
+const SCROLL_EDGE = 24
+const NO_SELECTION = { ids: [], lead: null, anchor: null }
 const LAYOUT_KEY = 'keestore.columns'
 
 interface ColumnLayout {
@@ -193,7 +200,84 @@ export function EntryTable(): ReactNode {
     }
   }
 
+  // Rectangle selection (CR-062): a press on empty space, or on an unselected row away from its text,
+  // draws a rectangle; the rows it touches are selected as it moves. A press on a selected row drags them.
+  const [band, setBand] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
+  const banded = useRef(false)
+  const startBand = (e: ReactMouseEvent): void => {
+    const body = bodyRef.current
+    const target = e.target as HTMLElement
+    if (!body || e.button !== 0 || target.closest('.table-header')) return
+    const row = target.closest<HTMLElement>('.tr')
+    if (row && (selectedIds.has(row.dataset.id ?? '') || !(target === row || target.classList.contains('td')))) return
+    // An edit with changes asks first: a row click does that, the rectangle doesn't start.
+    if (useStore.getState().draftChanged) return
+    e.preventDefault()
+    body.focus()
+    const mode = modKey(e) ? 'toggle' : e.shiftKey ? 'add' : 'replace'
+    const base = selectionOf('entry')
+    const origin = body.getBoundingClientRect()
+    const at = (x: number, y: number): { x: number; y: number } => ({
+      x: Math.max(0, Math.min(body.scrollWidth, x - origin.left + body.scrollLeft)),
+      y: Math.max(HEADER_HEIGHT, Math.min(body.scrollHeight, y - origin.top + body.scrollTop))
+    })
+    const start = at(e.clientX, e.clientY)
+    let pointer = { x: e.clientX, y: e.clientY }
+    let moved = false
+    let frame = 0
+    const spans = (): RowSpan[] =>
+      [...body.querySelectorAll<HTMLElement>('.tr[data-id]')].map((r) => {
+        const top = r.getBoundingClientRect().top - origin.top + body.scrollTop
+        return { id: r.dataset.id ?? '', top, bottom: top + r.offsetHeight }
+      })
+    const update = (): void => {
+      const end = at(pointer.x, pointer.y)
+      setBand({ left: Math.min(start.x, end.x), top: Math.min(start.y, end.y), width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) })
+      select('entry', byRectangle(base, rowsHit(spans(), start.y, end.y), mode, end.y >= start.y, shown))
+    }
+    // Near the top or bottom edge the list scrolls, faster as the pointer goes further, and the rectangle follows.
+    const scroll = (): void => {
+      const above = origin.top + HEADER_HEIGHT + SCROLL_EDGE - pointer.y
+      const below = pointer.y - (origin.bottom - SCROLL_EDGE)
+      const step = above > 0 ? -Math.ceil(above / 3) : below > 0 ? Math.ceil(below / 3) : 0
+      const before = body.scrollTop
+      if (step) body.scrollTop += step
+      if (body.scrollTop !== before) update()
+      frame = requestAnimationFrame(scroll)
+    }
+    const move = (ev: MouseEvent): void => {
+      pointer = { x: ev.clientX, y: ev.clientY }
+      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < BAND_THRESHOLD) return
+      if (!moved) frame = requestAnimationFrame(scroll)
+      moved = true
+      update()
+    }
+    const up = (): void => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      cancelAnimationFrame(frame)
+      setBand(null)
+      if (moved) {
+        // The click that follows the release must not select the row under the pointer.
+        banded.current = true
+        setTimeout(() => (banded.current = false))
+      } else if (!row && mode === 'replace') {
+        // A click on empty space clears the selection: the inspector shows the group.
+        select('entry', NO_SELECTION)
+      }
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+
   const onKeyDown = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape' && !e.shiftKey && !e.altKey && !modKey(e)) {
+      if (selectedEntryId || multi?.kind === 'entry') {
+        e.preventDefault()
+        select('entry', NO_SELECTION)
+      }
+      return
+    }
     if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
       e.preventDefault()
       return select('entry', selectAll(shown))
@@ -225,6 +309,7 @@ export function EntryTable(): ReactNode {
         ref={bodyRef}
         tabIndex={0}
         onKeyDown={onKeyDown}
+        onMouseDown={startBand}
         onDragOver={(e) => {
           if (!carriesFiles(e)) return
           const id = rowUnder(e.target)
@@ -290,6 +375,7 @@ export function EntryTable(): ReactNode {
               draggable
               onDragStart={(ev) => startDrag(ev, 'entry', id)}
               onClick={(ev) => {
+                if (banded.current) return
                 if (ev.shiftKey) select('entry', extendTo(selectionOf('entry'), id, shown))
                 else if (modKey(ev)) select('entry', toggle(selectionOf('entry'), id, shown))
                 else selectEntry(id)
@@ -326,6 +412,7 @@ export function EntryTable(): ReactNode {
             </div>
           )
         })}
+        {band && <div className="select-rect" style={band} />}
         {entries.length === 0 && !loading && <div className="table-empty">{manyGroups ? t('list.manyGroups') : searching ? t('list.noMatch') : t('list.empty')}</div>}
       </div>
       <div className="table-footer">

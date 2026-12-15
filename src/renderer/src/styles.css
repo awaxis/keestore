@@ -765,6 +765,7 @@ body.resizing-rows * {
 .table-body {
   flex: 1;
   overflow: auto;
+  position: relative;
   outline: none;
   /* Striped background that continues below the last row, like macOS table views.
      It scrolls with the rows and starts below the 24px header. */
@@ -801,6 +802,14 @@ body.resizing-rows * {
 }
 .tr.expired .td-title .cell-text {
   text-decoration: line-through;
+}
+/* The rectangle drawn to select rows (CR-062). */
+.select-rect {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  box-sizing: border-box;
 }
 .table-empty {
   padding: 40px;

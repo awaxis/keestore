@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as K from '../src/renderer/src/kdbx/database'
-import { extendBy, extendTo, prune, selectAll, toggle, type Rows, type Selection } from '../src/renderer/src/selection'
+import { byRectangle, extendBy, extendTo, prune, rowsHit, selectAll, toggle, type Rows, type Selection } from '../src/renderer/src/selection'
 
 const list: Rows = { all: [...'abcdef'], allowed: () => true }
 // As in the tree: r is the root, b the bin and x a group inside it.
@@ -60,5 +60,32 @@ describe('the items an action on several applies to', () => {
     expect(K.itemsOf(db, 'group', [...ids, 'gone'])).toEqual([a, b])
     expect(K.itemsOf(db, 'group', [deep.uuid.id])).toEqual([deep])
     expect(K.itemsOf(db, 'entry', ['gone', e.uuid.id])).toEqual([e])
+  })
+})
+
+describe('selection rectangle (CR-062)', () => {
+  const rows: Rows = { all: ['a', 'b', 'c', 'd', 'e'], allowed: () => true }
+  const spans = rows.all.map((id, i) => ({ id, top: i * 20, bottom: i * 20 + 20 }))
+  const base: Selection = { ids: ['b', 'e'], lead: 'e', anchor: 'b' }
+
+  it('touches the rows between two heights, either way', () => {
+    expect(rowsHit(spans, 25, 65)).toEqual(['b', 'c', 'd'])
+    expect(rowsHit(spans, 65, 25)).toEqual(['b', 'c', 'd'])
+    expect(rowsHit(spans, 20, 40)).toEqual(['b'])
+    expect(rowsHit(spans, 120, 200)).toEqual([])
+  })
+
+  it('selects only the rows touched; the moving end leads', () => {
+    expect(byRectangle(base, ['b', 'c', 'd'], 'replace', true, rows)).toEqual({ ids: ['b', 'c', 'd'], lead: 'd', anchor: 'b' })
+    expect(byRectangle(base, ['b', 'c', 'd'], 'replace', false, rows)).toEqual({ ids: ['b', 'c', 'd'], lead: 'b', anchor: 'd' })
+    expect(byRectangle(base, [], 'replace', true, rows)).toEqual({ ids: [], lead: null, anchor: null })
+  })
+
+  it('with Cmd or Ctrl, toggles them in the selection it started from', () => {
+    expect(byRectangle(base, ['a', 'b'], 'toggle', true, rows).ids).toEqual(['a', 'e'])
+  })
+
+  it('with Shift, adds them', () => {
+    expect(byRectangle(base, ['c', 'd'], 'add', true, rows)).toEqual({ ids: ['b', 'c', 'd', 'e'], lead: 'd', anchor: 'b' })
   })
 })

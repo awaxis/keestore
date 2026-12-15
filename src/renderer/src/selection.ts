@@ -64,3 +64,31 @@ export function prune(s: Selection, rows: Rows): Selection {
   const keep = (id: string | null): string | null => (id && ids.includes(id) ? id : (ids.at(-1) ?? null))
   return { ids, lead: keep(s.lead), anchor: keep(s.anchor) }
 }
+
+/** A row's place in the list's content, from its top: what a selection rectangle is measured against. */
+export interface RowSpan {
+  id: string
+  top: number
+  bottom: number
+}
+
+/** The rows a rectangle from `a` to `b` touches (CR-062). Rows span the list's width: only heights count. */
+export function rowsHit(rows: RowSpan[], a: number, b: number): string[] {
+  const lo = Math.min(a, b)
+  const hi = Math.max(a, b)
+  return rows.filter((r) => r.bottom > lo && r.top < hi).map((r) => r.id)
+}
+
+/**
+ * A selection rectangle (CR-062): the rows it touches, alone; with Cmd or Ctrl, toggled in the selection it started
+ * from; with Shift, added to it. `down`: whether it is drawn downwards; the row at its moving end leads.
+ */
+export function byRectangle(base: Selection, hit: string[], mode: 'replace' | 'toggle' | 'add', down: boolean, rows: Rows): Selection {
+  const touched = new Set(hit)
+  const ordered = rows.all.filter((id) => touched.has(id) && rows.allowed(id))
+  const ids = mode === 'replace' ? new Set<string>() : new Set(base.ids)
+  for (const id of ordered) if (mode !== 'toggle' || !ids.delete(id)) ids.add(id)
+  const lead = (down ? ordered.at(-1) : ordered[0]) ?? base.lead
+  const start = (down ? ordered[0] : ordered.at(-1)) ?? null
+  return build(rows, ids, mode === 'replace' ? (ordered.length ? lead : null) : lead, mode === 'replace' ? start : (base.anchor ?? start))
+}
