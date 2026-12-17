@@ -49,6 +49,8 @@ export interface PanelTotp {
   code: string
   /** When the code stops being valid, in milliseconds since 1970. */
   ends: number
+  /** Its period in seconds, for the countdown ring. */
+  period: number
   steam: boolean
   /** Settings → Hide one-time codes (CR-060): dots until clicked. Set by the main process. */
   hidden?: boolean
@@ -130,7 +132,8 @@ export function sanitizeTotp(raw: unknown, now = Date.now()): PanelTotp | null {
   if (typeof r.code !== 'string' || !/^[0-9A-Z]{1,10}$/.test(r.code)) return null
   // A period is at most a day: an end further away than that is not a real one.
   if (typeof r.ends !== 'number' || !Number.isFinite(r.ends) || r.ends <= now || r.ends > now + 86_400_000) return null
-  return { code: r.code, ends: r.ends, steam: r.steam === true }
+  if (typeof r.period !== 'number' || !Number.isInteger(r.period) || r.period < 1 || r.period > 86_400) return null
+  return { code: r.code, ends: r.ends, period: r.period, steam: r.steam === true }
 }
 
 /** An auto-type asked from the panel. */

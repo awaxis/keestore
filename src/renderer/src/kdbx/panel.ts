@@ -80,7 +80,7 @@ export async function entryTotpCode(e: K.Entry, now = Date.now()): Promise<Panel
   if (!totp) return null
   // The end of the current period, to the second, as the code is computed.
   const ends = (Math.floor(now / 1000) + totpRemaining(totp, now)) * 1000
-  return { code: await totpCode(totp, now), ends, steam: totp.steam }
+  return { code: await totpCode(totp, now), ends, period: totp.period, steam: totp.steam }
 }
 
 function variants(e: K.Entry): TypedVariant[] {

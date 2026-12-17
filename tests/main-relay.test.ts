@@ -274,7 +274,7 @@ describe('the search panel asks the vault itself (CR-057 part 4)', () => {
           case 'panelSearch':
             return ok({ results: [], error: null, forWindow: false })
           case 'panelTotp':
-            return ok({ code: '123456', ends: Date.now() + 10_000, steam: false, secret: 'NO' })
+            return ok({ code: '123456', ends: Date.now() + 10_000, period: 30, steam: false, secret: 'NO' })
           case 'forClipboard':
             return ok({ text: r.entry === 'web' ? 'https://example.com' : 'ftp://x', secret: false })
           default:
@@ -362,9 +362,9 @@ describe('the search panel asks the vault itself (CR-057 part 4)', () => {
     expect(opened).toEqual(['https://example.com'])
   })
 
-  it('gives the panel only the code, its end, its kind and whether to hide it, from unlocked databases', async () => {
+  it('gives the panel only the code, its end and period, its kind and whether to hide it, from unlocked databases', async () => {
     const totp = (await call('panel:totp', 'd1', 'e1')) as Record<string, unknown>
-    expect(Object.keys(totp).sort()).toEqual(['code', 'ends', 'hidden', 'steam'])
+    expect(Object.keys(totp).sort()).toEqual(['code', 'ends', 'hidden', 'period', 'steam'])
     // Settings → Hide one-time codes (CR-060), on by default.
     expect(totp.hidden).toBe(true)
     settings = { ...settings, hideTotp: false }

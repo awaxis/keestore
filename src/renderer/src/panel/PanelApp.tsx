@@ -3,6 +3,7 @@ import type { ContextMenuItem } from '@shared/api'
 import { ACTION_KEYS, keyCommand, shortcutLabel, type PanelAction, type PanelChip, type PanelResult, type PanelState, type PanelTotp, type TypedVariant } from '@shared/panel'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Glyph, KpIcon } from '../components/Icons'
+import { TotpCountdown } from '../components/TotpCountdown'
 import { isRowZone, nextZone, stepInRow, typesCharacter, ZONES, type RowZone, type Zone } from './zones'
 
 const api = window.keestorePanel
@@ -209,9 +210,7 @@ function RowTotp(props: { doc: string; id: string; now: number; onCopy: () => vo
       >
         {totp.steam ? shownCode : `${shownCode.slice(0, half)} ${shownCode.slice(half)}`}
       </button>
-      <span className={`panel-totp-left${left <= 5 ? ' ending' : ''}`} title={t('totp.left', { n: left })}>
-        {left} s
-      </span>
+      <TotpCountdown left={left} period={totp.period} />
     </span>
   )
 }

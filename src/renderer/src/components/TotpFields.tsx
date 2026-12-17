@@ -6,6 +6,7 @@ import { imageIn, readQrImage } from '../qrImage'
 import { copyTotp, copyTotpCode, updateDraft, useStore } from '../store'
 import { Dialog } from './Modals'
 import { Glyph } from './Icons'
+import { TotpCountdown } from './TotpCountdown'
 import type { TotpView } from '@shared/engine'
 import { useVault } from '../vaultLink'
 
@@ -43,7 +44,7 @@ export function codeText(code: string, steam: boolean, hidden: boolean): string 
   return steam ? shown : `${shown.slice(0, half)} ${shown.slice(half)}`
 }
 
-function CodeView({ code, left, steam, onCopy, children }: { code: string; left: number; steam: boolean; onCopy: () => void; children?: ReactNode }): ReactNode {
+function CodeView({ code, left, period, steam, onCopy, children }: { code: string; left: number; period: number; steam: boolean; onCopy: () => void; children?: ReactNode }): ReactNode {
   // Settings → Hide one-time codes (CR-060): shown on a click, for its period; the next code is hidden again.
   const hide = useStore((s) => s.settings.hideTotp)
   const [shown, setShown] = useState<string | null>(null)
@@ -62,9 +63,7 @@ function CodeView({ code, left, steam, onCopy, children }: { code: string; left:
       >
         {codeText(code, steam, !visible)}
       </span>
-      <span className={`totp-left${left <= 5 ? ' ending' : ''}`} title={t('totp.left', { n: left })}>
-        {left} s
-      </span>
+      <TotpCountdown left={left} period={period} />
       <span className="field-actions">
         {hide && (
           <button className="icon-button" title={visible ? t('totp.hide') : t('totp.show')} aria-label={visible ? t('totp.hide') : t('totp.show')} onClick={() => setShown(visible ? null : code)}>
@@ -84,7 +83,7 @@ function CodeView({ code, left, steam, onCopy, children }: { code: string; left:
 function DraftCode({ totp, onCopy, children }: { totp: T.Totp; onCopy: () => void; children?: ReactNode }): ReactNode {
   const { code, left } = useTotpCode(totp)
   return (
-    <CodeView code={code} left={left} steam={totp.steam} onCopy={onCopy}>
+    <CodeView code={code} left={left} period={totp.period} steam={totp.steam} onCopy={onCopy}>
       {children}
     </CodeView>
   )
@@ -113,7 +112,7 @@ export function TotpField({ doc, entry }: { doc: string; entry: string }): React
   return (
     <div className="field">
       <div className="field-label">{t('totp.code')}</div>
-      <CodeView code={view.code} left={view.period - (Math.floor(now / 1000) % view.period)} steam={view.steam} onCopy={() => void copyTotp(entry)} />
+      <CodeView code={view.code} left={view.period - (Math.floor(now / 1000) % view.period)} period={view.period} steam={view.steam} onCopy={() => void copyTotp(entry)} />
     </div>
   )
 }

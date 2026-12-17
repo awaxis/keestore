@@ -239,7 +239,7 @@ body {
 /* A result's one-time code, at the right of its row (CR-024). */
 .panel-totp {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   flex: none;
   gap: 6px;
 }
@@ -256,21 +256,15 @@ body {
 .panel-totp-code:hover {
   background: var(--hover);
 }
-.panel-totp-left {
-  min-width: 26px;
-  text-align: right;
-  opacity: 0.7;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
+/* On the selected row's accent: the ring in the row's text colour, the track faint; its last seconds stay red. */
+.panel-result.selected .totp-ring .ring-left {
+  stroke: currentColor;
 }
-.panel-totp-left.ending {
-  color: var(--danger);
-  opacity: 1;
+.panel-result.selected .totp-ring .ring-track {
+  stroke: color-mix(in srgb, currentColor 30%, transparent);
 }
-/* Red does not read on the selected row's accent: bold instead. */
-.panel-result.selected .panel-totp-left.ending {
-  color: inherit;
-  font-weight: 600;
+.panel-result.selected .totp-ring.ending .ring-left {
+  stroke: #ff8a84;
 }
 
 .panel-passkey {

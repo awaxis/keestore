@@ -1136,14 +1136,19 @@ body.resizing-rows * {
   font-size: 15px;
   letter-spacing: 0.5px;
 }
-.totp-left {
-  color: var(--text-dim);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  padding-top: 3px;
+.totp-ring {
+  display: flex;
+  flex: none;
+  align-items: center;
+  /* The row's items are at its top; the code's line is taller than the ring. */
+  align-self: center;
 }
-.totp-left.ending {
-  color: var(--danger);
+.totp-ring circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+.totp-ring.ending .ring-left {
+  stroke: var(--danger);
 }
 .totp-settings {
   display: flex;

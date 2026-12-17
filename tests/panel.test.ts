@@ -230,7 +230,7 @@ describe('one-time code in the panel (CR-024)', () => {
   it('gives the code and when it ends, never the secret', async () => {
     const e = entryWith({ otp: `otpauth://totp/x?secret=${S}&digits=8` })
     const totp = await entryTotpCode(e, 59_000)
-    expect(totp).toEqual({ code: '94287082', ends: 60_000, steam: false })
+    expect(totp).toEqual({ code: '94287082', ends: 60_000, period: 30, steam: false })
     expect(JSON.stringify(totp)).not.toContain(S)
   })
 
@@ -241,7 +241,7 @@ describe('one-time code in the panel (CR-024)', () => {
 
   it('gives Steam codes, marked as such', async () => {
     const e = entryWith({ otp: `otpauth://totp/x?secret=${S}&encoder=steam` })
-    expect(await entryTotpCode(e, 1111111109000)).toEqual({ code: 'PY4YB', ends: 1111111110000, steam: true })
+    expect(await entryTotpCode(e, 1111111109000)).toEqual({ code: 'PY4YB', ends: 1111111110000, period: 30, steam: true })
   })
 
   it('gives nothing for an entry without one', async () => {
@@ -250,9 +250,10 @@ describe('one-time code in the panel (CR-024)', () => {
 
   it('passes on only the code, its end and its kind', () => {
     const now = 1_000_000
-    expect(sanitizeTotp({ code: '123456', ends: now + 20_000, steam: false, secret: S }, now)).toEqual({ code: '123456', ends: now + 20_000, steam: false })
-    expect(sanitizeTotp({ code: 'PY4YB', ends: now + 1, steam: true }, now)).toEqual({ code: 'PY4YB', ends: now + 1, steam: true })
-    for (const bad of [null, 'x', { code: S, ends: now + 1 }, { code: '12 34', ends: now + 1 }, { code: '123456', ends: now }, { code: '123456', ends: now + 90_000_000 }, { code: '123456' }])
+    expect(sanitizeTotp({ code: '123456', ends: now + 20_000, period: 30, steam: false, secret: S }, now)).toEqual({ code: '123456', ends: now + 20_000, period: 30, steam: false })
+    expect(sanitizeTotp({ code: 'PY4YB', ends: now + 1, period: 30, steam: true }, now)).toEqual({ code: 'PY4YB', ends: now + 1, period: 30, steam: true })
+    const ok = { code: '123456', ends: now + 1, period: 30 }
+    for (const bad of [null, 'x', { ...ok, code: S }, { ...ok, code: '12 34' }, { ...ok, ends: now }, { ...ok, ends: now + 90_000_000 }, { code: '123456' }, { ...ok, period: 0 }, { ...ok, period: 1.5 }, { ...ok, period: 86_401 }, { code: '123456', ends: now + 1 }])
       expect(sanitizeTotp(bad, now), JSON.stringify(bad)).toBeNull()
   })
 
