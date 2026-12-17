@@ -122,7 +122,7 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
       const url = str(m.url)
       if (!url) return fail(NO_URL_PROVIDED)
       if (!connected.length) return fail(ASSOCIATION_FAILED)
-      const found = await Promise.all(connected.map(async (d) => ({ doc: d, ...(await B.findLogins(d.db, url, str(m.submitUrl), ctx.decisions, ctx.expired)) })))
+      const found = await Promise.all(connected.map(async (d) => ({ doc: d, ...(await B.findLogins(d.db, url, str(m.submitUrl), ctx.decisions, ctx.expired, m.httpAuth === true || m.httpAuth === 'true')) })))
       if (!found.every((f) => stillOpen(f.doc))) return fail(DATABASE_NOT_OPENED)
       const entries = found.flatMap((f) => f.allowed.map((e) => ({ e, doc: f.doc as Doc })))
       const toConfirm = found.flatMap((f) => f.toConfirm.map((e) => ({ e, doc: f.doc })))

@@ -22,6 +22,7 @@
   --button-border: #c5c5c8;
   --danger: #d0322c;
   --warning: #c26a00;
+  --success: #1f8a3b;
   --stripe-bg: #fff3d6;
   --stripe-border: #ecc770;
   --stripe-text: #6b4100;
@@ -56,6 +57,7 @@
     --button-border: #4a4a4e;
     --danger: #ff5a52;
     --warning: #f0a030;
+    --success: #3ccf63;
     --stripe-bg: #3d2f12;
     --stripe-border: #6b521c;
     --stripe-text: #f5d38c;
@@ -3155,4 +3157,56 @@ button.custom-label.renamable:hover {
   gap: 6px;
   max-height: 240px;
   overflow: auto;
+}
+
+/* An entry's browser access (CR-070). */
+.browser-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -4px 0 4px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+.browser-line .link-button {
+  font-size: inherit;
+}
+.browser-site.allowed > svg,
+.browser-site.allowed .browser-verdict {
+  color: var(--success);
+}
+.browser-site.denied > svg,
+.browser-site.denied .browser-verdict {
+  color: var(--danger);
+}
+.browser-site-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.browser-site-text .list-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.browser-option {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.browser-option .list-dim {
+  text-align: right;
+}
+.browser-site .button {
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+.browser-http {
+  margin-top: 6px;
 }

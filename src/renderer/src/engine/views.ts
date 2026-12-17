@@ -6,6 +6,8 @@ import type { ChangedPart, EntryRow, EntryView, GroupDetails, GroupView, PathIte
 import { inheritedSequence } from '../kdbx/autotype'
 import { associations, attachments, customFields, customIconOf, entryTotp, fieldText, formatUuid, isExpired, isInside, isProtected, recycleBin, StdField, type Entry, type Group, type Kdbx } from '../kdbx/database'
 import { groupPath, pathText } from '../kdbx/groupPath'
+import { browserOptions } from '../kdbx/browserAccess'
+import { entryUrls, hostOf } from '../kdbx/browser'
 import { notesMonospace } from '../kdbx/notes'
 import { draftPasskey, hasPasskey, isPasskeyField, PK } from '../kdbx/passkey'
 import { hidesMeta, templateLayout, templateOf } from '../kdbx/templates'
@@ -145,6 +147,8 @@ export function entryView(db: Kdbx, entry: Entry, version?: Entry): EntryView {
     hidesMeta: hidesMeta(e),
     layout: template ? templateLayout(template) : [],
     attachments: attachments(e),
+    browser: browserOptions(e),
+    browserHosts: [...new Set(entryUrls(e).map(hostOf).filter(Boolean))],
     history: version
       ? []
       : entry.history.map((h, i) => ({ modified: time(h.times.lastModTime), icon: h.icon ?? 0, customIcon: customIconOf(db, h), changed: changedParts(h, entry.history[i + 1] ?? entry) }))

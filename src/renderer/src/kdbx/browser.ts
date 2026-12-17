@@ -8,15 +8,14 @@
  */
 import * as kdbxweb from 'kdbxweb'
 import { templatesGroup, addEntry, entryTotp, fieldText, findEntry, isExpired, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
-import { decisionFor, type Decisions } from './browserAccess'
+import { decisionFor, HIDE_ENTRY, NOT_HTTP_AUTH, ONLY_HTTP_AUTH, SKIP_AUTO_SUBMIT, type Decisions } from './browserAccess'
 import { pushHistory } from './itemData'
 import { totpCode } from './totp'
 import { isUrlField, parseUrl } from './urls'
 
 const KEY_PREFIX = 'KPXC_BROWSER_'
 const CREATED_PREFIX = '_CREATED_'
-export const HIDE_ENTRY = 'BrowserHideEntry'
-const SKIP_AUTO_SUBMIT = 'BrowserSkipAutoSubmit'
+export { HIDE_ENTRY }
 export const BROWSER_GROUP_NAME = 'KeePassXC-Browser Passwords'
 const BROWSER_ICON = 1
 
@@ -112,7 +111,8 @@ export function urlMatchScore(entryUrl: string, siteUrl: string): number {
   return 0
 }
 
-const hostOf = (url: string): string => parseUrl(url)?.url.hostname ?? ''
+/** A site as the extension's requests name it. */
+export const hostOf = (url: string): string => parseUrl(url)?.url.hostname ?? ''
 
 // ---------------------------------------------------------------- finding logins
 
@@ -126,7 +126,8 @@ export interface LoginMatches {
 }
 
 /** `decisions` are the ones remembered on this computer. `expired`: expired entries too (CR-060). */
-export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, decisions: Decisions = {}, expired = false): Promise<LoginMatches> {
+/** `httpAuth`: asked for the browser's sign-in dialog; entries say whether they are for it (CR-070), as in KeePassXC. */
+export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, decisions: Decisions = {}, expired = false, httpAuth = false): Promise<LoginMatches> {
   const bin = recycleBin(db)
   const templates = templatesGroup(db)
   const siteHost = hostOf(siteUrl)
@@ -134,6 +135,7 @@ export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, dec
   const scored: { e: Entry; score: number }[] = []
   for (const e of db.getDefaultGroup().allEntries()) {
     if (isInside(e, bin) || isInside(e, templates) || e.customData?.get(HIDE_ENTRY)?.value === 'true') continue
+    if (e.customData?.get(httpAuth ? NOT_HTTP_AUTH : ONLY_HTTP_AUTH)?.value === 'true') continue
     const score = Math.max(0, ...entryUrls(e).map((u) => urlMatchScore(u, siteUrl)))
     if (score > 0) scored.push({ e, score })
   }

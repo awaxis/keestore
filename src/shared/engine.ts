@@ -71,6 +71,24 @@ export interface WindowAssociation {
   sequence: string
 }
 
+/** An entry's Browser Integration options, and the sites its database allows or denies, as KeePassXC keeps them (CR-070). */
+export interface BrowserOptions {
+  hide: boolean
+  skipAutoSubmit: boolean
+  /** 'any': for forms and the browser's sign-in dialog; 'only': the dialog only; 'never': forms only. */
+  httpAuth: 'any' | 'only' | 'never'
+  allow: string[]
+  deny: string[]
+}
+
+/** A site an entry is allowed or denied for, and where that is kept. `id`: its name in the settings file. */
+export interface BrowserSite {
+  host: string
+  allowed: boolean
+  where: 'computer' | 'entry'
+  id?: string
+}
+
 /** An entry being edited: the window holds it, secrets included, until Done or Cancel. */
 export interface EntryDraft {
   icon: number
@@ -97,6 +115,8 @@ export interface EntryDraft {
   bgColor: string
   /** The one-time password secret as typed. What can be read of it is already in `custom`. */
   totpText?: string
+  /** Its browser options (CR-070); left as they are when absent. */
+  browser?: BrowserOptions
 }
 
 /** A group being edited. */
@@ -340,6 +360,10 @@ export type EngineRequest =
   | { action: 'moveGroupBy'; doc: string; group: string; delta: -1 | 1 }
   /** Adds and removes tags on entries outside the recycle bin, as one step (CR-053). Answers how many changed. */
   | { action: 'retag'; doc: string; ids: string[]; add: string[]; remove: string[] }
+  /** The sites an entry is allowed or denied for, on this computer (`decisions`, the settings') and in the entry (CR-070). */
+  | { action: 'browserSites'; doc: string; entry: string; decisions: Record<string, boolean> }
+  /** Takes a site out of the entry's allowed and denied ones, as an edit. Answers whether it was there. */
+  | { action: 'browserRevoke'; doc: string; entry: string; host: string }
   /** The entries outside the recycle bin that have a tag. */
   | { action: 'tagged'; doc: string; tag: string }
   /** Pins a search, or unpins it if pinned (not undone). Answers whether it is pinned now. */
@@ -648,6 +672,10 @@ export interface EntryView {
   attachments: { name: string; size: number }[]
   /** Its earlier versions, oldest first. Empty for a version. */
   history: VersionView[]
+  /** Its browser options and the sites its database allows or denies (CR-070). */
+  browser: BrowserOptions
+  /** The sites of its URLs, as the browser extension names them. */
+  browserHosts: string[]
 }
 
 /** A new item, and the draft it opens with. */

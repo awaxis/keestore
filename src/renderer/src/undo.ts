@@ -4,6 +4,7 @@
  * values included: they are dropped when the database locks or closes.
  */
 import * as K from './kdbx/database'
+import { browserOptions, setBrowserOptions } from './kdbx/browserAccess'
 
 /** What an undo or a redo shows afterwards. */
 export type Shown = { kind: 'entry' | 'group'; item: K.Entry | K.Group } | null
@@ -136,10 +137,12 @@ export function created(db: K.Kdbx, label: string, items: (K.Entry | K.Group)[])
 /** The step for an entry's values changed (Done, a version restored). Undo and redo are edits: the history keeps every version. */
 export function entryEdited(db: K.Kdbx, label: string, entry: K.Entry, before: K.Entry): Step {
   const after = K.entrySnapshot(entry)
+  // The custom data stays as it is when values are restored, but for the browser options and sites (CR-070).
+  const [browserBefore, browserAfter] = [browserOptions(before), browserOptions(entry)]
   return {
     label,
-    undo: () => (K.restoreValues(db, entry, before), shown(entry)),
-    redo: () => (K.restoreValues(db, entry, after), shown(entry))
+    undo: () => (K.restoreValues(db, entry, before), setBrowserOptions(entry, browserBefore), shown(entry)),
+    redo: () => (K.restoreValues(db, entry, after), setBrowserOptions(entry, browserAfter), shown(entry))
   }
 }
 

@@ -1,6 +1,6 @@
 import { isExecutable } from '@shared/attachments'
 import { formatDate, formatDecimal, t } from '@shared/i18n'
-import type { ChangedPart, CustomFieldView, EntryView, GroupDetails, PathItem, TextView } from '@shared/engine'
+import type { BrowserSite, ChangedPart, CustomFieldView, EntryView, GroupDetails, PathItem, TextView } from '@shared/engine'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { DEFAULT_SEQUENCE } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
@@ -23,6 +23,7 @@ import { SshTab } from './SshKey'
 import { TagsEdit } from './TagsEdit'
 import { TotpEdit, TotpField } from './TotpFields'
 import { UrlsEdit } from './UrlFields'
+import { BrowserLine, BrowserTab } from './BrowserTab'
 
 const api = window.keestore
 const fmt = (d: Date | number | undefined | null): string => (d ? formatDate(typeof d === 'number' ? new Date(d) : d) : '—')
@@ -418,7 +419,7 @@ function useWidth(): [RefObject<HTMLDivElement | null>, number] {
   return [ref, width]
 }
 
-type EntryTab = 'general' | 'custom' | 'autotype' | 'passkey' | 'ssh' | 'files' | 'history'
+type EntryTab = 'general' | 'custom' | 'autotype' | 'passkey' | 'browser' | 'ssh' | 'files' | 'history'
 
 /** The tab last chosen: another entry opens on it too, for the session. */
 let lastEntryTab: EntryTab = 'general'
@@ -437,13 +438,17 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
     setChosen(tab)
   }
   const ssh = useStore((s) => s.settings.sshAgent)
+  // The browser extension's access to this entry (CR-070): with browser integration on.
+  const browser = useStore((s) => s.settings.browserIntegration)
+  const decisions = useStore((s) => s.settings.browserDecisions)
+  const sites = useVault<BrowserSite[]>(browser ? { action: 'browserSites', doc, entry: v.id, decisions } : null, v.modified) ?? []
   const editing = !!draft
   const reveal = (field: string): HiddenValue => hiddenValue(doc, v.id, field)
   const passkey = draft ? draftPasskey(draft.custom) : v.passkey
   // While editing, the tab stays after Remove until Done, so the change can be seen.
   const passkeyTab = !!passkey || (editing && !!v.passkey)
   // A tab this entry doesn't have shows General; the choice stays for the next entry.
-  const tab = (chosen === 'ssh' && !ssh) || (chosen === 'passkey' && !passkeyTab) ? 'general' : chosen
+  const tab = (chosen === 'ssh' && !ssh) || (chosen === 'passkey' && !passkeyTab) || (chosen === 'browser' && !browser) ? 'general' : chosen
   const set = (p: Partial<K.EntryDraft>): void => updateDraft<K.EntryDraft>(p)
   const readFields = useMemo<ShownField[]>(() => v.custom.map((f) => (isUrlField(f.key) ? { ...f, url: true } : f)), [v])
   const fields: (K.CustomField | ShownField)[] = draft ? draft.custom : readFields
@@ -511,6 +516,7 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
           { id: 'custom', label: t('inspector.custom'), icon: 'custom-fields', count: fields.filter(shownHere).length },
           { id: 'autotype', label: t('group.autotype'), icon: 'keyboard', warning: windowsProblem },
           ...(passkeyTab ? [{ id: 'passkey' as const, label: t('passkey.title'), icon: 'passkey' as const }] : []),
+          ...(browser ? [{ id: 'browser' as const, label: t('browser.tab'), icon: 'globe' as const, count: sites.length || undefined }] : []),
           ...(ssh ? [{ id: 'ssh' as const, label: t('ssh.tab'), icon: 'terminal' as const }] : []),
           { id: 'files', label: t('files'), icon: 'paperclip', count: draft ? draft.attachments.length : v.attachments.length },
           { id: 'history', label: t('history'), icon: 'recent', count: v.history.length }
@@ -551,6 +557,7 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
               )}
               <ReadField label={t('history.url')} value={v.url} reveal={reveal('URL')} link />
               <ReadUrls fields={v.custom} reveal={reveal} link />
+              {browser && <BrowserLine v={v} sites={sites} onManage={() => setTab('browser')} />}
               {v.expires !== null && (
                 <div className="field">
                   <div className="field-label">{t('expires')}</div>
@@ -581,6 +588,8 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
           ) : (
             <ReadAutoType autoType={v.autoType} sequence={v.autoTypeSeq || v.inheritedSequence} windows={v.windows} />
           ))}
+
+        {tab === 'browser' && <BrowserTab entry={v.id} v={v} sites={sites} draft={draft} set={set} />}
 
         {tab === 'passkey' &&
           (passkey ? (

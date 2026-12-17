@@ -561,6 +561,24 @@ describe('vault engine: other changes and undo (part 2, area 6)', () => {
     expect(b.tags).toEqual([])
   })
 
+  it('lists an entry’s browser sites and revokes one kept in the entry, as an undoable edit (CR-070)', async () => {
+    const { vault, db, doc } = changeable()
+    const e = titled(db, db.getDefaultGroup(), 'Mail')
+    e.fields.set('URL', 'https://mail.example.com')
+    e.customData = new Map([['KeePassXC-Browser Settings', { value: JSON.stringify({ Allow: ['mail.example.com'], Deny: [] }) }]])
+    const sites = (await ask<{ host: string; where: string }[]>(vault, { action: 'browserSites', doc, entry: e.uuid.id, decisions: {} })).value!
+    expect(sites).toEqual([{ host: 'mail.example.com', allowed: true, where: 'entry' }])
+    const history = e.history.length
+    expect((await ask(vault, { action: 'browserRevoke', doc, entry: e.uuid.id, host: 'mail.example.com' })).value).toBe(true)
+    expect(e.customData?.get('KeePassXC-Browser Settings')).toBeUndefined()
+    expect(e.history.length).toBe(history + 1)
+    expect((await ask(vault, { action: 'browserRevoke', doc, entry: e.uuid.id, host: 'mail.example.com' })).value).toBe(false)
+    U.undoStep(doc)
+    const back = db.getDefaultGroup().entries.find((x) => x.uuid.id === e.uuid.id)!
+    expect(JSON.parse(back.customData!.get('KeePassXC-Browser Settings')!.value!).Allow).toEqual(['mail.example.com'])
+    expect(await ask(vault, { action: 'browserSites', doc, entry: e.uuid.id, decisions: { x: 'yes' } })).toMatchObject({ ok: false, error: 'bad-request' })
+  })
+
   it('pins, names and unpins a search', async () => {
     const { vault, doc } = changeable()
     expect((await ask(vault, { action: 'pin', doc, query: ' mail ', options: { caseSensitive: true, evil: 1 } })).value).toBe(true)

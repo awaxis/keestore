@@ -15,7 +15,7 @@ import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsave
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added, ColumnTarget, CsvOptions, ExportDone, ExportFormat, ImportKind, ImportLoaded, ImportSummary, PasskeysImported, PasskeysLoaded, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import type { Added, BrowserSite, ColumnTarget, CsvOptions, ExportDone, ExportFormat, ImportKind, ImportLoaded, ImportSummary, PasskeysImported, PasskeysLoaded, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
 import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
@@ -2670,4 +2670,23 @@ export async function runPasskeyExport(doc: string, entryId: string): Promise<vo
   } catch (err) {
     showToast(errorMessage(err), 5000)
   }
+}
+
+// ---------------------------------------------------------------- an entry's browser sites (CR-070)
+
+/** Revokes a site of an entry: on this computer, the settings forget it; in the entry, it is an edit of the database. */
+export async function revokeBrowserSite(entry: string, site: BrowserSite): Promise<void> {
+  const { docId } = get()
+  if (!docId) return
+  if (site.where === 'computer') {
+    if (!site.id) return
+    const decisions = { ...get().settings.browserDecisions }
+    delete decisions[site.id]
+    await updateSettings({ browserDecisions: decisions })
+  } else {
+    const r = await vaultRequest({ action: 'browserRevoke', doc: docId, entry, host: site.host })
+    if (!r.ok || !r.value) return
+    changedBy(docId)
+  }
+  showToast(t('browser.revoked', { site: site.host }))
 }

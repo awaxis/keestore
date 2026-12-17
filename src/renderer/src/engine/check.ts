@@ -81,8 +81,18 @@ const isEntryDraft = record(
     fgColor: text(16),
     bgColor: text(16)
   },
-  { totpText: value }
+  {
+    totpText: value,
+    browser: record({
+      hide: bool,
+      skipAutoSubmit: bool,
+      httpAuth: (v) => v === 'any' || v === 'only' || v === 'never',
+      allow: list(text(LIMITS.field)),
+      deny: list(text(LIMITS.field))
+    })
+  }
 )
+const isDecisions = (v: unknown): boolean => isPlainObject(v) && Object.keys(v).length <= LIMITS.ids && Object.values(v).every((x) => typeof x === 'boolean')
 
 const isGroupDraft = record({
   icon: isIcon,
@@ -186,6 +196,8 @@ const shapes: Record<EngineAction, Shape> = {
   moveGroupBy: { doc: isId, group: isId, delta: (v) => v === -1 || v === 1 },
   retag: { doc: isId, ids: idList, add: list(text(LIMITS.field)), remove: list(text(LIMITS.field)) },
   tagged: { doc: isId, tag: text(LIMITS.field) },
+  browserSites: { doc: isId, entry: isId, decisions: isDecisions },
+  browserRevoke: { doc: isId, entry: isId, host: text(LIMITS.field) },
   pin: { doc: isId, query: text(LIMITS.query), options: isOptions },
   namePin: { doc: isId, query: text(LIMITS.query), name: text(LIMITS.name) },
   copyItems: { doc: isId, kind: isKind, ids: idList },
@@ -228,7 +240,7 @@ const shapes: Record<EngineAction, Shape> = {
   browser: {
     request: record({ id: isCount, action: text(LIMITS.name), message: (v) => isPlainObject(v), connections: list(record({ id: text(LIMITS.field), key: text(LIMITS.field) })) }),
     docs: list(record({ doc: isId, name: text(LIMITS.name), readOnly: bool })),
-    decisions: (v) => isPlainObject(v) && Object.values(v).every((x) => typeof x === 'boolean'),
+    decisions: isDecisions,
     expired: bool,
     autoAllow: bool
   },

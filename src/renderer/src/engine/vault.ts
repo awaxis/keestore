@@ -6,13 +6,15 @@ import * as kdbxweb from 'kdbxweb'
 import { MAIN_ONLY, type EngineRole } from '../../../shared/engine'
 import type { Added, CsvPreview, PasskeyFileProblem, PasskeysImported, PasskeysLoaded, ImportContents, ImportKind, ImportLoaded, ImportSummary, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { setLanguage, t } from '../../../shared/i18n'
-import { addCustomIcon, createKeyFile, isProtected, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, makeCredentials, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import { addCustomIcon, createKeyFile, isProtected, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, makeCredentials, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, trimHistory, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
 import { changedTags, hasTag } from '../kdbx/tags'
 import { fieldNamesInUse } from '../kdbx/fieldNames'
 import * as Tpl from '../kdbx/templates'
 import * as T from '../kdbx/treeState'
 import * as B from '../kdbx/browser'
+import { browserOptions, browserSites, setBrowserOptions } from '../kdbx/browserAccess'
+import { pushHistory } from '../kdbx/itemData'
 import { readPresets, writePresets } from '../kdbx/generatorPresets'
 import * as U from '../undo'
 import { totpCode } from '../kdbx/totp'
@@ -688,6 +690,26 @@ export class Vault {
         }
         U.record(r.doc, U.together(label, steps))
         return steps.length
+      }
+      case 'browserSites': {
+        const { db } = this.doc(r.doc)
+        const entry = findEntry(db, r.entry)
+        if (!entry) return []
+        return browserSites(db, entry, [...new Set(B.entryUrls(entry).map(B.hostOf).filter(Boolean))], r.decisions)
+      }
+      case 'browserRevoke': {
+        const { db } = this.doc(r.doc)
+        const entry = findEntry(db, r.entry)
+        if (!entry || isInside(entry, recycleBin(db))) return false
+        const o = browserOptions(entry)
+        if (!o.allow.includes(r.host) && !o.deny.includes(r.host)) return false
+        const before = entrySnapshot(entry)
+        pushHistory(entry)
+        setBrowserOptions(entry, { ...o, allow: o.allow.filter((h) => h !== r.host), deny: o.deny.filter((h) => h !== r.host) })
+        entry.times.update()
+        trimHistory(db, entry)
+        U.record(r.doc, U.entryEdited(db, t('undo.revokeSite'), entry, before))
+        return true
       }
       case 'tagged': {
         const { db } = this.doc(r.doc)

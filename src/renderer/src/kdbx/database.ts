@@ -3,7 +3,7 @@ import { argon2d, argon2id } from 'hash-wasm'
 import type { GeneratorPreset } from '../../../shared/api'
 import type { CipherName, CustomField, DatabaseSettings, EntryDraft, GroupDraft, KdfName, WindowAssociation } from '../../../shared/engine'
 import { t } from '../../../shared/i18n'
-import { collectAccess, combineAccess } from './browserAccess'
+import { browserOptions, collectAccess, combineAccess, setBrowserOptions } from './browserAccess'
 import { customDataRead, customDataWriting, customDataWritten, mergeWithCustomData } from './customData'
 import { hasMoreThanDisk, keepDiskVersions } from './diskDiff'
 import { carryHistory, itemsBefore, pushHistory, settleItems } from './itemData'
@@ -317,6 +317,8 @@ export function restoreHistory(db: Kdbx, entry: Entry, index: number): void {
 export function entrySnapshot(entry: Entry): Entry {
   const copy = new kdbxweb.KdbxEntry()
   copy.copyFrom(entry)
+  // Not copied by kdbxweb: the undo of an edit reads the browser options and monospace notes in it.
+  copy.customData = entry.customData ? new Map(entry.customData) : undefined
   copy.history = []
   return copy
 }
@@ -497,7 +499,8 @@ export function entryDraft(entry: Entry): EntryDraft {
     custom: customFields(entry).map((f) => (isUrlField(f.key) ? { ...f, url: true } : f)),
     attachments: [...entry.binaries.keys()].map((name) => ({ name, data: attachmentData(entry, name)! })),
     fgColor: entry.fgColor ?? '',
-    bgColor: entry.bgColor ?? ''
+    bgColor: entry.bgColor ?? '',
+    browser: browserOptions(entry)
   }
 }
 
@@ -576,6 +579,7 @@ export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Pr
     const current = attachmentData(entry, a.name)
     if (!current || !sameBytes(current, a.data)) entry.binaries.set(a.name, await db.createBinary(a.data))
   }
+  if (d.browser) setBrowserOptions(entry, d.browser)
   entry.times.update()
   trimHistory(db, entry)
 }
