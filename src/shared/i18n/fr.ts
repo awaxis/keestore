@@ -250,6 +250,7 @@ export const fr: Dictionary = {
   'toolbar.inspector': 'Inspecteur',
   'tab.locked': 'Verrouillée',
   'tab.readOnly': 'Lecture seule',
+  'tab.nameAndFile': '{name} — {file}',
   'tab.add': 'Ouvrir ou créer une base de données',
   'tab.unsaved': 'Modifications non enregistrées',
 

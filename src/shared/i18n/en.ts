@@ -249,6 +249,7 @@ export const en = {
   'toolbar.inspector': 'Inspector',
   'tab.locked': 'Locked',
   'tab.readOnly': 'Read only',
+  'tab.nameAndFile': '{name} — {file}',
   'tab.add': 'Open or create a database',
   'tab.unsaved': 'Unsaved changes',
 

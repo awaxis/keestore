@@ -1,12 +1,40 @@
 import { t } from '@shared/i18n'
+import type { DocInfo } from '@shared/engine'
 import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
 import { chooseAndOpen, closeDatabase, fileName, lock, moveTabTo, showOpenFile, switchTab, useStore, type Tab } from '../store'
+import { useVault } from '../vaultLink'
 import { Glyph } from './Icons'
 
 const api = window.keestore
 
 /** What a dragged tab carries (CR-059): its window and its database, nothing else. */
 const TAB_TYPE = 'application/x-keestore-tab'
+
+/** The names of databases seen unlocked in this window, by tab: a tab locked again keeps it. Never written to disk. */
+const knownNames = new Map<string, string>()
+
+/**
+ * What each tab is called: its database's name, the last one seen while it is locked, or its file name when no name
+ * is known. Tabs whose databases have the same name show their file names too.
+ */
+export function tabLabels(tabs: Tab[], docs: DocInfo[] | undefined): Map<string, string> {
+  for (const tab of tabs) {
+    const info = tab.locked ? undefined : docs?.find((d) => d.doc === tab.id)
+    if (info) knownNames.set(tab.id, info.title.trim())
+  }
+  for (const id of knownNames.keys()) if (!tabs.some((tab) => tab.id === id)) knownNames.delete(id)
+  const names = new Map(tabs.map((tab) => [tab.id, knownNames.get(tab.id) ?? '']))
+  const count = new Map<string, number>()
+  for (const name of names.values()) if (name) count.set(name, (count.get(name) ?? 0) + 1)
+  return new Map(
+    tabs.map((tab) => {
+      const name = names.get(tab.id)!
+      const file = fileName(tab.filePath)
+      if (!name) return [tab.id, file]
+      return [tab.id, count.get(name)! > 1 ? t('tab.nameAndFile', { name, file }) : name]
+    })
+  )
+}
 
 /** Closes a tab (asking about unsaved changes, so it is shown first). */
 function closeTab(id: string): void {
@@ -100,6 +128,9 @@ export function TabBar(): ReactNode {
   const [over, setOver] = useState(false)
   const [dragging, setDragging] = useState<string | null>(null)
   const tabDragged = useTabDragged()
+  // Asked again when a database is unlocked or locked, and after each change (a new name).
+  const docs = useVault<DocInfo[]>({ action: 'docs' }, tabs.map((tab) => `${tab.id}:${tab.locked}`).join())
+  const labels = tabLabels(tabs, docs)
   if (tabs.length < 2 && !always && !tabDragged) return null
 
   const dragOver = (e: DragEvent<HTMLDivElement>): void => {
@@ -169,7 +200,7 @@ export function TabBar(): ReactNode {
               <Glyph name="lock" size={11} />
             </span>
           )}
-          <span className="doc-tab-name">{fileName(tab.filePath)}</span>
+          <span className="doc-tab-name">{labels.get(tab.id)}</span>
           {tab.readOnly && !tab.locked && <span className="doc-tab-readonly">{t('tab.readOnly')}</span>}
           {tab.dirty && <span className="doc-tab-dirty" title={t('tab.unsaved')} />}
         </div>
