@@ -632,7 +632,7 @@ export const en = {
   'browser.inEntry': 'in the entry',
   'browser.revoke': 'Revoke',
   'browser.revoked': '{site}: the browser will ask again',
-  'browser.optionsTitle': 'Options (KeePassXC compatible)',
+  'browser.optionsTitle': 'Options',
   'browser.hide': 'Hide from the browser extension',
   'browser.skipAutoSubmit': 'Skip auto-submit',
   'browser.httpAuth': 'HTTP Basic Auth',

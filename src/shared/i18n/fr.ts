@@ -633,7 +633,7 @@ export const fr: Dictionary = {
   'browser.inEntry': 'dans l’entrée',
   'browser.revoke': 'Révoquer',
   'browser.revoked': '{site}\u00a0: le navigateur demandera de nouveau',
-  'browser.optionsTitle': 'Options (compatibles KeePassXC)',
+  'browser.optionsTitle': 'Options',
   'browser.hide': 'Masquer pour l’extension du navigateur',
   'browser.skipAutoSubmit': 'Ne pas envoyer le formulaire automatiquement',
   'browser.httpAuth': 'Authentification HTTP Basic',
