@@ -13,7 +13,14 @@ const api: QuestionApi = {
     return () => ipcRenderer.removeListener('question:show', listener)
   },
   answer: (key, answer) => ipcRenderer.send('question:answer', key, answer),
-  resize: (height) => ipcRenderer.send('question:resize', height)
+  resize: (height) => ipcRenderer.send('question:resize', height),
+  onNotices: (cb) => {
+    const listener = (_e: IpcRendererEvent, notices: Parameters<typeof cb>[0]): void => cb(notices)
+    ipcRenderer.on('notice:show', listener)
+    return () => ipcRenderer.removeListener('notice:show', listener)
+  },
+  dismissNotice: (id) => ipcRenderer.send('notice:dismiss', id),
+  noticeResize: (height) => ipcRenderer.send('notice:resize', height)
 }
 
 contextBridge.exposeInMainWorld('keestoreQuestion', api)

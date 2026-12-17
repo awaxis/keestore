@@ -304,6 +304,7 @@ export function PanelApp(): ReactNode {
   const [message, setMessage] = useState<Message>(null)
   /** False once the panel hides: what it showed, such as a one-time code, is dropped. */
   const [visible, setVisible] = useState(true)
+  const [forBrowser, setForBrowser] = useState(false)
   const [, setLang] = useState('')
   const root = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -344,8 +345,9 @@ export function PanelApp(): ReactNode {
       setForWindow(false)
       searchId.current++
     }
-    const shown = (o?: { keepSearch: boolean }): void => {
+    const shown = (o?: { keepSearch: boolean; forBrowser?: boolean }): void => {
       setVisible(true)
+      setForBrowser(o?.forBrowser === true)
       setMessage(null)
       rowIndex.current = { searches: 0, tags: 0, actions: 0 }
       lastZone.current = 'field'
@@ -559,22 +561,38 @@ export function PanelApp(): ReactNode {
     input.current?.focus()
   }
 
+  // Brought up by the browser extension to unlock a database: the field says so rather than "Search".
+  const browserUnlock = forBrowser && state?.status === 'locked'
+  // Unlocked for the browser: that was all it needed, the user goes back to the page. Only once seen locked: just
+  // shown, the panel may still hold the state it had before.
+  const status = state?.status
+  const seenLocked = useRef(false)
+  useEffect(() => {
+    if (!forBrowser) seenLocked.current = false
+    else if (status === 'locked') seenLocked.current = true
+    else if (status === 'open' && seenLocked.current) {
+      seenLocked.current = false
+      setForBrowser(false)
+      api.hide()
+    }
+  }, [forBrowser, status])
+
   return (
     <div className="panel" ref={root} onKeyDown={onKeyDown} onFocus={(e) => {
         lastZone.current = zoneOf(e.target)
         setEnterTypes(lastZone.current === 'field' || lastZone.current === 'results')
       }}>
       <div className="panel-search" data-zone="field">
-        <Glyph name="search" size={20} />
+        <Glyph name={browserUnlock ? 'globe' : 'search'} size={20} />
         <input
           ref={input}
           value={query}
-          placeholder={t('panel.placeholder')}
+          placeholder={browserUnlock ? t('panel.browserUnlock') : t('panel.placeholder')}
           disabled={state?.status !== 'open'}
           onChange={(e) => setQuery(e.target.value)}
           spellCheck={false}
           autoComplete="off"
-          aria-label={t('panel.placeholder')}
+          aria-label={browserUnlock ? t('panel.browserUnlock') : t('panel.placeholder')}
         />
       </div>
       {state?.status === 'open' && (

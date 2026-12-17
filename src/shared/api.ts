@@ -148,6 +148,8 @@ export interface Settings {
   browserAllDatabases: boolean
   /** The browser extension gets a site's logins without asking; each time, a notification says so (CR-069). */
   browserAutoAllow: boolean
+  /** Notifications of the system rather than KeeStore's own (CR-069); macOS shows them only for a signed app. */
+  systemNotifications: boolean
   autoSave: AutoSave
   /** Seconds before a copied secret is cleared from the clipboard. 0 disables clearing. */
   clipboardClearSeconds: number
@@ -240,6 +242,7 @@ export const defaultSettings: Settings = {
   hideTotp: true,
   browserExpired: false,
   browserAutoAllow: false,
+  systemNotifications: false,
   browserAllDatabases: true,
   autoSave: 'off',
   clipboardClearSeconds: 30,
@@ -796,6 +799,10 @@ export interface QuestionApi {
   answer(key: number, answer: unknown): void
   /** The window's content needs this height. */
   resize(height: number): void
+  /** KeeStore's notifications window (the same page): the notices to show, oldest first. */
+  onNotices(cb: (notices: { id: number; title: string; body: string }[]) => void): () => void
+  dismissNotice(id: number): void
+  noticeResize(height: number): void
 }
 
 /** What the search panel's page may do: ask the main window, through the main process. */
@@ -822,8 +829,8 @@ export interface PanelApi {
   /** The panel's content needs this height. */
   resize(height: number): void
   hide(): void
-  /** The panel was shown: start again from an empty search, or the last one if `keepSearch`. */
-  onShown(cb: (o: { keepSearch: boolean } | undefined) => void): () => void
+  /** The panel was shown: start again from an empty search, or the last one if `keepSearch`; `forBrowser`: to unlock a database for the browser extension. */
+  onShown(cb: (o: { keepSearch: boolean; forBrowser?: boolean } | undefined) => void): () => void
   /** The panel was hidden: forget what it showed (the search too, unless `keepSearch`). */
   onHidden(cb: (o: { keepSearch: boolean } | undefined) => void): () => void
   /** Databases were locked, unlocked, opened or closed. */

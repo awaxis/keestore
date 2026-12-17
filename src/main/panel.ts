@@ -175,7 +175,8 @@ export class SearchPanel {
     })
   }
 
-  show(): void {
+  /** `forBrowser`: shown for the browser extension, to unlock a database (CR-069). */
+  show(forBrowser = false): void {
     // Read before the panel is in front: the window it types into is the one in front now.
     if (!this.visible) this.title = this.readTitle()
     let w = this.window
@@ -184,7 +185,7 @@ export class SearchPanel {
     const reveal = (): void => {
       if (shown.isDestroyed()) return
       this.place(shown)
-      shown.webContents.send('panel:shown', { keepSearch: this.host.settings().panelKeepSearch === true })
+      shown.webContents.send('panel:shown', { keepSearch: this.host.settings().panelKeepSearch === true, forBrowser })
       shown.show()
       shown.focus()
     }

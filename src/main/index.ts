@@ -27,6 +27,7 @@ import { RELEASE_PAGE_PREFIX, UpdateError } from '../shared/updates'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
 import { SearchPanel } from './panel'
 import { QuestionWindow } from './questionWindow'
+import { NoticeWindow } from './noticeWindow'
 import { NoticeThrottle } from './browser/questions'
 import { clientKey, EngineHost } from './engine'
 import { copyFromVault, registerVaultSecrets } from './vaultSecrets'
@@ -196,7 +197,7 @@ async function loadSettings(): Promise<void> {
     settings.reopenLast = settings.reopenLast === true
     settings.alwaysShowTabBar = settings.alwaysShowTabBar === true
     // CR-060: off unless on, or on unless off, as their defaults.
-    for (const key of ['launchAtStartup', 'launchMinimized', 'minimizeAfterUnlock', 'hideAfterCopy', 'newEntryPassword', 'newEntryGroupIcon', 'browserExpired', 'browserAutoAllow'] as const) settings[key] = settings[key] === true
+    for (const key of ['launchAtStartup', 'launchMinimized', 'minimizeAfterUnlock', 'hideAfterCopy', 'newEntryPassword', 'newEntryGroupIcon', 'browserExpired', 'browserAutoAllow', 'systemNotifications'] as const) settings[key] = settings[key] === true
     for (const key of ['confirmTrash', 'hideTotp', 'browserAllDatabases'] as const) settings[key] = settings[key] !== false
     settings.textSize = sanitizeTextSize(settings.textSize)
     settings.panelTotp = settings.panelTotp !== false
@@ -254,7 +255,8 @@ const BOOLEANS_060 = [
   'hideTotp',
   'browserExpired',
   'browserAllDatabases',
-  'browserAutoAllow'
+  'browserAutoAllow',
+  'systemNotifications'
 ] as const
 
 function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
@@ -1314,6 +1316,7 @@ function registerIpc(): void {
   })
   panel.registerIpc()
   questions.register()
+  notices.register()
 
   ipcMain.handle('clipboard:copy-text', async (e, text: string) => {
     await clipboard.writeText(String(text))
@@ -1535,9 +1538,14 @@ const questions = new QuestionWindow({ isMac, isDev, locale: () => systemLocale(
 
 /** Logins given without asking (CR-069): at most one notification per site per minute. */
 const allowedNotices = new NoticeThrottle()
+const notices = new NoticeWindow({ isMac, isDev })
 function notifyAllowed(site: string, logins: number): void {
-  if (!allowedNotices.due(site) || !Notification.isSupported()) return
-  new Notification({ title: t('ext.allowedTitle'), body: t('ext.allowedText', { site, n: logins }), silent: true }).show()
+  if (!allowedNotices.due(site)) return
+  const title = t('ext.allowedTitle')
+  const body = t('ext.allowedText', { site, n: logins })
+  // KeeStore's own, unless Settings → Browser asks for the system's (shown on macOS only for a signed app).
+  if (settings.systemNotifications && Notification.isSupported()) new Notification({ title, body, silent: true }).show()
+  else notices.show(title, body)
 }
 
 const browserRelay = new BrowserRelay({
@@ -1583,7 +1591,7 @@ const browserServer = new BrowserServer({
   isOpen: () => appWindows().some((w) => w.state.open),
   focus: () => focusWindow(),
   // CR-069: the search panel unlocks at the pointer, wherever the main window is.
-  unlock: () => panel.show(),
+  unlock: () => panel.show(true),
   handle: (request) => browserRelay.handle(request)
 })
 

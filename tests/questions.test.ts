@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { defaultSettings } from '../src/shared/api'
 import { NoticeThrottle, QuestionQueue } from '../src/main/browser/questions'
 import type { BrowserQuestion } from '../src/shared/engine'
 
@@ -52,5 +53,11 @@ describe('notifications of logins given without asking (CR-069)', () => {
     expect(throttle.due('a.example')).toBe(false)
     now = 60_000
     expect(throttle.due('a.example')).toBe(true)
+  })
+})
+
+describe('KeeStore notifications rather than the system’s (CR-069)', () => {
+  it('are the default: macOS shows system notifications only for a signed app', () => {
+    expect(defaultSettings.systemNotifications).toBe(false)
   })
 })
