@@ -899,8 +899,8 @@ describe('vault engine: the panel, auto-type and SSH keys (part 2, area 10)', ()
 describe('vault engine: the browser bridge (part 2, area 10)', () => {
   const docsOf = (doc: string, readOnly = false): { doc: string; name: string; readOnly: boolean }[] => [{ doc, name: 'Sample.kdbx', readOnly }]
   const request = (action: string, message: Record<string, unknown> = {}, connections: { id: string; key: string }[] = []) => ({ id: 1, action, message, connections })
-  const browser = async (vault: Vault, doc: string, r: ReturnType<typeof request>, readOnly = false): Promise<BrowserStep> =>
-    (await ask<BrowserStep>(vault, { action: 'browser', request: r, docs: docsOf(doc, readOnly), decisions: {}, expired: false })).value!
+  const browser = async (vault: Vault, doc: string, r: ReturnType<typeof request>, readOnly = false, autoAllow = false, decisions: Record<string, boolean> = {}): Promise<BrowserStep> =>
+    (await ask<BrowserStep>(vault, { action: 'browser', request: r, docs: docsOf(doc, readOnly), decisions, expired: false, autoAllow })).value!
   const answer = async (vault: Vault, step: BrowserStep, given: unknown): Promise<BrowserStep> => {
     if (!('ask' in step)) throw new Error('no question')
     return (await ask<BrowserStep>(vault, { action: 'browserAnswer', token: step.token, answer: given })).value!
@@ -931,6 +931,23 @@ describe('vault engine: the browser bridge (part 2, area 10)', () => {
     expect(await answer(vault, again, { allow: 'all' })).toMatchObject({ reply: { error: 19 } })
   })
 
+  it('gives logins without asking when allowed so, says so, remembers nothing, and keeps remembered refusals (CR-069)', async () => {
+    const { vault, doc, ids } = await opened()
+    const connected = await answer(vault, await browser(vault, doc, request('associate', { key: 'conn-key' })), 'laptop')
+    expect(connected).toMatchObject({ reply: { params: { id: 'laptop' } } })
+    const keys = [{ id: 'laptop', key: 'conn-key' }]
+    const login = request('get-logins', { url: 'https://mail.example.com/login', keys }, keys)
+    const given = await browser(vault, doc, login, false, true)
+    if (!('reply' in given)) throw new Error('asked')
+    expect(given.reply).toMatchObject({ params: { count: 1 } })
+    expect(given.effects).toMatchObject({ allowed: { site: 'mail.example.com', logins: 1 }, decided: null })
+    // A refusal remembered on this computer still counts.
+    const denied = await answer(vault, await browser(vault, doc, login), { allow: [], deny: [`${doc}:${ids.a}`], remember: true })
+    if (!('reply' in denied)) throw new Error('asked')
+    const refused = await browser(vault, doc, login, false, true, denied.effects.decided!)
+    expect(refused).toMatchObject({ reply: { error: 15 }, effects: { allowed: null } })
+  })
+
   it('refuses to connect a read-only database without asking, and passes generated passwords and locks to the window', async () => {
     const { vault, doc } = await opened()
     expect(await browser(vault, doc, request('associate', { key: 'k' }), true)).toMatchObject({ reply: { error: 6 } })
@@ -940,7 +957,7 @@ describe('vault engine: the browser bridge (part 2, area 10)', () => {
     expect(await answer(vault, await browser(vault, doc, request('generate-password')), 42)).toMatchObject({ reply: { error: 6 } })
     expect(await browser(vault, doc, request('lock-database'))).toMatchObject({ effects: { lock: doc } })
     expect(await browser(vault, doc, request('no-such-action'))).toMatchObject({ reply: { error: 12 } })
-    expect(await ask(vault, { action: 'browser', request: { id: 1, action: 'x', message: [], connections: [] }, docs: docsOf(doc), decisions: {}, expired: false })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(await ask(vault, { action: 'browser', request: { id: 1, action: 'x', message: [], connections: [] }, docs: docsOf(doc), decisions: {}, expired: false, autoAllow: false })).toMatchObject({ ok: false, error: 'bad-request' })
   })
 
   it('answers "not opened" when the database locks while the user is asked', async () => {

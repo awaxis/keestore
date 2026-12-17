@@ -105,8 +105,10 @@ export interface BrowserServerHooks {
   isOpen(): boolean
   /** Hands a decrypted request to the renderer. */
   handle(request: BrowserRequest): Promise<BrowserReply>
-  /** Brings KeeStore to the front, for example to unlock it. */
+  /** Brings KeeStore to the front. */
   focus(): void
+  /** Shows where to unlock a database, at the mouse pointer (CR-069). */
+  unlock(): void
 }
 
 const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64')
@@ -249,7 +251,7 @@ export class BrowserServer {
 
     if (!this.hooks.isOpen()) {
       // A passkey request has no unlock flag, but the user is waiting at the site: show KeeStore to unlock it.
-      if (json.triggerUnlock === 'true' || json.triggerUnlock === true || action.startsWith('passkeys-')) this.hooks.focus()
+      if (json.triggerUnlock === 'true' || json.triggerUnlock === true || action.startsWith('passkeys-')) this.hooks.unlock()
       return errorReply(action, ERR.DATABASE_NOT_OPENED, requestID)
     }
 

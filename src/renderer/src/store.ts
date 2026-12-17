@@ -73,32 +73,8 @@ export interface Unlock {
   readonly root: string
 }
 
-export type BrowserPrompt =
-  | { type: 'associate'; database: string; taken: string[]; resolve: (name: string | null) => void }
-  | {
-      type: 'access'
-      site: string
-      entries: { id: string; title: string; username: string; database?: string; expired?: boolean }[]
-      resolve: (answer: { allow: string[]; deny: string[]; remember: boolean } | null) => void
-    }
-  | { type: 'update-login'; title: string; oldLogin: string; login: string; resolve: (ok: boolean) => void }
-  | { type: 'create-group'; path: string; resolve: (ok: boolean) => void }
-  | { type: 'generate'; resolve: (password: string | null) => void }
-  | {
-      type: 'passkey-register'
-      site: string
-      username: string
-      database?: string
-      /** Entries the passkey may be added to; none chosen makes a new entry. */
-      entries: { id: string; title: string; username: string; hasPasskey: boolean }[]
-      resolve: (choice: { entryId: string | null } | null) => void
-    }
-  | {
-      type: 'passkey-get'
-      site: string
-      entries: { id: string; title: string; username: string; database?: string }[]
-      resolve: (id: string | null) => void
-    }
+/** A password to generate for the browser extension (CR-069: its other questions have their own window). */
+export type BrowserPrompt = { type: 'generate'; resolve: (password: string | null) => void }
 
 /**
  * The item being edited. `fresh`: a new item, held by the vault apart from the database until Done (into `group`);
@@ -758,8 +734,7 @@ export function askBrowser<T>(make: (resolve: (value: T) => void) => BrowserProm
 /** Answers every open browser question with "no", for example when the database locks. */
 function cancelBrowserPrompts(): void {
   for (const p of get().browserPrompts) {
-    if (p.type === 'associate' || p.type === 'access' || p.type === 'generate' || p.type === 'passkey-register' || p.type === 'passkey-get') p.resolve(null)
-    else p.resolve(false)
+    p.resolve(null)
   }
   set({ browserPrompts: [] })
 }

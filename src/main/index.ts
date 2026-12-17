@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeTheme, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron'
 import type { MenuItemConstructorOptions, WebContents } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
@@ -26,6 +26,8 @@ import { fetchLatestRelease } from './updateNet'
 import { RELEASE_PAGE_PREFIX, UpdateError } from '../shared/updates'
 import { browserHosts, refreshBrowserHosts, setBrowserHost } from './browser/install'
 import { SearchPanel } from './panel'
+import { QuestionWindow } from './questionWindow'
+import { NoticeThrottle } from './browser/questions'
 import { clientKey, EngineHost } from './engine'
 import { copyFromVault, registerVaultSecrets } from './vaultSecrets'
 import { applyLaunchAtStartup, launchedAtLogin } from './startup'
@@ -194,7 +196,7 @@ async function loadSettings(): Promise<void> {
     settings.reopenLast = settings.reopenLast === true
     settings.alwaysShowTabBar = settings.alwaysShowTabBar === true
     // CR-060: off unless on, or on unless off, as their defaults.
-    for (const key of ['launchAtStartup', 'launchMinimized', 'minimizeAfterUnlock', 'hideAfterCopy', 'newEntryPassword', 'newEntryGroupIcon', 'browserExpired'] as const) settings[key] = settings[key] === true
+    for (const key of ['launchAtStartup', 'launchMinimized', 'minimizeAfterUnlock', 'hideAfterCopy', 'newEntryPassword', 'newEntryGroupIcon', 'browserExpired', 'browserAutoAllow'] as const) settings[key] = settings[key] === true
     for (const key of ['confirmTrash', 'hideTotp', 'browserAllDatabases'] as const) settings[key] = settings[key] !== false
     settings.textSize = sanitizeTextSize(settings.textSize)
     settings.panelTotp = settings.panelTotp !== false
@@ -251,7 +253,8 @@ const BOOLEANS_060 = [
   'newEntryGroupIcon',
   'hideTotp',
   'browserExpired',
-  'browserAllDatabases'
+  'browserAllDatabases',
+  'browserAutoAllow'
 ] as const
 
 function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
@@ -932,7 +935,9 @@ function buildMenu(): void {
     ...(isMac ? [] : [{ label: t('menu.help'), submenu: [cmd('check-updates', t('menu.checkUpdates')), { type: 'separator' as const }, cmd('about', t('menu.about', { app: app.name }))] }])
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
-  if (isMac) app.dock?.setMenu(Menu.buildFromTemplate([...openDatabaseItems().slice(1), { type: 'separator' }, panelMenuItem()]))
+  // CR-069: while logins go to the browser without asking, the Dock menu says so.
+  const autoAllowItems: MenuItemConstructorOptions[] = settings.browserIntegration && settings.browserAutoAllow ? [{ type: 'separator' }, { label: t('menu.autoAllowOn'), enabled: false }] : []
+  if (isMac) app.dock?.setMenu(Menu.buildFromTemplate([...openDatabaseItems().slice(1), { type: 'separator' }, panelMenuItem(), ...autoAllowItems]))
   menuShows = openDatabasesKey()
 }
 
@@ -1308,6 +1313,7 @@ function registerIpc(): void {
     if (senderWindow(e)) panel.show()
   })
   panel.registerIpc()
+  questions.register()
 
   ipcMain.handle('clipboard:copy-text', async (e, text: string) => {
     await clipboard.writeText(String(text))
@@ -1524,6 +1530,16 @@ function watchFor(w: AppWindow, locations: unknown[]): void {
 /** Questions shown in a window for the browser extension, by their number, with the window asked. */
 const pendingBrowserQuestions = new Map<number, { resolve: (answer: unknown) => void; w: AppWindow }>()
 
+/** The extension's questions, in their own window at the mouse pointer (CR-069). */
+const questions = new QuestionWindow({ isMac, isDev, locale: () => systemLocale(), language: () => settings.language })
+
+/** Logins given without asking (CR-069): at most one notification per site per minute. */
+const allowedNotices = new NoticeThrottle()
+function notifyAllowed(site: string, logins: number): void {
+  if (!allowedNotices.due(site) || !Notification.isSupported()) return
+  new Notification({ title: t('ext.allowedTitle'), body: t('ext.allowedText', { site, n: logins }), silent: true }).show()
+}
+
 const browserRelay = new BrowserRelay({
   // Settings → Search all unlocked databases (CR-060); off, the active one only.
   docs: () => unlockedDocs(documents()).slice(0, settings.browserAllDatabases ? undefined : 1),
@@ -1531,13 +1547,18 @@ const browserRelay = new BrowserRelay({
   expired: () => settings.browserExpired,
   vault: (request) => engine.request(request),
   // Asked in the window in front (CR-059): the extension's questions are about the site, any database may answer.
+  autoAllow: () => settings.browserAutoAllow,
+  allowed: (site, logins) => notifyAllowed(site, logins),
+  // CR-069: in the question window at the pointer. A password to generate: in the window in front, as before.
   ask: (id, question) =>
-    new Promise((resolve) => {
-      const w = current()
-      if (!w || !w.ready) return resolve(null)
-      pendingBrowserQuestions.set(id, { resolve, w })
-      w.wc.send('browser:ask', id, question)
-    }),
+    question.type !== 'generate'
+      ? questions.ask(question)
+      : new Promise((resolve) => {
+          const w = current()
+          if (!w || !w.ready) return resolve(null)
+          pendingBrowserQuestions.set(id, { resolve, w })
+          w.wc.send('browser:ask', id, question)
+        }),
   remember: async (decided) => {
     const all = { ...settings.browserDecisions }
     for (const [id, allow] of Object.entries(decided)) {
@@ -1561,11 +1582,14 @@ const browserRelay = new BrowserRelay({
 const browserServer = new BrowserServer({
   isOpen: () => appWindows().some((w) => w.state.open),
   focus: () => focusWindow(),
+  // CR-069: the search panel unlocks at the pointer, wherever the main window is.
+  unlock: () => panel.show(),
   handle: (request) => browserRelay.handle(request)
 })
 
 /** The questions shown will not be answered: a window's page is gone (all windows' for none), or the integration was turned off. */
 function failBrowserRequests(w?: AppWindow): void {
+  if (!w) questions.cancelAll()
   for (const [id, q] of pendingBrowserQuestions) {
     if (w && q.w !== w) continue
     pendingBrowserQuestions.delete(id)

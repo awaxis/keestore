@@ -21,6 +21,10 @@ export interface RelayHost {
   decisions(): Record<string, boolean>
   /** Settings → Return expired logins (CR-060). */
   expired(): boolean
+  /** Settings → Allow access to logins without asking (CR-069). */
+  autoAllow(): boolean
+  /** Logins were given to a site without asking: the user is told. */
+  allowed(site: string, logins: number): void
   /** Asks the vault engine as the main process. */
   vault(request: EngineRequest): Promise<EngineResult>
   /** Shows a question in the main window. Null when it can't be answered. `id` names a generated password, too. */
@@ -73,7 +77,7 @@ export class BrowserRelay {
   private async run(request: BrowserRequest): Promise<BrowserReply> {
     const docs = this.host.docs()
     if (!docs.length) return { error: DATABASE_NOT_OPENED }
-    let step = await this.step({ action: 'browser', request, docs, decisions: this.host.decisions(), expired: this.host.expired() })
+    let step = await this.step({ action: 'browser', request, docs, decisions: this.host.decisions(), expired: this.host.expired(), autoAllow: this.host.autoAllow() })
     let generateQuestion: number | null = null
     while ('ask' in step) {
       const id = this.nextQuestion++
@@ -90,6 +94,7 @@ export class BrowserRelay {
     // Remembered on this computer: the database isn't changed.
     if (effects.decided) await this.host.remember(effects.decided)
     if (effects.changed.length) this.host.changed(effects.changed)
+    if (effects.allowed) this.host.allowed(effects.allowed.site, effects.allowed.logins)
     // Saves pending changes first, like the idle lock. Lock after replying.
     const lock = effects.lock
     if (lock !== null) setTimeout(() => this.host.lock(lock), 0)

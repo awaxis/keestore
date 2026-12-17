@@ -229,7 +229,8 @@ const shapes: Record<EngineAction, Shape> = {
     request: record({ id: isCount, action: text(LIMITS.name), message: (v) => isPlainObject(v), connections: list(record({ id: text(LIMITS.field), key: text(LIMITS.field) })) }),
     docs: list(record({ doc: isId, name: text(LIMITS.name), readOnly: bool })),
     decisions: (v) => isPlainObject(v) && Object.values(v).every((x) => typeof x === 'boolean'),
-    expired: bool
+    expired: bool,
+    autoAllow: bool
   },
   // The answer is checked against the question it answers.
   browserAnswer: { token: isId, answer: () => true },

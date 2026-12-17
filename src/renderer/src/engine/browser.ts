@@ -47,13 +47,15 @@ export interface BrowserContext {
   decisions: Decisions
   /** Expired entries go to the extension too (CR-060). */
   expired: boolean
+  /** Access to logins is given without asking (CR-069); the answers remembered as denied still count. */
+  autoAllow: boolean
   /** Asks the user; the answer is not checked yet. */
   ask(question: BrowserQuestion): Promise<unknown>
   /** False once the user locked or closed this database while we waited for an answer. */
   stillOpen(doc: BrowserDoc): boolean
 }
 
-export const noEffects = (): BrowserEffects => ({ changed: [], decided: null, saved: null, generated: null, lock: null })
+export const noEffects = (): BrowserEffects => ({ changed: [], decided: null, saved: null, generated: null, lock: null, allowed: null })
 
 const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -125,7 +127,12 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
       const entries = found.flatMap((f) => f.allowed.map((e) => ({ e, doc: f.doc as Doc })))
       const toConfirm = found.flatMap((f) => f.toConfirm.map((e) => ({ e, doc: f.doc })))
       const { siteHost, formHost } = found[0]
-      if (toConfirm.length) {
+      if (toConfirm.length && ctx.autoAllow) {
+        // Given without asking, and not remembered: the option may be turned off again.
+        const open = toConfirm.filter(({ doc }) => stillOpen(doc))
+        entries.push(...open.map(({ e, doc }) => ({ e, doc: doc as Doc })))
+        if (open.length) effects.allowed = { site: siteHost || url, logins: open.length }
+      } else if (toConfirm.length) {
         const given = await ctx.ask({
           type: 'access',
           site: siteHost || url,

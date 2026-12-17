@@ -146,6 +146,8 @@ export interface Settings {
   browserExpired: boolean
   /** The browser extension gets logins from every unlocked database, not only the active one. */
   browserAllDatabases: boolean
+  /** The browser extension gets a site's logins without asking; each time, a notification says so (CR-069). */
+  browserAutoAllow: boolean
   autoSave: AutoSave
   /** Seconds before a copied secret is cleared from the clipboard. 0 disables clearing. */
   clipboardClearSeconds: number
@@ -237,6 +239,7 @@ export const defaultSettings: Settings = {
   newEntryGroupIcon: false,
   hideTotp: true,
   browserExpired: false,
+  browserAutoAllow: false,
   browserAllDatabases: true,
   autoSave: 'off',
   clipboardClearSeconds: 30,
@@ -780,6 +783,19 @@ export interface KeeStoreApi {
   panelShortcutStatus(): Promise<ShortcutStatus>
   /** Opens the search panel. */
   showPanel(): void
+}
+
+/** What the browser question window's page may do (CR-069): show the question it is given, and answer it. */
+export interface QuestionApi {
+  systemLocale: string
+  /** The language chosen in KeeStore. */
+  language(): Promise<Settings['language']>
+  /** The question to show (another, or the same with a new count of others waiting). */
+  onShow(cb: (shown: { key: number; question: import('./engine').BrowserQuestion; more: number }) => void): () => void
+  /** Answers the question shown; null: no. */
+  answer(key: number, answer: unknown): void
+  /** The window's content needs this height. */
+  resize(height: number): void
 }
 
 /** What the search panel's page may do: ask the main window, through the main process. */

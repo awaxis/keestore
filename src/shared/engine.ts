@@ -440,6 +440,8 @@ export type EngineRequest =
       decisions: Record<string, boolean>
       /** Settings → Return expired logins (CR-060). */
       expired: boolean
+      /** Settings → Allow access to logins without asking (CR-069). */
+      autoAllow: boolean
     }
   | { action: 'browserAnswer'; token: string; answer: unknown }
   /**
@@ -799,6 +801,8 @@ export interface BrowserEffects {
   generated: string | null
   /** The database the extension asked to lock. */
   lock: string | null
+  /** Logins given without asking (CR-069): the user is told. */
+  allowed: { site: string; logins: number } | null
 }
 
 /** A browser request's next step: a question for the user, or the reply and what to do. */

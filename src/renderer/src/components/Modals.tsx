@@ -1267,6 +1267,8 @@ function Preferences(): ReactNode {
               <Check label={t('prefs.browserAllDatabases')} value={settings.browserAllDatabases} onChange={(browserAllDatabases) => void updateSettings({ browserAllDatabases })} />
               <p className="hint">{t('prefs.browserAllDatabasesText')}</p>
               <Check label={t('prefs.browserExpired')} value={settings.browserExpired} onChange={(browserExpired) => void updateSettings({ browserExpired })} />
+              <Check label={t('prefs.browserAutoAllow')} value={settings.browserAutoAllow} onChange={(browserAutoAllow) => void updateSettings({ browserAutoAllow })} />
+              <p className={settings.browserAutoAllow ? 'hint warning' : 'hint'}>{t('prefs.browserAutoAllowText')}</p>
               <div className="field">
                 <div className="field-label">{t('prefs.access')}</div>
                 <div className="input-row">

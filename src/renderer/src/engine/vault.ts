@@ -191,7 +191,7 @@ export class Vault {
         })
         report({ token, ask: question })
       })
-    void runBrowser({ request: r.request, docs, decisions: r.decisions, expired: r.expired, ask, stillOpen: (d) => held(d.id)?.db === d.db }).then((done) => report(done))
+    void runBrowser({ request: r.request, docs, decisions: r.decisions, expired: r.expired, autoAllow: r.autoAllow, ask, stillOpen: (d) => held(d.id)?.db === d.db }).then((done) => report(done))
     return first
   }
 

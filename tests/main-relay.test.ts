@@ -21,6 +21,7 @@ const effects = (o: Partial<Extract<BrowserStep, { reply: unknown }>['effects']>
   saved: null,
   generated: null,
   lock: null,
+  allowed: null,
   ...o
 })
 
@@ -78,6 +79,8 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
   let docs: { doc: string; name: string; readOnly: boolean }[]
   let now: number
   let relay: InstanceType<typeof BrowserRelay>
+  let autoAllow = false
+  let allowedSites: { site: string; logins: number }[] = []
 
   beforeEach(() => {
     asked = []
@@ -88,6 +91,8 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
     changed = []
     saved = []
     locked = []
+    autoAllow = false
+    allowedSites = []
     docs = [{ doc: 'd1', name: 'Work.kdbx', readOnly: false }]
     now = 1_000_000
     relay = new BrowserRelay(
@@ -95,6 +100,8 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
         docs: () => docs,
         decisions: () => ({ old: true }),
         expired: () => false,
+        autoAllow: () => autoAllow,
+        allowed: (site, logins) => void allowedSites.push({ site, logins }),
         vault: async (r) => {
           asked.push(r)
           const step = steps.shift()
@@ -124,8 +131,16 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
   it('asks the vault with the unlocked databases and the remembered answers, and passes its reply on', async () => {
     steps = [{ reply: { params: { entries: [{ login: 'me', password: 'secret' }] } }, effects: effects() }]
     expect(await relay.handle(request)).toEqual({ params: { entries: [{ login: 'me', password: 'secret' }] } })
-    expect(asked).toEqual([{ action: 'browser', request, docs, decisions: { old: true }, expired: false }])
+    expect(asked).toEqual([{ action: 'browser', request, docs, decisions: { old: true }, expired: false, autoAllow: false }])
     expect(questions).toEqual([])
+  })
+
+  it('passes Allow access without asking on, and tells the user of logins given so (CR-069)', async () => {
+    autoAllow = true
+    steps = [{ reply: { params: {} }, effects: effects({ allowed: { site: 'example.com', logins: 2 } }) }]
+    await relay.handle(request)
+    expect((asked[0] as { autoAllow: boolean }).autoAllow).toBe(true)
+    expect(allowedSites).toEqual([{ site: 'example.com', logins: 2 }])
   })
 
   it('shows the questions in the window and gives the vault the answers; none when the window is gone', async () => {
