@@ -83,6 +83,20 @@ function dropIndex(bar: HTMLElement, x: number, moving: string | null): number {
   return index
 }
 
+/**
+ * Where the drop marker goes for `index`, from the bar's left edge: before the first other tab, or after the one before
+ * it. Null when the drop leaves the order as it is (the dragged tab of this window, back where it was).
+ */
+function markerX(bar: HTMLElement, index: number, moving: string | null): number | null {
+  const all = [...bar.querySelectorAll<HTMLElement>('.doc-tab')]
+  if (moving && all.findIndex((el) => el.dataset.doc === moving) === index) return null
+  const others = all.filter((el) => el.dataset.doc !== moving)
+  const left = bar.getBoundingClientRect().left
+  if (!others.length) return null
+  // In the 1 px gap between two tabs: after the tab before, or before the first one.
+  return index === 0 ? others[0].getBoundingClientRect().left - left - 1 : others[index - 1].getBoundingClientRect().right - left
+}
+
 /** Whether a tab (of this window or another) is being dragged over this window. */
 function useTabDragged(): boolean {
   const [dragged, setDragged] = useState(false)
@@ -127,6 +141,7 @@ export function TabBar(): ReactNode {
   const always = useStore((s) => s.settings.alwaysShowTabBar)
   const [over, setOver] = useState(false)
   const [dragging, setDragging] = useState<string | null>(null)
+  const [marker, setMarker] = useState<number | null>(null)
   const tabDragged = useTabDragged()
   // Asked again when a database is unlocked or locked, and after each change (a new name).
   const docs = useVault<DocInfo[]>({ action: 'docs' }, tabs.map((tab) => `${tab.id}:${tab.locked}`).join())
@@ -138,9 +153,18 @@ export function TabBar(): ReactNode {
     e.preventDefault()
     e.dataTransfer.dropEffect = 'move'
     setOver(true)
+    // The dragged tab is known only when it is this window's: another window's goes anywhere.
+    setMarker(markerX(e.currentTarget, dropIndex(e.currentTarget, e.clientX, dragging), dragging))
+  }
+  const dragLeave = (e: DragEvent<HTMLDivElement>): void => {
+    // Leaving for one of its tabs is not leaving the bar.
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return
+    setOver(false)
+    setMarker(null)
   }
   const drop = (e: DragEvent<HTMLDivElement>): void => {
     setOver(false)
+    setMarker(null)
     if (!e.dataTransfer.types.includes(TAB_TYPE)) return
     e.preventDefault()
     let moved: { window?: unknown; doc?: unknown }
@@ -157,7 +181,8 @@ export function TabBar(): ReactNode {
   }
 
   return (
-    <div className={`tab-bar${over ? ' drop-target' : ''}`} role="tablist" onDragOver={dragOver} onDragLeave={() => setOver(false)} onDrop={drop}>
+    <div className={`tab-bar${over ? ' drop-target' : ''}`} role="tablist" onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}>
+      {marker !== null && <div className="tab-drop-marker" style={{ left: marker }} />}
       {tabs.map((tab) => (
         <div
           key={tab.id}
@@ -174,6 +199,7 @@ export function TabBar(): ReactNode {
           }}
           onDragEnd={(e) => {
             setDragging(null)
+            setMarker(null)
             // Taken by no tab bar: out of the window, it opens in a new one there.
             if (e.dataTransfer.dropEffect === 'none') api.tearOffTab(tab.id, true)
           }}
