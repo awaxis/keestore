@@ -724,6 +724,7 @@ export const en = {
   'prefs.browserAllDatabases': 'Search all unlocked databases',
   'prefs.browserAllDatabasesText': 'Off, the extension only gets logins from the active database.',
   'prefs.panelTotp': 'Show one-time codes in the search panel',
+  'prefs.panelKeepSearch': 'Keep the last search when the search panel opens',
   'prefs.matchWindowTitles': 'Match window titles with entry titles',
   'prefs.matchWindowTitlesTip': 'With an empty search, the search panel also shows the entries whose title or website the window’s title holds.',
   'prefs.autoSave': 'Save automatically',

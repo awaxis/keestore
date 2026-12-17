@@ -26,8 +26,8 @@ const api: PanelApi = {
   language: () => ipcRenderer.invoke('panel:language'),
   resize: (height) => ipcRenderer.send('panel:resize', height),
   hide: () => ipcRenderer.send('panel:hide'),
-  onShown: (cb) => subscribe<void>('panel:shown', cb),
-  onHidden: (cb) => subscribe<void>('panel:hidden', cb),
+  onShown: (cb) => subscribe<{ keepSearch: boolean } | undefined>('panel:shown', cb),
+  onHidden: (cb) => subscribe<{ keepSearch: boolean } | undefined>('panel:hidden', cb),
   onChanged: (cb) => subscribe<void>('panel:changed', cb),
   showMain: () => ipcRenderer.send('panel:show-main')
 }

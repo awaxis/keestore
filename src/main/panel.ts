@@ -143,7 +143,7 @@ export class SearchPanel {
     })
     // The page drops the one-time code it showed.
     w.on('hide', () => {
-      if (!w.isDestroyed()) w.webContents.send('panel:hidden')
+      if (!w.isDestroyed()) w.webContents.send('panel:hidden', { keepSearch: this.host.settings().panelKeepSearch === true })
     })
     w.webContents.on('will-navigate', (e) => e.preventDefault())
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -184,7 +184,7 @@ export class SearchPanel {
     const reveal = (): void => {
       if (shown.isDestroyed()) return
       this.place(shown)
-      shown.webContents.send('panel:shown')
+      shown.webContents.send('panel:shown', { keepSearch: this.host.settings().panelKeepSearch === true })
       shown.show()
       shown.focus()
     }

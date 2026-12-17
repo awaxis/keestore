@@ -725,6 +725,7 @@ export const fr: Dictionary = {
   'prefs.browserAllDatabases': 'Chercher dans toutes les bases déverrouillées',
   'prefs.browserAllDatabasesText': 'Désactivé, l’extension ne reçoit que les identifiants de la base active.',
   'prefs.panelTotp': 'Afficher les codes à usage unique dans le panneau de recherche',
+  'prefs.panelKeepSearch': 'Garder la dernière recherche à l’ouverture du panneau de recherche',
   'prefs.matchWindowTitles': 'Rapprocher les titres des fenêtres de ceux des entrées',
   'prefs.matchWindowTitlesTip': 'Sans recherche, le panneau de recherche montre aussi les entrées dont le titre ou le site figure dans le titre de la fenêtre.',
   'prefs.autoSave': 'Enregistrer automatiquement',

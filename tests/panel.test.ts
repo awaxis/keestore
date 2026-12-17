@@ -259,4 +259,8 @@ describe('one-time code in the panel (CR-024)', () => {
   it('is shown by default', () => {
     expect(defaultSettings.panelTotp).toBe(true)
   })
+
+  it('starts from an empty search by default', () => {
+    expect(defaultSettings.panelKeepSearch).toBe(false)
+  })
 })

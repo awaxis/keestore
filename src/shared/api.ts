@@ -188,6 +188,8 @@ export interface Settings {
   panelShortcut: string | null
   /** The search panel shows the selected result's one-time code (CR-024). */
   panelTotp: boolean
+  /** The search panel comes back with the last search, selected, instead of an empty one. */
+  panelKeepSearch: boolean
   /** Ask before writing an attachment to a temporary file to open it elsewhere (CR-029). */
   confirmOpenFile: boolean
   /** The search panel also finds entries whose title or URL host the window's title holds (CR-030). */
@@ -257,6 +259,7 @@ export const defaultSettings: Settings = {
   session: [],
   panelShortcut: null,
   panelTotp: true,
+  panelKeepSearch: false,
   confirmOpenFile: true,
   matchWindowTitles: false,
   updateCheck: null,
@@ -803,10 +806,10 @@ export interface PanelApi {
   /** The panel's content needs this height. */
   resize(height: number): void
   hide(): void
-  /** The panel was shown: start again from an empty search. */
-  onShown(cb: () => void): () => void
-  /** The panel was hidden: forget what it showed. */
-  onHidden(cb: () => void): () => void
+  /** The panel was shown: start again from an empty search, or the last one if `keepSearch`. */
+  onShown(cb: (o: { keepSearch: boolean } | undefined) => void): () => void
+  /** The panel was hidden: forget what it showed (the search too, unless `keepSearch`). */
+  onHidden(cb: (o: { keepSearch: boolean } | undefined) => void): () => void
   /** Databases were locked, unlocked, opened or closed. */
   onChanged(cb: () => void): () => void
   /** Brings up the main window. */

@@ -334,24 +334,38 @@ export function PanelApp(): ReactNode {
     setSelected(0)
   }, [])
 
-  // Each time the panel comes up: an empty search, and what is open now.
+  // Each time the panel comes up: an empty search (or the last one, kept: Settings), and what is open now.
   useEffect(() => {
-    const shown = (): void => {
-      setVisible(true)
+    /** Back to an empty search. Done as the panel hides, so it never shows the old one for a moment. */
+    const reset = (): void => {
       setQuery('')
       setResults([])
       setSearchError(null)
       setForWindow(false)
+      searchId.current++
+    }
+    const shown = (o?: { keepSearch: boolean }): void => {
+      setVisible(true)
       setMessage(null)
       rowIndex.current = { searches: 0, tags: 0, actions: 0 }
       lastZone.current = 'field'
-      searchId.current++
+      const keep = o?.keepSearch === true && queryRef.current !== ''
+      if (!keep) reset()
       void refreshState()
-      requestAnimationFrame(() => input.current?.focus())
+      // The kept search runs again: the databases or the window in front may have changed.
+      if (keep) void search(queryRef.current)
+      requestAnimationFrame(() => {
+        input.current?.focus()
+        // Selected, so typing starts a new search.
+        if (keep) input.current?.select()
+      })
     }
     shown()
     const offShown = api.onShown(shown)
-    const offHidden = api.onHidden(() => setVisible(false))
+    const offHidden = api.onHidden((o) => {
+      setVisible(false)
+      if (o?.keepSearch !== true) reset()
+    })
     const offChanged = api.onChanged(() => {
       void refreshState()
       void search(queryRef.current)

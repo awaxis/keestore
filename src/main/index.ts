@@ -198,6 +198,7 @@ async function loadSettings(): Promise<void> {
     for (const key of ['confirmTrash', 'hideTotp', 'browserAllDatabases'] as const) settings[key] = settings[key] !== false
     settings.textSize = sanitizeTextSize(settings.textSize)
     settings.panelTotp = settings.panelTotp !== false
+    settings.panelKeepSearch = settings.panelKeepSearch === true
     settings.confirmOpenFile = settings.confirmOpenFile !== false
     settings.matchWindowTitles = settings.matchWindowTitles === true
     if (typeof settings.updateCheck !== 'boolean') settings.updateCheck = null
@@ -266,6 +267,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (patch.textSize !== undefined) out.textSize = sanitizeTextSize(patch.textSize)
   if (typeof patch.reopenLast === 'boolean') out.reopenLast = patch.reopenLast
   if (typeof patch.panelTotp === 'boolean') out.panelTotp = patch.panelTotp
+  if (typeof patch.panelKeepSearch === 'boolean') out.panelKeepSearch = patch.panelKeepSearch
   if (typeof patch.confirmOpenFile === 'boolean') out.confirmOpenFile = patch.confirmOpenFile
   if (typeof patch.matchWindowTitles === 'boolean') out.matchWindowTitles = patch.matchWindowTitles
   if (typeof patch.updateCheck === 'boolean') out.updateCheck = patch.updateCheck

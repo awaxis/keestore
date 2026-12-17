@@ -1180,6 +1180,10 @@ function Preferences(): ReactNode {
                 <input type="checkbox" checked={settings.panelTotp} onChange={(e) => void updateSettings({ panelTotp: e.target.checked })} />
                 {t('prefs.panelTotp')}
               </label>
+              <label className="checkbox">
+                <input type="checkbox" checked={settings.panelKeepSearch} onChange={(e) => void updateSettings({ panelKeepSearch: e.target.checked })} />
+                {t('prefs.panelKeepSearch')}
+              </label>
               <label className="checkbox" title={t('prefs.matchWindowTitlesTip')}>
                 <input type="checkbox" checked={settings.matchWindowTitles} onChange={(e) => void updateSettings({ matchWindowTitles: e.target.checked })} />
                 {t('prefs.matchWindowTitles')}
