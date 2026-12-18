@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
@@ -19,8 +21,25 @@ function contentSecurityPolicy(): Plugin {
   }
 }
 
+/**
+ * What follows a snapshot's version in the About window: the number of commits since the last release tag, and the
+ * commit, e.g. ".11 (423b8e0)". Empty for a release, and without git or its tags (a shallow checkout).
+ */
+function buildSuffix(): string {
+  const version: string = JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version
+  if (!version.includes('-')) return ''
+  try {
+    const described = execFileSync('git', ['describe', '--tags', '--long', '--match', 'v*'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    const m = /-(\d+)-g([0-9a-f]+)$/.exec(described)
+    return m ? `.${m[1]} (${m[2]})` : ''
+  } catch {
+    return ''
+  }
+}
+
 export default defineConfig({
   main: {
+    define: { __KEESTORE_BUILD__: JSON.stringify(buildSuffix()) },
     build: { externalizeDeps: true }
   },
   preload: {

@@ -50,6 +50,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        # The tags: the build number of a snapshot counts commits since the last release.
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -73,6 +76,9 @@ jobs:
       image: docker.io/electronuserland/builder:22-wine
     steps:
       - uses: actions/checkout@v4
+        # The tags: the build number of a snapshot counts commits since the last release.
+        with:
+          fetch-depth: 0
       - run: npm ci
       # npm skips the optional dependencies of other systems. Packaging checks the hash of this one.
       - name: Add the Windows koffi library
@@ -98,6 +104,9 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        # The tags: the build number of a snapshot counts commits since the last release.
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22

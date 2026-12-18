@@ -61,6 +61,8 @@ if (nativeHost) {
 
 const isMac = process.platform === 'darwin'
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
+/** A snapshot's build, after its version in the About window: ".11 (423b8e0)" (set by electron.vite.config.ts). */
+const BUILD = typeof __KEESTORE_BUILD__ === 'string' ? __KEESTORE_BUILD__ : ''
 
 const quickUnlock = new QuickUnlock(touchId)
 const autoType = new AutoType()
@@ -482,7 +484,7 @@ function createWindow(o: { bounds?: WindowState | null; at?: { x: number; y: num
       webSecurity: true,
       spellcheck: false,
       devTools: isDev,
-      additionalArguments: [`--keestore-locale=${systemLocale()}`, `--keestore-version=${app.getVersion()}`, `--keestore-window=${serial}`]
+      additionalArguments: [`--keestore-locale=${systemLocale()}`, `--keestore-version=${app.getVersion()}${BUILD}`, `--keestore-window=${serial}`]
     }
   })
   const w: AppWindow = {
