@@ -85,6 +85,29 @@ export function UnlockView(): ReactNode {
     // The default only matters when the screen opens.
   }, [filePath])
 
+  /**
+   * The remembered key file reported missing, looked for again: it may be on a drive or in a vault opened since
+   * (BUG-021). Found, it is used as if it had been there from the start.
+   */
+  const findMissing = async (): Promise<KeyFileChoice | null> => {
+    if (!missing || !filePath) return null
+    const status = await window.keestore.keyFileStatus(filePath).catch(() => null)
+    if (!status?.exists || useStore.getState().filePath !== filePath) return null
+    const found = { name: baseName(status.path), path: status.path }
+    setKeyFile(found)
+    setMissing(null)
+    setRemember(true)
+    return found
+  }
+
+  // Looked for again when the window comes back: the vault holding it may have been opened meanwhile.
+  useEffect(() => {
+    if (!missing) return
+    const again = (): void => void findMissing()
+    window.addEventListener('focus', again)
+    return () => window.removeEventListener('focus', again)
+  })
+
   const chooseKeyFile = (): void =>
     void window.keestore.openKeyFileDialog().then((f) => {
       if (!f) return
@@ -132,11 +155,14 @@ export function UnlockView(): ReactNode {
     setError(null)
     if (!filePath) return
     try {
+      // A remembered key file missing when the screen opened is looked for again at each attempt (BUG-021).
+      const found = keyFile ? null : await findMissing()
+      const key = keyFile ?? found
       // Named only: the main process reads it, chosen now or remembered for this database (CR-057 part 3).
-      await unlock(password, keyFile && { path: keyFile.path, db: filePath })
+      await unlock(password, key && { path: key.path, db: filePath })
       setPassword('')
       // Remember this key file, or forget the remembered one (unchecked, or no key file used).
-      const settings = await window.keestore.rememberKeyFile(filePath, keyFile && remember ? keyFile.path : null)
+      const settings = await window.keestore.rememberKeyFile(filePath, key && (found || remember) ? key.path : null)
       useStore.setState({ settings })
       unlocked()
     } catch (err) {
@@ -208,7 +234,7 @@ export function UnlockView(): ReactNode {
           <button type="button" className="button large" onClick={closeDatabase} disabled={!!busy}>
             {t('close')}
           </button>
-          <button type="submit" className="button primary large" disabled={!!busy || (!password && !keyFile)}>
+          <button type="submit" className="button primary large" disabled={!!busy || (!password && !keyFile && !missing)}>
             {busy ?? t('unlock.unlock')}
           </button>
         </div>
