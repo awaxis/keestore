@@ -1067,6 +1067,24 @@ describe('vault engine: one window per database (CR-059)', () => {
     expect((await ask<DocInfo[]>(vault, { action: 'docs' })).value!.map((d) => d.doc).sort()).toEqual(['doc1', 'w2-doc1'])
   })
 
+  it('pastes in a window what another window copied, until its database locks', async () => {
+    const vault = new Vault()
+    await openAs(vault, 'w1', 'doc1')
+    await openAs(vault, 'w2', 'w2-doc1')
+    const entry = [...vault.heldDatabase('doc1')!.getDefaultGroup().allEntries()][0]
+    expect((await as(vault, 'w2', { action: 'copied' })).value).toBe(0)
+    expect((await as(vault, 'w1', { action: 'copyItems', doc: 'doc1', kind: 'entry', ids: [entry.uuid.id] })).value).toBe(1)
+    expect((await as(vault, 'w2', { action: 'copied' })).value).toBe(1)
+    const pasted = (await as<Pasted>(vault, 'w2', { action: 'paste', doc: 'w2-doc1', group: null })).value!
+    expect(pasted).toMatchObject({ kind: 'entry' })
+    expect(pasted.ids[0]).not.toBe(entry.uuid.id)
+    expect(findEntryIn(vault.heldDatabase('w2-doc1')!, pasted.ids[0])?.fields.get('Title')).toEqual(entry.fields.get('Title'))
+    // Its database locked in the first window: nothing left to paste.
+    expect((await as(vault, 'w1', { action: 'lock', doc: 'doc1' })).ok).toBe(true)
+    expect((await as(vault, 'w2', { action: 'copied' })).value).toBe(0)
+    expect((await as(vault, 'w2', { action: 'paste', doc: 'w2-doc1', group: null })).value).toBeNull()
+  })
+
   it('lets only the main process name a window, move a database and ask who has it', async () => {
     const vault = new Vault()
     await openAs(vault, 'w1', 'doc1')

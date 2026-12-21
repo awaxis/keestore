@@ -118,7 +118,10 @@ export class Vault {
   private readonly owners = new Map<string, string>()
   /** New items being edited, not in their database yet (see `newEntry`). Dropped with their database. */
   private readonly pending = new Map<string, { doc: string; db: Kdbx; item: Entry | Group }>()
-  /** Entries or a group copied inside KeeStore (copyItems), with their database: dropped when it closes. */
+  /**
+   * Entries or a group copied inside KeeStore (copyItems), with their database: dropped when it closes. One for the
+   * whole application: copied in a window, they can be pasted in another.
+   */
   private copied: { doc: string; db: Kdbx; items: (Entry | Group)[] } | null = null
   /** Browser requests waiting for the user's answer, by token: each takes the answer and gives the next step. */
   private readonly browserRuns = new Map<string, (answer: unknown) => Promise<BrowserStep>>()
@@ -738,6 +741,8 @@ export class Vault {
         this.copied = { doc: r.doc, db, items: found.map((item) => (item instanceof kdbxweb.KdbxGroup ? cloneGroup(item) : cloneEntry(item))) }
         return found.length
       }
+      case 'copied':
+        return this.copied?.items.length ?? 0
       case 'paste': {
         const { db } = this.doc(r.doc)
         const clip = this.copied

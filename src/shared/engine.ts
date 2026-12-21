@@ -374,6 +374,8 @@ export type EngineRequest =
   | { action: 'copyItems'; doc: string; kind: 'entry' | 'group'; ids: string[] }
   /** Pastes what was copied into a group (the root if it is in the recycle bin). */
   | { action: 'paste'; doc: string; group: string | null }
+  /** How many items were copied (copyItems), from any window's database: 0 when none, or their database is gone. */
+  | { action: 'copied' }
   /** Duplicates an entry or a group. Answers the copy's id, or null (the root and the recycle bin aren't copied). */
   | { action: 'duplicate'; doc: string; kind: 'entry' | 'group'; id: string }
   /** Adds a custom icon (not undone). `reuse`: the icon that is this very image, if there is one. Answers its id. */

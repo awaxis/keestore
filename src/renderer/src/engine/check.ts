@@ -169,6 +169,7 @@ const shapes: Record<EngineAction, Shape> = {
   transfer: { doc: isId, to: isId },
   ownerOf: { doc: isId },
   docs: {},
+  copied: {},
   groups: { doc: isId },
   icons: { doc: isId },
   entries: { doc: isId, group: orNull(isId), query: text(LIMITS.query), options: isOptions },

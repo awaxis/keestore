@@ -495,7 +495,6 @@ function detachTab(id: string): void {
   tabOrder = tabOrder.filter((x) => x !== id)
   docMeta.delete(id)
   forgetTimers(id)
-  if (copiedFrom === id) copiedFrom = null
   if (get().docId !== id) {
     parked.delete(id)
     set({ rev: get().rev + 1 })
@@ -527,7 +526,6 @@ function closeActiveTab(): void {
   api.sshRelease(docId)
   api.forgetOpenedFiles(docId)
   api.touchIdForget(docId)
-  if (copiedFrom === docId) copiedFrom = null
   if (!openDocs().some((d) => d.id !== docId)) clearGenerated()
   const nextId = tabOrder[Math.min(i, tabOrder.length - 1)]
   if (nextId) {
@@ -1295,7 +1293,6 @@ async function commitDraftOf(id: string): Promise<void> {
 function lockDoc(id: string): void {
   const d = docOf(id)
   if (!d) return
-  if (copiedFrom === id) copiedFrom = null
   api.sshRelease(id)
   api.forgetOpenedFiles(id)
   // The vault lets it go, with its undo steps; the groups it had come back, to show the same ones open next time.
@@ -2124,11 +2121,13 @@ export { errorMessage }
 
 /**
  * Entries and groups copied inside KeeStore: the vault keeps a detached snapshot taken at copy time, never on the
- * system clipboard. The window only knows which database they came from: forgotten when it locks or closes.
+ * system clipboard, one for all windows: copied in one, they paste in another. Forgotten when their database locks
+ * or closes.
  */
-let copiedFrom: string | null = null
-
-export const hasCopiedItem = (): boolean => copiedFrom !== null
+export async function hasCopiedItem(): Promise<boolean> {
+  const r = await vaultRequest({ action: 'copied' })
+  return r.ok && (r.value as number) > 0
+}
 
 export function copyItem(): void {
   guard(async () => {
@@ -2149,7 +2148,6 @@ export function copyItem(): void {
     const n = r.value as number
     // The root group and the recycle bin can't be copied.
     if (!n) return what.kind === 'group' ? showToast(t('toast.noCopyGroup')) : undefined
-    copiedFrom = docId
     if (multi) showToast(t('toast.itemsCopied', { items: t('count.entries', { n }) }))
     else showToast(what.kind === 'entry' ? t('toast.entryCopied') : t('toast.groupCopied'))
   })
@@ -2161,7 +2159,7 @@ export function pasteItem(): void {
   if (needsSingle('group')) return
   guard(async () => {
     const { docId, selectedGroupId } = get()
-    if (!docId || !copiedFrom) return
+    if (!docId) return
     const r = await vaultRequest({ action: 'paste', doc: docId, group: selectedGroupId })
     const pasted = r.ok ? (r.value as Pasted | null) : null
     if (!pasted) return
@@ -2288,7 +2286,7 @@ async function popup(items: ContextMenuItem[], actions: Record<string, () => voi
 }
 
 const sep: ContextMenuItem = { type: 'separator' }
-const pasteMenuItem = (): ContextMenuItem => ({ id: 'paste', label: t('menu.paste'), accelerator: accel.paste, enabled: hasCopiedItem() })
+const pasteMenuItem = (enabled: boolean): ContextMenuItem => ({ id: 'paste', label: t('menu.paste'), accelerator: accel.paste, enabled })
 
 /** What can be typed instead of the entry's sequence, and the fields it takes one of. */
 const typedVariants: { sequence: string; from: string[] }[] = [
@@ -2321,11 +2319,12 @@ export function entryContextMenu(id: string | null): void {
     const r = ids.length ? await vaultRequest({ action: 'entryMenu', doc: docId, ids, tag }) : null
     const facts = r?.ok ? (r.value as EntryMenuFacts) : null
     const templates = await templateItems(docId)
+    const canPaste = await hasCopiedItem()
     // Another tab, or a dialog, came meanwhile.
     if (get().docId !== docId || get().modal) return
     if (!facts?.found) {
       void popup(
-        [{ id: 'add', label: t('menu.addEntry'), accelerator: accel.addEntry }, ...templates.items, pasteMenuItem(), sep, { id: 'import-passkey', label: t('menu.importPasskey') }],
+        [{ id: 'add', label: t('menu.addEntry'), accelerator: accel.addEntry }, ...templates.items, pasteMenuItem(canPaste), sep, { id: 'import-passkey', label: t('menu.importPasskey') }],
         { add: addEntry, paste: pasteItem, 'import-passkey': () => importPasskeyToSelection([]), ...templates.actions },
         at
       )
@@ -2340,7 +2339,7 @@ export function entryContextMenu(id: string | null): void {
         [
           ...removeTag.items,
           { id: 'copy', label: t('menu.copyItems', { items: t('count.entries', { n: ids.length }) }), accelerator: accel.copyItem },
-          pasteMenuItem(),
+          pasteMenuItem(canPaste),
           sep,
           ...tags.items,
           sep,
@@ -2371,7 +2370,7 @@ export function entryContextMenu(id: string | null): void {
         ...tags.items,
         sep,
         { id: 'copy', label: t('menu.copyEntry'), accelerator: accel.copyItem },
-        pasteMenuItem(),
+        pasteMenuItem(canPaste),
         ...(one.templates
           ? [
               sep,
@@ -2467,6 +2466,7 @@ export function groupContextMenu(id: string): void {
     if (!facts || get().docId !== docId || get().modal) return
     set({ selectedGroupId: id, selectedEntryId: null, multi: null, focus: 'group', search: '' })
     const templates = await templateItems(docId)
+    const canPaste = await hasCopiedItem()
     if (get().docId !== docId || get().modal || get().selectedGroupId !== id) return
     const special = facts.root || facts.bin
     void popup(
@@ -2483,7 +2483,7 @@ export function groupContextMenu(id: string): void {
         { id: 'down', label: t('menu.moveDown'), accelerator: accel.groupDown, enabled: facts.down },
         sep,
         { id: 'copy', label: t('menu.copyGroup'), accelerator: accel.copyItem, enabled: !special },
-        pasteMenuItem(),
+        pasteMenuItem(canPaste),
         sep,
         { id: 'export', label: t('menu.export'), enabled: !facts.bin && !facts.inBin },
         sep,
