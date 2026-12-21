@@ -18,7 +18,9 @@
     "dist": "electron-vite build && electron-builder",
     "dist:mac": "electron-vite build && electron-builder --mac",
     "dist:win": "electron-vite build && electron-builder --win",
-    "dist:linux": "electron-vite build && electron-builder --linux"
+    "dist:linux": "electron-vite build && electron-builder --linux",
+    "dist:linux:rpm": "electron-vite build && electron-builder --linux rpm",
+    "dist:linux:deb": "electron-vite build && electron-builder --linux deb"
   },
   "devDependencies": {
     "@fortawesome/free-brands-svg-icons": "7.3.1",
