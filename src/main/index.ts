@@ -60,6 +60,14 @@ if (nativeHost) {
 }
 
 const isMac = process.platform === 'darwin'
+
+// A page or helper process that could not start (a sandbox the system refuses, a GPU in a virtual machine) leaves
+// the window hidden: it waits for the page. Said in the terminal, where it can be seen.
+app.on('render-process-gone', (_e, wc, d) => console.error(`KeeStore: page process gone (${d.reason}, exit code ${d.exitCode}): ${wc.getURL()}`))
+app.on('child-process-gone', (_e, d) => console.error(`KeeStore: ${d.type} process gone (${d.reason}, exit code ${d.exitCode})${d.name ? ': ' + d.name : ''}`))
+
+/** The windows' icon on Linux, where an AppImage installs no desktop file to take it from. */
+const linuxIcon = process.platform !== 'linux' ? undefined : app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(app.getAppPath(), 'build/icons/512x512.png')
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
 /** A snapshot's build, after its version in the About window: ".11 (423b8e0)" (set by electron.vite.config.ts). */
 const BUILD = typeof __KEESTORE_BUILD__ === 'string' ? __KEESTORE_BUILD__ : ''
@@ -471,6 +479,7 @@ function createWindow(o: { bounds?: WindowState | null; at?: { x: number; y: num
     minHeight: MIN_WINDOW.height,
     show: false,
     title: 'KeeStore',
+    ...(linuxIcon ? { icon: linuxIcon } : {}),
     backgroundColor: '#00000000',
     // The title bar is KeeStore's (CR-061): the inspector button in its corner, and on Windows and Linux the menus.
     // The system keeps its own window buttons: macOS's traffic lights, and the others' drawn over it.

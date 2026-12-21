@@ -2978,8 +2978,9 @@ button.custom-label.renamable:hover {
   display: flex;
   align-items: center;
   gap: 2px;
-  /* Windows and Linux: the system's window buttons are drawn at the right, over the bar. */
-  padding: 0 calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 6px) 0 6px;
+  /* Windows and Linux: the system's window buttons are drawn over the bar, at the right, or at the left where the
+     desktop puts them there (elementary OS): the bar's room is between them. */
+  padding: 0 calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 6px) 0 calc(env(titlebar-area-x, 0px) + 6px);
   background: var(--toolbar);
   color: var(--text);
   -webkit-app-region: drag;
@@ -2989,6 +2990,14 @@ button.custom-label.renamable:hover {
 }
 .title-bar-room {
   flex: none;
+}
+/* Windows and Linux: the app's icon before the menus. */
+.title-bar-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0 4px 0 2px;
+  pointer-events: none;
 }
 .title-bar-title {
   position: absolute;

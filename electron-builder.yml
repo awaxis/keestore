@@ -35,10 +35,15 @@ nsis:
   allowToChangeInstallationDirectory: true
 linux:
   category: Utility
-  target: [AppImage, deb]
+  target: [AppImage, deb, rpm]
+  # One PNG per size: icon themes have no 1024x1024, a single large icon is not found (a gear is shown instead).
+  icon: build/icons
   extraResources:
     - from: node_modules/@koromix/koffi-linux-${arch}/linux_${arch}/koffi.node
       to: native/koffi.node
+    # The windows' own icon, for an AppImage that installs no desktop file.
+    - from: build/icons/512x512.png
+      to: icon.png
   maintainer: KeeStore contributors
 electronFuses:
   runAsNode: false

@@ -2,6 +2,7 @@ import { t } from '@shared/i18n'
 import { TITLE_BAR_HEIGHT } from '@shared/api'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { updateSettings, useStore } from '../store'
+import appIcon from '../assets/icon.png'
 import { Glyph } from './Icons'
 
 const api = window.keestore
@@ -49,7 +50,14 @@ export function TitleBar(): ReactNode {
       {/* First: it spans the whole bar and moves the window, and a later element's region wins over an earlier one's.
           After the menus, Windows took them for part of the bar: they got no click and no hover. */}
       <div className="title-bar-title">{title}</div>
-      {mac ? <div className="title-bar-room" style={{ width: full ? 8 : TRAFFIC_LIGHTS }} /> : <MenuBar key={language} />}
+      {mac ? (
+        <div className="title-bar-room" style={{ width: full ? 8 : TRAFFIC_LIGHTS }} />
+      ) : (
+        <>
+          <img className="title-bar-icon" src={appIcon} alt="" draggable={false} />
+          <MenuBar key={language} />
+        </>
+      )}
       <span className="title-bar-spacer" />
       <InspectorButton />
     </div>

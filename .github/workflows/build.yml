@@ -59,6 +59,7 @@ jobs:
             files: |
               dist/*.AppImage
               dist/*.deb
+              dist/*.rpm
           - name: windows
             os: windows-latest
             args: --win --x64
@@ -88,6 +89,10 @@ jobs:
           cache: npm
       # npm installs the koffi library of the system it runs on, which is the one packaged.
       - run: npm ci
+      # electron-builder makes the .rpm with rpmbuild.
+      - name: Install rpm
+        if: matrix.name == 'linux'
+        run: command -v rpmbuild || { sudo apt-get update && sudo apt-get install -y rpm; }
       - run: npx electron-vite build
       - run: npx electron-builder ${{ matrix.args }} --publish never
       - uses: actions/upload-artifact@v7
