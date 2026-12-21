@@ -517,13 +517,19 @@ function createWindow(o: { bounds?: WindowState | null; at?: { x: number; y: num
   if (placed) win.setBounds(placed)
   // The Window menu lists its databases instead (CR-059).
   if (isMac) win.excludedFromShownWindowsMenu = true
-  win.once('ready-to-show', () => {
+  let revealed = false
+  const reveal = (): void => {
+    if (revealed || win.isDestroyed()) return
+    revealed = true
     if (placed?.maximized && !isMac) win.maximize()
     // Launch minimized (CR-060). macOS: not shown, KeeStore stays in the Dock until clicked.
     if (!o.minimized) win.show()
     else if (!isMac) win.minimize()
     for (const event of ['resize', 'move', 'maximize', 'unmaximize'] as const) win.on(event as 'resize', () => windowChanged(w))
-  })
+  }
+  win.once('ready-to-show', reveal)
+  // Under Wayland a hidden window may never be told it is ready (seen with npm run dev): shown once its page is loaded.
+  win.webContents.once('did-finish-load', () => setTimeout(reveal, 500))
   // macOS hides its traffic lights in full screen: the title bar gives back their room.
   for (const [event, full] of [['enter-full-screen', true], ['leave-full-screen', false]] as const) win.on(event as 'enter-full-screen', () => w.wc.send('window:full-screen', full))
   win.on('focus', () => {
