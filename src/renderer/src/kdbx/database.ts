@@ -870,7 +870,7 @@ export function emptyRecycleBin(db: Kdbx): number {
 }
 
 /** Copies a group's properties, entries and subgroups from another database into `to`. */
-function copyGroupInto(db: Kdbx, src: Kdbx, from: Group, to: Group): void {
+function copyGroupInto(db: Kdbx, src: Kdbx, from: Group, to: Group, skip?: Group): void {
   to.name = from.name
   to.notes = from.notes
   to.icon = from.icon
@@ -890,7 +890,7 @@ function copyGroupInto(db: Kdbx, src: Kdbx, from: Group, to: Group): void {
     }
   }
   for (const e of from.entries) importItem(db, src, e, to)
-  for (const g of from.groups) copyGroupInto(db, src, g, db.createGroup(to, g.name ?? ''))
+  for (const g of from.groups) if (g !== skip) copyGroupInto(db, src, g, db.createGroup(to, g.name ?? ''), skip)
 }
 
 /**
@@ -912,11 +912,12 @@ export function importItem<T extends Entry | Group>(db: Kdbx, src: Kdbx, item: T
 
 /**
  * A new database holding a copy of a group: its entries (with history and attachments),
- * its subgroups and the custom icons they use. The group becomes the new root.
+ * its subgroups and the custom icons they use. The group becomes the new root. `skip`: a group left out, with
+ * what it holds (a share leaves the recycle bin out, CR-072).
  */
-export function exportGroup(src: Kdbx, group: Group, password: string, keyFile: ArrayBuffer | null, kdf: KdfStrength = defaultKdf): Kdbx {
+export function exportGroup(src: Kdbx, group: Group, password: string, keyFile: ArrayBuffer | null, kdf: KdfStrength = defaultKdf, skip?: Group): Kdbx {
   const out = createDatabase(group.name || 'Export', password, keyFile, kdf)
-  copyGroupInto(out, src, group, out.getDefaultGroup())
+  copyGroupInto(out, src, group, out.getDefaultGroup(), skip)
   // As the root, a group left out of searches would make the whole database unsearchable.
   out.getDefaultGroup().enableSearching = null
   return out

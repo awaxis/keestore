@@ -16,6 +16,7 @@ import {
   lock,
   requestDelete,
   save,
+  shareItems,
   showSearch,
   toolbarContextMenu,
   useStore
@@ -129,6 +130,7 @@ export const ITEM_LOOK: Record<ToolbarItem, { icon: GlyphName; label: () => stri
   'copy-password': { icon: 'key', label: () => t('toolbar.password'), name: () => t('menu.copyPassword') },
   'copy-url': { icon: 'globe', label: () => t('toolbar.url'), name: () => t('menu.copyUrl') },
   'auto-type': { icon: 'keyboard', label: () => t('toolbar.autoType'), name: () => t('menu.autoType') },
+  share: { icon: 'share', label: () => t('toolbar.share'), name: () => t('menu.share') },
   'search-bar': { icon: 'search', label: () => t('toolbar.searchBar') },
   search: { icon: 'search', label: () => t('toolbar.search') },
   generator: { icon: 'dice', label: () => t('toolbar.generator') },
@@ -184,6 +186,7 @@ function useItemStates(items: readonly ToolbarItem[]): Record<Button, ItemState>
     'copy-password': { title: `${t('menu.copyPassword')} (${shiftMod}C)`, disabled: !one?.password, run: () => void copyField('Password') },
     'copy-url': { title: `${t('menu.copyUrl')} (${mod}U)`, disabled: !one?.url, run: () => void copyField('URL') },
     'auto-type': { title: `${t('menu.autoType')} (${shiftMod}V)`, disabled: !one?.autoType, run: () => autoType() },
+    share: { title: t('menu.share'), disabled: !db || readOnly || (!selectedEntryId && !selectedGroupId && !multi), run: () => shareItems() },
     search: { title: `${t('menu.find')} (${mod}F)`, disabled: !db, run: showSearch },
     generator: {
       title: notSaved ? t('toolbar.generatorNotSaved', { n: notSaved }) : `${t('toolbar.generatorTip')} (${mod}G)`,

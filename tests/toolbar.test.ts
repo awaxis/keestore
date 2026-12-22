@@ -17,7 +17,7 @@ describe('toolbar items (CR-071)', () => {
   })
 
   it('leaves out unknown names, so a newer version’s list still works', () => {
-    expect(sanitizeToolbarItems(['add', 'share', 42, null, 'lock'])).toEqual(['add', 'lock'])
+    expect(sanitizeToolbarItems(['add', 'teleport', 42, null, 'lock'])).toEqual(['add', 'lock'])
   })
 
   it('keeps each item once, but spacers', () => {

@@ -35,6 +35,8 @@ export interface VaultSecretsHost {
     keep(doc: string, secret: Buffer, unlockedAt?: number): void
     open(doc: string): Promise<{ secret: Buffer; at: number } | { cancelled: true } | { refused: true; left: number }>
   }
+  /** The link key of a share opened from a link (CR-072), as the key file of its location; null if it isn't one. */
+  shareKey(db: unknown): ArrayBuffer | null
   /** The key file a request names, if the user chose it or it is remembered for that database; else it throws. */
   keyFilePath(path: unknown, db: unknown): string
   /** Asks the user for a file to import (CR-063, CR-064), over the window that asked; a folder for 'opvault'. Null if cancelled. */
@@ -216,6 +218,12 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
   const keyFile = async (ref: unknown): Promise<ArrayBuffer | null> => {
     if (ref === null || ref === undefined) return null
     const { path, db } = (typeof ref === 'object' ? ref : {}) as { path?: unknown; db?: unknown }
+    // A share's key file is its link key, kept by the main process (CR-072): named by an empty path.
+    if (path === '') {
+      const key = host.shareKey(db)
+      if (!key) throw new Error(t('main.keyFileUnknown'))
+      return key
+    }
     return ownBuffer(await readFile(host.keyFilePath(path, db)))
   }
   /** Keeps a new master key for Touch ID, if asked and the option is on; wipes it either way. */

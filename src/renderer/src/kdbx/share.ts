@@ -1,0 +1,179 @@
+/**
+ * Secure sharing (CR-072): the share database, and the record of the shares made from a database.
+ *
+ * A share is a new KDBX 4 database holding a copy of the chosen entries, or of a group with its subgroups. It keeps
+ * what the recipient needs to use them (fields, custom fields, tags, icons, one-time password settings, attachments
+ * when asked) and never what belongs to the sender's own use: history, auto-type, browser decisions, passkeys.
+ */
+import type * as kdbxweb from 'kdbxweb'
+import type { ShareListed, ShareRecord } from '../../../shared/share'
+import { createDatabase, exportGroup, importItem, isInside, recycleBin, type Entry, type Group, type Kdbx, type KdfStrength } from './database'
+import { MONOSPACE } from './notes'
+import { isPasskeyField } from './passkey'
+
+/** The link key can't be guessed: the KDF only has to be there. A share password gets the usual strength. */
+export const LIGHT_KDF: KdfStrength = { memoryMiB: 1, iterations: 1, parallelism: 1 }
+
+/** Marks a database as a share, with the format's version. */
+export const SHARE_MARK = 'KeeStore.Share'
+
+/** The shares made from a database: a JSON array of ShareRecord. */
+export const SHARES_KEY = 'KeeStore.Shares'
+
+export interface ShareOptions {
+  /** The share's name, shown as its root group and tab. */
+  title: string
+  attachments: boolean
+}
+
+/** Keeps only the custom data a recipient sees (monospace notes); browser settings and the like stay home. */
+function ownData(data: Map<string, kdbxweb.KdbxCustomDataItem> | undefined): Map<string, kdbxweb.KdbxCustomDataItem> | undefined {
+  const mono = data?.get(MONOSPACE)
+  return mono ? new Map([[MONOSPACE, mono]]) : undefined
+}
+
+function stripEntry(e: Entry, attachments: boolean): void {
+  e.history = []
+  e.autoType.items = []
+  e.autoType.defaultSequence = undefined
+  e.autoType.enabled = true
+  for (const key of [...e.fields.keys()]) if (isPasskeyField(key)) e.fields.delete(key)
+  e.customData = ownData(e.customData)
+  if (!attachments) e.binaries.clear()
+}
+
+function stripGroup(g: Group, attachments: boolean): void {
+  g.customData = ownData(g.customData)
+  g.enableAutoType = null
+  g.defaultAutoTypeSeq = undefined
+  for (const e of g.entries) stripEntry(e, attachments)
+  for (const c of g.groups) stripGroup(c, attachments)
+}
+
+/**
+ * The share database: `items` are entries, or one group (with its subgroups, which becomes the root). Encrypted with
+ * the link key as a key file, and the share password if any. Items in the source's recycle bin are left out.
+ */
+export function buildShare(src: Kdbx, items: (Entry | Group)[], options: ShareOptions, linkKey: ArrayBuffer, password: string): { db: Kdbx; entries: number } {
+  const kdf = password ? undefined : LIGHT_KDF
+  const bin = recycleBin(src)
+  const kept = items.filter((i) => !isInside(i, bin))
+  const group = kept.length === 1 && 'groups' in kept[0] ? (kept[0] as Group) : null
+  let db: Kdbx
+  if (group) {
+    // The recycle bin, inside the shared group, isn't part of what is shared.
+    db = exportGroup(src, group, password, linkKey, kdf, bin)
+  } else {
+    db = createDatabase(options.title, password, linkKey, kdf)
+    for (const e of kept) if (!('groups' in e)) importItem(db, src, e, db.getDefaultGroup())
+  }
+  const root = db.getDefaultGroup()
+  // No recycle bin: a share is read only.
+  const ownBin = recycleBin(db)
+  if (ownBin) root.groups.splice(root.groups.indexOf(ownBin), 1)
+  db.meta.recycleBinEnabled = false
+  db.meta.recycleBinUuid = undefined
+  root.name = options.title
+  db.meta.name = options.title
+  stripGroup(root, options.attachments)
+  db.cleanup({ customIcons: true, binaries: true })
+  db.meta.customData.set(SHARE_MARK, { value: JSON.stringify({ v: 1 }), lastModified: new Date() })
+  let entries = 0
+  const count = (g: Group): void => {
+    entries += g.entries.length
+    g.groups.forEach(count)
+  }
+  count(root)
+  return { db, entries }
+}
+
+/** Whether a database is a share (opened from a link). */
+export const isShare = (db: Kdbx): boolean => db.meta.customData.has(SHARE_MARK)
+
+const isText = (v: unknown, max = 1024): v is string => typeof v === 'string' && v.length <= max
+
+function validRecord(v: unknown): v is ShareRecord {
+  if (!v || typeof v !== 'object') return false
+  const r = v as Record<string, unknown>
+  return (
+    isText(r.id, 64) &&
+    isText(r.service, 256) &&
+    isText(r.token, 256) &&
+    isText(r.created, 64) &&
+    isText(r.expires, 64) &&
+    typeof r.views === 'number' &&
+    (r.kind === 'entry' || r.kind === 'group') &&
+    Array.isArray(r.items) &&
+    r.items.every((i) => isText(i, 64)) &&
+    isText(r.title) &&
+    (r.link === undefined || isText(r.link, 512))
+  )
+}
+
+/** The shares recorded in a database; anything unreadable is skipped. */
+export function readShares(db: Kdbx): ShareRecord[] {
+  try {
+    const list: unknown = JSON.parse(db.meta.customData.get(SHARES_KEY)?.value ?? '[]')
+    return Array.isArray(list) ? list.filter(validRecord) : []
+  } catch {
+    return []
+  }
+}
+
+function writeShares(db: Kdbx, list: ShareRecord[]): void {
+  if (list.length) db.meta.customData.set(SHARES_KEY, { value: JSON.stringify(list), lastModified: new Date() })
+  else db.meta.customData.delete(SHARES_KEY)
+}
+
+const expired = (r: ShareRecord, now: Date): boolean => !(new Date(r.expires).getTime() > now.getTime())
+
+/** Records a share made, and forgets those that have expired. */
+export function addShare(db: Kdbx, record: ShareRecord, now = new Date()): void {
+  writeShares(db, [...readShares(db).filter((r) => r.id !== record.id && !expired(r, now)), record])
+}
+
+/** Forgets a share (revoked). Answers whether it was recorded. */
+export function removeShare(db: Kdbx, id: string): boolean {
+  const list = readShares(db)
+  const kept = list.filter((r) => r.id !== id)
+  if (kept.length === list.length) return false
+  writeShares(db, kept)
+  return true
+}
+
+/** The live shares holding an item, newest first, without their owner tokens. */
+export function sharesOf(db: Kdbx, kind: 'entry' | 'group', id: string, now = new Date()): ShareListed[] {
+  return readShares(db)
+    .filter((r) => r.kind === kind && r.items.includes(id) && !expired(r, now))
+    .sort((a, b) => b.created.localeCompare(a.created))
+    .map(({ token: _token, ...listed }) => listed)
+}
+
+/** A share's record, owner token included (main process only, to revoke it). */
+export const shareRecord = (db: Kdbx, id: string): ShareRecord | undefined => readShares(db).find((r) => r.id === id)
+
+/**
+ * Merges the share records of two copies of a database, share by share as pinned searches are: one added on either
+ * side is kept, one revoked on either side (in the base, missing on a side) stays revoked.
+ */
+export function mergeShares(base: string | undefined, local: string | undefined, remote: string | undefined): string | undefined {
+  const parse = (v: string | undefined): Map<string, ShareRecord> => {
+    try {
+      const list: unknown = JSON.parse(v ?? '[]')
+      return new Map((Array.isArray(list) ? list.filter(validRecord) : []).map((r) => [r.id, r]))
+    } catch {
+      return new Map()
+    }
+  }
+  const [b, l, r] = [parse(base), parse(local), parse(remote)]
+  const out: ShareRecord[] = []
+  for (const id of new Set([...l.keys(), ...r.keys()])) {
+    if (b.has(id) && (!l.has(id) || !r.has(id))) continue
+    out.push((l.get(id) ?? r.get(id))!)
+  }
+  if (!out.length) return undefined
+  const merged = JSON.stringify(out)
+  if (remote !== undefined && merged === JSON.stringify([...r.values()])) return remote
+  if (local !== undefined && merged === JSON.stringify([...l.values()])) return local
+  return merged
+}

@@ -3,7 +3,7 @@ import type * as kdbxweb from 'kdbxweb'
 
 type Item = kdbxweb.KdbxEntry | kdbxweb.KdbxGroup
 
-const MONOSPACE = 'KeeStore_NotesMonospace'
+export const MONOSPACE = 'KeeStore_NotesMonospace'
 
 export const notesMonospace = (item: Item): boolean => item.customData?.get(MONOSPACE)?.value === 'true'
 

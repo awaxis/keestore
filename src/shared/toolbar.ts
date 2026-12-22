@@ -14,6 +14,7 @@ export const TOOLBAR_ITEMS = [
   'copy-password',
   'copy-url',
   'auto-type',
+  'share',
   'search-bar',
   'search',
   'generator',

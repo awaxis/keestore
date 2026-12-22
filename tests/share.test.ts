@@ -1,0 +1,315 @@
+import { describe, expect, it } from 'vitest'
+import * as kdbxweb from 'kdbxweb'
+import type { EngineReply, ShareBuilt } from '../src/shared/engine'
+import { checkRequest } from '../src/renderer/src/engine/check'
+import { Vault } from '../src/renderer/src/engine/vault'
+import { addCustomIcon, addEntry, addGroup, createDatabase, fieldText, openDatabase, recycleBin, removeItem, saveDatabase, type Group, type Kdbx } from '../src/renderer/src/kdbx/database'
+import { mergeWithCustomData, customDataRead } from '../src/renderer/src/kdbx/customData'
+import { setNotesMonospace, notesMonospace } from '../src/renderer/src/kdbx/notes'
+import { PK } from '../src/renderer/src/kdbx/passkey'
+import { ENTRY_SETTINGS } from '../src/renderer/src/kdbx/browserAccess'
+import { SHARES_KEY, addShare, buildShare, isShare, mergeShares, readShares, removeShare, shareRecord, sharesOf } from '../src/renderer/src/kdbx/share'
+import { base64url, fromBase64url, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareRecord } from '../src/shared/share'
+
+const fastKdf = { memoryMiB: 1, iterations: 1, parallelism: 1 }
+const p = (s: string): kdbxweb.ProtectedValue => kdbxweb.ProtectedValue.fromString(s)
+const KEY = Uint8Array.from({ length: 32 }, (_, i) => i * 7 + 1)
+const ICON = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]).buffer
+
+async function source(): Promise<{ db: Kdbx; ids: Record<string, string> }> {
+  const db = createDatabase('Home', 'master', null, fastKdf)
+  const root = db.getDefaultGroup()
+  const team = addGroup(db, root)
+  team.name = 'Team'
+  const sub = addGroup(db, team)
+  sub.name = 'Servers'
+  const icon = addCustomIcon(db, ICON, 'icon')
+
+  const a = addEntry(db, team)
+  a.fields.set('Title', 'Mailbox')
+  a.fields.set('UserName', 'sam')
+  a.fields.set('Password', p('pw-1'))
+  a.fields.set('otp', 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP')
+  a.fields.set(PK.PRIVATE_KEY, p('-----BEGIN PRIVATE KEY-----x'))
+  a.fields.set(PK.CREDENTIAL_ID, 'cred')
+  a.autoType.items.push({ window: 'Mail*', keystrokeSequence: '{PASSWORD}{ENTER}' })
+  a.autoType.defaultSequence = '{USERNAME}'
+  a.customData = new Map([[ENTRY_SETTINGS, { value: '{"Allow":["mail.example.com"]}' }]])
+  setNotesMonospace(a, true)
+  a.customIcon = new kdbxweb.KdbxUuid(icon)
+  a.binaries.set('note.txt', await db.createBinary(new TextEncoder().encode('attached').buffer as ArrayBuffer))
+  a.pushHistory()
+  a.fields.set('Password', p('pw-2'))
+
+  const b = addEntry(db, sub)
+  b.fields.set('Title', 'Router')
+  b.fields.set('Password', p('router-pw'))
+
+  const c = addEntry(db, root)
+  c.fields.set('Title', 'Bank')
+
+  const gone = addEntry(db, team)
+  gone.fields.set('Title', 'Deleted')
+  removeItem(db, gone)
+
+  return { db, ids: { root: root.uuid.id, team: team.uuid.id, sub: sub.uuid.id, a: a.uuid.id, b: b.uuid.id, c: c.uuid.id, gone: gone.uuid.id } }
+}
+
+const entriesOf = (g: Group): kdbxweb.KdbxEntry[] => [...g.entries, ...g.groups.flatMap(entriesOf)]
+const byTitle = (db: Kdbx, title: string): kdbxweb.KdbxEntry | undefined => entriesOf(db.getDefaultGroup()).find((e) => fieldText(e, 'Title') === title)
+
+async function reopen(db: Kdbx, password = ''): Promise<Kdbx> {
+  return openDatabase(await saveDatabase(db), password, KEY.slice().buffer)
+}
+
+describe('share links', () => {
+  it('round-trips a link and its key', () => {
+    const link = shareLink('https://share.keestore.app/', 'abcdefghijklmnopqrstuv', KEY)
+    expect(link).toBe(`https://share.keestore.app/s/abcdefghijklmnopqrstuv#${base64url(KEY)}`)
+    const parsed = parseShareLink(`  "${link}"  `)!
+    expect(parsed.service).toBe('https://share.keestore.app')
+    expect(parsed.id).toBe('abcdefghijklmnopqrstuv')
+    expect([...parsed.key]).toEqual([...KEY])
+    expect([...fromBase64url(base64url(KEY))]).toEqual([...KEY])
+  })
+
+  it('refuses what is not a share link', () => {
+    const key = base64url(KEY)
+    for (const bad of [
+      'not a link',
+      `ftp://share.keestore.app/s/abcdefghijklmnopqrstuv#${key}`,
+      `http://share.keestore.app/s/abcdefghijklmnopqrstuv#${key}`,
+      `https://share.keestore.app/s/abcdefghijklmnopqrstuv`,
+      `https://share.keestore.app/s/abcdefghijklmnopqrstuv#${key.slice(1)}`,
+      `https://share.keestore.app/s/short#${key}`,
+      `https://share.keestore.app/x/abcdefghijklmnopqrstuv#${key}`,
+      `https://share.keestore.app/s/abcdefghijklmnopqrstuv?x=1#${key}`,
+      `https://user:pw@share.keestore.app/s/abcdefghijklmnopqrstuv#${key}`
+    ])
+      expect(parseShareLink(bad)).toBeNull()
+    // A local service, for tests.
+    expect(parseShareLink(`http://127.0.0.1:8123/s/abcdefghijklmnopqrstuv#${key}`)?.service).toBe('http://127.0.0.1:8123')
+  })
+
+  it('names share locations', () => {
+    const l = shareLocation('abcdefghijklmnopqrstuv')
+    expect(isShareLocation(l)).toBe(true)
+    expect(isShareLocation('/Users/x/db.kdbx')).toBe(false)
+    expect(isShareLocation(null)).toBe(false)
+    expect(shareIdOf(l)).toBe('abcdefghijklmnopqrstuv')
+  })
+})
+
+describe('share database', () => {
+  it('shares a group with its subgroups, without the sender’s own data', async () => {
+    const { db, ids } = await source()
+    const team = db.getDefaultGroup().groups.find((g) => g.uuid.id === ids.team)!
+    const built = buildShare(db, [team], { title: 'Team', attachments: false }, KEY.slice().buffer, '')
+    expect(built.entries).toBe(2)
+    const out = await reopen(built.db)
+    expect(isShare(out)).toBe(true)
+    const root = out.getDefaultGroup()
+    expect(root.name).toBe('Team')
+    expect(out.meta.name).toBe('Team')
+    expect(root.groups.map((g) => g.name)).toEqual(['Servers'])
+    expect(recycleBin(out)).toBeUndefined()
+    expect(out.meta.recycleBinEnabled).toBe(false)
+    const a = byTitle(out, 'Mailbox')!
+    expect(a.fields.get('Password')).toBeInstanceOf(kdbxweb.ProtectedValue)
+    expect(fieldText(a, 'Password')).toBe('pw-2')
+    expect(fieldText(a, 'otp')).toContain('JBSWY3DPEHPK3PXP')
+    expect(a.history).toHaveLength(0)
+    expect(a.autoType.items).toHaveLength(0)
+    expect(a.autoType.defaultSequence).toBeUndefined()
+    expect([...a.fields.keys()].some((k) => k.startsWith('KPEX_PASSKEY_'))).toBe(false)
+    expect(a.customData?.has(ENTRY_SETTINGS)).toBeFalsy()
+    expect(notesMonospace(a)).toBe(true)
+    expect(a.binaries.size).toBe(0)
+    // The custom icon goes with the entry.
+    expect(a.customIcon && out.meta.customIcons.has(a.customIcon.id)).toBe(true)
+    expect(byTitle(out, 'Router')).toBeTruthy()
+    expect(byTitle(out, 'Bank')).toBeUndefined()
+    expect(byTitle(out, 'Deleted')).toBeUndefined()
+    // The source is unchanged.
+    expect(db.getDefaultGroup().groups.find((g) => g.uuid.id === ids.team)!.entries.find((e) => e.uuid.id === ids.a)!.history).toHaveLength(1)
+  })
+
+  it('shares the root group without the recycle bin', async () => {
+    const { db } = await source()
+    const built = buildShare(db, [db.getDefaultGroup()], { title: 'Home', attachments: false }, KEY.slice().buffer, '')
+    const out = await reopen(built.db)
+    expect(out.getDefaultGroup().groups.map((g) => g.name)).toEqual(['Team'])
+    expect(byTitle(out, 'Deleted')).toBeUndefined()
+    expect(built.entries).toBe(3)
+  })
+
+  it('shares selected entries, attachments only when asked, and leaves out those in the recycle bin', async () => {
+    const { db, ids } = await source()
+    const find = (id: string): kdbxweb.KdbxEntry => entriesOf(db.getDefaultGroup()).find((e) => e.uuid.id === id) ?? recycleBin(db)!.entries.find((e) => e.uuid.id === id)!
+    const built = buildShare(db, [find(ids.a), find(ids.c), find(ids.gone)], { title: '2 entries', attachments: true }, KEY.slice().buffer, '')
+    expect(built.entries).toBe(2)
+    const out = await reopen(built.db)
+    expect(out.getDefaultGroup().name).toBe('2 entries')
+    expect(out.getDefaultGroup().entries.map((e) => fieldText(e, 'Title'))).toEqual(['Mailbox', 'Bank'])
+    expect(byTitle(out, 'Mailbox')!.binaries.has('note.txt')).toBe(true)
+  })
+
+  it('needs the link key, and the share password when there is one', async () => {
+    const { db } = await source()
+    const plain = await saveDatabase(buildShare(db, [db.getDefaultGroup()], { title: 'x', attachments: false }, KEY.slice().buffer, '').db)
+    await expect(openDatabase(plain, '', null)).rejects.toThrow()
+    await expect(openDatabase(plain, '', new Uint8Array(32).buffer)).rejects.toThrow()
+    expect((await openDatabase(plain, '', KEY.slice().buffer)).meta.name).toBe('x')
+
+    const locked = buildShare(db, [db.getDefaultGroup()], { title: 'y', attachments: false }, KEY.slice().buffer, 'share-pw')
+    // A share password gets the usual KDF strength.
+    expect(Number(locked.db.header.kdfParameters!.get('M'))).toBeGreaterThan(1024 * 1024)
+    const data = await saveDatabase(locked.db)
+    await expect(openDatabase(data, '', KEY.slice().buffer)).rejects.toThrow()
+    expect((await openDatabase(data, 'share-pw', KEY.slice().buffer)).meta.name).toBe('y')
+  })
+})
+
+const record = (id: string, over: Partial<ShareRecord> = {}): ShareRecord => ({
+  id,
+  service: 'https://share.keestore.app',
+  token: `token-${id}`,
+  created: '2026-12-22T10:00:00.000Z',
+  expires: '2099-01-01T00:00:00.000Z',
+  views: 5,
+  kind: 'entry',
+  items: ['e1'],
+  title: 'Mailbox',
+  ...over
+})
+
+describe('shares recorded in the database', () => {
+  it('adds, lists without tokens, and revokes', () => {
+    const db = createDatabase('x', 'pw', null, fastKdf)
+    addShare(db, record('s1'))
+    addShare(db, record('s2', { created: '2026-12-22T11:00:00.000Z', items: ['e1', 'e2'] }))
+    addShare(db, record('g1', { kind: 'group', items: ['g'] }))
+    expect(sharesOf(db, 'entry', 'e1').map((s) => s.id)).toEqual(['s2', 's1'])
+    expect(sharesOf(db, 'entry', 'e2').map((s) => s.id)).toEqual(['s2'])
+    expect(sharesOf(db, 'group', 'g').map((s) => s.id)).toEqual(['g1'])
+    expect(JSON.stringify(sharesOf(db, 'entry', 'e1'))).not.toContain('token')
+    expect(shareRecord(db, 's1')?.token).toBe('token-s1')
+    expect(removeShare(db, 's1')).toBe(true)
+    expect(removeShare(db, 's1')).toBe(false)
+    expect(readShares(db).map((r) => r.id)).toEqual(['s2', 'g1'])
+    removeShare(db, 's2')
+    removeShare(db, 'g1')
+    expect(db.meta.customData.has(SHARES_KEY)).toBe(false)
+  })
+
+  it('forgets expired shares, and skips unreadable records', () => {
+    const db = createDatabase('x', 'pw', null, fastKdf)
+    addShare(db, record('old', { expires: '2026-12-01T00:00:00.000Z' }), new Date('2026-11-30T00:00:00.000Z'))
+    expect(sharesOf(db, 'entry', 'e1', new Date('2026-12-02T00:00:00.000Z'))).toEqual([])
+    addShare(db, record('new'), new Date('2026-12-02T00:00:00.000Z'))
+    expect(readShares(db).map((r) => r.id)).toEqual(['new'])
+    db.meta.customData.set(SHARES_KEY, { value: JSON.stringify([{ id: 1 }, record('ok')]) })
+    expect(readShares(db).map((r) => r.id)).toEqual(['ok'])
+    db.meta.customData.set(SHARES_KEY, { value: 'not json' })
+    expect(readShares(db)).toEqual([])
+  })
+
+  it('keeps the link to show it again; records without one still read', () => {
+    const db = createDatabase('x', 'pw', null, fastKdf)
+    const link = 'https://share.keestore.app/s/abcdefghijklmnop#' + 'k'.repeat(43)
+    addShare(db, record('with', { link }))
+    addShare(db, record('without'))
+    expect(sharesOf(db, 'entry', 'e1').find((s) => s.id === 'with')?.link).toBe(link)
+    expect(sharesOf(db, 'entry', 'e1').find((s) => s.id === 'without')?.link).toBeUndefined()
+    db.meta.customData.set(SHARES_KEY, { value: JSON.stringify([record('bad', { link: 7 as unknown as string })]) })
+    expect(readShares(db)).toEqual([])
+  })
+
+  it('merges share by share: added on either side kept, revoked on either side stays revoked', () => {
+    const json = (...ids: string[]): string => JSON.stringify(ids.map((id) => record(id)))
+    const ids = (v: string | undefined): string[] => (JSON.parse(v ?? '[]') as ShareRecord[]).map((r) => r.id)
+    expect(ids(mergeShares(json('a'), json('a', 'b'), json('a', 'c')))).toEqual(['a', 'b', 'c'])
+    expect(ids(mergeShares(json('a', 'b'), json('b'), json('a', 'b')))).toEqual(['b'])
+    expect(mergeShares(json('a'), undefined, json('a'))).toBeUndefined()
+    const same = json('a')
+    expect(mergeShares(same, same, same)).toBe(same)
+  })
+
+  it('merges with the rest of the custom data when the file changed elsewhere', async () => {
+    const db = createDatabase('x', 'pw', null, fastKdf)
+    addShare(db, record('a'))
+    const data = await saveDatabase(db)
+    const mine = await openDatabase(data, 'pw')
+    const theirs = await openDatabase(data, 'pw')
+    addShare(mine, record('mine'))
+    removeShare(theirs, 'a')
+    addShare(theirs, record('theirs'))
+    const remote = await openDatabase(await saveDatabase(theirs), 'pw')
+    customDataRead(remote)
+    mergeWithCustomData(mine, remote)
+    expect(readShares(mine).map((r) => r.id).sort()).toEqual(['mine', 'theirs'])
+  })
+})
+
+describe('vault engine: shares', () => {
+  let seq = 0
+  const ask = async <T>(vault: Vault, request: unknown, role: 'main' | 'window' = 'main'): Promise<EngineReply & { value?: T }> =>
+    (await vault.handle({ id: ++seq, request }, role, role === 'window' ? 'w1' : null)) as EngineReply & { value?: T }
+
+  async function opened(): Promise<{ vault: Vault; ids: Record<string, string> }> {
+    const { db, ids } = await source()
+    const vault = new Vault()
+    const r = await ask(vault, { action: 'open', doc: 'd', data: await saveDatabase(db), password: 'master', keyFile: null, key: null, name: 'Home.kdbx', tree: null, keep: false }, 'window')
+    expect(r.ok).toBe(true)
+    return { vault, ids }
+  }
+
+  it('checks the share requests', () => {
+    expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'entry', ids: ['a'], attachments: false, password: '' })).not.toBeNull()
+    expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'entry', ids: [], attachments: false, password: '' })).toBeNull()
+    expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'other', ids: ['a'], attachments: false, password: '' })).toBeNull()
+    expect(checkRequest({ action: 'shareRecord', doc: 'd', record: { ...record('abcdefghijklmnop'), extra: 1 } })).toBeNull()
+    expect(checkRequest({ action: 'shareRecord', doc: 'd', record: record('abcdefghijklmnop') })).not.toBeNull()
+    expect(checkRequest({ action: 'shares', doc: 'd', kind: 'group', id: 'g' })).not.toBeNull()
+  })
+
+  it('builds a share for the main process only, with a new key each time', async () => {
+    const { vault, ids } = await opened()
+    const request = { action: 'shareBuild', doc: 'd', kind: 'group', ids: [ids.team], attachments: false, password: '' }
+    expect(await ask(vault, request, 'window')).toMatchObject({ ok: false, error: 'bad-request' })
+    const one = await ask<ShareBuilt>(vault, request)
+    const two = await ask<ShareBuilt>(vault, request)
+    expect(one.ok && two.ok).toBe(true)
+    expect(one.value!.title).toBe('Team')
+    expect(one.value!.entries).toBe(2)
+    expect(new Uint8Array(one.value!.key)).toHaveLength(32)
+    expect(base64url(new Uint8Array(one.value!.key))).not.toBe(base64url(new Uint8Array(two.value!.key)))
+    const out = await openDatabase(one.value!.data, '', one.value!.key)
+    expect(out.getDefaultGroup().name).toBe('Team')
+  })
+
+  it('names a share of entries, and refuses one with only deleted entries', async () => {
+    const { vault, ids } = await opened()
+    const one = await ask<ShareBuilt>(vault, { action: 'shareBuild', doc: 'd', kind: 'entry', ids: [ids.a], attachments: false, password: '' })
+    expect(one.value!.title).toBe('Mailbox')
+    const two = await ask<ShareBuilt>(vault, { action: 'shareBuild', doc: 'd', kind: 'entry', ids: [ids.a, ids.b], attachments: false, password: '' })
+    expect(two.value!.title).toBe('2 entries')
+    expect(await ask(vault, { action: 'shareBuild', doc: 'd', kind: 'entry', ids: [ids.gone], attachments: false, password: '' })).toMatchObject({ ok: false })
+  })
+
+  it('records, lists to the window without tokens, and forgets', async () => {
+    const { vault, ids } = await opened()
+    const rec = record('abcdefghijklmnop', { items: [ids.a], link: 'https://share.keestore.app/s/abcdefghijklmnop#' + 'k'.repeat(43) })
+    expect(await ask(vault, { action: 'shareRecord', doc: 'd', record: rec }, 'window')).toMatchObject({ ok: false, error: 'bad-request' })
+    expect((await ask(vault, { action: 'shareRecord', doc: 'd', record: rec })).ok).toBe(true)
+    const listed = await ask<unknown[]>(vault, { action: 'shares', doc: 'd', kind: 'entry', id: ids.a }, 'window')
+    expect(listed.value).toHaveLength(1)
+    expect((listed.value as ShareRecord[])[0].link).toBe(rec.link)
+    expect(await ask(vault, { action: 'shareRecord', doc: 'd', record: { ...rec, link: 'x'.repeat(600) } })).toMatchObject({ ok: false, error: 'bad-request' })
+    expect(JSON.stringify(listed)).not.toContain(rec.token)
+    expect(await ask(vault, { action: 'shareToken', doc: 'd', id: rec.id }, 'window')).toMatchObject({ ok: false, error: 'bad-request' })
+    expect((await ask<ShareRecord>(vault, { action: 'shareToken', doc: 'd', id: rec.id })).value?.token).toBe(rec.token)
+    expect((await ask<boolean>(vault, { action: 'shareForget', doc: 'd', id: rec.id })).value).toBe(true)
+    expect((await ask<unknown[]>(vault, { action: 'shares', doc: 'd', kind: 'entry', id: ids.a }, 'window')).value).toEqual([])
+  })
+})

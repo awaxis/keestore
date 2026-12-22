@@ -2,6 +2,7 @@ import { LANGUAGES, t } from '@shared/i18n'
 import { ImportDialog, ImportDone } from './ImportDialog'
 import { CustomizeToolbar } from './CustomizeToolbar'
 import { ExportDialog, ExportDoneDialog } from './ExportDialog'
+import { OpenShareDialog, ShareDialog } from './ShareDialogs'
 import { PasskeyExport, PasskeyImport, PasskeyTarget } from './PasskeyDialogs'
 import { acceleratorOf, defaultPanelShortcut, isReservedShortcut, PANEL_ARG, shortcutLabel, type ShortcutStatus } from '@shared/panel'
 import { Children, isValidElement, useEffect, useId, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
@@ -1591,6 +1592,10 @@ export function Modals(): ReactNode {
       return <ExportGroup groupId={modal.groupId} />
     case 'export':
       return <ExportDialog format={modal.format} />
+    case 'share':
+      return <ShareDialog doc={modal.doc} kind={modal.kind} ids={modal.ids} />
+    case 'open-share':
+      return <OpenShareDialog link={modal.link} />
     case 'export-done':
       return <ExportDoneDialog done={modal.done} />
     case 'import':

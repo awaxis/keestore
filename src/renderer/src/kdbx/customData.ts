@@ -6,6 +6,7 @@
 import type * as kdbxweb from 'kdbxweb'
 import type { GeneratorPreset } from '../../../shared/api'
 import { PRESETS_KEY, parsePresets } from './generatorPresets'
+import { SHARES_KEY, mergeShares } from './share'
 
 type Kdbx = kdbxweb.Kdbx
 type Items = Map<string, kdbxweb.KdbxCustomDataItem>
@@ -110,6 +111,10 @@ export function mergeWithCustomData(db: Kdbx, remote: Kdbx): void {
     let item = threeWay(base.get(key), local.get(key), other.get(key), merged.get(key), (i) => i?.value)
     if (key === PINNED_KEY) {
       const value = mergePins(base.get(key)?.value, local.get(key)?.value, other.get(key)?.value)
+      item = value === undefined ? undefined : value === item?.value ? item : { value, lastModified: new Date() }
+    }
+    if (key === SHARES_KEY) {
+      const value = mergeShares(base.get(key)?.value, local.get(key)?.value, other.get(key)?.value)
       item = value === undefined ? undefined : value === item?.value ? item : { value, lastModified: new Date() }
     }
     if (key === PRESETS_KEY) {

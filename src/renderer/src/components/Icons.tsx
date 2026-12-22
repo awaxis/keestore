@@ -107,6 +107,15 @@ const paths: Record<string, ReactNode> = {
       <path d="M6.75 6.75h.01M17.25 6.75h.01M6.75 17.25h.01M14 14h2.5v2.5M20.5 14v.01M14 20.5h.01M17.25 17.25h3.25v3.25h-3.25z" />
     </>
   ),
+  /** Share… (CR-072): three linked nodes. */
+  share: (
+    <>
+      <circle cx="17.5" cy="5.5" r="2.5" />
+      <circle cx="6.5" cy="12" r="2.5" />
+      <circle cx="17.5" cy="18.5" r="2.5" />
+      <path d="M8.7 10.8l6.6-4M8.7 13.2l6.6 4" />
+    </>
+  ),
   /** A plus in a circle (CR-061): the person-like key read as something else. */
   'add-entry': (
     <>

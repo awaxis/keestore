@@ -20,6 +20,7 @@ import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } f
 import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
 import { parseTags, spelled } from './kdbx/tags'
+import { isShareLocation } from '@shared/share'
 
 export type Focus = 'group' | 'entry'
 
@@ -38,6 +39,10 @@ export type Modal =
   | { type: 'database-settings' }
   | { type: 'autotype-permission' }
   | { type: 'export-group'; groupId: string }
+  /** Share… (CR-072): entries, or one group, of a database. */
+  | { type: 'share'; doc: string; kind: 'entry' | 'group'; ids: string[] }
+  /** Open Shared Link…: `link` when one was pasted on the welcome screen. */
+  | { type: 'open-share'; link: string | null }
   | { type: 'export'; format: ExportFormat }
   | { type: 'export-done'; done: ExportDone }
   | { type: 'import'; loaded: ImportLoaded }
@@ -207,7 +212,7 @@ useStore.subscribe((s, prev) => {
 
 // ---------------------------------------------------------------- helpers
 
-export const fileName = (path: string | null): string => (path ? path.split(/[\\/]/).pop()! : t('untitled'))
+export const fileName = (path: string | null): string => (isShareLocation(path) ? t('share.tabName') : path ? path.split(/[\\/]/).pop()! : t('untitled'))
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 export function showToast(message: string, ms = 2500): void {
@@ -1100,7 +1105,16 @@ function enqueue(task: () => Promise<void>): Promise<void> {
 }
 
 export const save = (): Promise<boolean> => (get().docId ? enqueueSave(get().docId!, false) : Promise.resolve(false))
-export const saveAs = (): Promise<boolean> => (get().docId ? enqueueSave(get().docId!, true) : Promise.resolve(false))
+export function saveAs(): Promise<boolean> {
+  const { docId, filePath, db } = get()
+  if (!docId) return Promise.resolve(false)
+  // A share (CR-072) is encrypted with its link key: kept as a new database with a master key of the user's own.
+  if (isShareLocation(filePath)) {
+    if (db) set({ modal: { type: 'export-group', groupId: db.root } })
+    return Promise.resolve(false)
+  }
+  return enqueueSave(docId, true)
+}
 
 /** Merges the version of the file on disk into an open database. Returns whether the file lacks something. */
 async function mergeInto(id: string, db: Unlock, data: ArrayBuffer): Promise<boolean> {
@@ -2389,11 +2403,13 @@ export function entryContextMenu(id: string | null): void {
           sep,
           ...tags.items,
           sep,
+          { id: 'share', label: t('menu.share'), enabled: !get().readOnly },
+          sep,
           { id: 'import-passkey', label: t('menu.importPasskey') },
           sep,
           remove
         ],
-        { copy: copyItem, paste: pasteItem, delete: requestDelete, 'import-passkey': () => importPasskeyToSelection(ids), ...removeTag.actions, ...tags.actions },
+        { copy: copyItem, paste: pasteItem, delete: requestDelete, share: () => shareItems('entry', ids), 'import-passkey': () => importPasskeyToSelection(ids), ...removeTag.actions, ...tags.actions },
         at
       )
       return
@@ -2425,6 +2441,8 @@ export function entryContextMenu(id: string | null): void {
             ]
           : []),
         sep,
+        { id: 'share', label: t('menu.share'), enabled: !get().readOnly },
+        sep,
         { id: 'import-passkey', label: t('menu.importPasskey') },
         ...(one.passkey ? [{ id: 'export-passkey', label: t('passkey.export') }] : []),
         sep,
@@ -2444,6 +2462,7 @@ export function entryContextMenu(id: string | null): void {
         'convert-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId, keep: false } }),
         'import-passkey': () => importPasskeyToSelection([entryId]),
         'export-passkey': () => exportPasskey(entryId),
+        share: () => shareItems('entry', [entryId]),
         copy: copyItem,
         paste: pasteItem,
         delete: requestDelete,
@@ -2532,6 +2551,7 @@ export function groupContextMenu(id: string): void {
         pasteMenuItem(canPaste),
         sep,
         { id: 'export', label: t('menu.export'), enabled: !facts.bin && !facts.inBin },
+        { id: 'share', label: t('menu.share'), enabled: !facts.bin && !facts.inBin && !get().readOnly },
         sep,
         facts.bin
           ? { id: 'empty-bin', label: t('menu.emptyBin'), enabled: facts.items > 0 }
@@ -2549,12 +2569,53 @@ export function groupContextMenu(id: string): void {
         copy: copyItem,
         paste: pasteItem,
         export: () => set({ modal: { type: 'export-group', groupId: id } }),
+        share: () => shareItems('group', [id]),
         'empty-bin': requestEmptyBin,
         delete: requestDelete
       },
       at
     )
   })
+}
+
+// ---------------------------------------------------------------- secure sharing (CR-072)
+
+/** Share… for these items, or what is selected: the entries in the list, or the group in the sidebar. */
+export function shareItems(kind?: 'entry' | 'group', ids?: string[]): void {
+  guard(() => {
+    const { docId, db, focus, selectedGroupId, selectedEntryId, multi } = get()
+    if (!docId || !db || refusedReadOnly()) return
+    if (!kind || !ids) {
+      if (multi?.kind === 'entry' && multi.ids.length) [kind, ids] = ['entry', multi.ids]
+      else if (focus === 'entry' && selectedEntryId) [kind, ids] = ['entry', [selectedEntryId]]
+      else if (selectedGroupId) [kind, ids] = ['group', [selectedGroupId]]
+      else return
+    }
+    set({ modal: { type: 'share', doc: docId, kind, ids } })
+  })
+}
+
+/** Pasted text that is a share link opens Open Shared Link… with it. */
+export function openShareDialog(link: string | null = null): void {
+  if (get().modal) return
+  set({ modal: { type: 'open-share', link } })
+}
+
+/**
+ * A share fetched by the main process (at `location`) opens in a read-only tab. Without a share password it is
+ * unlocked at once: its link key is all it needs. Shown again if it is already open.
+ */
+export async function openSharedTab(location: string, passwordNeeded: boolean): Promise<void> {
+  const existing = tabOrder.find((id) => docOf(id)?.filePath === location)
+  if (existing) return switchTab(existing)
+  openTab(blankDoc(location))
+  if (!passwordNeeded) {
+    try {
+      await unlock('', { path: '', db: location })
+    } catch (err) {
+      showToast(errorMessage(err), 6000)
+    }
+  }
 }
 
 export function toolbarContextMenu(): void {

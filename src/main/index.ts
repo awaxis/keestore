@@ -37,7 +37,9 @@ import type { AutoTypeView, ImportKind } from '../shared/engine'
 import { onWayland } from './native/typingX11'
 import { PANEL_ARG, sanitizeShortcut } from '../shared/panel'
 import { OpenedFiles } from './openedFiles'
-import { providerFor } from './storage'
+import { providerFor, registerProvider } from './storage'
+import { registerShare, shareKeyFor, shareProvider } from './share'
+import { isShareLocation } from '../shared/share'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 
@@ -215,6 +217,7 @@ async function loadSettings(): Promise<void> {
     settings.panelKeepSearch = settings.panelKeepSearch === true
     settings.confirmOpenFile = settings.confirmOpenFile !== false
     settings.matchWindowTitles = settings.matchWindowTitles === true
+    settings.shareNoticeSeen = settings.shareNoticeSeen === true
     if (typeof settings.updateCheck !== 'boolean') settings.updateCheck = null
     if (!Number.isFinite(settings.updateCheckedAt) || settings.updateCheckedAt < 0) settings.updateCheckedAt = 0
     if (typeof settings.updateSkipped !== 'string' || settings.updateSkipped.length > 64) settings.updateSkipped = ''
@@ -289,6 +292,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.confirmOpenFile === 'boolean') out.confirmOpenFile = patch.confirmOpenFile
   if (typeof patch.matchWindowTitles === 'boolean') out.matchWindowTitles = patch.matchWindowTitles
   if (typeof patch.updateCheck === 'boolean') out.updateCheck = patch.updateCheck
+  if (typeof patch.shareNoticeSeen === 'boolean') out.shareNoticeSeen = patch.shareNoticeSeen
   if (patch.autoSave === 'off' || patch.autoSave === 'change') out.autoSave = patch.autoSave
   if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep
   if (Number.isFinite(patch.clipboardClearSeconds)) out.clipboardClearSeconds = Math.max(0, Math.min(600, Math.round(patch.clipboardClearSeconds!)))
@@ -775,6 +779,7 @@ function buildMenu(): void {
         { type: 'separator' },
         cmd('new-database', t('menu.newDatabase'), 'CmdOrCtrl+Shift+N'),
         cmd('open-database', t('menu.openDatabase'), 'CmdOrCtrl+O'),
+        cmd('open-shared-link', t('menu.openSharedLink')),
         recentMenu(),
         { type: 'separator' },
         cmd('save', t('save'), 'CmdOrCtrl+S'),
@@ -854,6 +859,7 @@ function buildMenu(): void {
         cmd('copy-url', t('menu.copyUrl'), 'CmdOrCtrl+U'),
         cmd('auto-type', t('menu.autoType'), 'CmdOrCtrl+Shift+V'),
         { type: 'separator' },
+        cmd('share', t('menu.share')),
         cmd('import-passkey', t('menu.importPasskey')),
         cmd('password-generator', t('menu.generator'), 'CmdOrCtrl+G')
       ]
@@ -1251,7 +1257,8 @@ function registerIpc(): void {
   ipcMain.handle('db:read', async (_e, location: unknown) => {
     const l = requireAllowed(location)
     const r = await providerFor(l).read(l)
-    addRecent(l)
+    // A share opened from a link (CR-072) isn't a file to open again.
+    if (!isShareLocation(l)) addRecent(l)
     return r
   })
 
@@ -1658,8 +1665,15 @@ function registerBrowserIpc(): void {
 
   ipcMain.handle('autotype:permission', askAutoTypePermission)
 
+  registerProvider(shareProvider)
+  registerShare({
+    ask: (request, as) => engine.request(request, as),
+    windowOf: (e) => senderWindow(e),
+    allow: (location) => allowedPaths.add(location)
+  })
   registerVaultSecrets({
     ask: (request, as) => engine.request(request, as),
+    shareKey: (db) => (typeof db === 'string' && allowedPaths.has(db) ? shareKeyFor(db) : null),
     windowOf: (e) => senderWindow(e),
     touchIdOn: () => settings.touchId && touchIdAvailable(),
     sshAgentOn: () => settings.sshAgent,

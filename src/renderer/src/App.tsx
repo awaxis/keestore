@@ -23,6 +23,8 @@ import {
   beginEdit,
   cancelEdit,
   chooseAndOpen,
+  openShareDialog,
+  shareItems,
   closeDatabase,
   autoType,
   copyField,
@@ -238,6 +240,8 @@ function runMenuCommand(cmd: MenuCommand): void {
       return useStore.setState({ modal: { type: 'new-database' } })
     case 'open-database':
       return void chooseAndOpen()
+    case 'open-shared-link':
+      return openShareDialog()
     case 'import-csv':
       return void chooseImport('csv')
     case 'import-browser':
@@ -286,6 +290,8 @@ function runMenuCommand(cmd: MenuCommand): void {
       return void save()
     case 'save-as':
       return void saveAs()
+    case 'share':
+      return shareItems()
     case 'lock':
       return lock()
     case 'add-entry':

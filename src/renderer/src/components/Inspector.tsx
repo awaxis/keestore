@@ -5,7 +5,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObj
 import { DEFAULT_SEQUENCE } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
 import { droppedPasskeys, readDropped, useFileDrop } from '../fileDrop'
-import { attachFiles, exportPasskey, importPasskeys, beginEdit, cancelEdit, commitDraft, copyFromVault, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
+import { attachFiles, exportPasskey, importPasskeys, beginEdit, cancelEdit, commitDraft, copyFromVault, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, shareItems, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { collapsePath, PATH_SEPARATOR } from '../kdbx/groupPath'
 import { arrangeFields } from '../kdbx/templates'
 import { isTotpField, usedTotpFields } from '../kdbx/totp'
@@ -307,6 +307,8 @@ function Header(props: {
   iconUrl?: string
   /** Why the edit cannot be applied yet. */
   blocked?: string
+  /** Share… (CR-072): absent where it can't be shared (the recycle bin). */
+  onShare?: () => void
 }): ReactNode {
   const icons = useCustomIcons()
   const readOnly = useStore((s) => s.readOnly)
@@ -335,6 +337,12 @@ function Header(props: {
             </button>
           </>
         ) : (
+          <>
+          {props.onShare && !readOnly && (
+            <button className="icon-button header-share" title={t('menu.share')} aria-label={t('menu.share')} onClick={props.onShare}>
+              <Glyph name="share" size={16} />
+            </button>
+          )}
           <button
             className="button"
             onClick={() => void beginEdit()}
@@ -343,6 +351,7 @@ function Header(props: {
           >
             {t('edit')}
           </button>
+          </>
         )}
       </div>
     </div>
@@ -508,6 +517,7 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
         iconUrl={draft ? draft.url : v.url.value}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
         blocked={totpProblem ?? windowsProblem}
+        onShare={() => shareItems('entry', [v.id])}
       />
       <Tabs<EntryTab>
         value={tab}
@@ -876,6 +886,7 @@ function GroupInspector({ g, draft }: { g: GroupDetails; draft: K.GroupDraft | n
         subtitle={g.path ?? t('group.root')}
         editing={editing}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
+        onShare={g.recycleBin ? undefined : () => shareItems('group', [g.id])}
       />
       <div className="inspector-body">
         {draft ? (

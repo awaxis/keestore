@@ -1,0 +1,306 @@
+/**
+ * Secure sharing (CR-072). Share…: what is shared, for how long and how many views, an optional share password, then
+ * the link to send. The share is made by the vault engine and uploaded by the main process: the window only gets the
+ * link, shows it and copies it. Open Shared Link…: what the link is (without using a view), then the share opens in a
+ * read-only tab.
+ */
+import { formatDate, t } from '@shared/i18n'
+import { useEffect, useId, useMemo, useState, type FormEvent, type JSX, type ReactNode } from 'react'
+import type { ExportCount } from '@shared/engine'
+import { SHARE_EXPIRIES, SHARE_VIEWS, parseShareLink, type ShareInfo, type ShareListed, type ShareMade, type ShareProblem } from '@shared/share'
+import { encode } from 'uqr'
+import { changedBy, copyValue, openSharedTab, updateSettings, useStore } from '../store'
+import { useVault } from '../vaultLink'
+import { Dialog, Generator } from './Modals'
+
+const close = (): void => useStore.setState({ modal: null })
+
+const when = (iso: string): string => formatDate(new Date(iso))
+
+const EXPIRY_LABELS: Record<number, () => string> = {
+  3600: () => t('share.expires.hour'),
+  86400: () => t('share.expires.day'),
+  604800: () => t('share.expires.week')
+}
+
+const viewsLabel = (n: number | null): string => (n === null ? t('share.views.unlimited') : n === 1 ? t('share.views.once') : t('share.views.n', { n }))
+
+export function problemText(problem: ShareProblem, detail?: string): string {
+  switch (problem) {
+    case 'gone':
+      return t('share.problem.gone')
+    case 'unknown':
+      return detail === 'link' ? t('share.problem.link') : t('share.problem.unknown')
+    case 'too-big':
+      return t('share.problem.tooBig')
+    default:
+      return t('share.problem.failed', { detail: detail ?? '' })
+  }
+}
+
+export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | 'group'; ids: string[] }): ReactNode {
+  const noticeSeen = useStore((s) => s.settings.shareNoticeSeen)
+  const count = useVault<ExportCount>({
+    action: 'exportCount',
+    doc,
+    options: { format: 'xml2', scope: kind === 'group' ? { kind: 'group', group: ids[0] } : { kind: 'entries', entries: ids }, recycleBin: false, csv: null }
+  })
+  const [refresh, setRefresh] = useState(0)
+  const shares = useVault<ShareListed[]>(ids.length === 1 ? { action: 'shares', doc, kind, id: ids[0] } : null, refresh)
+  const [attachments, setAttachments] = useState(false)
+  const [expires, setExpires] = useState<number>(86_400)
+  const [views, setViews] = useState<number>(5)
+  const [password, setPassword] = useState('')
+  const [shown, setShown] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [made, setMade] = useState<ShareMade | null>(null)
+  const formId = useId()
+
+  const create = async (e: FormEvent): Promise<void> => {
+    e.preventDefault()
+    if (busy || !count?.entries) return
+    setBusy(true)
+    setError(null)
+    const r = await window.keestore.shareCreate({ doc, kind, ids, attachments, expires, views, password })
+    setBusy(false)
+    if (!r.ok) return setError(problemText(r.problem, r.cause))
+    // Recorded in the database, to revoke it later: a change to save.
+    changedBy(doc)
+    setRefresh((n) => n + 1)
+    setMade(r.value)
+    if (!noticeSeen) void updateSettings({ shareNoticeSeen: true })
+  }
+
+  const revoke = async (id: string): Promise<void> => {
+    setError(null)
+    const r = await window.keestore.shareRevoke(doc, id)
+    if (!r.ok) return setError(problemText(r.problem, r.cause))
+    changedBy(doc)
+    setRefresh((n) => n + 1)
+  }
+
+  if (made) {
+    return (
+      <Dialog title={t('share.madeTitle')} icon="share" className="share-dialog" onClose={close}>
+        <div className="form">
+          <p>{t('share.made', { entries: t('count.entries', { n: made.entries }), date: when(made.expires), views: viewsLabel(made.views) })}</p>
+          <div className="input-row share-link">
+            <input readOnly value={made.link} aria-label={t('share.link')} onFocus={(e) => e.currentTarget.select()} spellCheck={false} />
+            <button type="button" className="button primary" onClick={() => void copyValue(made.link, true, t('share.copied'))}>
+              {t('copy')}
+            </button>
+          </div>
+          <ShareQr link={made.link} />
+          {password && <p className="hint share-password-hint">{t('share.sendPassword')}</p>}
+          <p className="hint">{t('share.anyone')}</p>
+        </div>
+        <div className="modal-buttons">
+          <span className="spacer" />
+          <button type="button" className="button primary" onClick={close}>
+            {t('done')}
+          </button>
+        </div>
+      </Dialog>
+    )
+  }
+
+  return (
+    <Dialog title={t('share.title')} icon="share" className="share-dialog" onClose={close}>
+      <form id={formId} className="form" onSubmit={(e) => void create(e)}>
+        {!noticeSeen && <p className="share-notice">{t('share.notice')}</p>}
+        {count && (
+          <p>
+            {kind === 'group'
+              ? t('share.whatGroup', { entries: t('count.entries', { n: count.entries }) })
+              : t('share.whatEntries', { entries: t('count.entries', { n: count.entries }) })}
+          </p>
+        )}
+        <label className="check">
+          <input type="checkbox" checked={attachments} onChange={(e) => setAttachments(e.target.checked)} />
+          {t('share.attachments')}
+        </label>
+        <div className="share-limits">
+          <label className="field">
+            <div className="field-label">{t('share.expiresLabel')}</div>
+            <select value={expires} onChange={(e) => setExpires(Number(e.target.value))}>
+              {SHARE_EXPIRIES.map((s) => (
+                <option key={s} value={s}>
+                  {EXPIRY_LABELS[s]()}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <div className="field-label">{t('share.viewsLabel')}</div>
+            <select value={views} onChange={(e) => setViews(Number(e.target.value))}>
+              {SHARE_VIEWS.map((n) => (
+                <option key={n} value={n}>
+                  {viewsLabel(n)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="field">
+          <div className="field-label">{t('share.passwordLabel')}</div>
+          <div className="input-row">
+            <input type={shown ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" spellCheck={false} placeholder={t('share.passwordNone')} />
+            <button type="button" className="button" onClick={() => setShown(!shown)}>
+              {shown ? t('hide') : t('show')}
+            </button>
+            <button type="button" className="button" onClick={() => setGenerating(true)}>
+              {t('export.generate')}
+            </button>
+          </div>
+        </label>
+        {!!shares?.length && (
+          <div className="share-list">
+            <div className="field-label">{t('share.active')}</div>
+            {shares.map((s) => (
+              <div key={s.id} className="share-row">
+                <span className="share-row-text">{t('share.activeRow', { created: when(s.created), expires: when(s.expires), views: viewsLabel(s.views) })}</span>
+                <div className="input-row share-link">
+                  {s.link && <input readOnly value={s.link} aria-label={t('share.link')} onFocus={(e) => e.currentTarget.select()} spellCheck={false} />}
+                  {s.link && (
+                    <button type="button" className="button" onClick={() => void copyValue(s.link as string, true, t('share.copied'))}>
+                      {t('copy')}
+                    </button>
+                  )}
+                  <button type="button" className="button" onClick={() => void revoke(s.id)}>
+                    {t('share.revoke')}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {error && <div className="error">{error}</div>}
+      </form>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button type="button" className="button" onClick={close}>
+          {t('cancel')}
+        </button>
+        <button type="submit" form={formId} className="button primary" disabled={busy || !count?.entries}>
+          {busy ? t('share.creating') : t('share.create')}
+        </button>
+      </div>
+      {generating && (
+        <Generator
+          title={t('share.generateTitle')}
+          onUse={(pw) => {
+            setPassword(pw)
+            setShown(true)
+            setGenerating(false)
+          }}
+          onClose={() => setGenerating(false)}
+        />
+      )}
+    </Dialog>
+  )
+}
+
+export function OpenShareDialog({ link: given }: { link: string | null }): ReactNode {
+  const [link, setLink] = useState(given ?? '')
+  const [info, setInfo] = useState<ShareInfo | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const formId = useId()
+  const valid = !!parseShareLink(link)
+
+  const look = async (text: string): Promise<void> => {
+    setInfo(null)
+    setError(null)
+    if (!parseShareLink(text)) return
+    setBusy(true)
+    const r = await window.keestore.shareInfo(text.trim())
+    setBusy(false)
+    if (!r.ok) return setError(problemText(r.problem, r.cause))
+    setInfo(r.value)
+  }
+
+  // A link pasted on the welcome screen: what it is, at once.
+  useEffect(() => {
+    if (given) void look(given)
+  }, [given])
+
+  const submit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault()
+    if (busy || !valid) return
+    if (!info) return void look(link)
+    setBusy(true)
+    setError(null)
+    const r = await window.keestore.shareOpen(link.trim())
+    setBusy(false)
+    if (!r.ok) return setError(problemText(r.problem, r.cause))
+    close()
+    await openSharedTab(r.value, info.passwordNeeded)
+  }
+
+  return (
+    <Dialog title={t('share.openTitle')} icon="link" className="share-dialog" onClose={close}>
+      <form id={formId} className="form" onSubmit={(e) => void submit(e)}>
+        <label className="field">
+          <div className="field-label">{t('share.link')}</div>
+          <input
+            autoFocus
+            value={link}
+            spellCheck={false}
+            placeholder={t('share.linkPlaceholder')}
+            onChange={(e) => {
+              setLink(e.target.value)
+              setInfo(null)
+              setError(null)
+            }}
+            onPaste={(e) => {
+              const text = e.clipboardData.getData('text')
+              if (parseShareLink(text)) {
+                e.preventDefault()
+                setLink(text.trim())
+                void look(text)
+              }
+            }}
+          />
+        </label>
+        {link && !valid && <div className="hint">{t('share.problem.link')}</div>}
+        {info && (
+          <div className="share-info">
+            <p>{t('share.info', { date: when(info.expires), views: info.viewsLeft === null ? t('share.views.unlimited') : t('share.viewsLeft', { n: info.viewsLeft }) })}</p>
+            {info.passwordNeeded && <p className="hint">{t('share.needsPassword')}</p>}
+            <p className="hint">{t('share.useView')}</p>
+          </div>
+        )}
+        {error && <div className="error">{error}</div>}
+      </form>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button type="button" className="button" onClick={close}>
+          {t('cancel')}
+        </button>
+        <button type="submit" form={formId} className="button primary" disabled={busy || !valid}>
+          {info ? t('share.open') : t('share.check')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** The link as a QR code, drawn as one SVG path (dark modules on a white quiet zone, readable in dark mode too). */
+function ShareQr({ link }: { link: string }): JSX.Element {
+  const path = useMemo(() => {
+    const { data } = encode(link, { ecc: 'M', border: 0 })
+    let d = ''
+    data.forEach((row, y) => row.forEach((on, x) => on && (d += `M${x} ${y}h1v1h-1z`)))
+    return { d, size: data.length }
+  }, [link])
+  const q = 4
+  const box = path.size + q * 2
+  return (
+    <svg className="share-qr" viewBox={`0 0 ${box} ${box}`} role="img" aria-label={t('share.qr')} shapeRendering="crispEdges">
+      <rect width={box} height={box} fill="#fff" />
+      <path d={path.d} transform={`translate(${q} ${q})`} fill="#000" />
+    </svg>
+  )
+}

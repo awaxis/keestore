@@ -1,7 +1,8 @@
 import { t } from '@shared/i18n'
 import icon from '../assets/icon.png'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { chooseAndOpen, closeDatabase, errorMessage, fileName, showOpenFile, unlock, unlockWithTouchId, useStore } from '../store'
+import { chooseAndOpen, closeDatabase, errorMessage, fileName, openShareDialog, showOpenFile, unlock, unlockWithTouchId, useStore } from '../store'
+import { isShareLocation, parseShareLink } from '@shared/share'
 import { Glyph } from '../components/Icons'
 
 /** The app icon: build/icon.png, reduced to 256 px. */
@@ -11,6 +12,17 @@ export function Logo({ size = 80 }: { size?: number }): ReactNode {
 
 export function WelcomeView(): ReactNode {
   const recent = useStore((s) => s.settings.recentFiles)
+  // A share link pasted here opens it (CR-072).
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent): void => {
+      const text = e.clipboardData?.getData('text') ?? ''
+      if (!parseShareLink(text)) return
+      e.preventDefault()
+      openShareDialog(text.trim())
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [])
   return (
     <div className="start-view">
       <div className="start-card">
@@ -25,6 +37,9 @@ export function WelcomeView(): ReactNode {
             {t('menu.newDatabase')}
           </button>
         </div>
+        <button className="link-button start-share" onClick={() => openShareDialog()}>
+          {t('menu.openSharedLink')}
+        </button>
         {recent.length > 0 && (
           <div className="recent">
             <div className="recent-title">{t('start.recent')}</div>
@@ -47,6 +62,71 @@ type KeyFileChoice = { name: string; path: string }
 const baseName = (p: string): string => p.split(/[\\/]/).pop() ?? p
 
 export function UnlockView(): ReactNode {
+  const filePath = useStore((s) => s.filePath)
+  return filePath && isShareLocation(filePath) ? <ShareUnlockView location={filePath} /> : <FileUnlockView />
+}
+
+/**
+ * A share opened from a link (CR-072): its link key is kept by the main process and given as its key file, so only
+ * the share password is asked, if the sender set one.
+ */
+function ShareUnlockView({ location }: { location: string }): ReactNode {
+  const busy = useStore((s) => s.busy)
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [reveal, setReveal] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => inputRef.current?.focus(), [location])
+
+  const submit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault()
+    setError(null)
+    try {
+      await unlock(password, { path: '', db: location })
+      setPassword('')
+    } catch (err) {
+      setError(errorMessage(err))
+      inputRef.current?.select()
+    }
+  }
+
+  return (
+    <div className="start-view">
+      <form className="start-card unlock" onSubmit={submit}>
+        <div className="lock-badge">
+          <Glyph name="share" size={34} />
+        </div>
+        <h1>{t('share.tabName')}</h1>
+        <p className="start-sub">{t('share.unlockSub')}</p>
+        <div className="input-row">
+          <input
+            ref={inputRef}
+            type={reveal ? 'text' : 'password'}
+            placeholder={t('share.unlockPassword')}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            disabled={!!busy}
+            autoComplete="off"
+          />
+          <button type="button" className="icon-button" title={reveal ? t('hide') : t('show')} onClick={() => setReveal(!reveal)}>
+            <Glyph name={reveal ? 'eye-off' : 'eye'} size={14} />
+          </button>
+        </div>
+        {error && <div className="error">{error}</div>}
+        <div className="start-buttons">
+          <button type="button" className="button large" onClick={closeDatabase} disabled={!!busy}>
+            {t('close')}
+          </button>
+          <button type="submit" className="button primary large" disabled={!!busy}>
+            {busy ?? t('share.open')}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+function FileUnlockView(): ReactNode {
   const { filePath, docId, busy } = useStore()
   const touchOn = useStore((s) => s.settings.touchId)
   const [touchReady, setTouchReady] = useState(false)

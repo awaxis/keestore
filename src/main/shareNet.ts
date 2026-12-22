@@ -1,0 +1,153 @@
+/**
+ * The network side of secure sharing (CR-072). Only encrypted shares, their settings and owner tokens are sent;
+ * the link key never leaves the computer. Nothing is sent unless the user creates, opens or revokes a share.
+ *
+ * The service's API (see the page "share.keestore.app: service design"):
+ * - POST /api/shares: the encrypted share; headers X-Share-Expires (seconds), X-Share-Views, X-Share-Password (1/0).
+ *   Answers 201 { id, ownerToken, expires }.
+ * - GET /api/shares/{id}: what it is, without using a view. Answers { expires, viewsLeft, passwordNeeded, size }.
+ * - POST /api/shares/{id}/open: the encrypted share; uses a view.
+ * - DELETE /api/shares/{id}, with `Authorization: Owner <token>`: revokes it.
+ * 404: unknown; 410: expired, burned or revoked; 413: too big.
+ */
+import { net, session, type Session } from 'electron'
+import { SHARE_MAX_BYTES, SHARE_SERVICE, isShareId, type ShareInfo, type ShareProblem } from '../shared/share'
+
+const TIMEOUT = 30_000
+/** Answers other than a share's bytes are small JSON. */
+const MAX_JSON = 64 * 1024
+
+/** The service: KEESTORE_SHARE_URL in tests and development, else share.keestore.app. */
+export function shareService(): string {
+  const env = process.env.KEESTORE_SHARE_URL
+  return (env && /^https?:\/\//.test(env) ? env : SHARE_SERVICE).replace(/\/+$/, '')
+}
+
+export class ShareNetError extends Error {
+  constructor(
+    readonly problem: ShareProblem,
+    detail = ''
+  ) {
+    super(detail || problem)
+  }
+}
+
+let shareSession: Session | null = null
+
+/** In memory, without a cache or cookies, and apart from the window's session. */
+function getSession(): Session {
+  if (!shareSession) {
+    shareSession = session.fromPartition('share', { cache: false })
+    shareSession.setUserAgent('KeeStore', 'en')
+    shareSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+    shareSession.setCertificateVerifyProc((_req, cb) => cb(-3))
+  }
+  return shareSession
+}
+
+interface Answer {
+  status: number
+  body: Buffer
+}
+
+function send(method: 'GET' | 'POST' | 'DELETE', url: string, headers: Record<string, string>, body: Uint8Array | null, max: number): Promise<Answer> {
+  const ses = getSession()
+  return new Promise<Answer>((resolve, reject) => {
+    const request = net.request({ method, url, session: ses, redirect: 'manual', credentials: 'omit', useSessionCookies: false, referrerPolicy: 'no-referrer', cache: 'no-store' })
+    for (const [k, v] of Object.entries(headers)) request.setHeader(k, v)
+    let settled = false
+    const end = (err: Error | null, answer?: Answer): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (err) reject(err)
+      else resolve(answer!)
+    }
+    const timer = setTimeout(() => {
+      request.abort()
+      end(new ShareNetError('failed', 'timeout'))
+    }, TIMEOUT)
+    request.on('redirect', () => {
+      request.abort()
+      end(new ShareNetError('failed', 'redirect'))
+    })
+    // No password is ever given, to the service or to a proxy.
+    request.on('login', (_info, callback) => callback())
+    request.on('response', (response) => {
+      const parts: Buffer[] = []
+      let length = 0
+      response.on('data', (chunk) => {
+        length += chunk.length
+        if (length > max) {
+          request.abort()
+          return end(new ShareNetError('too-big'))
+        }
+        parts.push(chunk)
+      })
+      response.on('end', () => end(null, { status: response.statusCode, body: Buffer.concat(parts) }))
+      response.on('aborted', () => end(new ShareNetError('failed', 'aborted')))
+      response.on('error', (err) => end(new ShareNetError('failed', err.message)))
+    })
+    request.on('error', (err) => end(new ShareNetError('failed', err.message)))
+    if (body) request.write(Buffer.from(body))
+    request.end()
+  })
+}
+
+/** The answer's problem, for an answer that isn't a success. */
+function problemOf(status: number): ShareNetError {
+  if (status === 404) return new ShareNetError('unknown')
+  if (status === 410) return new ShareNetError('gone')
+  if (status === 413) return new ShareNetError('too-big')
+  return new ShareNetError('failed', `HTTP ${status}`)
+}
+
+function json(a: Answer): Record<string, unknown> {
+  try {
+    const v: unknown = JSON.parse(a.body.toString('utf8'))
+    if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>
+  } catch {
+    // Below.
+  }
+  throw new ShareNetError('failed', 'bad answer')
+}
+
+const url = (service: string, path: string): string => `${service.replace(/\/+$/, '')}/api/shares${path}`
+
+const isDate = (v: unknown): v is string => typeof v === 'string' && v.length <= 64 && !Number.isNaN(new Date(v).getTime())
+
+/** Uploads an encrypted share. */
+export async function uploadShare(service: string, data: Uint8Array, o: { expires: number; views: number; password: boolean }): Promise<{ id: string; token: string; expires: string }> {
+  if (data.byteLength > SHARE_MAX_BYTES) throw new ShareNetError('too-big')
+  const a = await send('POST', url(service, ''), { 'Content-Type': 'application/octet-stream', 'X-Share-Expires': String(o.expires), 'X-Share-Views': String(o.views), 'X-Share-Password': o.password ? '1' : '0' }, data, MAX_JSON)
+  if (a.status !== 201 && a.status !== 200) throw problemOf(a.status)
+  const v = json(a)
+  if (!isShareId(v.id) || typeof v.ownerToken !== 'string' || !v.ownerToken || v.ownerToken.length > 256 || !isDate(v.expires)) throw new ShareNetError('failed', 'bad answer')
+  return { id: v.id, token: v.ownerToken, expires: new Date(v.expires).toISOString() }
+}
+
+/** What a share is, without using a view. */
+export async function shareInfo(service: string, id: string): Promise<ShareInfo> {
+  const a = await send('GET', url(service, `/${id}`), { Accept: 'application/json' }, null, MAX_JSON)
+  if (a.status !== 200) throw problemOf(a.status)
+  const v = json(a)
+  const views = v.viewsLeft
+  if (!isDate(v.expires) || !(views === null || (Number.isSafeInteger(views) && (views as number) >= 0)) || typeof v.passwordNeeded !== 'boolean' || !Number.isSafeInteger(v.size)) {
+    throw new ShareNetError('failed', 'bad answer')
+  }
+  return { expires: new Date(v.expires).toISOString(), viewsLeft: views as number | null, passwordNeeded: v.passwordNeeded, size: v.size as number }
+}
+
+/** The encrypted share: uses a view. */
+export async function openShare(service: string, id: string): Promise<Uint8Array> {
+  const a = await send('POST', url(service, `/${id}/open`), { Accept: 'application/octet-stream' }, null, SHARE_MAX_BYTES)
+  if (a.status !== 200) throw problemOf(a.status)
+  return new Uint8Array(a.body)
+}
+
+/** Revokes a share. One already gone or unknown is revoked as far as the app is concerned. */
+export async function revokeShare(service: string, id: string, token: string): Promise<void> {
+  const a = await send('DELETE', url(service, `/${id}`), { Authorization: `Owner ${token}` }, null, MAX_JSON)
+  if (a.status === 200 || a.status === 204 || a.status === 404 || a.status === 410) return
+  throw problemOf(a.status)
+}

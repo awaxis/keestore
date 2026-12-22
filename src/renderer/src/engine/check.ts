@@ -265,7 +265,25 @@ const shapes: Record<EngineAction, Shape> = {
   },
   passkeysRun: { token: isId, doc: isId, entry: orNull(isId), group: orNull(isId) },
   passkeysDrop: { token: isId },
-  passkeyFile: { doc: isId, entry: isId }
+  passkeyFile: { doc: isId, entry: isId },
+  shareBuild: { doc: isId, kind: isKind, ids: (v) => idList(v) && (v as unknown[]).length >= 1, attachments: bool, password: text(LIMITS.password) },
+  shareRecord: {
+    doc: isId,
+    record: record({
+      id: isId,
+      service: text(LIMITS.name),
+      token: text(LIMITS.field),
+      created: text(64),
+      expires: text(64),
+      views: isIndex,
+      kind: isKind,
+      items: (v) => idList(v) && (v as unknown[]).length <= 10_000,
+      title: text(LIMITS.name)
+    }, { link: text(512) })
+  },
+  shareToken: { doc: isId, id: isId },
+  shareForget: { doc: isId, id: isId },
+  shares: { doc: isId, kind: isKind, id: isId }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>

@@ -58,6 +58,7 @@ beforeEach(() => {
       return answers[r.action]?.(r) ?? { ok: false, error: 'unknown-item' }
     },
     windowOf: (e) => ((e as unknown as { main: boolean }).main ? { key: 'w1' } : null),
+    shareKey: () => null,
     touchIdOn: () => touchOn,
     sshAgentOn: () => true,
     copySecret: async (text) => void copied.push({ text, secret: true }),

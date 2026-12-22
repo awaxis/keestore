@@ -174,6 +174,8 @@ export interface Settings {
   recentFiles: string[]
   /** Default of the "Remember key file" checkbox on the unlock screen. */
   rememberKeyFiles: boolean
+  /** The Share… dialog explained once what is sent (CR-072). */
+  shareNoticeSeen: boolean
   /** Database path → key file path. Managed by the main process; read-only for the window. */
   keyFiles: Record<string, string>
   /** Database path → recent search queries, newest first. Kept on this computer only. */
@@ -260,6 +262,7 @@ export const defaultSettings: Settings = {
   sshWindowsAgent: 'openssh',
   recentFiles: [],
   rememberKeyFiles: false,
+  shareNoticeSeen: false,
   keyFiles: {},
   recentSearches: {},
   generatorPresets: [defaultGeneratorPreset],
@@ -317,6 +320,8 @@ export type MenuCommand =
   | 'paste-item'
   | 'find'
   | 'customize-toolbar'
+  | 'open-shared-link'
+  | 'share'
   | 'copy-username'
   | 'copy-password'
   | 'copy-totp'
@@ -650,6 +655,17 @@ export interface KeeStoreApi {
   passkeysLoad(paths: string[] | null, several?: boolean): Promise<import('./engine').PasskeysLoaded | null>
   /** Export Passkey (CR-067): writes an entry's passkey to a .passkey file the user names. Null: cancelled. */
   passkeyExport(doc: string, entry: string): Promise<{ path: string } | { error: string } | null>
+  /**
+   * Share… (CR-072): the vault makes the share, the main process uploads it and records it in the database. The link
+   * holds the key: the window shows it and copies it, and keeps it nowhere.
+   */
+  shareCreate(request: import('./share').ShareRequest): Promise<import('./share').ShareResult<import('./share').ShareMade>>
+  /** Revokes a share recorded in the database, and forgets it. */
+  shareRevoke(doc: string, id: string): Promise<import('./share').ShareResult<true>>
+  /** What a share link is, without using a view. */
+  shareInfo(link: string): Promise<import('./share').ShareResult<import('./share').ShareInfo>>
+  /** Fetches a share (uses a view) and keeps it for the session. Answers its location, to open in a read-only tab. */
+  shareOpen(link: string): Promise<import('./share').ShareResult<string>>
   /** The paths on disk of dropped files (empty for those that have none). */
   pathsOfFiles(files: File[]): string[]
   /** Touch ID was turned on: the main process keeps the master keys of these open databases. */

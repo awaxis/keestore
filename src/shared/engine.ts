@@ -5,6 +5,7 @@
  * Types only: the engine checks every request on arrival (src/renderer/src/engine/check.ts).
  */
 
+import type { ShareRecord } from './share'
 import type { BrowserReply, BrowserRequest, ContextMenuItem, GeneratorPreset } from './api'
 import type { TypeStep } from './autotype'
 import type { LanguageSetting } from './i18n'
@@ -189,6 +190,14 @@ export interface ExportDone {
   entries: number
   encrypted: boolean
   kept: string | null
+}
+
+/** A share database made (CR-072): its bytes, the link key it is encrypted with, what it holds. */
+export interface ShareBuilt {
+  data: ArrayBuffer
+  key: ArrayBuffer
+  entries: number
+  title: string
 }
 
 /** A file loaded for import, held by the engine under `token` until imported or dropped. */
@@ -511,6 +520,19 @@ export type EngineRequest =
   | { action: 'passkeysDrop'; token: string }
   /** Main process only: an entry's passkey as a .passkey file, private key included, and the file's suggested name. */
   | { action: 'passkeyFile'; doc: string; entry: string }
+  /**
+   * Main process only (CR-072): a share of these entries, or of one group, as a new database encrypted with a new
+   * random link key (as a key file) and the share password ('' for none). Answers `ShareBuilt`.
+   */
+  | { action: 'shareBuild'; doc: string; kind: 'entry' | 'group'; ids: string[]; attachments: boolean; password: string }
+  /** Main process only: records a share made, so it can be revoked later (not undone). */
+  | { action: 'shareRecord'; doc: string; record: ShareRecord }
+  /** Main process only: a share's record, owner token included, or null. */
+  | { action: 'shareToken'; doc: string; id: string }
+  /** Main process only: forgets a revoked share (not undone). Answers whether it was recorded. */
+  | { action: 'shareForget'; doc: string; id: string }
+  /** The live shares holding an entry or a group (ShareListed[]), without their owner tokens. */
+  | { action: 'shares'; doc: string; kind: 'entry' | 'group'; id: string }
 
 export type EngineAction = EngineRequest['action']
 
@@ -521,7 +543,7 @@ export type EngineAction = EngineRequest['action']
 export type EngineRole = 'window' | 'main'
 
 /** Actions only the main process may ask for. */
-export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer', 'transfer', 'ownerOf', 'importLoad', 'exportData', 'checkKey', 'exportKept', 'passkeysLoad', 'passkeyFile'])
+export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer', 'transfer', 'ownerOf', 'importLoad', 'exportData', 'checkKey', 'exportKept', 'passkeysLoad', 'passkeyFile', 'shareBuild', 'shareRecord', 'shareToken', 'shareForget'])
 
 export interface EngineEnvelope {
   id: number

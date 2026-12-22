@@ -3459,3 +3459,57 @@ button.custom-label.renamable:hover {
 .customize-chip.separator {
   padding-left: 4px;
 }
+
+/* Secure sharing (CR-072). */
+.modal.share-dialog {
+  width: min(520px, calc(100vw - 40px));
+}
+.share-notice {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-dim);
+}
+.share-limits {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.share-link input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.share-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.share-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.share-row-text {
+  color: var(--text-dim);
+}
+.share-info p {
+  margin: 4px 0;
+}
+.header-actions {
+  align-items: center;
+}
+.start-card .start-share {
+  margin-top: 10px;
+}
+
+.share-qr {
+  display: block;
+  width: 168px;
+  height: 168px;
+  margin: 4px auto;
+  border-radius: 6px;
+}

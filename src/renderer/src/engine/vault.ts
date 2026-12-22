@@ -4,7 +4,7 @@
  */
 import * as kdbxweb from 'kdbxweb'
 import { MAIN_ONLY, type EngineRole } from '../../../shared/engine'
-import type { Added, CsvPreview, PasskeyFileProblem, PasskeysImported, PasskeysLoaded, ImportContents, ImportKind, ImportLoaded, ImportSummary, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
+import type { Added, CsvPreview, PasskeyFileProblem, PasskeysImported, PasskeysLoaded, ImportContents, ImportKind, ImportLoaded, ImportSummary, ShareBuilt, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { setLanguage, t } from '../../../shared/i18n'
 import { addCustomIcon, createKeyFile, isProtected, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, makeCredentials, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, trimHistory, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
@@ -33,6 +33,8 @@ import { ImportRefused, NeedsPasswordError, readApp, WrongPasswordError, type Ap
 import type { ImportedEntry } from '../kdbx/importEntry'
 import { addPasskeyEntry, passkeyFileName, PasskeyFileError, putPasskey, readPasskeyFile, writePasskeyFile, type PasskeyFile } from '../kdbx/passkeyFile'
 import { hasPasskey } from '../kdbx/passkey'
+import { addShare, buildShare, removeShare, shareRecord, sharesOf } from '../kdbx/share'
+import { LINK_KEY_BYTES } from '../../../shared/share'
 
 /** Rows the import dialog previews. */
 const PREVIEW_ROWS = 50
@@ -1058,6 +1060,37 @@ export class Vault {
         if (text === null) throw new Refusal('unknown-item')
         return { name: passkeyFileName(entry), text }
       }
+      case 'shareBuild': {
+        const { db, name } = this.doc(r.doc)
+        const items = itemsOf(db, r.kind, r.ids)
+        if (!items.length) throw new Refusal('unknown-item')
+        const one = items.length === 1 ? items[0] : null
+        const title =
+          r.kind === 'group'
+            ? (one as Group).name || db.meta.name || name
+            : one
+              ? fieldText(one as Entry, StdField.Title) || t('new.entry')
+              : t('share.entriesTitle', { n: items.length })
+        const key = crypto.getRandomValues(new Uint8Array(LINK_KEY_BYTES))
+        try {
+          const built = buildShare(db, r.kind === 'group' ? [items[0]] : items, { title, attachments: r.attachments }, key.slice().buffer, r.password)
+          // Only entries from the recycle bin: nothing to share.
+          if (r.kind === 'entry' && !built.entries) throw new Refusal('unknown-item')
+          const value: ShareBuilt = { data: await saveDatabase(built.db), key: key.slice().buffer, entries: built.entries, title }
+          return value
+        } finally {
+          key.fill(0)
+        }
+      }
+      case 'shareRecord':
+        addShare(this.doc(r.doc).db, r.record)
+        return true
+      case 'shareToken':
+        return shareRecord(this.doc(r.doc).db, r.id) ?? null
+      case 'shareForget':
+        return removeShare(this.doc(r.doc).db, r.id)
+      case 'shares':
+        return sharesOf(this.doc(r.doc).db, r.kind, r.id)
       case 'importDrop':
         if (this.imports.get(r.token)?.owner === asking || asking === null) this.imports.delete(r.token)
         return true
