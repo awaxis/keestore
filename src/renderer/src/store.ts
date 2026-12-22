@@ -15,7 +15,7 @@ import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsave
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added, BrowserSite, ColumnTarget, CsvOptions, ExportDone, ExportFormat, ImportKind, ImportLoaded, ImportSummary, PasskeysImported, PasskeysLoaded, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import type { Added, BrowserSite, ColumnTarget, CsvOptions, ExportDone, ExportFormat, ImportKind, ImportLoaded, ImportSummary, PasskeysImported, PasskeysLoaded, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupDetails, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
 import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
@@ -1080,8 +1080,9 @@ export async function createNewDatabase(name: string, password: string, keyFile:
 export async function exportGroupToFile(groupId: string, password: string, keyFile: KeyFileRef | null, open: boolean): Promise<boolean> {
   const { docId } = get()
   if (!docId) return false
-  const r = await vaultRequest({ action: 'itemsInfo', doc: docId, kind: 'group', ids: [groupId] })
-  const group = r.ok ? (r.value as ItemInfo[])[0] : undefined
+  // The group's details, not itemsInfo: that leaves out the root group, which Save As on a share exports (CR-072).
+  const r = await vaultRequest(groupRequest(docId, groupId))
+  const group = r.ok ? (r.value as GroupDetails | null) : null
   if (!group) return false
   const keep = get().settings.touchId && open
   const ok = await createAndOpen((into) => ({ action: 'exportGroup', doc: docId, group: groupId, into, password, keyFile, keep }), group.name || t('new.export'), open)

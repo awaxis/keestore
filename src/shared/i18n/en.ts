@@ -1169,6 +1169,7 @@ export const en = {
   'share.copied': 'Link copied',
   'share.sendPassword': 'Send the share password another way than the link: by phone, or in another app.',
   'share.qr': 'QR code of the link',
+  'share.showQr': 'QR Code',
   'share.anyone': 'Handle the link like a password: anyone with it can open the share until it expires or has been opened as many times as allowed. The service only keeps an encrypted copy.',
   'share.notice': 'KeeStore encrypts a copy on this computer and sends only that encrypted copy to share.keestore.app. Its key is in the link and is never sent: the service can’t read what you share.',
   'share.whatGroup': 'Shares a copy of this group, its subgroups and {entries}, without their history, auto-type settings, browser decisions or passkeys.',

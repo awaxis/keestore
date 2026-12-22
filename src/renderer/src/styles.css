@@ -3513,3 +3513,6 @@ button.custom-label.renamable:hover {
   margin: 4px auto;
   border-radius: 6px;
 }
+.modal.share-qr-dialog {
+  width: 280px;
+}

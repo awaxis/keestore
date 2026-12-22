@@ -115,17 +115,27 @@ function useMovable(): { offset: Offset; dialog: RefObject<HTMLDivElement | null
   }
 }
 
+/** The dialogs shown, the last on top: Escape closes only the top one (a generator or a QR code over the Share… dialog). */
+const openDialogs: object[] = []
+
 export function Dialog(props: { title: string; icon?: GlyphName; children: ReactNode; onClose?: () => void; wide?: boolean; className?: string }): ReactNode {
+  const [self] = useState(() => ({}))
+  useEffect(() => {
+    openDialogs.push(self)
+    return () => {
+      openDialogs.splice(openDialogs.indexOf(self), 1)
+    }
+  }, [self])
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && openDialogs.at(-1) === self) {
         e.stopPropagation()
         ;(props.onClose ?? close)()
       }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [props.onClose])
+  }, [props.onClose, self])
   const { offset, dialog, title } = useMovable()
   // The buttons row, a direct child, goes below the scrolling content.
   const children = Children.toArray(props.children)
@@ -458,26 +468,29 @@ function MasterKeyFields(props: {
         <div className="field-label">{t('key.repeat')}</div>
         <input type="password" value={props.repeat} onChange={(e) => props.onChange({ repeat: e.target.value })} autoComplete="new-password" />
       </label>
-      <div className="field">
-        <div className="field-label">{t('key.fileOptional')}</div>
-        <div className="input-row">
-          <span className="keyfile-name">{props.keyFile?.name ?? t('none')}</span>
-          {props.keyFile ? (
-            <button type="button" className="button" onClick={() => props.onChange({ keyFile: null })}>
-              {t('remove')}
-            </button>
-          ) : (
-            <>
-              <button type="button" className="button" onClick={() => void window.keestore.openKeyFileDialog().then((f) => f && props.onChange({ keyFile: f }))}>
-                {t('choose')}
+      {/* The share viewer (CR-072) runs in a browser: no key files there. */}
+      {window.keestore.platform !== 'web' && (
+        <div className="field">
+          <div className="field-label">{t('key.fileOptional')}</div>
+          <div className="input-row">
+            <span className="keyfile-name">{props.keyFile?.name ?? t('none')}</span>
+            {props.keyFile ? (
+              <button type="button" className="button" onClick={() => props.onChange({ keyFile: null })}>
+                {t('remove')}
               </button>
-              <button type="button" className="button" onClick={() => void newKeyFile()}>
-                {t('createMore')}
-              </button>
-            </>
-          )}
+            ) : (
+              <>
+                <button type="button" className="button" onClick={() => void window.keestore.openKeyFileDialog().then((f) => f && props.onChange({ keyFile: f }))}>
+                  {t('choose')}
+                </button>
+                <button type="button" className="button" onClick={() => void newKeyFile()}>
+                  {t('createMore')}
+                </button>
+              </>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </>
   )
 }
@@ -491,7 +504,9 @@ function ExportGroup({ groupId }: { groupId: string }): ReactNode {
     repeat: '',
     keyFile: null
   })
-  const [open, setOpen] = useState(true)
+  // In the share viewer (CR-072) the copy is downloaded, never opened: the viewer stays read only.
+  const web = window.keestore.platform === 'web'
+  const [open, setOpen] = useState(!web)
   const [error, setError] = useState<string | null>(null)
   const formId = useId()
   if (!group) return null
@@ -516,10 +531,12 @@ function ExportGroup({ groupId }: { groupId: string }): ReactNode {
           {t('export.text', { entries: t('count.entries', { n: entries }) })}
         </p>
         <MasterKeyFields {...key} onChange={(p) => setKey({ ...key, ...p })} autoFocus />
-        <label className="checkbox">
-          <input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} />
-          {t('export.open')}
-        </label>
+        {!web && (
+          <label className="checkbox">
+            <input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} />
+            {t('export.open')}
+          </label>
+        )}
         {error && <div className="error">{error}</div>}
       </form>
       <div className="modal-buttons">

@@ -56,6 +56,8 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [made, setMade] = useState<ShareMade | null>(null)
+  /** The listed link whose QR code is shown, in its own dialog: the list stays as tall as it is. */
+  const [qrShown, setQrShown] = useState<string | null>(null)
   const formId = useId()
 
   const create = async (e: FormEvent): Promise<void> => {
@@ -168,6 +170,11 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
                       {t('copy')}
                     </button>
                   )}
+                  {s.link && (
+                    <button type="button" className="button" onClick={() => setQrShown(s.link as string)}>
+                      {t('share.showQr')}
+                    </button>
+                  )}
                   <button type="button" className="button" onClick={() => void revoke(s.id)}>
                     {t('share.revoke')}
                   </button>
@@ -187,6 +194,17 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
           {busy ? t('share.creating') : t('share.create')}
         </button>
       </div>
+      {qrShown && (
+        <Dialog title={t('share.showQr')} icon="qrcode" className="share-qr-dialog" onClose={() => setQrShown(null)}>
+          <ShareQr link={qrShown} />
+          <div className="modal-buttons">
+            <span className="spacer" />
+            <button type="button" className="button primary" autoFocus onClick={() => setQrShown(null)}>
+              {t('done')}
+            </button>
+          </div>
+        </Dialog>
+      )}
       {generating && (
         <Generator
           title={t('share.generateTitle')}

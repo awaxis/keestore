@@ -1170,6 +1170,7 @@ export const fr: Dictionary = {
   'share.copied': 'Lien copié',
   'share.sendPassword': 'Envoyez le mot de passe du partage autrement que le lien\u00a0: par téléphone, ou dans une autre application.',
   'share.qr': 'Code QR du lien',
+  'share.showQr': 'Code QR',
   'share.anyone': 'Traitez le lien comme un mot de passe\u00a0: toute personne qui l’a peut ouvrir le partage jusqu’à son expiration, ou jusqu’à ce qu’il ait été ouvert autant de fois que permis. Le service ne garde qu’une copie chiffrée.',
   'share.notice': 'KeeStore chiffre une copie sur cet ordinateur et n’envoie que cette copie chiffrée à share.keestore.app. Sa clé est dans le lien et n’est jamais envoyée\u00a0: le service ne peut pas lire ce que vous partagez.',
   'share.whatGroup': 'Partage une copie de ce groupe, de ses sous-groupes et de {entries}, sans leur historique, leurs réglages de saisie automatique, leurs décisions du navigateur ni leurs clés d’accès.',

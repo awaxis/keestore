@@ -174,7 +174,8 @@ const MIN_LIST_HEIGHT = 160
 const MIN_INSPECTOR_HEIGHT = 180
 const SHORTEST_INSPECTOR = 80
 
-function MainView(): ReactNode {
+/** The panes of an open database: group tree, entry list, inspector (also the share viewer's, CR-072). */
+export function MainView(): ReactNode {
   const { settings, draft } = useStore()
   const [sidebarPref, setSidebar] = usePaneWidth('keestore.sidebar', 220)
   const [inspectorPref, setInspector] = usePaneWidth('keestore.inspector', 320)

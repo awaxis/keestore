@@ -6,4 +6,5 @@ dist/
 *.tsbuildinfo
 data/
 /website/
+/pro/
 /docs/screenshots/
