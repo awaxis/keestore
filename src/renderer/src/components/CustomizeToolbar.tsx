@@ -1,7 +1,7 @@
 import { t } from '@shared/i18n'
 import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { ToolbarPosition, ToolbarStyle } from '@shared/api'
-import { DEFAULT_TOOLBAR, TOOLBAR_ITEMS, sameToolbar, type ToolbarItem } from '@shared/toolbar'
+import { DEFAULT_TOOLBAR, REPEATABLE, TOOLBAR_ITEMS, sameToolbar, type ToolbarItem } from '@shared/toolbar'
 import { updateSettings, useStore } from '../store'
 import { Glyph } from './Icons'
 import { Dialog } from './Modals'
@@ -31,7 +31,7 @@ export function CustomizeToolbar(): ReactNode {
     setSelected(select !== null && select < next.length ? select : null)
     void updateSettings({ toolbarItems: next })
   }
-  const available = (item: ToolbarItem): boolean => item === 'spacer' || !items.includes(item)
+  const available = (item: ToolbarItem): boolean => REPEATABLE.has(item) || !items.includes(item)
   const insert = (item: ToolbarItem, at: number): void => apply([...items.slice(0, at), item, ...items.slice(at)], at)
   const remove = (index: number): void => apply(items.filter((_, i) => i !== index), null)
   const move = (from: number, to: number): void => {
@@ -108,7 +108,7 @@ export function CustomizeToolbar(): ReactNode {
     chips.push(
       <div
         key={`${item}-${i}`}
-        className={`customize-chip${selected === i ? ' selected' : ''}${item === 'spacer' ? ' spacer' : ''}${item === 'search-bar' ? ' search-bar' : ''}`}
+        className={`customize-chip${selected === i ? ' selected' : ''}${item === 'spacer' ? ' spacer' : ''}${item === 'separator' ? ' separator' : ''}${item === 'search-bar' ? ' search-bar' : ''}`}
         draggable
         tabIndex={0}
         role="listitem"

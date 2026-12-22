@@ -135,10 +135,14 @@ export const ITEM_LOOK: Record<ToolbarItem, { icon: GlyphName; label: () => stri
   settings: { icon: 'gear', label: () => t('settings') },
   database: { icon: 'database', label: () => t('toolbar.database') },
   lock: { icon: 'lock', label: () => t('toolbar.lock') },
-  spacer: { icon: 'spacer', label: () => t('toolbar.spacer') }
+  spacer: { icon: 'spacer', label: () => t('toolbar.spacer') },
+  separator: { icon: 'separator', label: () => t('toolbar.separator') }
 }
 
 export const itemName = (item: ToolbarItem): string => (ITEM_LOOK[item].name ?? ITEM_LOOK[item].label)()
+
+/** The items that are buttons. */
+type Button = Exclude<ToolbarItem, 'spacer' | 'separator' | 'search-bar'>
 
 /** What a button does: `at`, under the button (or the » button), where its menu opens. */
 interface ItemState {
@@ -155,10 +159,10 @@ const under = (el: HTMLElement): MenuAt => {
 }
 
 /** The items that can't go into the » menu: they have no button. */
-const stays = (item: ToolbarItem): boolean => item === 'spacer' || item === 'search-bar'
+const stays = (item: ToolbarItem): boolean => item === 'spacer' || item === 'separator' || item === 'search-bar'
 
 /** What each button does and whether it can, for the active database and selection. */
-function useItemStates(items: readonly ToolbarItem[]): Record<Exclude<ToolbarItem, 'spacer' | 'search-bar'>, ItemState> {
+function useItemStates(items: readonly ToolbarItem[]): Record<Button, ItemState> {
   const { focus, multi, selectedEntryId, selectedGroupId, db, docId, draft, readOnly, dirty } = useStore()
   const notSaved = useRecent((s) => s.list.length)
   useStore((s) => s.rev) // the facts below change with the database
@@ -207,7 +211,7 @@ function AutoTypeButton({ state }: { state: ItemState }): ReactNode {
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => autoTypeMenu(under(e.currentTarget.parentElement!))}
       >
-        <Glyph name="chevron" size={8} />
+        <Glyph name="chevron-down" size={10} />
       </button>
     </div>
   )
@@ -256,7 +260,7 @@ export function Toolbar(): ReactNode {
 
   if (settings.toolbarStyle === 'hidden') return null
 
-  const button = (item: Exclude<ToolbarItem, 'spacer' | 'search-bar'>): ReactNode => {
+  const button = (item: Button): ReactNode => {
     if (item === 'save') return <SaveToolButton />
     const state = states[item]
     if (item === 'auto-type') return <AutoTypeButton state={state} />
@@ -266,7 +270,7 @@ export function Toolbar(): ReactNode {
 
   const moreMenu = async (el: HTMLElement): Promise<void> => {
     const at = under(el)
-    const list = [...hidden].map((i) => items[i] as Exclude<ToolbarItem, 'spacer' | 'search-bar'>)
+    const list = [...hidden].map((i) => items[i] as Button)
     const id = await window.keestore.showContextMenu(
       list.map((item) => ({ id: item, label: itemName(item) + (states[item].menu || item === 'auto-type' ? '…' : ''), enabled: !states[item].disabled })),
       at
@@ -283,9 +287,14 @@ export function Toolbar(): ReactNode {
     if (group.length) parts.push(<div className="toolbar-group" key={`g${parts.length}`}>{group}</div>)
     group = []
   }
+  // Separators among the buttons moved into the » menu go with them.
+  const hiddenFrom = hidden.size ? Math.min(...hidden) : Infinity
   items.forEach((item, i) => {
-    if (hidden.has(i)) return
-    if (item === 'spacer') {
+    if (hidden.has(i) || (item === 'separator' && i > hiddenFrom)) return
+    if (item === 'separator') {
+      endGroup()
+      parts.push(<span className="toolbar-separator" key={`l${i}`} role="separator" aria-orientation="vertical" />)
+    } else if (item === 'spacer') {
       endGroup()
       parts.push(<span className="toolbar-spacer" key={`s${i}`} />)
     } else if (item === 'search-bar') {

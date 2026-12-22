@@ -24,6 +24,10 @@ describe('toolbar items (CR-071)', () => {
     expect(sanitizeToolbarItems(['search-bar', 'spacer', 'save', 'spacer', 'search-bar', 'save'])).toEqual(['search-bar', 'spacer', 'save', 'spacer'])
   })
 
+  it('keeps separators, as spacers, several times', () => {
+    expect(sanitizeToolbarItems(['add', 'separator', 'lock', 'separator', 'separator'])).toEqual(['add', 'separator', 'lock', 'separator', 'separator'])
+  })
+
   it('reads at most 64 names', () => {
     expect(sanitizeToolbarItems(Array(100).fill('spacer'))).toHaveLength(64)
   })

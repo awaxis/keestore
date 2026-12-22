@@ -258,6 +258,7 @@ export const en = {
   'toolbar.addEntry': 'Entry',
   'toolbar.addGroup': 'Group',
   'toolbar.spacer': 'Flexible Space',
+  'toolbar.separator': 'Separator',
   'toolbar.more': 'More',
   'toolbar.moreTip': 'Buttons that don’t fit',
   'toolbar.customize': 'Customize Toolbar',

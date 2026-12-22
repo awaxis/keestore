@@ -259,6 +259,7 @@ export const fr: Dictionary = {
   'toolbar.addEntry': 'Entrée',
   'toolbar.addGroup': 'Groupe',
   'toolbar.spacer': 'Espace flexible',
+  'toolbar.separator': 'Séparateur',
   'toolbar.more': 'Plus',
   'toolbar.moreTip': 'Les boutons qui ne tiennent pas',
   'toolbar.customize': 'Personnaliser la barre d’outils',

@@ -2012,19 +2012,30 @@ button.custom-label.renamable:hover {
 .toolbar-spacer {
   flex: 1 0 0;
 }
+.toolbar-separator {
+  flex: none;
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 2px;
+  /* Fades out at both ends. */
+  background: linear-gradient(transparent, var(--toolbar-border) 30% 70%, transparent);
+}
+.toolbar-icons .toolbar-separator {
+  margin: 2px 2px;
+}
 /* Auto-Type: the button and, at its icon's right, the arrow for the variants. */
 .tool-split {
   position: relative;
   display: flex;
 }
 .tool-split .tool-button {
-  padding-right: 12px;
+  padding-right: 14px;
 }
 .tool-split-arrow {
   position: absolute;
   top: 2px;
   right: 0;
-  width: 14px;
+  width: 16px;
   height: 24px;
   display: flex;
   align-items: center;
@@ -3343,9 +3354,11 @@ button.custom-label.renamable:hover {
 
 /* Customize Toolbar (CR-071): the toolbar as a row of items, and the items that can be added. */
 .modal.customize-toolbar {
-  width: min(720px, calc(100vw - 40px));
+  width: min(860px, calc(100vw - 40px));
 }
 .customize-row {
+  /* Grows with its lines: the dialog's body scrolls instead. */
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3411,8 +3424,9 @@ button.custom-label.renamable:hover {
   background: var(--accent);
 }
 .customize-palette {
+  flex: none;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   margin-bottom: 12px;
 }
@@ -3441,4 +3455,7 @@ button.custom-label.renamable:hover {
 }
 .customize-options .field {
   flex: 1;
+}
+.customize-chip.separator {
+  padding-left: 4px;
 }

@@ -20,7 +20,8 @@ export const TOOLBAR_ITEMS = [
   'settings',
   'database',
   'lock',
-  'spacer'
+  'spacer',
+  'separator'
 ] as const
 
 export type ToolbarItem = (typeof TOOLBAR_ITEMS)[number]
@@ -28,12 +29,15 @@ export type ToolbarItem = (typeof TOOLBAR_ITEMS)[number]
 /** Today's toolbar: the buttons for items, the search bar centred, the buttons for the application. */
 export const DEFAULT_TOOLBAR: readonly ToolbarItem[] = ['add', 'delete', 'save', 'actions', 'spacer', 'search-bar', 'spacer', 'generator', 'settings', 'database', 'lock']
 
+/** Items that can be in the toolbar several times. */
+export const REPEATABLE: ReadonlySet<ToolbarItem> = new Set(['spacer', 'separator'])
+
 /** More than this is not a toolbar anyone made by hand. */
 const MOST = 64
 
 /**
  * The items of a list read from the settings file, in order: names this version doesn't know are left out, so a newer
- * version's file still works here; each item once, but spacers. The default toolbar for anything that isn't a list.
+ * version's file still works here; each item once, but spacers and separators. The default toolbar for anything that isn't a list.
  */
 export function sanitizeToolbarItems(v: unknown): ToolbarItem[] {
   if (!Array.isArray(v)) return [...DEFAULT_TOOLBAR]
@@ -42,7 +46,7 @@ export function sanitizeToolbarItems(v: unknown): ToolbarItem[] {
   const out: ToolbarItem[] = []
   for (const item of v.slice(0, MOST)) {
     if (typeof item !== 'string' || !known.has(item)) continue
-    if (item !== 'spacer' && seen.has(item)) continue
+    if (!REPEATABLE.has(item as ToolbarItem) && seen.has(item)) continue
     seen.add(item)
     out.push(item as ToolbarItem)
   }
