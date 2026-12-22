@@ -3,6 +3,7 @@ import type { MenuItemConstructorOptions, WebContents } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { combinedDocuments, defaultSettings, sanitizeTextSize, TITLE_BAR_HEIGHT, NO_DOCUMENT, sanitizeDocumentState, sanitizeHandoff, sanitizeSession, unlockedDocs, type DocumentState, type SessionWindow, type TabHandoff, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
+import { sanitizeToolbarItems } from '../shared/toolbar'
 import { sanitizeSteps, type TypeResult } from '../shared/autotype'
 import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
 import { DEFAULT_WINDOW, MIN_WINDOW, placeWindow, sanitizeWindowState, type WindowState } from '../shared/windowState'
@@ -219,6 +220,7 @@ async function loadSettings(): Promise<void> {
     if (typeof settings.updateSkipped !== 'string' || settings.updateSkipped.length > 64) settings.updateSkipped = ''
     if (settings.autoSave !== 'change') settings.autoSave = 'off'
     if (settings.inspectorPosition !== 'bottom') settings.inspectorPosition = 'right'
+    settings.toolbarItems = sanitizeToolbarItems(settings.toolbarItems)
     settings.sshAgent = settings.sshAgent === true
     if (!isWindowsAgent(settings.sshWindowsAgent)) settings.sshWindowsAgent = defaultSettings.sshWindowsAgent
     settings.touchId = settings.touchId === true
@@ -276,6 +278,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (patch.toolbarPosition === 'top' || patch.toolbarPosition === 'bottom') out.toolbarPosition = patch.toolbarPosition
   if (patch.inspectorPosition === 'right' || patch.inspectorPosition === 'bottom') out.inspectorPosition = patch.inspectorPosition
   if (patch.toolbarStyle === 'icons-text' || patch.toolbarStyle === 'icons' || patch.toolbarStyle === 'hidden') out.toolbarStyle = patch.toolbarStyle
+  if (patch.toolbarItems !== undefined) out.toolbarItems = sanitizeToolbarItems(patch.toolbarItems)
   if (typeof patch.showInspector === 'boolean') out.showInspector = patch.showInspector
   if (typeof patch.alwaysShowTabBar === 'boolean') out.alwaysShowTabBar = patch.alwaysShowTabBar
   for (const key of BOOLEANS_060) if (typeof patch[key] === 'boolean') out[key] = patch[key]
@@ -876,6 +879,8 @@ function buildMenu(): void {
         {
           label: t('menu.toolbar'),
           submenu: [
+            cmd('customize-toolbar', t('menu.customizeToolbar')),
+            { type: 'separator' },
             ...(
               [
                 ['icons-text', t('menu.iconText')],

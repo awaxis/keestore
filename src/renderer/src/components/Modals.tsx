@@ -1,5 +1,6 @@
 import { LANGUAGES, t } from '@shared/i18n'
 import { ImportDialog, ImportDone } from './ImportDialog'
+import { CustomizeToolbar } from './CustomizeToolbar'
 import { ExportDialog, ExportDoneDialog } from './ExportDialog'
 import { PasskeyExport, PasskeyImport, PasskeyTarget } from './PasskeyDialogs'
 import { acceleratorOf, defaultPanelShortcut, isReservedShortcut, PANEL_ARG, shortcutLabel, type ShortcutStatus } from '@shared/panel'
@@ -1560,6 +1561,8 @@ export function Modals(): ReactNode {
       return <Generator onUse={modal.onUse} />
     case 'preferences':
       return <Preferences />
+    case 'customize-toolbar':
+      return <CustomizeToolbar />
     case 'about':
       return <About />
     case 'update-notes':

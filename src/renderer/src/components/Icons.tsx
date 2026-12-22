@@ -258,6 +258,17 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  /** A person: the user name (CR-071). */
+  user: (
+    <>
+      <circle cx="12" cy="8.5" r="3.5" />
+      <path d="M5 19.5c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" />
+    </>
+  ),
+  /** Flexible space in the toolbar (CR-071). */
+  spacer: <path d="M4 12h16M7.5 8.5 4 12l3.5 3.5M16.5 8.5 20 12l-3.5 3.5" />,
+  /** The toolbar's buttons that don't fit (CR-071). */
+  'more-items': <path d="M6 7l5 5-5 5M13 7l5 5-5 5" />,
   minus: <path d="M5 12h14" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   chevron: <path d="M9 6l6 6-6 6" />,

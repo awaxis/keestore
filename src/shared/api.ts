@@ -4,6 +4,7 @@ import type { UpdateNotice, UpdateResult } from './updates'
 import type { TypeResult } from './autotype'
 import type { LanguageSetting } from './i18n'
 import type { WindowState } from './windowState'
+import { DEFAULT_TOOLBAR, type ToolbarItem } from './toolbar'
 import type { PanelReply, PanelRequest, PanelResult, PanelState, PanelTotp, PanelTypeRequest, ShortcutStatus } from './panel'
 
 export type Theme = 'system' | 'light' | 'dark'
@@ -119,6 +120,8 @@ export interface Settings {
   toolbarPosition: ToolbarPosition
   inspectorPosition: InspectorPosition
   toolbarStyle: ToolbarStyle
+  /** The toolbar's items, in order (CR-071). */
+  toolbarItems: ToolbarItem[]
   showInspector: boolean
   /** The tab bar even with one database (CR-059): to drag a tab to this window, or from it. */
   alwaysShowTabBar: boolean
@@ -228,6 +231,7 @@ export const defaultSettings: Settings = {
   toolbarPosition: 'top',
   inspectorPosition: 'right',
   toolbarStyle: 'icons-text',
+  toolbarItems: [...DEFAULT_TOOLBAR],
   showInspector: true,
   alwaysShowTabBar: false,
   reopenLast: false,
@@ -312,6 +316,7 @@ export type MenuCommand =
   | 'copy-item'
   | 'paste-item'
   | 'find'
+  | 'customize-toolbar'
   | 'copy-username'
   | 'copy-password'
   | 'copy-totp'

@@ -455,7 +455,8 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
   // The additional URLs and the fields of a one-time password appear in General. One that cannot be read stays here as it is.
   // While editing, a field typed in Custom stays there: only those General already handles are left out.
   const handled = !draft || draft.totpText === undefined ? new Set(v.totpFields) : usedTotpFields(draft.custom)
-  const selectTitle = useStore((s) => s.draft?.kind === 'entry' && !!s.draft.selectTitle)
+  // A new entry's title is selected, so typing replaces it.
+  const selectTitle = useStore((s) => s.draft?.kind === 'entry' && !!s.draft.fresh)
   const isMeta = (f: { key: string; typed?: true }): boolean => v.hidesMeta && !f.typed && K.isMetaField(f.key)
   const shownHere = (f: { key: string; url?: true; typed?: true }): boolean => !f.url && !handled.has(f.key) && !isMeta(f) && !isPasskeyField(f.key)
   const totpProblem = draft && K.invalidTotp(draft) ? t('inspector.totpInvalid') : undefined
@@ -863,6 +864,8 @@ function TriSelect(props: { label: string; value: Tri; onChange: (v: Tri) => voi
 function GroupInspector({ g, draft }: { g: GroupDetails; draft: K.GroupDraft | null }): ReactNode {
   const editing = !!draft
   const set = (p: Partial<K.GroupDraft>): void => updateDraft<K.GroupDraft>(p)
+  // A new group's name is selected, so typing replaces it.
+  const fresh = useStore((s) => s.draft?.kind === 'group' && !!s.draft.fresh)
 
   return (
     <>
@@ -877,7 +880,7 @@ function GroupInspector({ g, draft }: { g: GroupDetails; draft: K.GroupDraft | n
       <div className="inspector-body">
         {draft ? (
           <>
-            <EditField label={t('name')} value={draft.name} onChange={(name) => set({ name })} autoFocus />
+            <EditField label={t('name')} value={draft.name} onChange={(name) => set({ name })} autoFocus select={fresh} />
             <ExpiryEdit expires={draft.expires} expiryTime={draft.expiryTime} onChange={set} />
             <TriSelect label={t('group.autotype')} value={draft.enableAutoType} onChange={(enableAutoType) => set({ enableAutoType })} />
             <SequenceEdit label={t('group.sequence')} value={draft.defaultAutoTypeSeq} inherited={DEFAULT_SEQUENCE} onChange={(defaultAutoTypeSeq) => set({ defaultAutoTypeSeq })} />

@@ -1,7 +1,9 @@
 import { t } from '@shared/i18n'
 import { TITLE_BAR_HEIGHT } from '@shared/api'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { updateSettings, useStore } from '../store'
+import { fileName, updateSettings, useStore } from '../store'
+import { saveButtonState, type SaveButton } from '../unsaved'
+import { useShownState } from './Toolbar'
 import appIcon from '../assets/icon.png'
 import { Glyph } from './Icons'
 
@@ -59,6 +61,8 @@ export function TitleBar(): ReactNode {
         </>
       )}
       <span className="title-bar-spacer" />
+      <SaveStatus />
+      <AutoSaveSwitch />
       <InspectorButton />
     </div>
   )
@@ -89,6 +93,73 @@ function MenuBar(): ReactNode {
         </button>
       ))}
     </div>
+  )
+}
+
+/** With auto-save on, where the active database's saving stands: Saved, Saving…, Editing (waits for Done), Not Saved. */
+/** The active database's auto-save state, as the toolbar's Save button shows it (CR-041). */
+function useSaveState(): SaveButton {
+  const { view, dirty, saveError, filePath, draft, draftChanged } = useStore()
+  const writing = useStore((s) => !!s.docId && s.writing.has(s.docId))
+  const autoSave = useStore((s) => s.settings.autoSave)
+  return useShownState(saveButtonState({ view, dirty, saveError, filePath, draft: !!draft, draftChanged, writing }, autoSave))
+}
+
+function SaveStatus(): ReactNode {
+  const filePath = useStore((s) => s.filePath)
+  const saveError = useStore((s) => s.saveError)
+  const state = useSaveState()
+  if (state === 'plain') return null
+  const label = { saved: t('save.saved'), saving: t('save.saving'), waiting: t('save.editing'), failed: t('save.notSaved') }[state]
+  const tip = {
+    saved: t('save.savedStatusTip'),
+    saving: t('save.savingTip'),
+    waiting: t('save.waitingTip'),
+    failed: t('save.failedStatusTip', { file: fileName(filePath), error: saveError ?? '' })
+  }[state]
+  return (
+    <span className={`title-bar-status save-${state}`} title={tip} role="status">
+      {label}
+    </span>
+  )
+}
+
+/** Turns auto-save on or off (Settings → General → Save automatically), from the title bar. */
+function AutoSaveSwitch(): ReactNode {
+  const on = useStore((s) => s.settings.autoSave === 'change')
+  const state = useSaveState()
+  return (
+    <button
+      className={`title-bar-button auto-save-switch${on ? ' on' : ''} save-${state}`}
+      role="switch"
+      aria-checked={on}
+      aria-label={t('prefs.autoSave')}
+      title={on ? t('autoSave.onTip') : t('autoSave.offTip')}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => void updateSettings({ autoSave: on ? 'off' : 'change' })}
+    >
+      <span className="switch-track">
+        {/* Where the switch's handle isn't: the state, as the Save button's badge — saved, saving, waiting, failed. */}
+        <svg className="switch-mark" viewBox="0 0 10 10" aria-hidden="true">
+          {state === 'saving' ? (
+            <g className="switch-turn">
+              <path d="M8 5a3 3 0 1 1-0.9-2.1" />
+              <path d="M7.4 1.3v1.8h-1.8" />
+            </g>
+          ) : state === 'failed' ? (
+            <>
+              <path d="M5 1.6 1.6 8h6.8z" />
+              <path d="M5 4.2v1.6" />
+            </>
+          ) : state === 'waiting' ? (
+            <circle cx="5" cy="5" r="1.2" className="switch-dot" />
+          ) : (
+            <path d="M2 5.2 4.1 7.2 8 3" />
+          )}
+        </svg>
+        <span className="switch-handle" />
+      </span>
+    </button>
   )
 }
 

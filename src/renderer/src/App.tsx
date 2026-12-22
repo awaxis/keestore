@@ -13,11 +13,12 @@ import { startPanelBridge } from './panelBridge'
 import { Toolbar } from './components/Toolbar'
 import { UnsavedStripe } from './components/UnsavedStripe'
 import { UpdateStripe, checkForUpdates, startUpdateNotices } from './components/UpdateStripe'
-import { focusSearchEvent } from './components/SearchBox'
 import {
   addEntry,
   addFromTemplate,
   addGroup,
+  customizeToolbar,
+  showSearch,
   autoLock,
   beginEdit,
   cancelEdit,
@@ -225,10 +226,6 @@ function MainView(): ReactNode {
   )
 }
 
-function find(): void {
-  // Let React render the search field before focusing it.
-  setTimeout(() => window.dispatchEvent(new Event(focusSearchEvent)), 0)
-}
 
 // ---------------------------------------------------------------- app
 
@@ -300,7 +297,9 @@ function runMenuCommand(cmd: MenuCommand): void {
     case 'edit':
       return void beginEdit()
     case 'find':
-      return find()
+      return showSearch()
+    case 'customize-toolbar':
+      return customizeToolbar()
     case 'duplicate':
       return duplicateItem()
     case 'group-up':

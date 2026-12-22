@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEve
 import type { EngineRequest, EntryRow } from '@shared/engine'
 import { rowColorsOf } from '../kdbx/database'
 import { carriesFiles, droppedPasskeys, readDropped } from '../fileDrop'
-import { attachFiles, importPasskeys, copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, setFocus, showInGroup, useStore } from '../store'
+import { attachFiles, importPasskeys, copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, toolbarHasSearch, setFocus, showInGroup, useStore } from '../store'
 import type { ContextMenuItem } from '@shared/api'
 import { byRectangle, extendBy, extendTo, rowsHit, selectAll, toggle, type Rows, type RowSpan } from '../selection'
 import { modKey, startDrag } from './GroupTree'
@@ -88,7 +88,8 @@ function sortValue(e: EntryRow, col: ColumnId): string | number {
 }
 
 export function EntryTable(): ReactNode {
-  const toolbarHidden = useStore((s) => s.settings.toolbarStyle === 'hidden')
+  // Above the list: always without a toolbar; else when the toolbar has no search bar, shown by Search or Find (CR-071).
+  const listSearch = useStore((s) => s.settings.toolbarStyle === 'hidden' || (!toolbarHasSearch(s.settings) && (s.listSearch || !!s.search)))
   const { docId, selectedGroupId, selectedEntryId, multi, search, searchOptions, focus, held } = useStore()
   const expired = useExpired()
   const icons = useCustomIcons()
@@ -303,7 +304,7 @@ export function EntryTable(): ReactNode {
 
   return (
     <div className={`entry-table${focus === 'entry' ? ' has-focus' : ''}`}>
-      {toolbarHidden && <SearchBox />}
+      {listSearch && <SearchBox />}
       <div
         className="table-body"
         ref={bodyRef}

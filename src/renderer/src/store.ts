@@ -30,6 +30,7 @@ export type Modal =
   | { type: 'new-database' }
   | { type: 'generator'; onUse?: (pw: string) => void }
   | { type: 'preferences' }
+  | { type: 'customize-toolbar' }
   | { type: 'about' }
   /** Update check (CR-022): the notes of a newer release, and the answer to Check for Updates…. */
   | { type: 'update-notes'; release: Release }
@@ -81,7 +82,7 @@ export type BrowserPrompt = { type: 'generate'; resolve: (password: string | nul
  * Cancel leaves no trace of it. `generated`: the browser password it was made for (CR-050).
  */
 export type Draft =
-  | { kind: 'entry'; id: string; data: K.EntryDraft; selectTitle?: boolean; fresh?: { group: string; generated?: string } }
+  | { kind: 'entry'; id: string; data: K.EntryDraft; fresh?: { group: string; generated?: string } }
   | { kind: 'group'; id: string; data: K.GroupDraft; fresh?: { group: string } }
 
 /** A database tab, for the tab bar. */
@@ -136,6 +137,8 @@ interface State {
   searchOptions: Q.SearchOptions
   /** The search options panel under the search field. */
   searchPanelOpen: boolean
+  /** The search bar shown above the entries list by Search or Find, the toolbar having none (CR-071). */
+  listSearch: boolean
   draft: Draft | null
   draftChanged: boolean
   modal: Modal | null
@@ -176,6 +179,7 @@ export const useStore = create<State>(() => ({
   search: '',
   searchOptions: loadSearchOptions(),
   searchPanelOpen: false,
+  listSearch: false,
   draft: null,
   draftChanged: false,
   modal: null,
@@ -1746,14 +1750,14 @@ export async function commitDraft(): Promise<void> {
 export function addEntry(): void {
   if (refusedReadOnly()) return
   if (needsSingle('group')) return
-  guard(() => void newEntry(null, null, false))
+  guard(() => void newEntry(null, null))
 }
 
 /**
  * A new entry for the selected group, opened for editing. The vault holds it apart from the database until Done, so
  * giving it up leaves nothing behind. `template`: a copy of that template. `generated`: a browser password (CR-050).
  */
-async function newEntry(template: string | null, generated: { id: string; password: string } | null, selectTitle: boolean): Promise<void> {
+async function newEntry(template: string | null, generated: { id: string; password: string } | null): Promise<void> {
   const { docId, selectedGroupId, settings } = get()
   if (!docId) return
   // Settings → New Entries (CR-060): a generated password, and the group's icon, for a plain new entry.
@@ -1776,7 +1780,6 @@ async function newEntry(template: string | null, generated: { id: string; passwo
       kind: 'entry',
       id: added.id,
       data: added.draft,
-      ...(selectTitle ? { selectTitle: true } : {}),
       fresh: { group: added.group, ...(generated ? { generated: generated.id } : {}) }
     },
     // A browser password is worth keeping: leaving the edit asks first.
@@ -1815,14 +1818,14 @@ export function saveGeneratedAsEntry(id: string): void {
   set({ modal: null })
   if (needsSingle('group')) return
   // It stays among the recent passwords until the entry is applied.
-  guard(() => void newEntry(null, { id, password: recent.value.getText() }, true))
+  guard(() => void newEntry(null, { id, password: recent.value.getText() }))
 }
 
 /** Adds a copy of a template to the selected group. `item`: its id in the menu. */
 export function addFromTemplate(item: string): void {
   if (refusedReadOnly()) return
   if (needsSingle('group')) return
-  guard(() => void newEntry(item.slice(Tpl.TEMPLATE_ITEM.length), null, true))
+  guard(() => void newEntry(item.slice(Tpl.TEMPLATE_ITEM.length), null))
 }
 
 /** The templates of the active database, and whether they can be used: there are some, and one group to add to. */
@@ -2286,6 +2289,49 @@ async function popup(items: ContextMenuItem[], actions: Record<string, () => voi
 }
 
 const sep: ContextMenuItem = { type: 'separator' }
+
+// ---------------------------------------------------------------- toolbar (CR-071)
+
+/** Dispatched to focus the search field, wherever it is shown. */
+export const focusSearchEvent = 'keestore:focus-search'
+
+/** The toolbar shows a search bar. */
+export function toolbarHasSearch(settings: Settings): boolean {
+  return settings.toolbarStyle !== 'hidden' && settings.toolbarItems.includes('search-bar')
+}
+
+/** Find, and the toolbar's Search button: focuses the search bar, shown above the entries list when the toolbar has none. */
+export function showSearch(): void {
+  if (!toolbarHasSearch(get().settings) && !get().listSearch) set({ listSearch: true })
+  // Let React render the search field before focusing it.
+  setTimeout(() => window.dispatchEvent(new Event(focusSearchEvent)), 0)
+}
+
+export function customizeToolbar(): void {
+  set({ modal: { type: 'customize-toolbar' } })
+}
+
+/** The toolbar's Auto-Type arrow: the entry's sequence, or one of the variants. */
+export function autoTypeMenu(at: MenuAt): void {
+  const { docId, selectedEntryId } = get()
+  if (!docId || needsSingle('entry') || !selectedEntryId) return
+  void (async () => {
+    const facts = await fromVault<EntryMenuFacts>({ action: 'entryMenu', doc: docId, ids: [selectedEntryId], tag: null }).catch(() => null)
+    const one = facts?.one
+    if (!one || get().docId !== docId || get().modal) return
+    const filled: Record<string, boolean> = { UserName: one.userName, Password: one.password, URL: !!one.url }
+    const has = ({ from }: { from: string[] }): boolean => (from.length ? from.some((f) => filled[f]) : one.totp)
+    void popup(
+      [
+        { id: 'autotype', label: t('menu.autoType'), accelerator: accel.autoType, enabled: one.autoType },
+        sep,
+        ...typedVariants.map((v) => ({ id: `autotype:${v.sequence}`, label: v.sequence, enabled: one.autoType && has(v) }))
+      ],
+      { autotype: () => autoType(), ...Object.fromEntries(typedVariants.map((v) => [`autotype:${v.sequence}`, () => autoType(v.sequence)])) },
+      at
+    )
+  })()
+}
 const pasteMenuItem = (enabled: boolean): ContextMenuItem => ({ id: 'paste', label: t('menu.paste'), accelerator: accel.paste, enabled })
 
 /** What can be typed instead of the entry's sequence, and the fields it takes one of. */
@@ -2515,6 +2561,8 @@ export function toolbarContextMenu(): void {
   const { toolbarStyle, toolbarPosition } = get().settings
   void popup(
     [
+      { id: 'customize', label: t('menu.customizeToolbar') },
+      sep,
       { id: 'icons-text', label: t('menu.iconText'), checked: toolbarStyle === 'icons-text' },
       { id: 'icons', label: t('menu.iconOnly'), checked: toolbarStyle === 'icons' },
       { id: 'hidden', label: t('menu.hideToolbar'), checked: toolbarStyle === 'hidden' },
@@ -2523,6 +2571,7 @@ export function toolbarContextMenu(): void {
       { id: 'bottom', label: t('menu.toolbarBottom'), checked: toolbarPosition === 'bottom' }
     ],
     {
+      customize: customizeToolbar,
       'icons-text': () => void updateSettings({ toolbarStyle: 'icons-text' }),
       icons: () => void updateSettings({ toolbarStyle: 'icons' }),
       hidden: () => void updateSettings({ toolbarStyle: 'hidden' }),

@@ -1424,7 +1424,8 @@ button.custom-label.renamable:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--panel);
+  /* From the title bar's colour at the top into the panel's, so the bar and the view join without a line. */
+  background: linear-gradient(var(--toolbar), color-mix(in srgb, var(--toolbar) 20%, var(--panel)) 8%, var(--panel));
 }
 .start-card {
   width: 440px;
@@ -2003,12 +2004,43 @@ button.custom-label.renamable:hover {
   border: 0;
   background: none;
 }
+/* Groups keep their buttons' width; flexible spaces share what is left (CR-071). */
 .toolbar-group {
-  flex: 1 0 0;
+  flex: none;
   min-width: max-content;
 }
-.toolbar-group:last-child {
-  justify-content: flex-end;
+.toolbar-spacer {
+  flex: 1 0 0;
+}
+/* Auto-Type: the button and, at its icon's right, the arrow for the variants. */
+.tool-split {
+  position: relative;
+  display: flex;
+}
+.tool-split .tool-button {
+  padding-right: 12px;
+}
+.tool-split-arrow {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  width: 14px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-dim);
+}
+.tool-split-arrow:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.tool-split-arrow:disabled {
+  opacity: 0.4;
 }
 .in-toolbar .search-panel {
   position: absolute;
@@ -3050,6 +3082,77 @@ button.custom-label.renamable:hover {
   background: var(--hover, rgba(127, 127, 127, 0.18));
   color: var(--text);
 }
+/* Auto-save in the title bar: where saving stands, and a switch to turn it on or off. */
+.title-bar-status {
+  margin-right: 4px;
+  font-size: 12px;
+  color: var(--text-dim, var(--text));
+  white-space: nowrap;
+}
+.title-bar-status.save-failed {
+  color: var(--danger, #d70015);
+}
+.auto-save-switch {
+  width: 40px;
+}
+.switch-track {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  border: 1.5px solid currentColor;
+  border-radius: 8px;
+  box-sizing: border-box;
+  transition: background 0.15s;
+}
+.switch-handle {
+  position: absolute;
+  top: 1.5px;
+  left: 1.5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+  transition: left 0.15s;
+}
+.switch-mark {
+  position: absolute;
+  top: 1.5px;
+  left: 2.5px;
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: var(--toolbar);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+.switch-dot {
+  fill: var(--toolbar);
+  stroke: none;
+}
+.switch-turn {
+  transform-origin: 5px 5px;
+  animation: saving-turn 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .switch-turn {
+    animation: none;
+  }
+}
+.auto-save-switch.on .switch-track {
+  background: currentColor;
+}
+.auto-save-switch.on .switch-handle {
+  left: 13.5px;
+  background: var(--toolbar);
+}
+.auto-save-switch.on .switch-mark {
+  opacity: 1;
+}
+.auto-save-switch.on.save-failed {
+  color: var(--warning);
+}
 
 /* File → Import → CSV File… (CR-063): how the file is read, what each column becomes, where it goes. */
 .modal.import-dialog {
@@ -3236,4 +3339,106 @@ button.custom-label.renamable:hover {
 }
 .browser-http {
   margin-top: 6px;
+}
+
+/* Customize Toolbar (CR-071): the toolbar as a row of items, and the items that can be added. */
+.modal.customize-toolbar {
+  width: min(720px, calc(100vw - 40px));
+}
+.customize-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin-bottom: 12px;
+  padding: 6px;
+  border: 1px solid var(--toolbar-border);
+  border-radius: 8px;
+  background: var(--toolbar);
+}
+.customize-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 4px 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--bg);
+  cursor: grab;
+}
+.customize-chip.spacer {
+  flex: 1 0 60px;
+  justify-content: center;
+  background: none;
+  border: 1px dashed var(--toolbar-border);
+}
+.customize-chip.search-bar {
+  flex: 0 1 180px;
+}
+.customize-chip:focus-visible,
+.customize-chip.selected:focus-within {
+  outline: none;
+  border-color: var(--accent);
+}
+.customize-chip-label {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.customize-chip-remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-dim);
+}
+.customize-chip-remove:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.customize-marker {
+  align-self: stretch;
+  width: 2px;
+  margin: 0 -3px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+.customize-palette {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.customize-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 8px;
+  border-radius: 6px;
+  cursor: grab;
+}
+.customize-item span {
+  flex: 1;
+  font-size: 12px;
+}
+.customize-item:hover {
+  background: var(--hover);
+}
+.customize-item.used {
+  opacity: 0.45;
+  cursor: default;
+}
+.customize-options {
+  display: flex;
+  gap: 12px;
+}
+.customize-options .field {
+  flex: 1;
 }

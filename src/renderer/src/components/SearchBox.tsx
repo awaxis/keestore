@@ -2,13 +2,12 @@ import { t } from '@shared/i18n'
 import { T } from '../i18n'
 import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import * as Q from '../kdbx/search'
-import { recordSearch, setSearch, setSearchOptions, togglePinnedSearch, useStore } from '../store'
+import { focusSearchEvent, recordSearch, setSearch, setSearchOptions, togglePinnedSearch, useStore } from '../store'
 import { Glyph } from './Icons'
 import { useVault } from '../vaultLink'
 import type { SidebarView } from '@shared/engine'
 
-/** Dispatched by Find (⌘F / Ctrl+F) to focus the search field. */
-export const focusSearchEvent = 'keestore:focus-search'
+export { focusSearchEvent } from '../store'
 
 const mod = window.keestore.platform === 'darwin' ? '⌘' : 'Ctrl+'
 
@@ -72,6 +71,12 @@ export function SearchBox({ inToolbar = false }: { inToolbar?: boolean }): React
     <div
       ref={boxRef}
       className={`list-search${inToolbar ? ' in-toolbar' : ''}`}
+      onBlur={(e) => {
+        // Above the list, shown by Search or Find (CR-071): it goes once left empty, its options closed.
+        if (inToolbar || boxRef.current?.contains(e.relatedTarget as Node)) return
+        const s = useStore.getState()
+        if (s.listSearch && !s.search && !s.searchPanelOpen) useStore.setState({ listSearch: false })
+      }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || !searchPanelOpen) return
         e.preventDefault()
