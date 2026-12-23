@@ -3470,6 +3470,18 @@ button.custom-label.renamable:hover {
   border-radius: 6px;
   color: var(--text-dim);
 }
+.share-sign-in {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.share-sign-in p {
+  flex: 1;
+  margin: 0;
+}
 .share-limits {
   display: grid;
   grid-template-columns: 1fr 1fr;

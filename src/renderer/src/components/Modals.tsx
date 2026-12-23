@@ -1112,9 +1112,9 @@ function PanelShortcut(): ReactNode {
   )
 }
 
-function Preferences(): ReactNode {
+function Preferences({ initial }: { initial?: PrefTab }): ReactNode {
   const settings = useStore((s) => s.settings)
-  const [tab, setTab] = useState<PrefTab>(() => (sessionStorage.getItem('keestore.prefTab') as PrefTab) || 'general')
+  const [tab, setTab] = useState<PrefTab>(() => initial ?? ((sessionStorage.getItem('keestore.prefTab') as PrefTab) || 'general'))
   const choose = (t: PrefTab): void => {
     setTab(t)
     sessionStorage.setItem('keestore.prefTab', t)
@@ -1583,7 +1583,7 @@ export function Modals(): ReactNode {
     case 'generator':
       return <Generator onUse={modal.onUse} />
     case 'preferences':
-      return <Preferences />
+      return <Preferences initial={modal.tab} />
     case 'customize-toolbar':
       return <CustomizeToolbar />
     case 'about':

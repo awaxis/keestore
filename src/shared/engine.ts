@@ -533,6 +533,8 @@ export type EngineRequest =
   | { action: 'shareForget'; doc: string; id: string }
   /** The live shares holding an entry or a group (ShareListed[]), without their owner tokens. */
   | { action: 'shares'; doc: string; kind: 'entry' | 'group'; id: string }
+  /** The newest live link holding an entry or a group, its own or a shared group's (Copy Share Link), or null. */
+  | { action: 'shareLink'; doc: string; kind: 'entry' | 'group'; id: string }
 
 export type EngineAction = EngineRequest['action']
 
@@ -592,6 +594,8 @@ export interface GroupView {
   inRecycleBin: boolean
   expired: boolean
   expanded: boolean
+  /** Shared by a live link (CR-072): the group itself was shared. */
+  shared: boolean
 }
 
 export interface CustomIconView {
@@ -621,6 +625,8 @@ export interface EntryRow {
   attachments: number
   hasTotp: boolean
   hasPasskey: boolean
+  /** In a live share (CR-072), on its own or in a shared group: what has:share finds. */
+  shared: boolean
 }
 
 /** A text of an item. A hidden one (a secret) comes without its value: ask for it with `reveal`. */
@@ -748,6 +754,8 @@ export interface EntryMenuFacts {
     autoType: boolean
     /** It has a passkey (CR-067: Export Passkey…). */
     passkey: boolean
+    /** A live link holds it (CR-072: Copy Share Link). */
+    shared: boolean
     /** It can be made a template; `templates`: the database has a templates group. */
     canBeTemplate: boolean
     templates: boolean
@@ -765,6 +773,8 @@ export interface GroupMenuFacts {
   /** It can go one place up or down among its siblings. */
   up: boolean
   down: boolean
+  /** A live link holds it (CR-072: Copy Share Link). */
+  shared: boolean
 }
 
 /** The Add from Template submenu (null: no templates group), whether the group given takes new entries, and the templates group's name. */

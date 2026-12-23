@@ -10,6 +10,7 @@ import { browserOptions } from '../kdbx/browserAccess'
 import { entryUrls, hostOf } from '../kdbx/browser'
 import { notesMonospace } from '../kdbx/notes'
 import { draftPasskey, hasPasskey, isPasskeyField, PK } from '../kdbx/passkey'
+import { sharedEntries, sharedGroupIds } from '../kdbx/share'
 import { hidesMeta, templateLayout, templateOf } from '../kdbx/templates'
 import { isTotpField, usedTotpFields } from '../kdbx/totp'
 import { isUrlField } from '../kdbx/urls'
@@ -19,7 +20,7 @@ const shown = (e: Entry, key: string): string => (isProtected(e, key) ? '' : fie
 
 const time = (d: Date | undefined): number => d?.getTime() ?? 0
 
-export function groupView(db: Kdbx, g: Group, bin = recycleBin(db)): GroupView {
+export function groupView(db: Kdbx, g: Group, bin = recycleBin(db), shared: Set<string> = sharedGroupIds(db)): GroupView {
   return {
     id: g.uuid.id,
     parent: g.parentGroup?.uuid.id ?? null,
@@ -30,7 +31,8 @@ export function groupView(db: Kdbx, g: Group, bin = recycleBin(db)): GroupView {
     recycleBin: g === bin,
     inRecycleBin: isInside(g, bin),
     expired: isExpired(g),
-    expanded: g.expanded !== false
+    expanded: g.expanded !== false,
+    shared: shared.has(g.uuid.id)
   }
 }
 
@@ -38,15 +40,17 @@ export function groupView(db: Kdbx, g: Group, bin = recycleBin(db)): GroupView {
 export function groupViews(db: Kdbx): GroupView[] {
   const out: GroupView[] = []
   const bin = recycleBin(db)
+  const shared = sharedGroupIds(db)
   const walk = (g: Group): void => {
-    out.push(groupView(db, g, bin))
+    out.push(groupView(db, g, bin, shared))
     for (const c of g.groups) walk(c)
   }
   walk(db.getDefaultGroup())
   return out
 }
 
-export function entryRow(db: Kdbx, e: Entry): EntryRow {
+/** `shared`: the entries in live shares (sharedEntries), read once for a whole list. */
+export function entryRow(db: Kdbx, e: Entry, shared: Set<Entry> = sharedEntries(db)): EntryRow {
   const group = e.parentGroup
   return {
     id: e.uuid.id,
@@ -67,7 +71,8 @@ export function entryRow(db: Kdbx, e: Entry): EntryRow {
     hasPassword: fieldText(e, StdField.Password) !== '',
     attachments: e.binaries.size,
     hasTotp: !!entryTotp(e),
-    hasPasskey: hasPasskey(e)
+    hasPasskey: hasPasskey(e),
+    shared: shared.has(e)
   }
 }
 

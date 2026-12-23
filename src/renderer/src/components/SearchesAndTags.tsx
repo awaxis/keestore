@@ -26,12 +26,13 @@ const COLLAPSE_KEY = 'keestore.sidebarSections'
 /** Whether a part is collapsed or, for the predefined searches, hidden. 'section' is no longer used (CR-033). */
 type Part = 'section' | 'searches' | 'tags' | 'predefined'
 
-const PREDEFINED: [Q.Condition, GlyphName, 'sidebar.expired' | 'sidebar.weak' | 'sidebar.totp' | 'sidebar.ssh' | 'sidebar.passkey'][] = [
+const PREDEFINED: [Q.Condition, GlyphName, 'sidebar.expired' | 'sidebar.weak' | 'sidebar.totp' | 'sidebar.ssh' | 'sidebar.passkey' | 'sidebar.share'][] = [
   ['is:expired', 'warning', 'sidebar.expired'],
   ['is:weak', 'lock', 'sidebar.weak'],
   ['has:totp', 'recent', 'sidebar.totp'],
   ['has:ssh', 'key', 'sidebar.ssh'],
-  ['has:passkey', 'passkey', 'sidebar.passkey']
+  ['has:passkey', 'passkey', 'sidebar.passkey'],
+  ['has:share', 'share', 'sidebar.share']
 ]
 
 function loadCollapsed(): Record<Part, boolean> {

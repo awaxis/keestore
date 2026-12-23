@@ -45,6 +45,8 @@ export function problemText(problem: ShareProblem, detail?: string): string {
       return detail === 'link' ? t('share.problem.link') : t('share.problem.unknown')
     case 'too-big':
       return t('share.problem.tooBig')
+    case 'signed-out':
+      return t('share.signInNeeded')
     default:
       return t('share.problem.failed', { detail: detail ?? '' })
   }
@@ -64,7 +66,16 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   const [views, setViews] = useState<number>(5)
   /** The plan's limits kept on this computer: no request when the dialog opens. */
   const [limits, setLimits] = useState<AccountLimits | undefined>(undefined)
-  useEffect(() => void window.keestore.accountState().then((s) => setLimits(s.signedIn ? s.limits : undefined)), [])
+  /** Sharing needs an account; null: not known yet. */
+  const [signedIn, setSignedIn] = useState<boolean | null>(null)
+  useEffect(
+    () =>
+      void window.keestore.accountState().then((s) => {
+        setSignedIn(s.signedIn)
+        setLimits(s.signedIn ? s.limits : undefined)
+      }),
+    []
+  )
   const choices = choicesFor(limits)
   const [password, setPassword] = useState('')
   const [shown, setShown] = useState(false)
@@ -78,12 +89,15 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
 
   const create = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
-    if (busy || !count?.entries) return
+    if (busy || !count?.entries || !signedIn) return
     setBusy(true)
     setError(null)
     const r = await window.keestore.shareCreate({ doc, kind, ids, attachments, expires, views, password })
     setBusy(false)
-    if (!r.ok) return setError(problemText(r.problem, r.cause))
+    if (!r.ok) {
+      if (r.problem === 'signed-out') setSignedIn(false)
+      return setError(r.problem === 'signed-out' ? null : problemText(r.problem, r.cause))
+    }
     // Recorded in the database, to revoke it later: a change to save.
     changedBy(doc)
     setRefresh((n) => n + 1)
@@ -128,6 +142,14 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
     <Dialog title={t('share.title')} icon="share" className="share-dialog" onClose={close}>
       <form id={formId} className="form" onSubmit={(e) => void create(e)}>
         {!noticeSeen && <p className="share-notice">{t('share.notice')}</p>}
+        {signedIn === false && (
+          <div className="share-sign-in">
+            <p>{t('share.signInNeeded')}</p>
+            <button type="button" className="button" onClick={() => useStore.setState({ modal: { type: 'preferences', tab: 'account' } })}>
+              {t('share.signIn')}
+            </button>
+          </div>
+        )}
         {count && (
           <p>
             {kind === 'group'
@@ -206,7 +228,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
         <button type="button" className="button" onClick={close}>
           {t('cancel')}
         </button>
-        <button type="submit" form={formId} className="button primary" disabled={busy || !count?.entries}>
+        <button type="submit" form={formId} className="button primary" disabled={busy || !count?.entries || !signedIn}>
           {busy ? t('share.creating') : t('share.create')}
         </button>
       </div>

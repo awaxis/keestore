@@ -283,7 +283,8 @@ const shapes: Record<EngineAction, Shape> = {
   },
   shareToken: { doc: isId, id: isId },
   shareForget: { doc: isId, id: isId },
-  shares: { doc: isId, kind: isKind, id: isId }
+  shares: { doc: isId, kind: isKind, id: isId },
+  shareLink: { doc: isId, kind: isKind, id: isId }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>

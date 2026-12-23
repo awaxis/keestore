@@ -8,7 +8,8 @@ import { mergeWithCustomData, customDataRead } from '../src/renderer/src/kdbx/cu
 import { setNotesMonospace, notesMonospace } from '../src/renderer/src/kdbx/notes'
 import { PK } from '../src/renderer/src/kdbx/passkey'
 import { ENTRY_SETTINGS } from '../src/renderer/src/kdbx/browserAccess'
-import { SHARES_KEY, addShare, buildShare, isShare, mergeShares, readShares, removeShare, shareRecord, sharesOf } from '../src/renderer/src/kdbx/share'
+import { SHARES_KEY, addShare, buildShare, isShare, mergeShares, readShares, removeShare, shareLinkOf, shareRecord, sharesOf } from '../src/renderer/src/kdbx/share'
+import { entryRow, groupViews } from '../src/renderer/src/engine/views'
 import { base64url, fromBase64url, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareRecord } from '../src/shared/share'
 
 const fastKdf = { memoryMiB: 1, iterations: 1, parallelism: 1 }
@@ -184,6 +185,41 @@ const record = (id: string, over: Partial<ShareRecord> = {}): ShareRecord => ({
 })
 
 describe('shares recorded in the database', () => {
+  it('marks the shared entries and the shared group in the list and the tree', () => {
+    const db = createDatabase('x', 'pw', null, fastKdf)
+    const root = db.getDefaultGroup()
+    const alone = addEntry(db, root)
+    const other = addEntry(db, root)
+    const team = addGroup(db, root)
+    const sub = addGroup(db, team)
+    const inSub = addEntry(db, sub)
+    addShare(db, record('s1', { items: [alone.uuid.id] }))
+    addShare(db, record('s2', { kind: 'group', items: [team.uuid.id] }))
+    expect([alone, other, inSub].map((e) => entryRow(db, e).shared)).toEqual([true, false, true])
+    const groups = new Map(groupViews(db).map((g) => [g.id, g.shared]))
+    expect([groups.get(root.uuid.id), groups.get(team.uuid.id), groups.get(sub.uuid.id)]).toEqual([false, true, false])
+    removeShare(db, 's2')
+    expect(entryRow(db, inSub).shared).toBe(false)
+  })
+
+  it('finds the link to copy: the newest of its own, else a shared group\'s', () => {
+    const db = createDatabase('x', 'pw', null, fastKdf)
+    const root = db.getDefaultGroup()
+    const team = addGroup(db, root)
+    const sub = addGroup(db, team)
+    const e = addEntry(db, sub)
+    const other = addEntry(db, root)
+    addShare(db, record('g', { kind: 'group', items: [team.uuid.id], link: 'https://s/g' }))
+    expect(shareLinkOf(db, 'entry', e)).toBe('https://s/g')
+    expect(shareLinkOf(db, 'group', sub)).toBe('https://s/g')
+    expect(shareLinkOf(db, 'group', team)).toBe('https://s/g')
+    expect(shareLinkOf(db, 'entry', other)).toBeNull()
+    addShare(db, record('e1', { items: [e.uuid.id], link: 'https://s/e1', created: '2026-12-22T11:00:00.000Z' }))
+    addShare(db, record('e2', { items: [e.uuid.id], link: 'https://s/e2', created: '2026-12-22T12:00:00.000Z' }))
+    addShare(db, record('old', { items: [e.uuid.id], link: 'https://s/old', created: '2026-12-22T13:00:00.000Z', expires: '2026-12-22T14:00:00.000Z' }))
+    expect(shareLinkOf(db, 'entry', e)).toBe('https://s/e2')
+  })
+
   it('adds, lists without tokens, and revokes', () => {
     const db = createDatabase('x', 'pw', null, fastKdf)
     addShare(db, record('s1'))

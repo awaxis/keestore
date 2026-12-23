@@ -134,7 +134,7 @@ export interface ShareInfo {
 }
 
 /** Why a share can't be had: gone (expired, burned or revoked), unknown, or the service failed or can't be reached. */
-export type ShareProblem = 'gone' | 'unknown' | 'too-big' | 'failed'
+export type ShareProblem = 'gone' | 'unknown' | 'too-big' | 'signed-out' | 'failed'
 
 /** The Share… and Open Shared Link… results the window gets. */
 export type ShareResult<T> = { ok: true; value: T } | { ok: false; problem: ShareProblem; cause?: string }

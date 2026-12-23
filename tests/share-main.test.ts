@@ -1,5 +1,5 @@
-// Share… in the main process with an account (CR-072 addition): uploads are signed by the device key when signed
-// in; a device the service no longer knows is signed out and the share goes unsigned, with the free limits.
+// Share… in the main process with an account (CR-072 addition): uploads are signed by the device key; signed out,
+// nothing is sent, and a device the service no longer knows is signed out.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EngineRequest } from '../src/shared/engine'
 
@@ -29,7 +29,7 @@ vi.mock('../src/main/shareNet', async (original) => {
 })
 let signedIn = true
 vi.mock('../src/main/account', () => ({ deviceAuthorize: () => () => (signedIn ? 'KeeStore-Device test' : null) }))
-vi.mock('../src/main/deviceKey', () => ({ forgetDevice: () => forgotten() }))
+vi.mock('../src/main/deviceKey', () => ({ forgetDevice: () => forgotten(), currentDevice: () => (signedIn ? { deviceId: 'd' } : null) }))
 
 const { registerShare } = await import('../src/main/share')
 const recorded: unknown[] = []
@@ -66,19 +66,19 @@ describe('Share… with an account', () => {
     expect(forgotten).not.toHaveBeenCalled()
   })
 
-  it('sends unsigned when signed out', async () => {
+  it('sends nothing when signed out', async () => {
     signedIn = false
-    expect((await create()).ok).toBe(true)
-    expect(uploads).toEqual([{ signed: false }])
+    expect(await create()).toMatchObject({ ok: false, problem: 'signed-out' })
+    expect(uploads).toEqual([])
+    expect(recorded).toHaveLength(0)
   })
 
-  it('a refused device is signed out and the share goes with the free limits', async () => {
+  it('a refused device is signed out, and nothing is shared', async () => {
     refuseSigned = 'device-removed'
-    const r = await create()
-    expect(r.ok).toBe(true)
+    expect(await create()).toMatchObject({ ok: false, problem: 'signed-out' })
     expect(forgotten).toHaveBeenCalledOnce()
-    expect(uploads).toEqual([{ signed: true }, { signed: false }])
-    expect(recorded).toHaveLength(1)
+    expect(uploads).toEqual([{ signed: true }])
+    expect(recorded).toHaveLength(0)
   })
 
   it('a refusal that is not about the device keeps it, and is not retried', async () => {

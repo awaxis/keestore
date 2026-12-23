@@ -30,7 +30,8 @@ export type Modal =
   | { type: 'unsaved-database'; then: () => void }
   | { type: 'new-database' }
   | { type: 'generator'; onUse?: (pw: string) => void }
-  | { type: 'preferences' }
+  /** `tab`: the one to show (Share… sends to Account). */
+  | { type: 'preferences'; tab?: 'account' }
   | { type: 'customize-toolbar' }
   | { type: 'about' }
   /** Update check (CR-022): the notes of a newer release, and the answer to Check for Updates…. */
@@ -2443,6 +2444,7 @@ export function entryContextMenu(id: string | null): void {
           : []),
         sep,
         { id: 'share', label: t('menu.share'), enabled: !get().readOnly },
+        ...(one.shared ? [{ id: 'copy-share', label: t('menu.copyShare') }] : []),
         sep,
         { id: 'import-passkey', label: t('menu.importPasskey') },
         ...(one.passkey ? [{ id: 'export-passkey', label: t('passkey.export') }] : []),
@@ -2463,6 +2465,7 @@ export function entryContextMenu(id: string | null): void {
         'convert-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId, keep: false } }),
         'import-passkey': () => importPasskeyToSelection([entryId]),
         'export-passkey': () => exportPasskey(entryId),
+        'copy-share': () => void copyShareLink('entry', entryId),
         share: () => shareItems('entry', [entryId]),
         copy: copyItem,
         paste: pasteItem,
@@ -2553,6 +2556,7 @@ export function groupContextMenu(id: string): void {
         sep,
         { id: 'export', label: t('menu.export'), enabled: !facts.bin && !facts.inBin },
         { id: 'share', label: t('menu.share'), enabled: !facts.bin && !facts.inBin && !get().readOnly },
+        ...(facts.shared ? [{ id: 'copy-share', label: t('menu.copyShare') }] : []),
         sep,
         facts.bin
           ? { id: 'empty-bin', label: t('menu.emptyBin'), enabled: facts.items > 0 }
@@ -2571,6 +2575,7 @@ export function groupContextMenu(id: string): void {
         paste: pasteItem,
         export: () => set({ modal: { type: 'export-group', groupId: id } }),
         share: () => shareItems('group', [id]),
+        'copy-share': () => void copyShareLink('group', id),
         'empty-bin': requestEmptyBin,
         delete: requestDelete
       },
@@ -2594,6 +2599,14 @@ export function shareItems(kind?: 'entry' | 'group', ids?: string[]): void {
     }
     set({ modal: { type: 'share', doc: docId, kind, ids } })
   })
+}
+
+/** Copy Share Link: the newest live link holding the item (its own, or a shared group's), copied as a secret. */
+export async function copyShareLink(kind: 'entry' | 'group', id: string): Promise<void> {
+  const { docId } = get()
+  if (!docId) return
+  const r = await vaultRequest({ action: 'shareLink', doc: docId, kind, id })
+  if (r.ok && typeof r.value === 'string') await copyValue(r.value, true, t('share.copied'))
 }
 
 /** Pasted text that is a share link opens Open Shared Link… with it. */

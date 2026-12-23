@@ -8,6 +8,7 @@ import * as kdbxweb from 'kdbxweb'
 import { PINNED_KEY } from './customData'
 import { templatesGroup, isMetaField, attachmentData, entryTotp, fieldText, isExpired, isInside, passwordEntropy, recycleBin, StdField, WEAK_BITS, type Entry, type Group, type Kdbx } from './database'
 import { hasPasskey } from './passkey'
+import { sharedEntries } from './share'
 import { readSettings, SETTINGS_NAME } from './ssh'
 import { isTotpField } from './totp'
 import { isUrlField } from './urls'
@@ -83,10 +84,18 @@ const PREFIXES: Record<string, string> = {
 }
 
 /** Terms about what an entry is, the same in every language. */
-export const CONDITIONS = ['is:expired', 'is:weak', 'has:totp', 'has:ssh', 'has:passkey'] as const
+export const CONDITIONS = ['is:expired', 'is:weak', 'has:totp', 'has:ssh', 'has:passkey', 'has:share'] as const
 export type Condition = (typeof CONDITIONS)[number]
 
-const conditionTests: Record<Condition, (e: Entry) => boolean> = {
+/** What a condition may need of the database, read once per search and only when asked. */
+type ConditionContext = { shared: () => Set<Entry> }
+
+function contextOf(db: Kdbx): ConditionContext {
+  let shared: Set<Entry> | undefined
+  return { shared: () => (shared ??= sharedEntries(db)) }
+}
+
+const conditionTests: Record<Condition, (e: Entry, c: ConditionContext) => boolean> = {
   'is:expired': (e) => isExpired(e),
   'is:weak': (e) => {
     const password = fieldText(e, StdField.Password)
@@ -97,7 +106,8 @@ const conditionTests: Record<Condition, (e: Entry) => boolean> = {
     const data = attachmentData(e, SETTINGS_NAME)
     return !!data && !!readSettings([{ name: SETTINGS_NAME, data }])?.use
   },
-  'has:passkey': (e) => hasPasskey(e)
+  'has:passkey': (e) => hasPasskey(e),
+  'has:share': (e, c) => c.shared().has(e)
 }
 
 export interface SearchTerm {
@@ -282,12 +292,13 @@ function searchableEntries(db: Kdbx): Entry[] {
 
 /** How many entries each condition finds in the whole database. */
 export function conditionCounts(db: Kdbx): Record<Condition, number> {
-  const counts = { 'is:expired': 0, 'is:weak': 0, 'has:totp': 0, 'has:ssh': 0, 'has:passkey': 0 }
-  for (const e of searchableEntries(db)) for (const c of CONDITIONS) if (conditionTests[c](e)) counts[c]++
+  const counts = { 'is:expired': 0, 'is:weak': 0, 'has:totp': 0, 'has:ssh': 0, 'has:passkey': 0, 'has:share': 0 }
+  const context = contextOf(db)
+  for (const e of searchableEntries(db)) for (const c of CONDITIONS) if (conditionTests[c](e, context)) counts[c]++
   return counts
 }
 
-export const expiredCount = (db: Kdbx): number => searchableEntries(db).filter(conditionTests['is:expired']).length
+export const expiredCount = (db: Kdbx): number => searchableEntries(db).filter((e) => isExpired(e)).length
 
 export function searchEntries(db: Kdbx, query: string, o: SearchOptions = defaultSearchOptions, group?: Group): Entry[] {
   const bin = recycleBin(db)
@@ -311,11 +322,12 @@ export function searchEntries(db: Kdbx, query: string, o: SearchOptions = defaul
   // Templates have no expired or weak password to warn of, unless their group is searched on purpose.
   const templates = conditions.size ? templatesGroup(db) : undefined
   const skipped = templates && !isInside(scope, templates) ? templates : undefined
+  const context = contextOf(db)
   return entries.filter(
     (e) =>
       !isInside(e, skipped) &&
       (versionMatches(e, tests, o) || (o.history && e.history.some((h) => versionMatches(h, tests, o)))) &&
-      [...conditions].every((c) => conditionTests[c](e))
+      [...conditions].every((c) => conditionTests[c](e, context))
   )
 }
 

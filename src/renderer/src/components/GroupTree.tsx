@@ -331,6 +331,11 @@ export function GroupTree(): ReactNode {
                   </span>
                   <ItemIcon icons={icons} n={group.recycleBin ? 43 : group.icon} custom={group.customIcon} />
                   <span className="tree-label">{group.name || t('untitled')}</span>
+                  {group.shared && (
+                    <span className="passkey-mark share-mark" title={t('share.mark')}>
+                      <Glyph name="share" size={12} />
+                    </span>
+                  )}
                   {group.entries > 0 && <span className="badge">{group.entries}</span>}
                 </div>
               )

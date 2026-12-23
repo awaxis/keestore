@@ -12,7 +12,7 @@ import { SHARE_EXPIRY_CHOICES, SHARE_VIEW_CHOICES, isShareLocation, parseShareLi
 import type { StorageProvider } from './storage'
 import { DeviceRefusedError, ShareNetError, openShare, revokeShare, shareInfo, shareService, uploadShare } from './shareNet'
 import { deviceAuthorize } from './account'
-import { forgetDevice } from './deviceKey'
+import { currentDevice, forgetDevice } from './deviceKey'
 import { isDeviceGone } from '../shared/account'
 
 export interface ShareHost {
@@ -92,6 +92,8 @@ export function registerShare(host: ShareHost): void {
     }
     const doc = r.doc
     const kind = r.kind
+    // Sharing needs an account (the service refuses unsigned uploads): nothing is built while signed out.
+    if (!currentDevice(shareService())) return { ok: false, problem: 'signed-out' }
     const built = await ask({ action: 'shareBuild', doc, kind, ids: ids as string[], attachments: r.attachments, password: r.password })
     if (!built.ok) return { ok: false, problem: 'failed', cause: built.error }
     const share = built.value as ShareBuilt
@@ -102,13 +104,13 @@ export function registerShare(host: ShareHost): void {
       const settings = { expires: r.expires as number, views: r.views as number, password: !!r.password }
       let up: Awaited<ReturnType<typeof uploadShare>>
       try {
-        // Signed in: signed by this computer's device key, so the account's plan limits apply.
+        // Signed by this computer's device key: the account's plan limits apply.
         up = await uploadShare(service, data, settings, deviceAuthorize(service))
       } catch (err) {
-        if (!(err instanceof DeviceRefusedError) || !isDeviceGone(err.reason)) throw err
-        // The service no longer knows this device (removed from another one): signed out, sent with the free limits.
-        forgetDevice()
-        up = await uploadShare(service, data, settings)
+        if (!(err instanceof DeviceRefusedError) || !(isDeviceGone(err.reason) || err.reason === 'sign-in')) throw err
+        // The service no longer knows this device (removed from another one): signed out, nothing shared.
+        if (isDeviceGone(err.reason)) forgetDevice()
+        return { ok: false, problem: 'signed-out' }
       }
       const link = shareLink(service, up.id, key)
       const record: ShareRecord = { id: up.id, service, token: up.token, created: new Date().toISOString(), expires: up.expires, views: r.views as number, kind, items: ids as string[], title: share.title, link }

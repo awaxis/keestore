@@ -22,12 +22,13 @@ export interface PanelDoc {
 /** Results shown at most: the panel is for finding one entry. */
 export const MAX_RESULTS = 50
 
-const CONDITION_LABELS: [Q.Condition, 'sidebar.expired' | 'sidebar.weak' | 'sidebar.totp' | 'sidebar.ssh' | 'sidebar.passkey'][] = [
+const CONDITION_LABELS: [Q.Condition, 'sidebar.expired' | 'sidebar.weak' | 'sidebar.totp' | 'sidebar.ssh' | 'sidebar.passkey' | 'sidebar.share'][] = [
   ['is:expired', 'sidebar.expired'],
   ['is:weak', 'sidebar.weak'],
   ['has:totp', 'sidebar.totp'],
   ['has:ssh', 'sidebar.ssh'],
-  ['has:passkey', 'sidebar.passkey']
+  ['has:passkey', 'sidebar.passkey'],
+  ['has:share', 'sidebar.share']
 ]
 
 /** Pinned searches, predefined searches and tags of every unlocked database, merged. */
@@ -41,7 +42,7 @@ export function panelChips(dbs: K.Kdbx[], hidePredefined: boolean): { chips: Pan
       chips.push({ kind: 'pinned', label: p.query, query: p.query })
     }
   if (!hidePredefined) {
-    const counts = { 'is:expired': 0, 'is:weak': 0, 'has:totp': 0, 'has:ssh': 0, 'has:passkey': 0 }
+    const counts = { 'is:expired': 0, 'is:weak': 0, 'has:totp': 0, 'has:ssh': 0, 'has:passkey': 0, 'has:share': 0 }
     for (const db of dbs) {
       const c = Q.conditionCounts(db)
       for (const [k] of CONDITION_LABELS) counts[k] += c[k]

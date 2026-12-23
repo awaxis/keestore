@@ -410,6 +410,11 @@ export function EntryTable(): ReactNode {
                       <Glyph name="passkey" size={13} />
                     </span>
                   )}
+                  {c.id === 'title' && e.shared && (
+                    <span className="passkey-mark share-mark" title={t('share.mark')}>
+                      <Glyph name="share" size={13} />
+                    </span>
+                  )}
                 </div>
               ))}
             </div>

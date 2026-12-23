@@ -33,7 +33,7 @@ import { ImportRefused, NeedsPasswordError, readApp, WrongPasswordError, type Ap
 import type { ImportedEntry } from '../kdbx/importEntry'
 import { addPasskeyEntry, passkeyFileName, PasskeyFileError, putPasskey, readPasskeyFile, writePasskeyFile, type PasskeyFile } from '../kdbx/passkeyFile'
 import { hasPasskey } from '../kdbx/passkey'
-import { addShare, buildShare, removeShare, shareRecord, sharesOf } from '../kdbx/share'
+import { addShare, buildShare, removeShare, shareLinkOf, shareRecord, sharedEntries, sharesOf } from '../kdbx/share'
 import { LINK_KEY_BYTES } from '../../../shared/share'
 
 /** Rows the import dialog previews. */
@@ -482,7 +482,8 @@ export class Vault {
         // A group that is gone: a search covers the whole database, a listing shows nothing (as the window did).
         const group = r.group === null ? undefined : findGroup(db, r.group)
         const found = r.query.trim() ? searchEntries(db, r.query, r.options, group) : r.group === null ? db.getDefaultGroup().entries : (group?.entries ?? [])
-        return found.map((e) => entryRow(db, e))
+        const shared = sharedEntries(db)
+        return found.map((e) => entryRow(db, e, shared))
       }
       case 'rows': {
         const { db } = this.doc(r.doc)
@@ -491,9 +492,10 @@ export class Vault {
         const binShown = !!group && isInside(group, bin)
         const byId = new Map<string, Entry>()
         for (const e of db.getDefaultGroup().allEntries()) if (binShown || !isInside(e, bin)) byId.set(e.uuid.id, e)
+        const shared = sharedEntries(db)
         return r.ids.flatMap((id) => {
           const e = byId.get(id)
-          return e ? [entryRow(db, e)] : []
+          return e ? [entryRow(db, e, shared)] : []
         })
       }
       case 'expired':
@@ -871,6 +873,7 @@ export class Vault {
                   url: fieldText(e, StdField.URL),
                   autoType: autoTypeEnabled(e),
                   passkey: hasPasskey(e),
+                  shared: shareLinkOf(db, 'entry', e) !== null,
                   canBeTemplate: Tpl.canBeTemplate(db, e),
                   templates: !!templatesGroup(db)
                 }
@@ -894,7 +897,8 @@ export class Vault {
           items: group.entries.length + group.groups.length,
           permanent: !root && deletesPermanently(db, group),
           up: i > 0,
-          down: i >= 0 && i < siblings.length - 1
+          down: i >= 0 && i < siblings.length - 1,
+          shared: shareLinkOf(db, 'group', group) !== null
         }
         return facts
       }
@@ -1091,6 +1095,11 @@ export class Vault {
         return removeShare(this.doc(r.doc).db, r.id)
       case 'shares':
         return sharesOf(this.doc(r.doc).db, r.kind, r.id)
+      case 'shareLink': {
+        const { db } = this.doc(r.doc)
+        const item = r.kind === 'entry' ? findEntry(db, r.id) : findGroup(db, r.id)
+        return item ? shareLinkOf(db, r.kind, item) : null
+      }
       case 'importDrop':
         if (this.imports.get(r.token)?.owner === asking || asking === null) this.imports.delete(r.token)
         return true

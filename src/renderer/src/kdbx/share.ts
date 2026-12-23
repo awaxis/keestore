@@ -7,7 +7,7 @@
  */
 import type * as kdbxweb from 'kdbxweb'
 import type { ShareListed, ShareRecord } from '../../../shared/share'
-import { createDatabase, exportGroup, importItem, isInside, recycleBin, type Entry, type Group, type Kdbx, type KdfStrength } from './database'
+import { createDatabase, exportGroup, importItem, isInside, itemsOf, recycleBin, type Entry, type Group, type Kdbx, type KdfStrength } from './database'
 import { MONOSPACE } from './notes'
 import { isPasskeyField } from './passkey'
 
@@ -147,6 +147,38 @@ export function sharesOf(db: Kdbx, kind: 'entry' | 'group', id: string, now = ne
     .filter((r) => r.kind === kind && r.items.includes(id) && !expired(r, now))
     .sort((a, b) => b.created.localeCompare(a.created))
     .map(({ token: _token, ...listed }) => listed)
+}
+
+/** The groups shared by a live link (not their subgroups). */
+export const sharedGroupIds = (db: Kdbx, now = new Date()): Set<string> =>
+  new Set(readShares(db).flatMap((r) => (r.kind === 'group' && !expired(r, now) ? r.items : [])))
+
+/** The entries in a live share, shared on their own or in a shared group (search: has:share). */
+export function sharedEntries(db: Kdbx, now = new Date()): Set<Entry> {
+  const out = new Set<Entry>()
+  for (const r of readShares(db)) {
+    if (expired(r, now)) continue
+    for (const item of itemsOf(db, r.kind, r.items)) {
+      if (r.kind === 'entry') out.add(item as Entry)
+      else for (const e of (item as Group).allEntries()) out.add(e)
+    }
+  }
+  return out
+}
+
+/** The newest live link holding an item: a share of its own, else the share of a group it is in (Copy Share Link). */
+export function shareLinkOf(db: Kdbx, kind: 'entry' | 'group', item: Entry | Group, now = new Date()): string | null {
+  const live = readShares(db)
+    .filter((r) => !!r.link && !expired(r, now))
+    .sort((a, b) => b.created.localeCompare(a.created))
+  const own = live.find((r) => r.kind === kind && r.items.includes(item.uuid.id))
+  if (own) return own.link ?? null
+  for (let g = item.parentGroup; g; g = g.parentGroup) {
+    const id = g.uuid.id
+    const r = live.find((x) => x.kind === 'group' && x.items.includes(id))
+    if (r) return r.link ?? null
+  }
+  return null
 }
 
 /** A share's record, owner token included (main process only, to revoke it). */

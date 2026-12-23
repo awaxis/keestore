@@ -3,6 +3,7 @@ import * as kdbxweb from 'kdbxweb'
 import * as K from '../src/renderer/src/kdbx/database'
 import { conditionCounts, defaultSearchOptions as d, expiredCount, parseQuery, queryError, searchEntries, type SearchOptions } from '../src/renderer/src/kdbx/search'
 import { newSettings, readSettings, SETTINGS_NAME, writeSettings } from '../src/renderer/src/kdbx/ssh'
+import { addShare } from '../src/renderer/src/kdbx/share'
 
 let db: K.Kdbx
 let root: K.Group
@@ -99,6 +100,26 @@ describe('has:ssh', () => {
   })
 })
 
+describe('has:share', () => {
+  it('finds the entries of live shares, alone or in a shared group', () => {
+    const one = add('one')
+    add('not shared')
+    const g = K.addGroup(db, root)
+    add('in group', g)
+    add('in subgroup', K.addGroup(db, g))
+    const gone = add('expired share')
+    const share = (id: string, kind: 'entry' | 'group', items: string[], expires = '2099-01-01T00:00:00.000Z'): void =>
+      addShare(db, { id, service: 'https://share.keestore.app', token: 't', created: '2026-12-22T10:00:00.000Z', expires, views: 5, kind, items, title: 'x' }, new Date('2026-12-22T10:00:00.000Z'))
+    expect(find('has:share')).toEqual([])
+    share('s1', 'entry', [one.uuid.id])
+    share('s2', 'group', [g.uuid.id])
+    share('s3', 'entry', [gone.uuid.id], '2026-12-22T11:00:00.000Z')
+    expect(find('has:share')).toEqual(['in group', 'in subgroup', 'one'])
+    expect(find('has:share one')).toEqual(['one'])
+    expect(conditionCounts(db)['has:share']).toBe(3)
+  })
+})
+
 describe('combined', () => {
   it('narrows words, fields, and other conditions', () => {
     const a = add('alpha', root, 'abc')
@@ -149,7 +170,7 @@ describe('scope', () => {
     expire(gone)
     K.removeItem(db, gone)
     for (const q of ['is:expired', 'is:weak']) expect(find(q)).toEqual(['seen'])
-    expect(conditionCounts(db)).toEqual({ 'is:expired': 1, 'is:weak': 1, 'has:totp': 0, 'has:ssh': 0, 'has:passkey': 0 })
+    expect(conditionCounts(db)).toEqual({ 'is:expired': 1, 'is:weak': 1, 'has:totp': 0, 'has:ssh': 0, 'has:passkey': 0, 'has:share': 0 })
     expect(expiredCount(db)).toBe(1)
     expect(find('is:weak', { groupOnly: true }, left)).toEqual(['left out'])
   })
