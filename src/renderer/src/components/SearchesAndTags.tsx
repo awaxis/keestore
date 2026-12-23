@@ -1,3 +1,4 @@
+import { isShareLocation } from '@shared/share'
 import { t } from '@shared/i18n'
 import { useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import type { ContextMenuItem } from '@shared/api'
@@ -34,6 +35,9 @@ const PREDEFINED: [Q.Condition, GlyphName, 'sidebar.expired' | 'sidebar.weak' | 
   ['has:passkey', 'passkey', 'sidebar.passkey'],
   ['has:share', 'share', 'sidebar.share']
 ]
+
+/** Not shown for a share opened from a link (CR-072): it holds no shares or passkeys, and is only read. */
+const NOT_IN_SHARES: ReadonlySet<Q.Condition> = new Set<Q.Condition>(['has:share', 'has:passkey', 'has:ssh'])
 
 function loadCollapsed(): Record<Part, boolean> {
   try {
@@ -145,6 +149,7 @@ async function menu(items: ContextMenuItem[], actions: Record<string, () => void
 export function SearchesAndTags(): ReactNode {
   const { docId, search } = useStore()
   const held = useStore((s) => s.held)
+  const isShare = useStore((s) => isShareLocation(s.filePath))
   const headingDrop = useEntryDrop((ids) => dropOnTag(ids, null))
   const expired = useExpired()
   useStore((s) => s.settings.recentSearches)
@@ -200,7 +205,7 @@ export function SearchesAndTags(): ReactNode {
         <div className="search-rows">
           {hidden && pinned.length === 0 && recent.length === 0 && <div className="sidebar-empty">{t('sidebar.empty')}</div>}
           {counts &&
-            PREDEFINED.map(([condition, icon, label]) => (
+            PREDEFINED.filter(([condition]) => !isShare || !NOT_IN_SHARES.has(condition)).map(([condition, icon, label]) => (
               <Row
                 key={condition}
                 icon={icon}
