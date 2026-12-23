@@ -666,6 +666,19 @@ export interface KeeStoreApi {
   shareInfo(link: string): Promise<import('./share').ShareResult<import('./share').ShareInfo>>
   /** Fetches a share (uses a view) and keeps it for the session. Answers its location, to open in a read-only tab. */
   shareOpen(link: string): Promise<import('./share').ShareResult<string>>
+  /** Settings → Account (CR-072 addition): this computer's sign-in state, without asking the service. */
+  accountState(): Promise<import('./account').AccountState>
+  /** Asks the service to email a sign-in code to the address. */
+  accountRequestCode(email: string, deviceName: string): Promise<import('./account').AccountResult<true>>
+  /** Signs in with the emailed code: makes this computer's device key and registers it. */
+  accountSignIn(email: string, code: string, deviceName: string, allowWeakStore: boolean): Promise<import('./account').AccountResult<import('./account').AccountState>>
+  /** The account, its plan and its devices (asks the service). */
+  accountInfo(): Promise<import('./account').AccountResult<import('./account').AccountInfo>>
+  accountRename(deviceId: string, name: string): Promise<import('./account').AccountResult<true>>
+  /** Removes a device of the account; removing this one signs out. */
+  accountRemove(deviceId: string): Promise<import('./account').AccountResult<true>>
+  /** Deletes this computer's device key and asks the service to remove the device. */
+  accountSignOut(): Promise<import('./account').AccountResult<true>>
   /** The paths on disk of dropped files (empty for those that have none). */
   pathsOfFiles(files: File[]): string[]
   /** Touch ID was turned on: the main process keeps the master keys of these open databases. */

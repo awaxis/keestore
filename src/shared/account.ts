@@ -1,0 +1,78 @@
+/**
+ * The share.keestore.app account (CR-072 addition: accounts and device keys). Sign-in is by a code emailed to the
+ * address; this computer is then a device of the account, with its own Ed25519 key. The private key never leaves
+ * the computer (kept encrypted with the system's secret store) and signs the uploads, which then get the account's
+ * plan limits. KeeStore never handles an account password: there is none.
+ */
+
+/** The limits of a plan, as the service gives them. maxViews null: without limit. */
+export interface AccountLimits {
+  maxBytes: number
+  /** Seconds. */
+  maxExpires: number
+  maxViews: number | null
+  maxDevices: number
+}
+
+export interface AccountDevice {
+  id: string
+  name: string
+  created: string
+  lastUsed: string | null
+  /** This computer. */
+  current: boolean
+}
+
+/** What the window shows of the account. */
+export interface AccountInfo {
+  email: string
+  plan: string
+  limits: AccountLimits
+  devices: AccountDevice[]
+}
+
+/** What the window knows without asking the service: whether this computer is signed in, and as whom. */
+export interface AccountState {
+  signedIn: boolean
+  email?: string
+  deviceId?: string
+  deviceName?: string
+  /** The secret store can keep the device key safely; false on Linux without one (asks before signing in). */
+  secureStore: boolean
+  /** The computer's name, the device name proposed at sign-in. */
+  computerName: string
+  /** The plan's limits as last given by the service (sign-in, Settings → Account): for Share… without a request. */
+  limits?: AccountLimits
+}
+
+/**
+ * Why an account call failed. bad-code: wrong, expired or used code; too-many-devices: the plan's limit;
+ * signed-out: the service no longer knows this device (removed from another one), so the app signed out;
+ * clock: this computer's clock is more than 5 minutes off (signed requests are refused);
+ * off: the service has sign-in turned off; weak-store: no secret store and not confirmed.
+ */
+export type AccountProblem = 'bad-email' | 'bad-code' | 'too-many-devices' | 'too-many' | 'signed-out' | 'clock' | 'off' | 'weak-store' | 'failed'
+
+export type AccountResult<T> = { ok: true; value: T } | { ok: false; problem: AccountProblem; cause?: string }
+
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+export const isEmail = (v: unknown): v is string => typeof v === 'string' && v.trim().length <= 254 && EMAIL_PATTERN.test(v.trim())
+export const isCode = (v: unknown): v is string => typeof v === 'string' && /^\d{6}$/.test(v)
+
+/** Device names: what the service keeps (64 characters, no control characters). */
+export function cleanDeviceName(v: unknown): string {
+  return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64) : ''
+}
+
+/**
+ * What a device signs for a request, as the service checks it: method, path with its query, time (Unix seconds), a
+ * nonce (16 random bytes, base64url: Ed25519 signatures are deterministic, so two identical requests in the same
+ * second would otherwise sign the same text and the second would be refused as a replay) and the body's SHA-256
+ * (hex), joined by "\n". The header is `Authorization: KeeStore-Device <id>:<time>:<nonce>:<sig>`.
+ */
+export function signedText(method: string, path: string, time: number, nonce: string, bodySha256Hex: string): string {
+  return [method.toUpperCase(), path, String(time), nonce, bodySha256Hex].join('\n')
+}
+
+/** The refusals meaning the service no longer knows this device: only these sign the computer out. */
+export const isDeviceGone = (reason: string): boolean => reason === 'unknown-device' || reason === 'device-removed'

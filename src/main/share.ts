@@ -8,9 +8,12 @@ import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { EngineResult } from '../shared/api'
 import type { EngineRequest, ShareBuilt } from '../shared/engine'
 import { t } from '../shared/i18n'
-import { SHARE_EXPIRIES, SHARE_VIEWS, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareInfo, type ShareMade, type ShareRecord, type ShareResult } from '../shared/share'
+import { SHARE_EXPIRY_CHOICES, SHARE_VIEW_CHOICES, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareInfo, type ShareMade, type ShareRecord, type ShareResult } from '../shared/share'
 import type { StorageProvider } from './storage'
-import { ShareNetError, openShare, revokeShare, shareInfo, shareService, uploadShare } from './shareNet'
+import { DeviceRefusedError, ShareNetError, openShare, revokeShare, shareInfo, shareService, uploadShare } from './shareNet'
+import { deviceAuthorize } from './account'
+import { forgetDevice } from './deviceKey'
+import { isDeviceGone } from '../shared/account'
 
 export interface ShareHost {
   ask(request: EngineRequest, as?: string): Promise<EngineResult>
@@ -81,8 +84,8 @@ export function registerShare(host: ShareHost): void {
       ids.length > 10_000 ||
       !ids.every(isId) ||
       typeof r.attachments !== 'boolean' ||
-      !(SHARE_EXPIRIES as readonly unknown[]).includes(r.expires) ||
-      !(SHARE_VIEWS as readonly unknown[]).includes(r.views) ||
+      !(SHARE_EXPIRY_CHOICES as readonly unknown[]).includes(r.expires) ||
+      !(SHARE_VIEW_CHOICES as readonly unknown[]).includes(r.views) ||
       typeof r.password !== 'string'
     ) {
       return { ok: false, problem: 'failed', cause: 'bad request' }
@@ -95,7 +98,18 @@ export function registerShare(host: ShareHost): void {
     const key = new Uint8Array(share.key)
     try {
       const service = shareService()
-      const up = await uploadShare(service, new Uint8Array(share.data), { expires: r.expires as number, views: r.views as number, password: !!r.password })
+      const data = new Uint8Array(share.data)
+      const settings = { expires: r.expires as number, views: r.views as number, password: !!r.password }
+      let up: Awaited<ReturnType<typeof uploadShare>>
+      try {
+        // Signed in: signed by this computer's device key, so the account's plan limits apply.
+        up = await uploadShare(service, data, settings, deviceAuthorize(service))
+      } catch (err) {
+        if (!(err instanceof DeviceRefusedError) || !isDeviceGone(err.reason)) throw err
+        // The service no longer knows this device (removed from another one): signed out, sent with the free limits.
+        forgetDevice()
+        up = await uploadShare(service, data, settings)
+      }
       const link = shareLink(service, up.id, key)
       const record: ShareRecord = { id: up.id, service, token: up.token, created: new Date().toISOString(), expires: up.expires, views: r.views as number, kind, items: ids as string[], title: share.title, link }
       // Shared even if the database went meanwhile; it just can't be revoked from it.

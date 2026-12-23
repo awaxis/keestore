@@ -3516,3 +3516,32 @@ button.custom-label.renamable:hover {
 .modal.share-qr-dialog {
   width: 280px;
 }
+
+/* Settings → Account (CR-072 addition) */
+.account-email {
+  user-select: text;
+}
+.account-code {
+  width: 9ch;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3em;
+}
+.account-devices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.account-device {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.account-device:last-child {
+  border-bottom: none;
+}
+.account-device-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account-this {
+  color: var(--text-dim);
+}

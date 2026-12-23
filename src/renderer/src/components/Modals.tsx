@@ -1,6 +1,7 @@
 import { LANGUAGES, t } from '@shared/i18n'
 import { ImportDialog, ImportDone } from './ImportDialog'
 import { CustomizeToolbar } from './CustomizeToolbar'
+import { AccountSettings } from './AccountSettings'
 import { ExportDialog, ExportDoneDialog } from './ExportDialog'
 import { OpenShareDialog, ShareDialog } from './ShareDialogs'
 import { PasskeyExport, PasskeyImport, PasskeyTarget } from './PasskeyDialogs'
@@ -929,14 +930,17 @@ function BrowserHosts(): ReactNode {
   )
 }
 
-type PrefTab = 'general' | 'security' | 'browser' | 'ssh'
+type PrefTab = 'general' | 'security' | 'browser' | 'ssh' | 'account'
 
 const PREF_TABS: [PrefTab, GlyphName][] = [
   ['general', 'sliders'],
   ['security', 'lock'],
   ['browser', 'globe'],
-  ['ssh', 'key']
+  ['ssh', 'key'],
+  ['account', 'user']
 ]
+
+const prefTabName = (id: PrefTab): string => t(id === 'ssh' ? 'ssh.title' : id === 'account' ? 'account.tab' : id)
 
 function Choice<T extends string>(props: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (value: T) => void }): ReactNode {
   return (
@@ -1124,9 +1128,9 @@ function Preferences(): ReactNode {
       <div className="pref-layout">
         <div className="pref-tabs" role="tablist" aria-orientation="vertical">
           {PREF_TABS.map(([id, icon]) => (
-            <button key={id} role="tab" aria-selected={tab === id} title={t(id === 'ssh' ? 'ssh.title' : id)} className={`pref-tab${tab === id ? ' on' : ''}`} onClick={() => choose(id)}>
+            <button key={id} role="tab" aria-selected={tab === id} title={prefTabName(id)} className={`pref-tab${tab === id ? ' on' : ''}`} onClick={() => choose(id)}>
               <Glyph name={icon} size={20} />
-              <span>{t(id === 'ssh' ? 'ssh.title' : id)}</span>
+              <span>{prefTabName(id)}</span>
             </button>
           ))}
         </div>
@@ -1326,6 +1330,7 @@ function Preferences(): ReactNode {
               <p className="hint">{t('ssh.enableText')}</p>
             </div>
           )}
+          {tab === 'account' && <AccountSettings />}
         </div>
       </div>
       <div className="modal-buttons">

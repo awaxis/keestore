@@ -1,0 +1,244 @@
+// Settings → Account in the main process (CR-072 addition): sign-in by code, the device key kept encrypted, signed
+// requests, sign out, and a device removed elsewhere. The service is a stand-in that checks the signatures itself;
+// the secret store is the tests' stand-in (KEESTORE_FAKE_SECRET_STORE): the Keychain is never touched.
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AccountInfo, AccountResult, AccountState } from '../src/shared/account'
+
+type Handler = (e: unknown, ...args: unknown[]) => unknown
+const handlers = new Map<string, Handler>()
+const userData = mkdtempSync(join(tmpdir(), 'keestore-account-'))
+
+process.env.KEESTORE_SHARE_URL = 'http://share.test'
+process.env.KEESTORE_FAKE_SECRET_STORE = '1'
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => userData },
+  ipcMain: { handle: (channel: string, fn: Handler) => handlers.set(channel, fn) },
+  // Must never be reached: the tests use the stand-in store.
+  safeStorage: {
+    isEncryptionAvailable: () => {
+      throw new Error('real secret store used')
+    }
+  },
+  net: {},
+  session: {}
+}))
+
+/** The service: accounts, devices with their public keys, codes, seen signatures. */
+const service = {
+  codes: new Map<string, string>(),
+  devices: new Map<string, { email: string; publicKey: string; name: string; removed: boolean }>(),
+  seen: new Set<string>(),
+  clockOff: false,
+  requests: [] as { method: string; path: string; signed: boolean }[]
+}
+
+interface Answer {
+  status: number
+  body: Buffer
+}
+const answer = (status: number, v?: unknown): Answer => ({ status, body: Buffer.from(v === undefined ? '' : JSON.stringify(v)) })
+
+/** Checks a signature the way the service does, rebuilt here rather than with the app's own helper. */
+function checkSignature(auth: string | undefined, method: string, path: string, body: Uint8Array | null): string | { error: string } {
+  const m = /^KeeStore-Device ([A-Za-z0-9_-]+):(\d+):([A-Za-z0-9_-]{22}):([A-Za-z0-9_-]+)$/.exec(auth ?? '')
+  if (!m) return { error: 'bad-signature' }
+  const device = service.devices.get(m[1])
+  if (!device) return { error: 'unknown-device' }
+  if (device.removed) return { error: 'device-removed' }
+  if (service.clockOff || Math.abs(Date.now() / 1000 - Number(m[2])) > 300) return { error: 'stale' }
+  const text = `${method}\n${path}\n${m[2]}\n${m[3]}\n${createHash('sha256').update(body ?? Buffer.alloc(0)).digest('hex')}`
+  const key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: device.publicKey }, format: 'jwk' })
+  if (!verify(null, Buffer.from(text), key, Buffer.from(m[4], 'base64url'))) return { error: 'bad-signature' }
+  if (service.seen.has(m[4])) return { error: 'replayed' }
+  service.seen.add(m[4])
+  return m[1]
+}
+
+async function fakeSend(method: string, url: string, headers: Record<string, string>, body: Uint8Array | null, _max: number, authorize?: (m: string, p: string, b: Uint8Array | null) => string | null): Promise<Answer> {
+  const u = new URL(url)
+  const path = u.pathname + u.search
+  const auth = authorize ? (authorize(method, path, body) ?? undefined) : headers.Authorization
+  service.requests.push({ method, path, signed: !!auth })
+  const json = body ? JSON.parse(Buffer.from(body).toString()) : {}
+  if (method === 'POST' && path === '/api/login/code') {
+    service.codes.set(json.email, String(100000 + Math.floor(Math.random() * 899999)))
+    return answer(202, { ok: true })
+  }
+  if (method === 'POST' && path === '/api/login/device') {
+    if (service.codes.get(json.email) !== json.code) return answer(400, { error: 'bad-code' })
+    service.codes.delete(json.email)
+    const id = randomBytes(16).toString('base64url')
+    service.devices.set(id, { email: json.email, publicKey: json.publicKey, name: json.name, removed: false })
+    return answer(201, { account: { email: json.email, plan: 'free', limits: {} }, device: { id, name: json.name } })
+  }
+  const who = checkSignature(auth, method, path, body)
+  if (typeof who !== 'string') return answer(401, who)
+  const me = service.devices.get(who)!
+  if (method === 'GET' && path === '/api/account') {
+    const devices = [...service.devices.entries()].filter(([, d]) => d.email === me.email && !d.removed)
+    return answer(200, {
+      email: me.email,
+      plan: 'pro',
+      limits: { maxBytes: 25 * 1024 * 1024, maxExpires: 90 * 86_400, maxViews: null, maxDevices: 10 },
+      devices: devices.map(([id, d]) => ({ id, name: d.name, created: new Date().toISOString(), lastUsed: null, current: id === who }))
+    })
+  }
+  const dm = /^\/api\/devices\/([^/]+)$/.exec(path)
+  if (dm && method === 'DELETE') {
+    const d = service.devices.get(dm[1])
+    if (!d || d.email !== me.email) return answer(404, { error: 'unknown' })
+    d.removed = true
+    return answer(204)
+  }
+  if (dm && method === 'PATCH') {
+    const d = service.devices.get(dm[1])
+    if (!d || d.email !== me.email) return answer(404, { error: 'unknown' })
+    d.name = json.name
+    return answer(200, { id: dm[1], name: json.name })
+  }
+  return answer(404, { error: 'unknown' })
+}
+
+vi.mock('../src/main/shareNet', async (original) => ({ ...(await original<typeof import('../src/main/shareNet')>()), send: fakeSend }))
+
+const { registerAccount } = await import('../src/main/account')
+const { signRequest } = await import('../src/main/deviceKey')
+registerAccount({ windowOf: () => ({ key: 'w' }) })
+
+const call = <T>(channel: string, ...args: unknown[]): Promise<T> => Promise.resolve(handlers.get(channel)!({}, ...args) as T)
+const keyFile = join(userData, 'device-key.json')
+
+async function signIn(email = 'ada@example.org', name = 'Desk'): Promise<AccountState> {
+  expect(await call<AccountResult<true>>('account:requestCode', email, name)).toEqual({ ok: true, value: true })
+  const r = await call<AccountResult<AccountState>>('account:signIn', email, service.codes.get(email.trim().toLowerCase()), name, false)
+  if (!r.ok) throw new Error(r.problem)
+  return r.value
+}
+
+beforeEach(async () => {
+  await call('account:signOut')
+  service.codes.clear()
+  service.devices.clear()
+  service.seen.clear()
+  service.requests.length = 0
+  service.clockOff = false
+  process.env.KEESTORE_FAKE_SECRET_STORE = '1'
+})
+
+describe('account', () => {
+  it('signs in with the emailed code and keeps the device key encrypted', async () => {
+    expect((await call<AccountState>('account:state')).signedIn).toBe(false)
+    const state = await signIn('Ada@Example.org ', 'Desk')
+    expect(state).toMatchObject({ signedIn: true, email: 'ada@example.org', deviceName: 'Desk', secureStore: true })
+    const stored = JSON.parse(readFileSync(keyFile, 'utf8'))
+    expect(stored).toMatchObject({ v: 1, service: 'http://share.test', email: 'ada@example.org', deviceName: 'Desk' })
+    // Only through the secret store (the stand-in marks what it encrypted).
+    expect(Buffer.from(stored.key, 'base64').toString()).toMatch(/^fake:/)
+    expect(JSON.stringify(stored)).not.toMatch(/PRIVATE KEY/)
+    // The public key the service got is this device's.
+    expect(service.devices.get(state.deviceId!)?.email).toBe('ada@example.org')
+  })
+
+  it('asks the service with signed requests: the account, rename, remove', async () => {
+    const state = await signIn()
+    const info = await call<AccountResult<AccountInfo>>('account:info')
+    expect(info.ok && info.value).toMatchObject({ email: 'ada@example.org', plan: 'pro', limits: { maxViews: null } })
+    expect(info.ok && info.value.devices.map((d) => [d.name, d.current])).toEqual([['Desk', true]])
+    expect(service.requests.at(-1)).toMatchObject({ method: 'GET', path: '/api/account', signed: true })
+
+    expect(await call('account:rename', state.deviceId, 'Work desk')).toEqual({ ok: true, value: true })
+    expect(service.devices.get(state.deviceId!)?.name).toBe('Work desk')
+    expect((await call<AccountState>('account:state')).deviceName).toBe('Work desk')
+  })
+
+  it('signs each request once: the same signature is never sent twice', () => {
+    return signIn().then(() => {
+      const a = signRequest('http://share.test', 'GET', '/api/account', null)
+      const b = signRequest('http://share.test', 'POST', '/api/shares', new Uint8Array([1, 2, 3]))
+      expect(a).toMatch(/^KeeStore-Device [A-Za-z0-9_-]{22}:\d+:[A-Za-z0-9_-]{22}:[A-Za-z0-9_-]{86}$/)
+      // The same request twice in one second: two different signatures (the nonce), both accepted.
+      const again = [signRequest('http://share.test', 'GET', '/api/account', null)!, signRequest('http://share.test', 'GET', '/api/account', null)!]
+      expect(again[0]).not.toBe(again[1])
+      expect(again.map((h) => checkSignature(h, 'GET', '/api/account', null))).not.toContainEqual({ error: 'replayed' })
+      expect(checkSignature(b!, 'POST', '/api/shares', new Uint8Array([1, 2, 3]))).not.toHaveProperty('error')
+      // Changed body: refused.
+      const c = signRequest('http://share.test', 'POST', '/api/shares', new Uint8Array([1, 2, 3]))
+      expect(checkSignature(c!, 'POST', '/api/shares', new Uint8Array([9]))).toEqual({ error: 'bad-signature' })
+      // Another service: not signed.
+      expect(signRequest('https://elsewhere.test', 'GET', '/api/account', null)).toBeNull()
+    })
+  })
+
+  it('signs out: the key is deleted and the service removes the device', async () => {
+    const state = await signIn()
+    expect(await call('account:signOut')).toEqual({ ok: true, value: true })
+    expect(existsSync(keyFile)).toBe(false)
+    expect(service.devices.get(state.deviceId!)?.removed).toBe(true)
+    expect((await call<AccountState>('account:state')).signedIn).toBe(false)
+  })
+
+  it('a device removed from another computer is signed out at its next request', async () => {
+    const state = await signIn()
+    service.devices.get(state.deviceId!)!.removed = true
+    expect(await call<AccountResult<AccountInfo>>('account:info')).toMatchObject({ ok: false, problem: 'signed-out', cause: 'device-removed' })
+    expect(existsSync(keyFile)).toBe(false)
+  })
+
+  it('a refusal for the clock keeps the device and says so', async () => {
+    await signIn()
+    service.clockOff = true
+    expect(await call('account:info')).toMatchObject({ ok: false, problem: 'clock' })
+    expect(existsSync(keyFile)).toBe(true)
+  })
+
+  it('loads the account twice at once without signing out', async () => {
+    await signIn()
+    const both = await Promise.all([call<AccountResult<AccountInfo>>('account:info'), call<AccountResult<AccountInfo>>('account:info')])
+    expect(both.map((r) => r.ok)).toEqual([true, true])
+    expect(existsSync(keyFile)).toBe(true)
+  })
+
+  it('keeps the plan limits for Share… without a request', async () => {
+    const state = await signIn()
+    expect(state.limits).toBeDefined()
+    await call('account:info')
+    expect((await call<AccountState>('account:state')).limits).toMatchObject({ maxViews: null, maxExpires: 90 * 86_400 })
+  })
+
+  it('removing this device from the list signs out too', async () => {
+    const state = await signIn()
+    expect(await call('account:remove', state.deviceId)).toEqual({ ok: true, value: true })
+    expect(existsSync(keyFile)).toBe(false)
+  })
+
+  it('refuses a bad address or code before asking the service, and a wrong code from it', async () => {
+    expect(await call('account:requestCode', 'not-an-email', 'x')).toEqual({ ok: false, problem: 'bad-email' })
+    expect(await call('account:signIn', 'ada@example.org', '12ab56', 'x', false)).toEqual({ ok: false, problem: 'bad-code' })
+    expect(service.requests).toHaveLength(0)
+    await call('account:requestCode', 'ada@example.org', 'x')
+    expect(await call('account:signIn', 'ada@example.org', '000000', 'x', false)).toMatchObject({ ok: false, problem: 'bad-code' })
+    expect(existsSync(keyFile)).toBe(false)
+  })
+
+  it('without a real secret store, signs in only once the user accepts it', async () => {
+    process.env.KEESTORE_FAKE_SECRET_STORE = 'weak'
+    expect((await call<AccountState>('account:state')).secureStore).toBe(false)
+    await call('account:requestCode', 'ada@example.org', 'x')
+    const code = service.codes.get('ada@example.org')
+    expect(await call('account:signIn', 'ada@example.org', code, 'x', false)).toEqual({ ok: false, problem: 'weak-store' })
+    expect((await call<AccountResult<AccountState>>('account:signIn', 'ada@example.org', code, 'x', true)).ok).toBe(true)
+  })
+
+  it('needs a window to answer', async () => {
+    handlers.clear()
+    registerAccount({ windowOf: () => null })
+    await expect(Promise.resolve().then(() => handlers.get('account:state')!({}))).rejects.toThrow()
+    handlers.clear()
+    registerAccount({ windowOf: () => ({ key: 'w' }) })
+  })
+})

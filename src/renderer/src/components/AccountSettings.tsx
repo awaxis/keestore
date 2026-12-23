@@ -1,0 +1,323 @@
+/**
+ * Settings → Account (CR-072 addition: accounts and device keys). Signed out: the address, this computer's name,
+ * Send Code, then the code and Sign In. Signed in: the address, the plan and its limits, the account's devices
+ * (rename, remove), and Sign Out. The device key itself never reaches the window.
+ */
+import { formatDate, t } from '@shared/i18n'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import type { AccountDevice, AccountInfo, AccountLimits, AccountProblem, AccountState } from '@shared/account'
+import { formatSize } from './Inspector'
+
+function problemText(problem: AccountProblem, cause?: string): string {
+  switch (problem) {
+    case 'bad-email':
+      return t('account.badEmail')
+    case 'bad-code':
+      return t('account.badCode')
+    case 'too-many-devices':
+      return t('account.tooManyDevices')
+    case 'too-many':
+      return t('account.tooMany')
+    case 'signed-out':
+      return t('account.signedOut')
+    case 'clock':
+      return t('account.clock')
+    case 'off':
+      return t('account.off')
+    case 'weak-store':
+      return t('account.weakStore')
+    default:
+      return t('account.failed', { error: cause ?? '' })
+  }
+}
+
+/** A plan's size limit: whole sizes without decimals (256 KB, 25 MB). */
+function limitSize(bytes: number): string {
+  const mb = bytes / (1024 * 1024)
+  const kb = bytes / 1024
+  if (Number.isInteger(mb) && mb >= 1) return t('size.mega', { n: mb })
+  if (Number.isInteger(kb) && kb >= 1) return t('size.kilo', { n: kb })
+  return formatSize(bytes)
+}
+
+export function limitsText(l: AccountLimits): string {
+  return t('account.limits', {
+    size: limitSize(l.maxBytes),
+    days: t('account.days', { n: Math.round(l.maxExpires / 86_400) }),
+    views: l.maxViews === null ? t('account.viewsAny') : t('account.viewsMax', { n: l.maxViews })
+  })
+}
+
+const planName = (plan: string): string => (plan === 'pro' ? t('account.planPro') : plan === 'free' ? t('account.planFree') : plan)
+
+export function AccountSettings(): ReactNode {
+  const [state, setState] = useState<AccountState | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const refresh = (): Promise<void> => window.keestore.accountState().then(setState)
+  useEffect(() => void refresh(), [])
+  if (!state) return null
+  return (
+    <div className="form account-page">
+      {notice && <p className="hint warning">{notice}</p>}
+      {state.signedIn ? (
+        <SignedIn
+          state={state}
+          onSignedOut={(why) => {
+            setNotice(why)
+            void refresh()
+          }}
+        />
+      ) : (
+        <SignIn
+          state={state}
+          onSignedIn={(s) => {
+            setNotice(null)
+            setState(s)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function SignIn({ state, onSignedIn }: { state: AccountState; onSignedIn: (s: AccountState) => void }): ReactNode {
+  const [email, setEmail] = useState('')
+  const [name, setName] = useState(state.computerName)
+  const [code, setCode] = useState('')
+  const [sentTo, setSentTo] = useState<string | null>(null)
+  const [weakOk, setWeakOk] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function sendCode(e?: FormEvent): Promise<void> {
+    e?.preventDefault()
+    setBusy(true)
+    setError(null)
+    const r = await window.keestore.accountRequestCode(email.trim(), name.trim())
+    setBusy(false)
+    if (!r.ok) return setError(problemText(r.problem, r.cause))
+    setSentTo(email.trim())
+    setCode('')
+  }
+
+  async function signIn(e: FormEvent): Promise<void> {
+    e.preventDefault()
+    if (!sentTo) return
+    setBusy(true)
+    setError(null)
+    const r = await window.keestore.accountSignIn(sentTo, code.trim(), name.trim(), weakOk)
+    setBusy(false)
+    if (!r.ok) return setError(problemText(r.problem, r.cause))
+    onSignedIn(r.value)
+  }
+
+  const weak = !state.secureStore
+  return (
+    <>
+      <p className="hint">{t('account.intro')}</p>
+      {!sentTo ? (
+        <form className="form" onSubmit={(e) => void sendCode(e)}>
+          <label className="field">
+            <div className="field-label">{t('account.email')}</div>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" spellCheck={false} maxLength={254} autoFocus />
+          </label>
+          <label className="field">
+            <div className="field-label">{t('account.deviceName')}</div>
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} spellCheck={false} />
+          </label>
+          <div className="input-row">
+            <button className="button primary" type="submit" disabled={busy || !email.trim()}>
+              {t('account.sendCode')}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <form className="form" onSubmit={(e) => void signIn(e)}>
+          <p className="hint">{t('account.codeSent', { email: sentTo })}</p>
+          <label className="field">
+            <div className="field-label">{t('account.code')}</div>
+            <input
+              className="account-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              autoFocus
+            />
+          </label>
+          {weak && (
+            <>
+              <p className="hint warning">{t('account.weakStore')}</p>
+              <label className="checkbox">
+                <input type="checkbox" checked={weakOk} onChange={(e) => setWeakOk(e.target.checked)} />
+                {t('account.weakStoreOk')}
+              </label>
+            </>
+          )}
+          <div className="input-row">
+            <button className="button primary" type="submit" disabled={busy || code.length !== 6 || (weak && !weakOk)}>
+              {t('account.signIn')}
+            </button>
+            <button className="button" type="button" disabled={busy} onClick={() => void sendCode()}>
+              {t('account.sendAgain')}
+            </button>
+            <button
+              className="button"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setSentTo(null)
+                setError(null)
+              }}
+            >
+              {t('account.otherEmail')}
+            </button>
+          </div>
+        </form>
+      )}
+      {error && <div className="error">{error}</div>}
+    </>
+  )
+}
+
+function SignedIn({ state, onSignedOut }: { state: AccountState; onSignedOut: (why: string | null) => void }): ReactNode {
+  const [info, setInfo] = useState<AccountInfo | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function load(): Promise<void> {
+    const r = await window.keestore.accountInfo()
+    if (r.ok) {
+      setInfo(r.value)
+      setError(null)
+    } else if (r.problem === 'signed-out') onSignedOut(t('account.signedOut'))
+    else setError(problemText(r.problem, r.cause))
+  }
+  useEffect(() => void load(), [])
+
+  async function act(run: () => Promise<{ ok: true } | { ok: false; problem: AccountProblem; cause?: string }>): Promise<boolean> {
+    setBusy(true)
+    const r = await run()
+    setBusy(false)
+    if (r.ok) return true
+    if (r.problem === 'signed-out') onSignedOut(t('account.signedOut'))
+    else setError(problemText(r.problem, r.cause))
+    return false
+  }
+
+  async function signOut(): Promise<void> {
+    setBusy(true)
+    await window.keestore.accountSignOut()
+    setBusy(false)
+    onSignedOut(null)
+  }
+
+  return (
+    <>
+      <div className="field">
+        <div className="field-label">{t('account.email')}</div>
+        <div className="account-email">{info?.email ?? state.email}</div>
+      </div>
+      {info ? (
+        <>
+          <div className="field">
+            <div className="field-label">{t('account.plan')}</div>
+            <div>
+              <strong>{planName(info.plan)}</strong> — <span className="hint">{limitsText(info.limits)}</span>
+            </div>
+            <p className="hint">{t('account.manage')}</p>
+          </div>
+          <div className="field">
+            <div className="field-label">{t('account.devices')}</div>
+            <ul className="account-devices">
+              {info.devices.map((d) => (
+                <DeviceRow
+                  key={d.id}
+                  device={d}
+                  busy={busy}
+                  onRename={(name) => void act(() => window.keestore.accountRename(d.id, name)).then((ok) => { if (ok) void load() })}
+                  onRemove={() =>
+                    act(() => window.keestore.accountRemove(d.id)).then((ok) => {
+                      if (!ok) return
+                      if (d.current) onSignedOut(null)
+                      else void load()
+                    })
+                  }
+                />
+              ))}
+            </ul>
+          </div>
+        </>
+      ) : (
+        !error && <p className="hint">{t('account.loading')}</p>
+      )}
+      {error && <div className="error">{error}</div>}
+      <div className="field">
+        <div className="input-row">
+          <button className="button" disabled={busy} onClick={() => void signOut()}>
+            {t('account.signOut')}
+          </button>
+        </div>
+        <p className="hint">{t('account.signOutText')}</p>
+      </div>
+    </>
+  )
+}
+
+function DeviceRow(props: { device: AccountDevice; busy: boolean; onRename: (name: string) => void; onRemove: () => void }): ReactNode {
+  const { device: d, busy } = props
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(d.name)
+  const [confirming, setConfirming] = useState(false)
+  const used = d.lastUsed ? t('account.lastUsed', { date: formatDate(new Date(d.lastUsed)) }) : t('account.neverUsed')
+  return (
+    <li className="account-device">
+      {editing ? (
+        <form
+          className="input-row"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (name.trim()) props.onRename(name.trim())
+            setEditing(false)
+          }}
+        >
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} autoFocus aria-label={t('account.deviceName')} />
+          <button className="button primary" type="submit" disabled={!name.trim()}>
+            {t('apply')}
+          </button>
+          <button className="button" type="button" onClick={() => setEditing(false)}>
+            {t('cancel')}
+          </button>
+        </form>
+      ) : confirming ? (
+        <div className="account-device-confirm">
+          <p className="hint warning">{t('account.removeConfirm', { name: d.name })}</p>
+          <div className="input-row">
+            <button className="button danger" disabled={busy} onClick={props.onRemove}>
+              {t('account.remove')}
+            </button>
+            <button className="button" onClick={() => setConfirming(false)}>
+              {t('cancel')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="input-row">
+          <div className="account-device-name">
+            <strong>{d.name}</strong>
+            {d.current && <span className="account-this"> — {t('account.thisDevice')}</span>}
+            <div className="hint">{used}</div>
+          </div>
+          <span className="spacer" />
+          <button className="button" disabled={busy} onClick={() => setEditing(true)}>
+            {t('account.rename')}
+          </button>
+          <button className="button" disabled={busy} onClick={() => setConfirming(true)}>
+            {t('account.remove')}
+          </button>
+        </div>
+      )}
+    </li>
+  )
+}

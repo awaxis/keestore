@@ -39,6 +39,7 @@ import { PANEL_ARG, sanitizeShortcut } from '../shared/panel'
 import { OpenedFiles } from './openedFiles'
 import { providerFor, registerProvider } from './storage'
 import { registerShare, shareKeyFor, shareProvider } from './share'
+import { registerAccount } from './account'
 import { isShareLocation } from '../shared/share'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -1671,6 +1672,7 @@ function registerBrowserIpc(): void {
     windowOf: (e) => senderWindow(e),
     allow: (location) => allowedPaths.add(location)
   })
+  registerAccount({ windowOf: (e) => senderWindow(e) })
   registerVaultSecrets({
     ask: (request, as) => engine.request(request, as),
     shareKey: (db) => (typeof db === 'string' && allowedPaths.has(db) ? shareKeyFor(db) : null),

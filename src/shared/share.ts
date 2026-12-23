@@ -74,6 +74,12 @@ export function parseShareLink(text: string): ParsedLink | null {
 /** What the Share… dialog offers (CR-072): the free limits. Longer ones come with Pro (the service decides). */
 export const SHARE_EXPIRIES = [3600, 86_400, 7 * 86_400] as const
 export const SHARE_VIEWS = [1, 5, 10] as const
+/** Views without limit, in a request and a record: the service is sent "unlimited". */
+export const SHARE_UNLIMITED = 0
+/** The choices a signed-in plan can add (CR-072 addition): the service checks them against the account's limits. */
+export const SHARE_EXPIRIES_PLAN = [30 * 86_400, 90 * 86_400] as const
+export const SHARE_EXPIRY_CHOICES: readonly number[] = [...SHARE_EXPIRIES, ...SHARE_EXPIRIES_PLAN]
+export const SHARE_VIEW_CHOICES: readonly number[] = [...SHARE_VIEWS, SHARE_UNLIMITED]
 
 /** What the window asks for when it shares. */
 export interface ShareRequest {

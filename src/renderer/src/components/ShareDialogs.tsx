@@ -7,8 +7,9 @@
 import { formatDate, t } from '@shared/i18n'
 import { useEffect, useId, useMemo, useState, type FormEvent, type JSX, type ReactNode } from 'react'
 import type { ExportCount } from '@shared/engine'
-import { SHARE_EXPIRIES, SHARE_VIEWS, parseShareLink, type ShareInfo, type ShareListed, type ShareMade, type ShareProblem } from '@shared/share'
+import { SHARE_EXPIRIES, SHARE_EXPIRIES_PLAN, SHARE_UNLIMITED, SHARE_VIEWS, parseShareLink, type ShareInfo, type ShareListed, type ShareMade, type ShareProblem } from '@shared/share'
 import { encode } from 'uqr'
+import type { AccountLimits } from '@shared/account'
 import { changedBy, copyValue, openSharedTab, updateSettings, useStore } from '../store'
 import { useVault } from '../vaultLink'
 import { Dialog, Generator } from './Modals'
@@ -20,10 +21,21 @@ const when = (iso: string): string => formatDate(new Date(iso))
 const EXPIRY_LABELS: Record<number, () => string> = {
   3600: () => t('share.expires.hour'),
   86400: () => t('share.expires.day'),
-  604800: () => t('share.expires.week')
+  604800: () => t('share.expires.week'),
+  2592000: () => t('share.expires.month'),
+  7776000: () => t('share.expires.quarter')
 }
 
-const viewsLabel = (n: number | null): string => (n === null ? t('share.views.unlimited') : n === 1 ? t('share.views.once') : t('share.views.n', { n }))
+const viewsLabel = (n: number | null): string =>
+  n === null || n === SHARE_UNLIMITED ? t('share.views.unlimited') : n === 1 ? t('share.views.once') : t('share.views.n', { n })
+
+/** The choices this computer's plan allows (signed in to an account), or the free ones. The service checks them. */
+function choicesFor(limits: AccountLimits | undefined): { expiries: number[]; views: number[] } {
+  if (!limits) return { expiries: [...SHARE_EXPIRIES], views: [...SHARE_VIEWS] }
+  const expiries = [...SHARE_EXPIRIES, ...SHARE_EXPIRIES_PLAN].filter((s) => s <= limits.maxExpires)
+  const views = SHARE_VIEWS.filter((n) => limits.maxViews === null || n <= limits.maxViews)
+  return { expiries: expiries.length ? expiries : [SHARE_EXPIRIES[0]], views: limits.maxViews === null ? [...views, SHARE_UNLIMITED] : [...views] }
+}
 
 export function problemText(problem: ShareProblem, detail?: string): string {
   switch (problem) {
@@ -50,6 +62,10 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   const [attachments, setAttachments] = useState(false)
   const [expires, setExpires] = useState<number>(86_400)
   const [views, setViews] = useState<number>(5)
+  /** The plan's limits kept on this computer: no request when the dialog opens. */
+  const [limits, setLimits] = useState<AccountLimits | undefined>(undefined)
+  useEffect(() => void window.keestore.accountState().then((s) => setLimits(s.signedIn ? s.limits : undefined)), [])
+  const choices = choicesFor(limits)
   const [password, setPassword] = useState('')
   const [shown, setShown] = useState(false)
   const [generating, setGenerating] = useState(false)
@@ -127,7 +143,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
           <label className="field">
             <div className="field-label">{t('share.expiresLabel')}</div>
             <select value={expires} onChange={(e) => setExpires(Number(e.target.value))}>
-              {SHARE_EXPIRIES.map((s) => (
+              {choices.expiries.map((s) => (
                 <option key={s} value={s}>
                   {EXPIRY_LABELS[s]()}
                 </option>
@@ -137,7 +153,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
           <label className="field">
             <div className="field-label">{t('share.viewsLabel')}</div>
             <select value={views} onChange={(e) => setViews(Number(e.target.value))}>
-              {SHARE_VIEWS.map((n) => (
+              {choices.views.map((n) => (
                 <option key={n} value={n}>
                   {viewsLabel(n)}
                 </option>

@@ -9,9 +9,12 @@
  * - POST /api/shares/{id}/open: the encrypted share; uses a view.
  * - DELETE /api/shares/{id}, with `Authorization: Owner <token>`: revokes it.
  * 404: unknown; 410: expired, burned or revoked; 413: too big.
+ *
+ * Signed in to an account (accountNet.ts), uploads are signed by this computer's device key and get the account's
+ * plan limits; the service answers 401 when it no longer knows the device.
  */
 import { net, session, type Session } from 'electron'
-import { SHARE_MAX_BYTES, SHARE_SERVICE, isShareId, type ShareInfo, type ShareProblem } from '../shared/share'
+import { SHARE_MAX_BYTES, SHARE_SERVICE, SHARE_UNLIMITED, isShareId, type ShareInfo, type ShareProblem } from '../shared/share'
 
 const TIMEOUT = 30_000
 /** Answers other than a share's bytes are small JSON. */
@@ -32,6 +35,16 @@ export class ShareNetError extends Error {
   }
 }
 
+/** The service refused this device's signature (401): removed from another device, unknown, or a bad clock. */
+export class DeviceRefusedError extends Error {
+  constructor(readonly reason: string) {
+    super(`device refused: ${reason}`)
+  }
+}
+
+/** Signs a request for the device, or null when not signed in (the request then goes unsigned). */
+export type Authorize = (method: string, path: string, body: Uint8Array | null) => string | null
+
 let shareSession: Session | null = null
 
 /** In memory, without a cache or cookies, and apart from the window's session. */
@@ -45,12 +58,18 @@ function getSession(): Session {
   return shareSession
 }
 
-interface Answer {
+export interface Answer {
   status: number
   body: Buffer
 }
 
-function send(method: 'GET' | 'POST' | 'DELETE', url: string, headers: Record<string, string>, body: Uint8Array | null, max: number): Promise<Answer> {
+/** A request to the service, in its own session. With `authorize`, signed for the device (the path as sent). */
+export function send(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, headers: Record<string, string>, body: Uint8Array | null, max: number, authorize?: Authorize): Promise<Answer> {
+  if (authorize) {
+    const u = new URL(url)
+    const auth = authorize(method, u.pathname + u.search, body)
+    if (auth) headers = { ...headers, Authorization: auth }
+  }
   const ses = getSession()
   return new Promise<Answer>((resolve, reject) => {
     const request = net.request({ method, url, session: ses, redirect: 'manual', credentials: 'omit', useSessionCookies: false, referrerPolicy: 'no-referrer', cache: 'no-store' })
@@ -102,7 +121,17 @@ function problemOf(status: number): ShareNetError {
   return new ShareNetError('failed', `HTTP ${status}`)
 }
 
-function json(a: Answer): Record<string, unknown> {
+/** The error code of a refused answer ({ error }), or ''. */
+export function errorOf(a: Answer): string {
+  try {
+    const v: unknown = JSON.parse(a.body.toString('utf8'))
+    return v && typeof v === 'object' && typeof (v as { error?: unknown }).error === 'string' ? ((v as { error: string }).error).slice(0, 64) : ''
+  } catch {
+    return ''
+  }
+}
+
+export function json(a: Answer): Record<string, unknown> {
   try {
     const v: unknown = JSON.parse(a.body.toString('utf8'))
     if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>
@@ -116,10 +145,16 @@ const url = (service: string, path: string): string => `${service.replace(/\/+$/
 
 const isDate = (v: unknown): v is string => typeof v === 'string' && v.length <= 64 && !Number.isNaN(new Date(v).getTime())
 
-/** Uploads an encrypted share. */
-export async function uploadShare(service: string, data: Uint8Array, o: { expires: number; views: number; password: boolean }): Promise<{ id: string; token: string; expires: string }> {
+/** Uploads an encrypted share; signed by the device when `authorize` gives a signature. */
+export async function uploadShare(
+  service: string,
+  data: Uint8Array,
+  o: { expires: number; views: number; password: boolean },
+  authorize?: Authorize
+): Promise<{ id: string; token: string; expires: string }> {
   if (data.byteLength > SHARE_MAX_BYTES) throw new ShareNetError('too-big')
-  const a = await send('POST', url(service, ''), { 'Content-Type': 'application/octet-stream', 'X-Share-Expires': String(o.expires), 'X-Share-Views': String(o.views), 'X-Share-Password': o.password ? '1' : '0' }, data, MAX_JSON)
+  const a = await send('POST', url(service, ''), { 'Content-Type': 'application/octet-stream', 'X-Share-Expires': String(o.expires), 'X-Share-Views': o.views === SHARE_UNLIMITED ? 'unlimited' : String(o.views), 'X-Share-Password': o.password ? '1' : '0' }, data, MAX_JSON, authorize)
+  if (a.status === 401) throw new DeviceRefusedError(errorOf(a))
   if (a.status !== 201 && a.status !== 200) throw problemOf(a.status)
   const v = json(a)
   if (!isShareId(v.id) || typeof v.ownerToken !== 'string' || !v.ownerToken || v.ownerToken.length > 256 || !isDate(v.expires)) throw new ShareNetError('failed', 'bad answer')
