@@ -229,7 +229,7 @@ const shapes: Record<EngineAction, Shape> = {
   dropUndo: { doc: isId },
   masterKey: { doc: isId },
   settings: { doc: isId },
-  applySettings: { doc: isId, settings: isSettings, upgrade: bool, disconnect: list(text(LIMITS.name)), key: orNull(record({ password: text(LIMITS.password), keyFile: (v) => v === 'keep' || v === null || bytes(LIMITS.keyFile)(v) })) },
+  applySettings: { doc: isId, settings: isSettings, upgrade: bool, disconnect: list(text(LIMITS.name)), connect: list(text(LIMITS.name)), key: orNull(record({ password: text(LIMITS.password), keyFile: (v) => v === 'keep' || v === null || bytes(LIMITS.keyFile)(v) })) },
   presets: { doc: isId },
   setPresets: { doc: isId, start: text(LIMITS.name), presets: (v) => Array.isArray(v) && v.length <= 100 && v.every(isOptions) },
   panelChips: { docs: idList, hidePredefined: bool },

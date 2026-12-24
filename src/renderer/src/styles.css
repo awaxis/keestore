@@ -1815,6 +1815,10 @@ button.custom-label.renamable:hover {
 .connection-name {
   font-weight: 500;
 }
+.connection.added .connection-name::after {
+  content: ' ✓';
+  color: var(--accent);
+}
 
 /* ---------------------------------------------------------------- entry history */
 

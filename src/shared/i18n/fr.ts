@@ -283,6 +283,7 @@ export const fr: Dictionary = {
   'start.recent': 'Récents',
   'unlock.unlock': 'Déverrouiller',
   'unlock.unlocking': 'Déverrouillage…',
+  'unlock.failedIn': '{name} n’a pas été déverrouillée\u00a0: {error}',
   'unlock.keyFile': 'Fichier clé\u00a0: {name}',
   'unlock.keyFileMissing': 'Fichier clé introuvable\u00a0: {name}',
   'unlock.useKeyFile': 'Utiliser un fichier clé…',
@@ -958,6 +959,11 @@ export const fr: Dictionary = {
   'db.noConnection': 'Aucun navigateur n’est connecté à cette base de données.',
   'db.connectedOn': 'Connecté\u00a0: {date}',
   'db.keep': 'Conserver',
+  'db.connectOther': 'Connexions des autres bases déverrouillées',
+  'db.connectionOf': 'Dans {database}',
+  'db.connect': 'Connecter',
+  'db.dontConnect': 'Ne pas connecter',
+  'db.connectOtherText': 'Connecter cette base avec l’une d’elles permet à ce navigateur d’y trouver aussi les identifiants, sans redemander la connexion à l’extension du navigateur. Appliqué avec Appliquer.',
   'db.browserText': 'Un navigateur retiré doit se reconnecter avant de pouvoir demander des identifiants. L’intégration aux navigateurs s’active ou se désactive dans les Réglages de KeeStore.',
 
   // Questions from the browser

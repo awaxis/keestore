@@ -445,6 +445,8 @@ export type EngineRequest =
       upgrade: boolean
       /** Browser connections to remove. */
       disconnect: string[]
+      /** Browser connections of other unlocked databases to add to this one (`SettingsView.available`). */
+      connect: string[]
       /** A new master key: a password ('' for none) and key file, 'keep' for the one it has, null for none. */
       key: { password: string; keyFile: ArrayBuffer | null | 'keep' } | null
     }
@@ -818,6 +820,11 @@ export interface SettingsView {
   /** Every group but the root, as "Parent / Child" paths, with the groups it is in. */
   groups: { id: string; path: string; ancestors: string[] }[]
   connections: { id: string; created: string }[]
+  /**
+   * Connections of the other unlocked databases that this one lacks, by name and the database they are in: adding
+   * one connects this database to that browser without the extension asking again. Never their keys.
+   */
+  available: { id: string; database: string }[]
 }
 
 /** What to type: off when auto-type is off for the entry. */

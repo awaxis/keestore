@@ -4,7 +4,7 @@
  */
 import { t } from '@shared/i18n'
 import type { PanelReply, PanelRequest } from '@shared/panel'
-import { beginEdit, errorMessage, showInGroup, showOpenFile, showToast, switchTab, unlock, unlockWithTouchId, useStore } from './store'
+import { beginEdit, errorMessage, showInGroup, showOpenFile, showToast, switchTab, unlock, unlockBusy, unlockWithTouchId, useStore } from './store'
 
 const api = window.keestore
 
@@ -12,7 +12,7 @@ const api = window.keestore
 function unlockScreen(doc: string): boolean {
   switchTab(doc)
   const s = useStore.getState()
-  return s.docId === doc && s.view === 'unlock' && !s.busy
+  return s.docId === doc && s.view === 'unlock' && !unlockBusy(s)
 }
 
 async function show(doc: string, id: string, edit: boolean): Promise<PanelReply> {

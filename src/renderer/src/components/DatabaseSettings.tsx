@@ -89,6 +89,8 @@ function SettingsDialog({ doc, view }: { doc: string; view: SettingsView }): Rea
   const [repeat, setRepeat] = useState('')
   const [keyFile, setKeyFile] = useState<KeyFileChoice>({ kind: 'keep' })
   const [removed, setRemoved] = useState<Set<string>>(new Set())
+  /** Connections of other unlocked databases to add to this one. */
+  const [added, setAdded] = useState<Set<string>>(new Set())
   const [benchmark, setBenchmark] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -107,6 +109,7 @@ function SettingsDialog({ doc, view }: { doc: string; view: SettingsView }): Rea
   const isKdbx4 = view.kdbx4 || upgrade
   const hadKeyFile = view.keyFile
   const connections = view.connections
+  const available = view.available
 
   const runBenchmark = async (): Promise<void> => {
     setBenchmark('measuring')
@@ -137,7 +140,7 @@ function SettingsDialog({ doc, view }: { doc: string; view: SettingsView }): Rea
     setSaving(true)
     try {
       const key = changeKey ? { password, keyFile: keyFile.kind === 'keep' ? ('keep' as const) : keyFile.kind === 'none' ? null : { path: keyFile.path, db: null } } : null
-      await applyDatabaseSettings(doc, { settings: s, upgrade, disconnect: [...removed], key })
+      await applyDatabaseSettings(doc, { settings: s, upgrade, disconnect: [...removed], connect: [...added], key })
       close()
     } catch (err) {
       setError(errorMessage(err))
@@ -377,6 +380,34 @@ function SettingsDialog({ doc, view }: { doc: string; view: SettingsView }): Rea
                   </div>
                 ))}
               </div>
+            )}
+            {available.length > 0 && (
+              <>
+                <div className="field-label">{t('db.connectOther')}</div>
+                <div className="connection-list">
+                  {available.map((c) => (
+                    <div key={c.id} className={`connection${added.has(c.id) ? ' added' : ''}`}>
+                      <div>
+                        <div className="connection-name">{c.id}</div>
+                        <div className="hint">{t('db.connectionOf', { database: c.database })}</div>
+                      </div>
+                      <span className="spacer" />
+                      <button
+                        className="button"
+                        onClick={() => {
+                          const next = new Set(added)
+                          if (next.has(c.id)) next.delete(c.id)
+                          else next.add(c.id)
+                          setAdded(next)
+                        }}
+                      >
+                        {added.has(c.id) ? t('db.dontConnect') : t('db.connect')}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <p className="hint">{t('db.connectOtherText')}</p>
+              </>
             )}
             <p className="hint">
               {t('db.browserText')}

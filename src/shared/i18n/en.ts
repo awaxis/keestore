@@ -282,6 +282,7 @@ export const en = {
   'start.recent': 'Recent',
   'unlock.unlock': 'Unlock',
   'unlock.unlocking': 'Unlocking…',
+  'unlock.failedIn': '{name} was not unlocked: {error}',
   'unlock.keyFile': 'Key file: {name}',
   'unlock.keyFileMissing': 'Key file not found: {name}',
   'unlock.useKeyFile': 'Use a key file…',
@@ -957,6 +958,11 @@ export const en = {
   'db.noConnection': 'No browser is connected to this database.',
   'db.connectedOn': 'Connected {date}',
   'db.keep': 'Keep',
+  'db.connectOther': 'Connections of the other unlocked databases',
+  'db.connectionOf': 'In {database}',
+  'db.connect': 'Connect',
+  'db.dontConnect': 'Don’t Connect',
+  'db.connectOtherText': 'Connecting this database with one of them lets that browser find its logins too, without asking the browser extension to connect again. Applied with Apply.',
   'db.browserText': 'A removed browser has to connect again before it can ask for logins. Turn browser integration on or off in KeeStore’s Settings.',
 
   // Questions from the browser

@@ -850,7 +850,7 @@ describe('vault engine: database settings and presets (part 2, area 9)', () => {
     expect(view).toMatchObject({ kdbx4: true, keyFile: false, settings: { name: 'Sample' } })
     expect(view.format).toMatch(/^KDBX 4/)
     expect(view.groups.find((g) => g.id === ids.mail)).toMatchObject({ path: 'Mail', ancestors: [] })
-    const change = { settings: { ...view.settings, name: 'Renamed', historyMaxItems: 3 }, upgrade: false, disconnect: view.connections.map((c) => c.id), key: { password: 'next', keyFile: 'keep' } }
+    const change = { settings: { ...view.settings, name: 'Renamed', historyMaxItems: 3 }, upgrade: false, disconnect: view.connections.map((c) => c.id), connect: [], key: { password: 'next', keyFile: 'keep' } }
     expect((await ask(vault, { action: 'applySettings', doc: 's', ...change })).value).toBe(true)
     expect(db.meta.name).toBe('Renamed')
     expect(db.meta.historyMaxItems).toBe(3)
@@ -863,6 +863,27 @@ describe('vault engine: database settings and presets (part 2, area 9)', () => {
     const none = await ask(vault, { action: 'applySettings', doc: 's', ...change, key: { password: '', keyFile: null } })
     expect(none).toMatchObject({ ok: false, error: 'failed' })
     expect(await ask(vault, { action: 'applySettings', doc: 's', ...change, settings: { ...change.settings, cipher: 'rot13' } })).toMatchObject({ ok: false, error: 'bad-request' })
+  })
+
+  it('connects a database with a browser connection of another unlocked one, without showing its key', async () => {
+    const vault = new Vault()
+    for (const doc of ['home', 'demo']) {
+      const { data } = await sample()
+      await ask(vault, { action: 'open', doc, data, password: 'master', keyFile: null, key: null, name: doc, tree: null, keep: false })
+    }
+    const home = vault.heldDatabase('home')!
+    const demo = vault.heldDatabase('demo')!
+    home.meta.name = 'Home'
+    home.meta.customData.set('KPXC_BROWSER_Chrome', { value: 'browser-key-4471' })
+    const view = (await ask<SettingsView>(vault, { action: 'settings', doc: 'demo' })).value!
+    expect(view.available).toEqual([{ id: 'Chrome', database: 'Home' }])
+    expect(JSON.stringify(view)).not.toContain('browser-key-4471')
+    expect((await ask<SettingsView>(vault, { action: 'settings', doc: 'home' })).value!.available).toEqual([])
+    const change = { settings: view.settings, upgrade: false, disconnect: [], connect: ['Chrome', 'Unknown'], key: null }
+    expect((await ask(vault, { action: 'applySettings', doc: 'demo', ...change })).value).toBe(true)
+    expect(demo.meta.customData.get('KPXC_BROWSER_Chrome')?.value).toBe('browser-key-4471')
+    expect([...demo.meta.customData.keys()].filter((k) => k.startsWith('KPXC_BROWSER_'))).toEqual(['KPXC_BROWSER_Chrome'])
+    expect((await ask<SettingsView>(vault, { action: 'settings', doc: 'demo' })).value!.available).toEqual([])
   })
 
   it('keeps the generator presets in the database', async () => {
@@ -923,6 +944,32 @@ describe('vault engine: the browser bridge (part 2, area 10)', () => {
     if (!('ask' in step)) throw new Error('no question')
     return (await ask<BrowserStep>(vault, { action: 'browserAnswer', token: step.token, answer: given })).value!
   }
+
+  it('with every unlocked database searched, stays connected through one while the active tab is not connected', async () => {
+    const { vault, doc: home } = await opened()
+    const { data } = await sample()
+    const demo = (await ask<DocInfo>(vault, { action: 'open', doc: 'demo', data, password: 'master', keyFile: null, key: null, name: 'Demo.kdbx', tree: null, keep: false })).value!.doc
+    const run = async (docs: string[], r: ReturnType<typeof request>): Promise<BrowserStep> =>
+      (await ask<BrowserStep>(vault, { action: 'browser', request: r, docs: docs.map((d) => ({ doc: d, name: d, readOnly: false })), decisions: {}, expired: false, autoAllow: false })).value!
+    await answer(vault, await run([home], request('associate', { key: 'conn-key' })), 'laptop')
+    const hashOf = async (d: string): Promise<string> => ((await run([d], request('get-databasehash'))) as unknown as { reply: { params: { hash: string } } }).reply.params.hash
+    const [homeHash, demoHash] = [await hashOf(home), await hashOf(demo)]
+    expect(homeHash).not.toBe(demoHash)
+    // Demo active, not connected; Home connected and searched too.
+    const both = [demo, home]
+    expect(await run(both, request('get-databasehash', { connectedKeys: [homeHash] }))).toMatchObject({ reply: { params: { hash: homeHash } } })
+    expect(await run(both, request('test-associate', { id: 'laptop', key: 'conn-key' }))).toMatchObject({ reply: { params: { id: 'laptop', hash: homeHash } } })
+    // Nothing known: the active tab's, to connect it.
+    expect(await run(both, request('get-databasehash', { connectedKeys: [] }))).toMatchObject({ reply: { params: { hash: demoHash } } })
+    // The extension still remembers Demo, whose connection was removed: Home's.
+    expect(await run(both, request('get-databasehash', { connectedKeys: [demoHash, homeHash] }))).toMatchObject({ reply: { params: { hash: homeHash } } })
+    // The active tab's own when it is connected too.
+    await answer(vault, await run([demo], request('associate', { key: 'demo-key' })), 'desk')
+    expect(await run(both, request('get-databasehash', { connectedKeys: [homeHash, demoHash] }))).toMatchObject({ reply: { params: { hash: demoHash } } })
+    // Only the active tab searched: as before.
+    expect(await run([demo], request('get-databasehash', { connectedKeys: [homeHash] }))).toMatchObject({ reply: { params: { hash: demoHash } } })
+    expect(await run([demo], request('test-associate', { id: 'laptop', key: 'conn-key' }))).toMatchObject({ reply: { error: 8 } })
+  })
 
   it('connects after asking a name, then gives logins the user allowed, and remembers the answer', async () => {
     const { vault, doc, ids } = await opened()

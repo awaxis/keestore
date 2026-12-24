@@ -152,6 +152,8 @@ interface State {
   toast: string | null
   clipboardClear: ClipboardClear | null
   busy: string | null
+  /** The tabs being unlocked now: an unlock goes on in its tab while another one is shown. */
+  unlocking: ReadonlySet<string>
   /** The databases being written to disk now, by tab id (CR-041). */
   writing: ReadonlySet<string>
   /**
@@ -194,6 +196,7 @@ export const useStore = create<State>(() => ({
   toast: null,
   clipboardClear: null,
   busy: null,
+  unlocking: new Set(),
   writing: new Set(),
   held: null
 }))
@@ -939,7 +942,7 @@ function masterKeyChanged(docId: string): void {
 /** The database settings dialog's changes, applied by the vault at once. Its refusal is thrown. */
 export async function applyDatabaseSettings(
   doc: string,
-  change: { settings: K.DatabaseSettings; upgrade: boolean; disconnect: string[]; key: { password: string; keyFile: KeyFileRef | null | 'keep' } | null }
+  change: { settings: K.DatabaseSettings; upgrade: boolean; disconnect: string[]; connect: string[]; key: { password: string; keyFile: KeyFileRef | null | 'keep' } | null }
 ): Promise<void> {
   if (refusedReadOnly()) return
   if (change.key) masterKeyChanged(doc)
@@ -959,16 +962,30 @@ async function keyed<T>(request: KeyedRequest): Promise<T> {
   return r.value as T
 }
 
+/** What the active tab's unlock screen shows on its button while busy: the window's work, or its own unlock. */
+export const unlockBusy = (s: State): string | null => s.busy ?? (s.docId && s.unlocking.has(s.docId) ? t('unlock.unlocking') : null)
+
+const setUnlocking = (doc: string, on: boolean): void =>
+  useStore.setState((s) => {
+    const unlocking = new Set(s.unlocking)
+    if (on) unlocking.add(doc)
+    else unlocking.delete(doc)
+    return { unlocking }
+  })
+
 /**
  * The vault unlocks the active tab's file with these credentials (with Touch ID, the key the main process keeps).
- * False if the fingerprint prompt was cancelled, or another tab came to the front meanwhile.
+ * Another tab may come to the front meanwhile: the unlock goes on in its own tab. False if the fingerprint prompt
+ * was cancelled, or the tab was closed meanwhile.
  */
 async function openLocked(credentials: { password: string | null; keyFile: KeyFileRef | null; touchId: boolean }): Promise<boolean> {
   const { filePath, docId } = get()
   if (!filePath || !docId) return false
-  // The password was typed meanwhile, or another unlock is under way.
+  // This tab is being unlocked already.
+  if (get().unlocking.has(docId)) return false
+  // The password was typed meanwhile, or the window is busy.
   if (credentials.touchId && (get().view !== 'unlock' || get().busy)) return false
-  set({ busy: t('unlock.unlocking') })
+  setUnlocking(docId, true)
   try {
     const stored = await api.readDatabase(filePath)
     const data = stored.data
@@ -986,29 +1003,38 @@ async function openLocked(credentials: { password: string | null; keyFile: KeyFi
     meta.diskHash = await K.fileHash(data)
     meta.diskVersion = stored.version
     meta.failedHash = null
-    if (get().docId === docId && get().view === 'unlock') {
+    // Still waiting for it, shown or not.
+    if (docOf(docId)?.view === 'unlock' && docOf(docId)?.filePath === filePath) {
       const db: Unlock = { root: opened.root }
       meta.unlockedAt = Date.now()
       meta.keyChanged = false
-      loadIntoView(db, filePath, new Set(opened.expanded), false, stored.readOnly)
+      loadIntoView(db, filePath, new Set(opened.expanded), false, stored.readOnly, docId)
       // Never waited for: the agent may be slow, or not there.
       void addSshKeys(docId, db)
       return true
     }
-    // Another tab came to the front meanwhile: this one stays locked, and Touch ID can't open it.
+    // The tab was closed meanwhile: the vault lets the database go, and Touch ID can't open it.
     api.touchIdForget(docId)
     void vaultRequest({ action: 'lock', doc: docId })
     return false
+  } catch (err) {
+    // Another tab is shown: its unlock screen can't say why.
+    if (get().docId !== docId && docOf(docId)) {
+      showToast(t('unlock.failedIn', { name: fileName(filePath), error: errorMessage(err) }), 5000)
+      return false
+    }
+    throw err
   } finally {
-    set({ busy: null })
+    setUnlocking(docId, false)
   }
 }
 
-function loadIntoView(db: Unlock, filePath: string | null, expanded: Set<string>, dirty = false, readOnly = false): void {
-  const meta = metaOf(get().docId!)
-  forgetTimers(get().docId!)
+/** Shows an unlocked or new database in its tab, the active one unless `doc` names another. */
+function loadIntoView(db: Unlock, filePath: string | null, expanded: Set<string>, dirty = false, readOnly = false, doc = get().docId!): void {
+  const meta = metaOf(doc)
+  forgetTimers(doc)
   meta.tree = null
-  set({
+  const fields: Partial<DocFields> = {
     db,
     filePath,
     readOnly,
@@ -1017,7 +1043,6 @@ function loadIntoView(db: Unlock, filePath: string | null, expanded: Set<string>
     diskLacks: false,
     saveError: null,
     stripeDismissed: false,
-    rev: get().rev + 1,
     selectedGroupId: db.root,
     selectedEntryId: null,
     multi: null,
@@ -1025,7 +1050,9 @@ function loadIntoView(db: Unlock, filePath: string | null, expanded: Set<string>
     expanded,
     search: '',
     draft: null
-  })
+  }
+  if (doc === get().docId) set({ ...fields, rev: get().rev + 1 })
+  else patchDoc(doc, fields)
   syncDocumentState()
 }
 

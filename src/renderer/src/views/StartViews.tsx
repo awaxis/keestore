@@ -1,7 +1,7 @@
 import { t } from '@shared/i18n'
 import icon from '../assets/icon.png'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { chooseAndOpen, closeDatabase, errorMessage, fileName, openShareDialog, showOpenFile, unlock, unlockWithTouchId, useStore } from '../store'
+import { chooseAndOpen, closeDatabase, errorMessage, fileName, openShareDialog, showOpenFile, unlock, unlockBusy, unlockWithTouchId, useStore } from '../store'
 import { isShareLocation, parseShareLink } from '@shared/share'
 import { Glyph } from '../components/Icons'
 
@@ -71,7 +71,7 @@ export function UnlockView(): ReactNode {
  * the share password is asked, if the sender set one.
  */
 function ShareUnlockView({ location }: { location: string }): ReactNode {
-  const busy = useStore((s) => s.busy)
+  const busy = useStore(unlockBusy)
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [reveal, setReveal] = useState(false)
@@ -127,7 +127,8 @@ function ShareUnlockView({ location }: { location: string }): ReactNode {
 }
 
 function FileUnlockView(): ReactNode {
-  const { filePath, docId, busy } = useStore()
+  const { filePath, docId } = useStore()
+  const busy = useStore(unlockBusy)
   const touchOn = useStore((s) => s.settings.touchId)
   const [touchReady, setTouchReady] = useState(false)
   const [touching, setTouching] = useState(false)

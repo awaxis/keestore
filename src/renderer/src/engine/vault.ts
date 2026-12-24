@@ -308,6 +308,24 @@ export class Vault {
     return doc
   }
 
+  /**
+   * The browser connections of the other unlocked databases that `db` lacks (by name), the first found for each:
+   * "Search all unlocked databases" can only search a database the extension is connected to, and the extension
+   * doesn't offer to connect another one while it is connected through one of them.
+   */
+  private otherConnections(db: Kdbx): { id: string; key: string; database: string }[] {
+    const own = new Set(B.browserConnections(db).map((c) => c.id))
+    const out: { id: string; key: string; database: string }[] = []
+    for (const [, d] of [...this.docs, ...(this.source?.list() ?? [])]) {
+      if (d.db === db) continue
+      for (const c of B.browserConnections(d.db)) {
+        if (own.has(c.id) || out.some((o) => o.id === c.id)) continue
+        out.push({ id: c.id, key: c.key, database: d.db.meta.name || d.name })
+      }
+    }
+    return out
+  }
+
   private info(doc: string, d: Doc): DocInfo {
     return { doc, name: d.name, title: d.db.meta.name ?? '' }
   }
@@ -411,7 +429,8 @@ export class Vault {
           keyFile: hasKeyFile(db),
           groups,
           // The keys shared with the browser extension stay here.
-          connections: B.browserConnections(db).map(({ id, created }) => ({ id, created }))
+          connections: B.browserConnections(db).map(({ id, created }) => ({ id, created })),
+          available: this.otherConnections(db).map(({ id, database }) => ({ id, database }))
         }
         return view
       }
@@ -421,6 +440,11 @@ export class Vault {
         applyDatabaseSettings(db, r.settings)
         if (r.key) await changeMasterKey(db, r.key.password, r.key.keyFile)
         for (const id of r.disconnect) B.removeConnection(db, id)
+        const others = this.otherConnections(db)
+        for (const id of r.connect) {
+          const c = others.find((o) => o.id === id)
+          if (c) B.addConnection(db, c.id, c.key)
+        }
         return true
       }
       case 'presets':

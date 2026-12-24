@@ -86,13 +86,34 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
   const active = docs[0]
   if (!active) return fail(DATABASE_NOT_OPENED)
   const m = request.message
-  const hash = await B.databaseHash(active.db)
-  const ok = (params: Record<string, unknown> = {}, doc: Doc = active): BrowserReply =>
-    stillOpen(doc) ? { params: { hash, ...params } } : fail(DATABASE_NOT_OPENED)
   const keys = keyList(m)
   const connected = docs.filter((d) => B.isConnected(d.db, keys))
   // The session may be connected to another database than the one concerned (tab switch, removed connection).
   const proven = (d: Doc): boolean => B.isConnected(d.db, request.connections)
+  // The extension knows databases by their hash, and counts itself connected only to the one whose hash it was
+  // last given. When every unlocked database is searched (more than one here), it is given the hash of one it is
+  // connected to, the active tab's first: an active tab that isn't connected doesn't turn it off while the others
+  // still answer. Only when none is connected is it given the active tab's, which it can then connect to.
+  const hashes = await Promise.all(docs.map((d) => B.databaseHash(d.db)))
+  const hashOf = (d: Doc): string => hashes[docs.indexOf(d)]
+  let shown = active
+  if (docs.length > 1) {
+    if (request.action === 'get-databasehash') {
+      const known = Array.isArray(m.connectedKeys) ? m.connectedKeys.filter((k): k is string => typeof k === 'string') : []
+      const knownDocs = docs.filter((d) => known.includes(hashOf(d)))
+      // The extension may still remember a database whose connection was removed: prefer one that the session
+      // proved, then one that still holds a connection.
+      shown = knownDocs.find(proven) ?? knownDocs.find((d) => B.browserConnections(d.db).length > 0) ?? active
+    } else if (request.action === 'test-associate') {
+      shown = docs.find((d) => !!str(m.id) && B.connectionKey(d.db, str(m.id)) === str(m.key)) ?? active
+    } else if (request.action !== 'associate') {
+      // Connecting is always to the active tab's database.
+      shown = docs.find(proven) ?? active
+    }
+  }
+  const hash = hashOf(shown)
+  const ok = (params: Record<string, unknown> = {}, doc: Doc = active): BrowserReply =>
+    stillOpen(doc) ? { params: { hash, ...params } } : fail(DATABASE_NOT_OPENED)
 
   switch (request.action) {
     case 'get-databasehash':
@@ -114,8 +135,8 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
       const id = str(m.id)
       const key = str(m.key)
       if (!id || !key) return fail(DATABASE_NOT_OPENED)
-      if (B.connectionKey(active.db, id) !== key) return fail(ASSOCIATION_FAILED)
-      return ok({ id })
+      if (B.connectionKey(shown.db, id) !== key) return fail(ASSOCIATION_FAILED)
+      return ok({ id }, shown)
     }
 
     case 'get-logins': {
