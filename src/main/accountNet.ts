@@ -3,12 +3,14 @@
  * own session (shareNet.ts). Nothing is sent unless the user signs in, opens Settings → Account, renames or removes
  * a device, or signs out.
  *
- * - POST /api/login/code { email, deviceName }: the service emails a 6-digit code. Always 202.
+ * - POST /api/login/challenge: { challenge, difficulty, expires }, the puzzle to solve before a code (CR-074).
+ * - POST /api/login/code { email, deviceName, challenge, solution }: the service emails a 6-digit code. 202;
+ *   400 puzzle or puzzle-expired when the solution is wrong, or its challenge expired or was used.
  * - POST /api/login/device { email, code, publicKey, name }: 201 { account, device }.
  * - GET /api/account (signed): the account, its plan and limits, its devices.
  * - PATCH /api/devices/{id} (signed) { name }; DELETE /api/devices/{id} (signed).
  */
-import type { AccountDevice, AccountInfo, AccountLimits } from '../shared/account'
+import type { AccountDevice, AccountInfo, AccountLimits, PuzzleProof } from '../shared/account'
 import { DeviceRefusedError, ShareNetError, errorOf, json, send, type Authorize } from './shareNet'
 
 const MAX_JSON = 64 * 1024
@@ -45,8 +47,15 @@ function limitsOf(v: unknown): AccountLimits {
 
 const text = (v: unknown, max = 256): string => (typeof v === 'string' ? v.slice(0, max) : '')
 
-export async function requestCode(service: string, email: string, deviceName: string): Promise<void> {
-  await call(service, 'POST', '/login/code', { email, deviceName })
+export async function requestChallenge(service: string): Promise<{ challenge: string; difficulty: number }> {
+  const v = json(await call(service, 'POST', '/login/challenge', undefined))
+  const challenge = text(v.challenge, 200)
+  if (!challenge || !Number.isInteger(v.difficulty)) throw new ShareNetError('failed', 'bad answer')
+  return { challenge, difficulty: v.difficulty as number }
+}
+
+export async function requestCode(service: string, email: string, deviceName: string, proof: PuzzleProof): Promise<void> {
+  await call(service, 'POST', '/login/code', { email, deviceName, challenge: proof.challenge, solution: proof.solution })
 }
 
 export async function registerDevice(service: string, o: { email: string; code: string; publicKey: string; name: string }): Promise<{ email: string; deviceId: string; deviceName: string; limits: AccountLimits }> {

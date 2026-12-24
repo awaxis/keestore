@@ -3537,6 +3537,25 @@ button.custom-label.renamable:hover {
 .account-email {
   user-select: text;
 }
+.account-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  color: var(--text-dim);
+}
+.account-check-done {
+  display: inline-flex;
+  color: var(--accent);
+}
+.account-check-turn {
+  animation: saving-turn 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .account-check-turn {
+    animation: none;
+  }
+}
 .account-code {
   width: 9ch;
   font-variant-numeric: tabular-nums;

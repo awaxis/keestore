@@ -669,7 +669,10 @@ export interface KeeStoreApi {
   /** Settings → Account (CR-072 addition): this computer's sign-in state, without asking the service. */
   accountState(): Promise<import('./account').AccountState>
   /** Asks the service to email a sign-in code to the address. */
-  accountRequestCode(email: string, deviceName: string): Promise<import('./account').AccountResult<true>>
+  /** CR-074: solves the check asked before a code; accountCancelCheck() stops it. */
+  accountCheck(email: string): Promise<import('./account').AccountResult<import('./account').PuzzleProof>>
+  accountCancelCheck(): Promise<void>
+  accountRequestCode(email: string, deviceName: string, proof?: import('./account').PuzzleProof): Promise<import('./account').AccountResult<true>>
   /** Signs in with the emailed code: makes this computer's device key and registers it. */
   accountSignIn(email: string, code: string, deviceName: string, allowWeakStore: boolean): Promise<import('./account').AccountResult<import('./account').AccountState>>
   /** The account, its plan and its devices (asks the service). */

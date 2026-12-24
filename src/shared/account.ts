@@ -49,9 +49,21 @@ export interface AccountState {
  * Why an account call failed. bad-code: wrong, expired or used code; too-many-devices: the plan's limit;
  * signed-out: the service no longer knows this device (removed from another one), so the app signed out;
  * clock: this computer's clock is more than 5 minutes off (signed requests are refused);
- * off: the service has sign-in turned off; weak-store: no secret store and not confirmed.
+ * off: the service has sign-in turned off; weak-store: no secret store and not confirmed;
+ * puzzle: the check before a code (CR-074) failed; cancelled: the user stopped it.
  */
-export type AccountProblem = 'bad-email' | 'bad-code' | 'too-many-devices' | 'too-many' | 'signed-out' | 'clock' | 'off' | 'weak-store' | 'failed'
+export type AccountProblem = 'bad-email' | 'bad-code' | 'too-many-devices' | 'too-many' | 'signed-out' | 'clock' | 'off' | 'weak-store' | 'puzzle' | 'cancelled' | 'failed'
+
+/** The solved check (CR-074) that goes with a code request: nothing secret, it only shows the work was done. */
+export interface PuzzleProof {
+  challenge: string
+  solution: string
+}
+
+export const isPuzzleProof = (v: unknown): v is PuzzleProof => {
+  const p = v as PuzzleProof | null
+  return !!p && typeof p.challenge === 'string' && p.challenge.length <= 200 && typeof p.solution === 'string' && /^\d{1,20}$/.test(p.solution)
+}
 
 export type AccountResult<T> = { ok: true; value: T } | { ok: false; problem: AccountProblem; cause?: string }
 

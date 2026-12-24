@@ -1,12 +1,13 @@
 /**
  * Settings → Account (CR-072 addition: accounts and device keys). Signed out: the address, this computer's name,
- * Send Code, then the code and Sign In. Signed in: the address, the plan and its limits, the account's devices
+ * Send Code (after the check of CR-074: Checking…, then a tick), then the code and Sign In. Signed in: the address, the plan and its limits, the account's devices
  * (rename, remove), and Sign Out. The device key itself never reaches the window.
  */
 import { formatDate, t } from '@shared/i18n'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { AccountDevice, AccountInfo, AccountLimits, AccountProblem, AccountState } from '@shared/account'
 import { formatSize } from './Inspector'
+import { Glyph } from './Icons'
 
 function problemText(problem: AccountProblem, cause?: string): string {
   switch (problem) {
@@ -26,6 +27,8 @@ function problemText(problem: AccountProblem, cause?: string): string {
       return t('account.off')
     case 'weak-store':
       return t('account.weakStore')
+    case 'puzzle':
+      return t('account.puzzle')
     default:
       return t('account.failed', { error: cause ?? '' })
   }
@@ -88,15 +91,28 @@ function SignIn({ state, onSignedIn }: { state: AccountState; onSignedIn: (s: Ac
   const [weakOk, setWeakOk] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** The check before a code (CR-074): solving, then done while the code is asked. */
+  const [check, setCheck] = useState<'checking' | 'checked' | null>(null)
 
   async function sendCode(e?: FormEvent): Promise<void> {
     e?.preventDefault()
+    const address = sentTo ?? email.trim()
     setBusy(true)
     setError(null)
-    const r = await window.keestore.accountRequestCode(email.trim(), name.trim())
+    setCheck('checking')
+    const proof = await window.keestore.accountCheck(address)
+    if (!proof.ok) {
+      setBusy(false)
+      setCheck(null)
+      if (proof.problem !== 'cancelled') setError(problemText(proof.problem, proof.cause))
+      return
+    }
+    setCheck('checked')
+    const r = await window.keestore.accountRequestCode(address, name.trim(), proof.value)
     setBusy(false)
+    setCheck(null)
     if (!r.ok) return setError(problemText(r.problem, r.cause))
-    setSentTo(email.trim())
+    setSentTo(address)
     setCode('')
   }
 
@@ -176,6 +192,27 @@ function SignIn({ state, onSignedIn }: { state: AccountState; onSignedIn: (s: Ac
           </div>
         </form>
       )}
+      <div className="account-check" role="status" aria-live="polite">
+        {check === 'checking' && (
+          <>
+            <svg className="account-check-turn" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <path d="M7 1.5a5.5 5.5 0 1 1-5.5 5.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+            <span>{t('account.checking')}</span>
+            <button className="button" type="button" onClick={() => void window.keestore.accountCancelCheck()}>
+              {t('cancel')}
+            </button>
+          </>
+        )}
+        {check === 'checked' && (
+          <>
+            <span className="account-check-done">
+              <Glyph name="check" size={14} />
+            </span>
+            <span>{t('account.checked')}</span>
+          </>
+        )}
+      </div>
       {error && <div className="error">{error}</div>}
     </>
   )

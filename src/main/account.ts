@@ -4,9 +4,10 @@
  * deviceKey.ts and never reaches a window. Windows only get the address, the device names and the plan.
  */
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { cleanDeviceName, isCode, isDeviceGone, isEmail, type AccountInfo, type AccountProblem, type AccountResult, type AccountState } from '../shared/account'
+import { cleanDeviceName, isCode, isDeviceGone, isEmail, isPuzzleProof, type AccountInfo, type AccountProblem, type AccountResult, type AccountState, type PuzzleProof } from '../shared/account'
 import { t } from '../shared/i18n'
-import { AccountNetError, accountInfo, registerDevice, removeDevice, renameDevice, requestCode } from './accountNet'
+import { AccountNetError, accountInfo, registerDevice, removeDevice, renameDevice, requestChallenge, requestCode } from './accountNet'
+import { PuzzleCancelled, solvePuzzle, type Solving } from './pow'
 import { computerName, currentDevice, forgetDevice, keepLimits, newDeviceKey, renameCurrentDevice, saveDevice, secretStore, signRequest } from './deviceKey'
 import { DeviceRefusedError, shareService, type Authorize } from './shareNet'
 
@@ -34,6 +35,7 @@ export function accountState(): AccountState {
 }
 
 function fail<T>(err: unknown): AccountResult<T> {
+  if (err instanceof PuzzleCancelled) return { ok: false, problem: 'cancelled' }
   if (err instanceof DeviceRefusedError) {
     // Removed from another device, or unknown to the service: this computer is signed out. Any other refusal (a
     // clock off, a signature refused) keeps the device: signing out would lose it for nothing.
@@ -44,11 +46,30 @@ function fail<T>(err: unknown): AccountResult<T> {
     return { ok: false, problem: err.reason === 'stale' ? 'clock' : 'failed', cause: err.reason }
   }
   if (err instanceof AccountNetError) {
-    const byCode: Record<string, AccountProblem> = { 'bad-code': 'bad-code', 'too-many-devices': 'too-many-devices', 'sign-in-off': 'off', 'too-many': 'too-many', 'bad-request': 'bad-email' }
+    const byCode: Record<string, AccountProblem> = { 'bad-code': 'bad-code', 'too-many-devices': 'too-many-devices', 'sign-in-off': 'off', 'too-many': 'too-many', 'bad-request': 'bad-email', puzzle: 'puzzle', 'puzzle-expired': 'puzzle' }
     const problem = byCode[err.code] ?? (err.status === 429 ? 'too-many' : err.status === 503 ? 'off' : 'failed')
     return { ok: false, problem, cause: err.message }
   }
   return { ok: false, problem: 'failed', cause: err instanceof Error ? err.message : String(err) }
+}
+
+/** The check being solved (CR-074): one at a time, a new one stops the last. */
+let solving: Solving | null = null
+
+/** Asks the service a challenge and solves it for this address. */
+async function check(service: string, email: string): Promise<PuzzleProof> {
+  const { challenge, difficulty } = await requestChallenge(service)
+  solving?.cancel()
+  const mine = solvePuzzle(challenge, email, difficulty)
+  solving = mine
+  try {
+    return { challenge, solution: await mine.result }
+  } catch (err) {
+    if (err instanceof PuzzleCancelled) throw err
+    throw new AccountNetError(0, 'puzzle')
+  } finally {
+    if (solving === mine) solving = null
+  }
 }
 
 export function registerAccount(host: AccountHost): void {
@@ -61,10 +82,30 @@ export function registerAccount(host: AccountHost): void {
 
   handle('account:state', (): AccountState => accountState())
 
-  handle('account:requestCode', async (email: unknown, deviceName: unknown): Promise<AccountResult<true>> => {
+  handle('account:check', async (email: unknown): Promise<AccountResult<PuzzleProof>> => {
     if (!isEmail(email)) return { ok: false, problem: 'bad-email' }
     try {
-      await requestCode(shareService(), email.trim().toLowerCase(), cleanDeviceName(deviceName) || computerName())
+      return { ok: true, value: await check(shareService(), email.trim().toLowerCase()) }
+    } catch (err) {
+      return fail(err)
+    }
+  })
+
+  handle('account:cancelCheck', (): void => solving?.cancel())
+
+  handle('account:requestCode', async (email: unknown, deviceName: unknown, proof: unknown): Promise<AccountResult<true>> => {
+    if (!isEmail(email)) return { ok: false, problem: 'bad-email' }
+    const service = shareService()
+    const address = email.trim().toLowerCase()
+    const name = cleanDeviceName(deviceName) || computerName()
+    try {
+      try {
+        await requestCode(service, address, name, isPuzzleProof(proof) ? proof : await check(service, address))
+      } catch (err) {
+        // Its challenge expired or was already used (Send Again): solved again once, without a word.
+        if (!(err instanceof AccountNetError && err.code === 'puzzle-expired')) throw err
+        await requestCode(service, address, name, await check(service, address))
+      }
       return { ok: true, value: true }
     } catch (err) {
       return fail(err)

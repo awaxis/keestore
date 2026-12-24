@@ -34,7 +34,26 @@ const service = {
   devices: new Map<string, { email: string; publicKey: string; name: string; removed: boolean }>(),
   seen: new Set<string>(),
   clockOff: false,
-  requests: [] as { method: string; path: string; signed: boolean }[]
+  requests: [] as { method: string; path: string; signed: boolean }[],
+  /** CR-074: the challenges given, used once; low difficulty for speed. */
+  challenges: new Map<string, boolean>(),
+  bits: 8,
+  /** Answers puzzle-expired this many times. */
+  expire: 0
+}
+
+/** Checks a solution the way the service does, rebuilt here rather than with the app's own helper. */
+function solved(challenge: string, email: string, solution: string, bits: number): boolean {
+  const hash = createHash('sha256').update(`${challenge}\n${email}\n${solution}`).digest()
+  let zeros = 0
+  for (const byte of hash) {
+    if (byte === 0) zeros += 8
+    else {
+      zeros += Math.clz32(byte) - 24
+      break
+    }
+  }
+  return zeros >= bits
 }
 
 interface Answer {
@@ -65,7 +84,19 @@ async function fakeSend(method: string, url: string, headers: Record<string, str
   const auth = authorize ? (authorize(method, path, body) ?? undefined) : headers.Authorization
   service.requests.push({ method, path, signed: !!auth })
   const json = body ? JSON.parse(Buffer.from(body).toString()) : {}
+  if (method === 'POST' && path === '/api/login/challenge') {
+    const challenge = randomBytes(16).toString('base64url')
+    service.challenges.set(challenge, false)
+    return answer(200, { challenge, difficulty: service.bits, expires: new Date(Date.now() + 300_000).toISOString() })
+  }
   if (method === 'POST' && path === '/api/login/code') {
+    if (service.expire > 0) {
+      service.expire--
+      return answer(400, { error: 'puzzle-expired' })
+    }
+    if (!service.challenges.has(json.challenge) || !solved(json.challenge, json.email, json.solution, service.bits)) return answer(400, { error: 'puzzle' })
+    if (service.challenges.get(json.challenge)) return answer(400, { error: 'puzzle-expired' })
+    service.challenges.set(json.challenge, true)
     service.codes.set(json.email, String(100000 + Math.floor(Math.random() * 899999)))
     return answer(202, { ok: true })
   }
@@ -127,6 +158,9 @@ beforeEach(async () => {
   service.seen.clear()
   service.requests.length = 0
   service.clockOff = false
+  service.challenges.clear()
+  service.bits = 8
+  service.expire = 0
   process.env.KEESTORE_FAKE_SECRET_STORE = '1'
 })
 
@@ -232,6 +266,34 @@ describe('account', () => {
     const code = service.codes.get('ada@example.org')
     expect(await call('account:signIn', 'ada@example.org', code, 'x', false)).toEqual({ ok: false, problem: 'weak-store' })
     expect((await call<AccountResult<AccountState>>('account:signIn', 'ada@example.org', code, 'x', true)).ok).toBe(true)
+  })
+
+  it('solves the check before a code, and sends the code with it (CR-074)', async () => {
+    const proof = await call<AccountResult<{ challenge: string; solution: string }>>('account:check', 'Ada@Example.org')
+    if (!proof.ok) throw new Error(proof.problem)
+    expect(solved(proof.value.challenge, 'ada@example.org', proof.value.solution, 8)).toBe(true)
+    expect(await call('account:requestCode', 'ada@example.org', 'Desk', proof.value)).toEqual({ ok: true, value: true })
+    expect(service.codes.has('ada@example.org')).toBe(true)
+    // The same proof again (Send Again with it): solved again once, silently.
+    expect(await call('account:requestCode', 'ada@example.org', 'Desk', proof.value)).toEqual({ ok: true, value: true })
+    expect(service.requests.filter((r) => r.path === '/api/login/challenge')).toHaveLength(2)
+  })
+
+  it('solves again once when the challenge expired, then gives up', async () => {
+    service.expire = 1
+    expect(await call('account:requestCode', 'ada@example.org', 'Desk')).toEqual({ ok: true, value: true })
+    service.expire = 2
+    expect(await call('account:requestCode', 'ada@example.org', 'Desk')).toMatchObject({ ok: false, problem: 'puzzle' })
+  })
+
+  it('stops the check on Cancel, and refuses a difficulty nobody could wait for', async () => {
+    service.bits = 27
+    const pending = call<AccountResult<unknown>>('account:check', 'ada@example.org')
+    await new Promise((r) => setTimeout(r, 100))
+    await call('account:cancelCheck')
+    expect(await pending).toEqual({ ok: false, problem: 'cancelled' })
+    service.bits = 40
+    expect(await call('account:check', 'ada@example.org')).toMatchObject({ ok: false, problem: 'puzzle' })
   })
 
   it('needs a window to answer', async () => {
