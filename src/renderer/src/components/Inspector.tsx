@@ -22,7 +22,7 @@ import { ReadWindows, WindowsEdit, windowsBlocked } from './WindowsEdit'
 import { SshTab } from './SshKey'
 import { TagsEdit } from './TagsEdit'
 import { TotpEdit, TotpField } from './TotpFields'
-import { useShareExclude } from './ShareExclude'
+import { useShareExclude, GroupShareExclude } from './ShareExclude'
 import { SHARE_EXCLUDE_TOTP } from '@shared/share'
 import { UrlsEdit } from './UrlFields'
 import { BrowserLine, BrowserTab } from './BrowserTab'
@@ -945,6 +945,7 @@ function GroupInspector({ g, draft }: { g: GroupDetails; draft: K.GroupDraft | n
             <SequenceEdit label={t('group.sequence')} value={draft.defaultAutoTypeSeq} inherited={DEFAULT_SEQUENCE} onChange={(defaultAutoTypeSeq) => set({ defaultAutoTypeSeq })} />
             <TriSelect label={t('group.search')} value={draft.enableSearching} onChange={(enableSearching) => set({ enableSearching })} />
             <NotesEdit value={draft.notes} monospace={draft.notesMonospace} onChange={set} />
+            <GroupShareExclude g={g} draft={draft} />
           </>
         ) : (
           <>
@@ -980,6 +981,7 @@ function GroupInspector({ g, draft }: { g: GroupDetails; draft: K.GroupDraft | n
               <div className="field-value">{triLabel(g.enableSearching)}</div>
             </div>
             <ReadField label={t('notes')} value={g.notes} monospace={g.notesMonospace} multiline copy={false} onPreview={(notes) => previewNotes(g.name, notes, g.notesMonospace)} />
+            {!inViewer && <GroupShareExclude g={g} draft={null} />}
             <div className="meta-grid">
               <span>{t('created')}</span>
               <span>{fmt(g.created)}</span>

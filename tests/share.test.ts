@@ -8,7 +8,7 @@ import { mergeWithCustomData, customDataRead } from '../src/renderer/src/kdbx/cu
 import { setNotesMonospace, notesMonospace } from '../src/renderer/src/kdbx/notes'
 import { PK } from '../src/renderer/src/kdbx/passkey'
 import { ENTRY_SETTINGS } from '../src/renderer/src/kdbx/browserAccess'
-import { SHARE_EXCLUDE, applyShareExclude, prunedExclude, setShareExclude, shareExcludeOf } from '../src/renderer/src/kdbx/shareExclude'
+import { SHARE_EXCLUDE, applyShareExclude, effectiveExclude, groupShareExcludeOf, inheritedExclude, prunedExclude, setGroupShareExclude, setShareExclude, shareExcludeOf } from '../src/renderer/src/kdbx/shareExclude'
 import { SHARES_KEY, addShare, buildShare, isShare, mergeShares, readShares, removeShare, setShareStatuses, shareIdsToCheck, shareLinkOf, shareRecord, sharesOf } from '../src/renderer/src/kdbx/share'
 import { entryRow, groupViews } from '../src/renderer/src/engine/views'
 import { SHARE_EXCLUDE_TOTP, SHARE_NEVER_EXPIRES, base64url, fromBase64url, isShareLocation, neverExpires, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareRecord } from '../src/shared/share'
@@ -507,5 +507,91 @@ describe('exclusions in an edit (CR-077)', () => {
     const { shareExclude: _none, ...without } = entryDraft(e)
     await applyEntryDraft(db, e, without)
     expect(shareExcludeOf(e)).toEqual({ fields: ['Pin', 'Password'], files: [] })
+  })
+})
+
+describe('exclusions at group level (CR-080)', () => {
+  async function grouped() {
+    const { db, ids } = await source()
+    const root = db.getDefaultGroup()
+    const team = root.groups.find((g) => g.uuid.id === ids.team)!
+    const sub = team.groups.find((g) => g.uuid.id === ids.sub)!
+    const a = byTitle(db, 'Mailbox')!
+    const b = byTitle(db, 'Router')!
+    a.fields.set('PIN', p('1234'))
+    b.fields.set('PIN', p('9999'))
+    b.fields.set('Recovery', p('rec'))
+    b.fields.set('Notes', 'rack 3')
+    return { db, ids, root, team, sub, a, b }
+  }
+
+  it('keeps field names in the group’s custom data, never attachments or the title', async () => {
+    const { team } = await grouped()
+    expect(groupShareExcludeOf(team)).toEqual([])
+    setGroupShareExclude(team, ['PIN', 'PIN', 'Title', 'Password'])
+    expect(groupShareExcludeOf(team)).toEqual(['PIN', 'Password'])
+    expect(JSON.parse(team.customData!.get(SHARE_EXCLUDE)!.value!)).toEqual({ fields: ['PIN', 'Password'], files: [] })
+    setGroupShareExclude(team, [])
+    expect(team.customData?.has(SHARE_EXCLUDE) ?? false).toBe(false)
+  })
+
+  it('adds up down to every entry, root included, nearest group named first', async () => {
+    const { root, team, sub, a, b } = await grouped()
+    setGroupShareExclude(root, ['Notes'])
+    setGroupShareExclude(team, ['PIN', 'Notes'])
+    setGroupShareExclude(sub, ['Recovery'])
+    expect(inheritedExclude(a)).toEqual([{ name: 'PIN', group: 'Team' }, { name: 'Notes', group: 'Team' }])
+    expect(inheritedExclude(b)).toEqual([{ name: 'Recovery', group: 'Servers' }, { name: 'PIN', group: 'Team' }, { name: 'Notes', group: 'Team' }])
+    // A group's own rules aren't inherited by itself: from its parent up.
+    expect(inheritedExclude(sub).map((i) => i.name)).toEqual(['PIN', 'Notes'])
+    expect(effectiveExclude({ fields: ['Password'], files: ['note.txt'] }, inheritedExclude(a))).toEqual({ fields: ['Password', 'PIN', 'Notes'], files: ['note.txt'] })
+  })
+
+  it('leaves the inherited fields out of a share of one entry, even when the Share dialog leaves them in', async () => {
+    const { db, team, a } = await grouped()
+    setGroupShareExclude(team, ['PIN', 'UserName'])
+    // The dialog asked to exclude nothing: the group's rules still win.
+    const out = await reopen(buildShare(db, [a], { title: 'Mailbox', attachments: true, exclude: { fields: [], files: [] } }, KEY.slice().buffer, '').db)
+    const e = byTitle(out, 'Mailbox')!
+    expect(e.fields.has('PIN')).toBe(false)
+    expect(fieldText(e, 'UserName')).toBe('')
+    expect(fieldText(e, 'Password')).toBe('pw-2')
+    expect(e.binaries.size).toBe(1)
+  })
+
+  it('leaves them out of a group share too, with the rules of the groups above the shared one', async () => {
+    const { db, root, sub, b } = await grouped()
+    setGroupShareExclude(root, ['Recovery'])
+    setGroupShareExclude(sub, ['Notes'])
+    setShareExclude(b, { fields: ['PIN'], files: [] })
+    const out = await reopen(buildShare(db, [sub], { title: 'Servers', attachments: false }, KEY.slice().buffer, '').db)
+    const e = byTitle(out, 'Router')!
+    expect([e.fields.has('PIN'), e.fields.has('Recovery'), fieldText(e, 'Notes'), fieldText(e, 'Password')]).toEqual([false, false, '', 'router-pw'])
+    // The rules stay home.
+    expect(out.getDefaultGroup().customData?.has(SHARE_EXCLUDE) ?? false).toBe(false)
+  })
+
+  it('come with the group draft, are checked by the engine, saved, and shown in the views', async () => {
+    const { applyGroupDraft, groupDraft } = await import('../src/renderer/src/kdbx/database')
+    const { entryView, groupDetails } = await import('../src/renderer/src/engine/views')
+    const { db, team, sub, a } = await grouped()
+    const d = groupDraft(team)
+    expect(d.shareExclude).toEqual([])
+    applyGroupDraft(team, { ...d, shareExclude: ['PIN'] })
+    expect(groupShareExcludeOf(team)).toEqual(['PIN'])
+    // An older window's draft without them leaves them as they are.
+    const { shareExclude: _none, ...without } = groupDraft(team)
+    applyGroupDraft(team, without)
+    expect(groupShareExcludeOf(team)).toEqual(['PIN'])
+    expect(checkRequest({ action: 'commitGroup', doc: 'd', id: team.uuid.id, draft: groupDraft(team) })).not.toBeNull()
+    expect(checkRequest({ action: 'commitGroup', doc: 'd', id: team.uuid.id, draft: { ...groupDraft(team), shareExclude: [3] } })).toBeNull()
+    const saved = await openDatabase(await saveDatabase(db), 'master', null)
+    const team2 = saved.getDefaultGroup().groups.find((g) => g.uuid.id === team.uuid.id)!
+    expect(groupShareExcludeOf(team2)).toEqual(['PIN'])
+    expect(entryView(db, a).shareInherited).toEqual([{ name: 'PIN', group: 'Team' }])
+    const details = groupDetails(db, team)
+    expect([details.shareExclude, details.shareInherited]).toEqual([['PIN'], []])
+    expect(details.fieldsBelow).toEqual(['PIN', 'Recovery'])
+    expect(groupDetails(db, sub).shareInherited).toEqual([{ name: 'PIN', group: 'Team' }])
   })
 })

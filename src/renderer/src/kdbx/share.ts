@@ -10,7 +10,7 @@ import { neverExpires, type ShareExclude, type ShareListed, type ShareRecord, ty
 import { createDatabase, exportGroup, importItem, isInside, itemsOf, recycleBin, type Entry, type Group, type Kdbx, type KdfStrength } from './database'
 import { MONOSPACE } from './notes'
 import { isPasskeyField } from './passkey'
-import { applyShareExclude, shareExcludeOf } from './shareExclude'
+import { applyShareExclude, effectiveExclude, inheritedExclude, shareExcludeOf, type InheritedExclude } from './shareExclude'
 
 /** The link key can't be guessed: the KDF only has to be there. A share password gets the usual strength. */
 export const LIGHT_KDF: KdfStrength = { memoryMiB: 1, iterations: 1, parallelism: 1 }
@@ -35,9 +35,13 @@ function ownData(data: Map<string, kdbxweb.KdbxCustomDataItem> | undefined): Map
   return mono ? new Map([[MONOSPACE, mono]]) : undefined
 }
 
-function stripEntry(e: Entry, attachments: boolean, exclude?: ShareExclude): void {
-  // CR-077: what the entry keeps out of shares (read before its custom data goes).
-  applyShareExclude(e, exclude ?? shareExcludeOf(e))
+/** CR-080: what each copy's source entry inherits from the groups above it (a copy has a new UUID, and no source groups). */
+type Inherited = Map<Entry, InheritedExclude[]>
+
+function stripEntry(e: Entry, attachments: boolean, inherited: Inherited, exclude?: ShareExclude): void {
+  // CR-077: what the entry keeps out of shares (read before its custom data goes); CR-080: plus what its groups in
+  // the database keep out, which the Share dialog can't take back.
+  applyShareExclude(e, effectiveExclude(exclude ?? shareExcludeOf(e), inherited.get(e) ?? []))
   e.history = []
   e.autoType.items = []
   e.autoType.defaultSequence = undefined
@@ -47,13 +51,14 @@ function stripEntry(e: Entry, attachments: boolean, exclude?: ShareExclude): voi
   if (!attachments) e.binaries.clear()
 }
 
-function stripGroup(g: Group, attachments: boolean, exclude?: ShareExclude): void {
+function stripGroup(g: Group, attachments: boolean, inherited: Inherited, exclude?: ShareExclude): void {
   g.customData = ownData(g.customData)
   g.enableAutoType = null
   g.defaultAutoTypeSeq = undefined
-  for (const e of g.entries) stripEntry(e, attachments, exclude)
-  for (const c of g.groups) stripGroup(c, attachments, exclude)
+  for (const e of g.entries) stripEntry(e, attachments, inherited, exclude)
+  for (const c of g.groups) stripGroup(c, attachments, inherited, exclude)
 }
+
 
 /**
  * The share database: `items` are entries, or one group (with its subgroups, which becomes the root). Encrypted with
@@ -65,12 +70,15 @@ export function buildShare(src: Kdbx, items: (Entry | Group)[], options: ShareOp
   const kept = items.filter((i) => !isInside(i, bin))
   const group = kept.length === 1 && 'groups' in kept[0] ? (kept[0] as Group) : null
   let db: Kdbx
+  // CR-080: each copy with what its source entry inherits, read in the source database.
+  const inherited: Inherited = new Map()
+  const copied = (from: Entry, copy: Entry): void => void inherited.set(copy, inheritedExclude(from))
   if (group) {
     // The recycle bin, inside the shared group, isn't part of what is shared.
-    db = exportGroup(src, group, password, linkKey, kdf, bin)
+    db = exportGroup(src, group, password, linkKey, kdf, bin, copied)
   } else {
     db = createDatabase(options.title, password, linkKey, kdf)
-    for (const e of kept) if (!('groups' in e)) importItem(db, src, e, db.getDefaultGroup())
+    for (const e of kept) if (!('groups' in e)) copied(e, importItem(db, src, e, db.getDefaultGroup()))
   }
   const root = db.getDefaultGroup()
   // No recycle bin: a share is read only.
@@ -81,7 +89,7 @@ export function buildShare(src: Kdbx, items: (Entry | Group)[], options: ShareOp
   root.name = options.title
   db.meta.name = options.title
   // Exclusions chosen in the Share dialog are for a share of one entry: each entry of a group keeps its own.
-  stripGroup(root, options.attachments, !group && kept.length === 1 ? options.exclude : undefined)
+  stripGroup(root, options.attachments, inherited, !group && kept.length === 1 ? options.exclude : undefined)
   db.cleanup({ customIcons: true, binaries: true })
   db.meta.customData.set(SHARE_MARK, { value: JSON.stringify({ v: 1 }), lastModified: new Date() })
   let entries = 0

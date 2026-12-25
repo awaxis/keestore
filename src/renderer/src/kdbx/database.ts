@@ -8,7 +8,7 @@ import { customDataRead, customDataWriting, customDataWritten, mergeWithCustomDa
 import { hasMoreThanDisk, keepDiskVersions } from './diskDiff'
 import { carryHistory, itemsBefore, pushHistory, settleItems } from './itemData'
 import { notesMonospace, setNotesMonospace } from './notes'
-import { setShareExclude, shareExcludeOf } from './shareExclude'
+import { groupShareExcludeOf, setGroupShareExclude, setShareExclude, shareExcludeOf } from './shareExclude'
 import { parseTotp, readTotp, type Totp } from './totp'
 import { isUrlField, storedFields } from './urls'
 
@@ -608,7 +608,8 @@ export function groupDraft(group: Group): GroupDraft {
     expiryTime: group.times.expiryTime ?? null,
     enableAutoType: group.enableAutoType ?? null,
     defaultAutoTypeSeq: group.defaultAutoTypeSeq ?? '',
-    enableSearching: group.enableSearching ?? null
+    enableSearching: group.enableSearching ?? null,
+    shareExclude: groupShareExcludeOf(group)
   }
 }
 
@@ -623,6 +624,8 @@ export function applyGroupDraft(group: Group, d: GroupDraft): void {
   group.enableAutoType = d.enableAutoType
   group.defaultAutoTypeSeq = d.defaultAutoTypeSeq || undefined
   group.enableSearching = d.enableSearching
+  // CR-080: custom data of groups came with KDBX 4.
+  if (d.shareExclude) setGroupShareExclude(group, d.shareExclude)
   group.times.update()
 }
 
@@ -874,7 +877,10 @@ export function emptyRecycleBin(db: Kdbx): number {
 }
 
 /** Copies a group's properties, entries and subgroups from another database into `to`. */
-function copyGroupInto(db: Kdbx, src: Kdbx, from: Group, to: Group, skip?: Group): void {
+/** `copied`: told each entry and its copy (CR-080: a share finds what each copy inherited in the source). */
+type Copied = (from: Entry, copy: Entry) => void
+
+function copyGroupInto(db: Kdbx, src: Kdbx, from: Group, to: Group, skip?: Group, copied?: Copied): void {
   to.name = from.name
   to.notes = from.notes
   to.icon = from.icon
@@ -893,8 +899,11 @@ function copyGroupInto(db: Kdbx, src: Kdbx, from: Group, to: Group, skip?: Group
       to.customIcon = from.customIcon
     }
   }
-  for (const e of from.entries) importItem(db, src, e, to)
-  for (const g of from.groups) if (g !== skip) copyGroupInto(db, src, g, db.createGroup(to, g.name ?? ''), skip)
+  for (const e of from.entries) {
+    const copy = importItem(db, src, e, to)
+    copied?.(e, copy)
+  }
+  for (const g of from.groups) if (g !== skip) copyGroupInto(db, src, g, db.createGroup(to, g.name ?? ''), skip, copied)
 }
 
 /**
@@ -919,9 +928,9 @@ export function importItem<T extends Entry | Group>(db: Kdbx, src: Kdbx, item: T
  * its subgroups and the custom icons they use. The group becomes the new root. `skip`: a group left out, with
  * what it holds (a share leaves the recycle bin out, CR-072).
  */
-export function exportGroup(src: Kdbx, group: Group, password: string, keyFile: ArrayBuffer | null, kdf: KdfStrength = defaultKdf, skip?: Group): Kdbx {
+export function exportGroup(src: Kdbx, group: Group, password: string, keyFile: ArrayBuffer | null, kdf: KdfStrength = defaultKdf, skip?: Group, copied?: Copied): Kdbx {
   const out = createDatabase(group.name || 'Export', password, keyFile, kdf)
-  copyGroupInto(out, src, group, out.getDefaultGroup(), skip)
+  copyGroupInto(out, src, group, out.getDefaultGroup(), skip, copied)
   // As the root, a group left out of searches would make the whole database unsearchable.
   out.getDefaultGroup().enableSearching = null
   return out

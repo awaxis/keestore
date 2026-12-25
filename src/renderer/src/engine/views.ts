@@ -9,7 +9,7 @@ import { groupPath, pathText } from '../kdbx/groupPath'
 import { browserOptions } from '../kdbx/browserAccess'
 import { entryUrls, hostOf } from '../kdbx/browser'
 import { notesMonospace } from '../kdbx/notes'
-import { shareExcludeOf } from '../kdbx/shareExclude'
+import { groupShareExcludeOf, inheritedExclude, shareExcludeOf } from '../kdbx/shareExclude'
 import { draftPasskey, hasPasskey, isPasskeyField, PK } from '../kdbx/passkey'
 import { sharedEntries, sharedGroupIds } from '../kdbx/share'
 import { hidesMeta, templateLayout, templateOf } from '../kdbx/templates'
@@ -154,6 +154,7 @@ export function entryView(db: Kdbx, entry: Entry, version?: Entry): EntryView {
     layout: template ? templateLayout(template) : [],
     attachments: attachments(e),
     shareExclude: shareExcludeOf(e),
+    shareInherited: inheritedExclude(entry),
     browser: browserOptions(e),
     browserHosts: [...new Set(entryUrls(e).map(hostOf).filter(Boolean))],
     history: version
@@ -183,6 +184,21 @@ export function groupDetails(db: Kdbx, g: Group): GroupDetails {
     recycleBin: g === recycleBin(db),
     entries: g.entries.length,
     groups: g.groups.length,
-    allEntries: [...g.allEntries()].length
+    allEntries: [...g.allEntries()].length,
+    shareExclude: groupShareExcludeOf(g),
+    shareInherited: inheritedExclude(g),
+    fieldsBelow: fieldsBelow(g)
   }
+}
+
+const STANDARD_FIELDS = new Set(['Title', 'UserName', 'Password', 'URL', 'Notes'])
+
+/** CR-080: the custom field names in a group and below (not URLs, one-time codes or passkeys), sorted, 200 at most. */
+function fieldsBelow(g: Group): string[] {
+  const found = new Set<string>()
+  for (const e of g.allEntries()) {
+    for (const key of e.fields.keys()) if (!STANDARD_FIELDS.has(key) && !isUrlField(key) && !isTotpField(key) && !isPasskeyField(key)) found.add(key)
+    if (found.size >= 200) break
+  }
+  return [...found].sort((a, b) => a.localeCompare(b))
 }

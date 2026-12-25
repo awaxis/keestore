@@ -3560,6 +3560,23 @@ button.custom-label.renamable:hover {
   vertical-align: middle;
   color: var(--danger);
 }
+/* CR-080: kept out by a group above: dimmed, and its tick locked. */
+.share-excluded-mark.inherited {
+  opacity: 0.5;
+}
+.share-exclude-tick.excluded:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.tag-chip.share-exclude-inherited {
+  gap: 4px;
+  opacity: 0.65;
+  padding-right: 6px;
+}
+.share-exclude-typed {
+  flex: 1;
+  min-width: 220px;
+}
 .list-row .share-exclude-tick,
 .list-row .share-excluded-mark {
   margin: 0 2px;

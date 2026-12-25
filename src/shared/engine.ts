@@ -135,6 +135,8 @@ export interface GroupDraft {
   enableAutoType: boolean | null
   defaultAutoTypeSeq: string
   enableSearching: boolean | null
+  /** CR-080: the field names it keeps out of shares (none from older windows: unchanged). */
+  shareExclude?: string[]
 }
 
 // ---------------------------------------------------------------- imports (CR-063)
@@ -710,6 +712,8 @@ export interface EntryView {
   attachments: { name: string; size: number }[]
   /** What it keeps out of shares (CR-077), by name. */
   shareExclude: ShareExclude
+  /** CR-080: what the groups above keep out (nearest group first), which it can't take back. */
+  shareInherited: ShareInherited[]
   /** Its earlier versions, oldest first. Empty for a version. */
   history: VersionView[]
   /** Its browser options and the sites its database allows or denies (CR-070). */
@@ -922,4 +926,15 @@ export interface GroupDetails {
   entries: number
   groups: number
   allEntries: number
+  /** CR-080: the field names it keeps out of shares, and what the groups above it keep out. */
+  shareExclude: string[]
+  shareInherited: ShareInherited[]
+  /** CR-080: the custom field names of the entries in it and below, to offer as exclusions. */
+  fieldsBelow: string[]
+}
+
+/** CR-080: a field kept out of shares by a group above, and the nearest group that keeps it out. */
+export interface ShareInherited {
+  name: string
+  group: string
 }

@@ -1,6 +1,10 @@
 /**
  * CR-077: the fields and attachments an entry keeps out of every share, in its custom data (KDBX 4), by name. Other
  * KeePass apps ignore it. The title is always shared.
+ *
+ * CR-080: a group can keep field names out too (never attachments), in its own custom data under the same key. An
+ * entry's exclusions are its own plus those of every group above it, root included; group rules win: nothing below
+ * brings a field back, not even the Share dialog.
  */
 import * as kdbxweb from 'kdbxweb'
 import { SHARE_EXCLUDE_TOTP, type ShareExclude } from '../../../shared/share'
@@ -8,6 +12,7 @@ import { isTotpField } from './totp'
 import { isUrlField } from './urls'
 
 type Entry = kdbxweb.KdbxEntry
+type Group = kdbxweb.KdbxGroup
 
 export const SHARE_EXCLUDE = 'KeeStore_ShareExclude'
 
@@ -29,6 +34,54 @@ export function shareExcludeOf(entry: Entry): ShareExclude {
   } catch {
     return NONE
   }
+}
+
+/** CR-080: the field names a group keeps out of shares (attachments are only an entry's). */
+export function groupShareExcludeOf(group: Group): string[] {
+  const raw = group.customData?.get(SHARE_EXCLUDE)?.value
+  if (!raw) return []
+  try {
+    const v: unknown = JSON.parse(raw)
+    return v && typeof v === 'object' ? names((v as ShareExclude).fields).filter((n) => n !== 'Title') : []
+  } catch {
+    return []
+  }
+}
+
+/** CR-080: sets the field names a group keeps out of shares; none removes the data. */
+export function setGroupShareExclude(group: Group, fields: readonly string[]): void {
+  const kept = names([...fields]).filter((n) => n !== 'Title')
+  const value = kept.length ? JSON.stringify({ fields: kept, files: [] }) : null
+  if ((group.customData?.get(SHARE_EXCLUDE)?.value ?? null) === value) return
+  const data = new Map(group.customData ?? [])
+  if (value) data.set(SHARE_EXCLUDE, { value, lastModified: new Date() })
+  else data.delete(SHARE_EXCLUDE)
+  group.customData = data.size ? data : undefined
+}
+
+/** CR-080: a field kept out by a group above, and the nearest group that keeps it out. */
+export interface InheritedExclude {
+  name: string
+  group: string
+}
+
+/** CR-080: what the groups above an item (an entry, or a group: from its parent up) keep out, nearest group first. */
+export function inheritedExclude(item: Entry | Group): InheritedExclude[] {
+  const out: InheritedExclude[] = []
+  const seen = new Set<string>()
+  for (let g = item.parentGroup; g; g = g.parentGroup) {
+    for (const name of groupShareExcludeOf(g)) {
+      if (seen.has(name)) continue
+      seen.add(name)
+      out.push({ name, group: g.name ?? '' })
+    }
+  }
+  return out
+}
+
+/** CR-080: what a share leaves out of an entry: its own (or the Share dialog's, for one entry) plus what it inherits. */
+export function effectiveExclude(own: ShareExclude, inherited: readonly InheritedExclude[]): ShareExclude {
+  return { fields: [...new Set([...own.fields, ...inherited.map((i) => i.name)])], files: own.files }
 }
 
 /** The names of an entry that an exclusion can refer to: a deleted field or attachment loses its exclusion. */

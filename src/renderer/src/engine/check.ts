@@ -109,7 +109,7 @@ const isGroupDraft = record({
   enableAutoType: triState,
   defaultAutoTypeSeq: value,
   enableSearching: triState
-})
+}, { shareExclude: list(text(LIMITS.field)) })
 
 const isCount = (v: unknown): boolean => typeof v === 'number'
 /** The settings as the dialog sends them; the numbers' ranges are the database code's to keep. */

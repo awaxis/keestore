@@ -33,6 +33,7 @@ import { isPasskeyField } from '../kdbx/passkey'
 import { isTotpField } from '../kdbx/totp'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph } from './Icons'
+import { InheritedChip, fieldLabel } from './ShareExclude'
 import { Dialog, Generator } from './Modals'
 
 const close = (): void => useStore.setState({ modal: null })
@@ -80,24 +81,6 @@ function choicesFor(limits: AccountLimits | undefined): { expiries: number[]; vi
   return { expiries: expiries.length ? expiries : [SHARE_EXPIRIES[0]], views: limits.maxViews === null ? [...views, SHARE_UNLIMITED] : [...views], never }
 }
 
-/** A field's name as the inspector shows it (CR-077). */
-function fieldName(name: string): string {
-  switch (name) {
-    case 'UserName':
-      return t('username')
-    case 'Password':
-      return t('password')
-    case 'URL':
-      return t('history.url')
-    case 'Notes':
-      return t('notes')
-    case SHARE_EXCLUDE_TOTP:
-      return t('share.otp')
-    default:
-      return name
-  }
-}
-
 /** The fields and attachments of an entry that a share can leave out: those with a value. */
 function excludable(v: EntryView): ShareExclude {
   const fields: string[] = []
@@ -116,15 +99,17 @@ function excludable(v: EntryView): ShareExclude {
  */
 function ShareExcludeEdit({ v, value, attachments, onChange }: { v: EntryView; value: ShareExclude; attachments: boolean; onChange: (x: ShareExclude) => void }): ReactNode {
   const all = excludable(v)
-  const chips = [...value.fields.map((name) => ({ kind: 'fields' as const, name })), ...(attachments ? value.files.map((name) => ({ kind: 'files' as const, name })) : [])]
-  const left = [...all.fields.filter((n) => !value.fields.includes(n)).map((name) => ({ kind: 'fields' as const, name })), ...(attachments ? all.files.filter((n) => !value.files.includes(n)).map((name) => ({ kind: 'files' as const, name })) : [])]
+  // CR-080: what the entry's groups keep out stays out: locked chips, not offered again.
+  const inherited = new Set(v.shareInherited.map((i) => i.name))
+  const chips = [...value.fields.filter((n) => !inherited.has(n)).map((name) => ({ kind: 'fields' as const, name })), ...(attachments ? value.files.map((name) => ({ kind: 'files' as const, name })) : [])]
+  const left = [...all.fields.filter((n) => !value.fields.includes(n) && !inherited.has(n)).map((name) => ({ kind: 'fields' as const, name })), ...(attachments ? all.files.filter((n) => !value.files.includes(n)).map((name) => ({ kind: 'files' as const, name })) : [])]
   return (
     <div className="field share-exclude">
       <div className="field-label">{t('share.excludedLabel')}</div>
       <div className="share-exclude-chips">
-        {!chips.length && <span className="hint">{t('share.excludeNone')}</span>}
+        {!chips.length && !inherited.size && <span className="hint">{t('share.excludeNone')}</span>}
         {chips.map((c) => {
-          const label = c.kind === 'files' ? c.name : fieldName(c.name)
+          const label = c.kind === 'files' ? c.name : fieldLabel(c.name)
           return (
             <span key={`${c.kind}:${c.name}`} className="tag tag-chip">
               <span className="tag-chip-text">
@@ -136,6 +121,9 @@ function ShareExcludeEdit({ v, value, attachments, onChange }: { v: EntryView; v
             </span>
           )
         })}
+        {v.shareInherited.map((i) => (
+          <InheritedChip key={`inherited:${i.name}`} {...i} />
+        ))}
         {left.length > 0 && (
           <select
             className="share-exclude-add"
@@ -152,7 +140,7 @@ function ShareExcludeEdit({ v, value, attachments, onChange }: { v: EntryView; v
             </option>
             {left.map((c) => (
               <option key={`${c.kind}:${c.name}`} value={`${c.kind}:${c.name}`}>
-                {c.kind === 'files' ? c.name : fieldName(c.name)}
+                {c.kind === 'files' ? c.name : fieldLabel(c.name)}
               </option>
             ))}
           </select>
