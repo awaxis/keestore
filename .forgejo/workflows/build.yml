@@ -1,6 +1,6 @@
 # Forgejo Actions. Forgejo uses this folder instead of .github/workflows.
-# Pushes to main and pull requests run the tests only. A manual run also builds the installers,
-# and a `v*` tag builds them and publishes a release, described by docs/release-notes/<tag>.md.
+# Pushes to main and pull requests run the tests only (nothing when only documentation changed).
+# A manual run also builds the installers, and a `v*` tag builds them and publishes a release, described by docs/release-notes/<tag>.md.
 # Linux and Windows installers are built in containers on a Linux runner labelled `ubuntu-latest`.
 # The macOS job needs a runner on a Mac labelled `macos-latest:host`, and the repository
 # (or organization) variable MACOS_RUNNER set to `true`. Without it, the job is skipped.
@@ -10,7 +10,16 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # Documentation only: no run. Tags always run (paths are not checked for tags).
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
   workflow_dispatch:
 
 # A newer push to a branch cancels the run in progress. A tag's run is never cancelled.
