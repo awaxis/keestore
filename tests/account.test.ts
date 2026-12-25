@@ -229,6 +229,56 @@ describe('account', () => {
     expect(existsSync(keyFile)).toBe(false)
   })
 
+  it('a device unknown to the service keeps its key, signed out for the session (BUG-022)', async () => {
+    const state = await signIn()
+    const record = recordIn('http://share.test')
+    const known = service.devices.get(state.deviceId!)!
+    service.devices.delete(state.deviceId!)
+    expect(await call('account:info')).toMatchObject({ ok: false, problem: 'signed-out', cause: 'unknown-device' })
+    // The key is kept, but nothing is signed in its name meanwhile.
+    expect(recordIn('http://share.test')).toEqual(record)
+    expect(await call<AccountState>('account:state')).toMatchObject({ signedIn: false, refused: { email: 'ada@example.org', deviceName: 'Desk' } })
+    expect(await call('account:info')).toMatchObject({ ok: false, problem: 'signed-out' })
+    expect(service.requests.at(-1)?.path).toBe('/api/account')
+    const asked = service.requests.length
+    expect(await call('account:info')).toEqual({ ok: false, problem: 'signed-out' })
+    expect(service.requests.length).toBe(asked)
+    // Try Again while the service still doesn't know it: still refused, still kept.
+    expect(await call('account:retry')).toMatchObject({ ok: false, problem: 'signed-out', cause: 'unknown-device' })
+    expect((await call<AccountState>('account:state')).refused).toBeTruthy()
+    // The right server back: Try Again signs in with the same device.
+    service.devices.set(state.deviceId!, known)
+    expect(await call<AccountResult<AccountState>>('account:retry')).toMatchObject({ ok: true, value: { signedIn: true, deviceId: state.deviceId } })
+    expect((await call<AccountState>('account:state')).refused).toBeUndefined()
+    expect(await call<AccountResult<AccountInfo>>('account:info')).toMatchObject({ ok: true })
+  })
+
+  it('Try Again that can\'t reach the service stays refused; signing in again replaces the kept key (BUG-022)', async () => {
+    const state = await signIn()
+    const known = service.devices.get(state.deviceId!)!
+    service.devices.delete(state.deviceId!)
+    await call('account:info')
+    // Known again, but refused for another reason: not known to work yet, so still refused.
+    service.devices.set(state.deviceId!, known)
+    service.clockOff = true
+    expect(await call('account:retry')).toMatchObject({ ok: false, problem: 'clock' })
+    expect(await call<AccountState>('account:state')).toMatchObject({ signedIn: false, refused: { deviceName: 'Desk' } })
+    service.clockOff = false
+    const again = await signIn('ada@example.org', 'Desk')
+    expect(again.deviceId).not.toBe(state.deviceId)
+    expect(again.refused).toBeUndefined()
+    expect(recordIn('http://share.test')).toMatchObject({ deviceId: again.deviceId })
+  })
+
+  it('signing out a device the service didn\'t know deletes its key (BUG-022)', async () => {
+    const state = await signIn()
+    service.devices.delete(state.deviceId!)
+    await call('account:info')
+    expect(await call('account:signOut')).toEqual({ ok: true, value: true })
+    expect(existsSync(keyFile)).toBe(false)
+    expect((await call<AccountState>('account:state')).refused).toBeUndefined()
+  })
+
   it('a refusal for the clock keeps the device and says so', async () => {
     await signIn()
     service.clockOff = true

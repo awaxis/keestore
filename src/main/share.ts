@@ -12,8 +12,7 @@ import { SHARE_EXPIRY_CHOICES, SHARE_UNLIMITED, SHARE_VIEW_CHOICES, isShareLocat
 import type { StorageProvider } from './storage'
 import { DeviceRefusedError, ShareNetError, listShares, openShare, revokeShare, shareInfo, shareService, uploadShare } from './shareNet'
 import { deviceAuthorize } from './account'
-import { currentDevice, forgetDevice, serviceKey } from './deviceKey'
-import { isDeviceGone } from '../shared/account'
+import { currentDevice, refuseDevice, serviceKey } from './deviceKey'
 
 export interface ShareHost {
   ask(request: EngineRequest, as?: string): Promise<EngineResult>
@@ -82,7 +81,7 @@ async function statusesOf(service: string, ids: string[]): Promise<ShareStatus[]
     try {
       for (const s of await listShares(service, deviceAuthorize(service))) session.known.set(s.id, s)
     } catch (err) {
-      if (err instanceof DeviceRefusedError && isDeviceGone(err.reason)) forgetDevice(service)
+      if (err instanceof DeviceRefusedError) refuseDevice(service, err.reason)
     }
   }
   for (const id of ids) {
@@ -176,9 +175,9 @@ export function registerShare(host: ShareHost): void {
         // Signed by this computer's device key: the account's plan limits apply.
         up = await uploadShare(service, data, settings, deviceAuthorize(service))
       } catch (err) {
-        if (!(err instanceof DeviceRefusedError) || !(isDeviceGone(err.reason) || err.reason === 'sign-in')) throw err
-        // The service no longer knows this device (removed from another one): signed out, nothing shared.
-        if (isDeviceGone(err.reason)) forgetDevice(service)
+        if (!(err instanceof DeviceRefusedError)) throw err
+        // Removed (key deleted) or unknown to this service (key kept, BUG-022): signed out, nothing shared.
+        if (!refuseDevice(service, err.reason) && err.reason !== 'sign-in') throw err
         return { ok: false, problem: 'signed-out' }
       }
       const link = shareLink(service, up.id, key)

@@ -149,11 +149,40 @@ function readAll(): Record<string, Stored> {
 
 const recordOf = (service: string): Stored | null => readAll()[serviceKey(service)] ?? null
 
-/** This computer's device for the service, if signed in to it. */
+/**
+ * BUG-022: services that answered this session that they don't know this computer's device (`unknown-device`). Its
+ * key is kept: another server on the same address, or a mistake on the service's side, must not make every app
+ * lose its device. Signed out until Try Again or the next app start; signing in again or out ends it.
+ */
+const refused = new Set<string>()
+
+const asRecord = (s: Stored): DeviceRecord => ({ service: s.service, email: s.email, deviceId: s.deviceId, deviceName: s.deviceName, ...(s.limits ? { limits: s.limits } : {}) })
+
+/** This computer's device for the service, if signed in to it (and the service hasn't refused it this session). */
 export function currentDevice(service: string): DeviceRecord | null {
   const s = recordOf(service)
-  return s ? { service: s.service, email: s.email, deviceId: s.deviceId, deviceName: s.deviceName, ...(s.limits ? { limits: s.limits } : {}) } : null
+  return s && !refused.has(serviceKey(service)) ? asRecord(s) : null
 }
+
+/** The device the service said it doesn't know this session (its key kept), or null. */
+export function refusedDevice(service: string): DeviceRecord | null {
+  const s = recordOf(service)
+  return s && refused.has(serviceKey(service)) ? asRecord(s) : null
+}
+
+/**
+ * The service refused the device. `device-removed` (signed out, or removed from another device): its key is deleted.
+ * `unknown-device`: its key is kept, signed out for this session. Answers whether this computer is now signed out.
+ */
+export function refuseDevice(service: string, reason: string): boolean {
+  if (reason === 'device-removed') forgetDevice(service)
+  else if (reason === 'unknown-device') refused.add(serviceKey(service))
+  else return false
+  return true
+}
+
+/** Try Again: the kept device is used again, until the service refuses it again. */
+export const retryDevice = (service: string): boolean => refused.delete(serviceKey(service))
 
 /** A new key pair: the public key raw (32 bytes, base64url) for the service, the private key for saveDevice. */
 export function newDeviceKey(): { publicKey: string; privateKey: KeyObject } {
@@ -173,6 +202,7 @@ export async function saveDevice(record: DeviceRecord, privateKey: KeyObject): P
     der.fill(0)
   }
   writeAll({ ...readAll(), [serviceKey(record.service)]: { ...record, key } })
+  refused.delete(serviceKey(record.service))
 }
 
 /** The secret store asked for it: the key is kept encrypted again, with the store's current key. */
@@ -194,8 +224,9 @@ export const renameCurrentDevice = (service: string, deviceName: string): void =
 /** Keeps the plan's limits the service last gave. */
 export const keepLimits = (service: string, limits: AccountLimits): void => update(service, { limits })
 
-/** Sign out of the service, or it no longer knows the device: its key is deleted, the other services' stay. */
+/** Sign out of the service, or it removed the device: its key is deleted, the other services' stay. */
 export function forgetDevice(service: string): void {
+  refused.delete(serviceKey(service))
   const { [serviceKey(service)]: gone, ...rest } = readAll()
   if (gone) writeAll(rest)
 }

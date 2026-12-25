@@ -1,7 +1,8 @@
 /**
  * Settings → Account (CR-072 addition: accounts and device keys). Signed out: the address, this computer's name,
  * Send Code (after the check of CR-074: Checking…, then a tick), then the code and Sign In. Signed in: the address, the plan and its limits, the account's devices
- * (rename, remove), and Sign Out. The device key itself never reaches the window.
+ * (rename, remove), and Sign Out. The device key itself never reaches the window. Signed out because the service
+ * said it doesn't know the device (BUG-022, its key kept): Try Again, or Sign In Again.
  */
 import { formatDate, t } from '@shared/i18n'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
@@ -51,11 +52,16 @@ export function limitsText(l: AccountLimits): string {
   })
 }
 
+/** Removed: said so. Unknown to the service (BUG-022): the page says it itself, with Try Again. */
+const signedOutWhy = (cause?: string): string | null => (cause === 'unknown-device' ? null : t('account.signedOut'))
+
 const planName = (plan: string): string => (plan === 'pro' ? t('account.planPro') : plan === 'free' ? t('account.planFree') : plan)
 
 export function AccountSettings(): ReactNode {
   const [state, setState] = useState<AccountState | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** BUG-022: the device the service didn't know is set aside for a new sign-in. */
+  const [again, setAgain] = useState(false)
   const refresh = (): Promise<void> => window.keestore.accountState().then(setState)
   useEffect(() => void refresh(), [])
   if (!state) return null
@@ -70,11 +76,25 @@ export function AccountSettings(): ReactNode {
             void refresh()
           }}
         />
-      ) : (
-        <SignIn
+      ) : state.refused && !again ? (
+        <Refused
           state={state}
           onSignedIn={(s) => {
             setNotice(null)
+            setState(s)
+          }}
+          onSignInAgain={() => {
+            setNotice(null)
+            setAgain(true)
+          }}
+        />
+      ) : (
+        <SignIn
+          state={state}
+          initialEmail={state.refused?.email}
+          onSignedIn={(s) => {
+            setNotice(null)
+            setAgain(false)
             setState(s)
           }}
         />
@@ -83,8 +103,45 @@ export function AccountSettings(): ReactNode {
   )
 }
 
-function SignIn({ state, onSignedIn }: { state: AccountState; onSignedIn: (s: AccountState) => void }): ReactNode {
-  const [email, setEmail] = useState('')
+/** BUG-022: the service said it doesn't know this computer's device; its key is kept for Try Again. */
+function Refused({ state, onSignedIn, onSignInAgain }: { state: AccountState; onSignedIn: (s: AccountState) => void; onSignInAgain: () => void }): ReactNode {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const kept = state.refused!
+
+  async function retry(): Promise<void> {
+    setBusy(true)
+    setError(null)
+    const r = await window.keestore.accountRetry()
+    setBusy(false)
+    if (r.ok && r.value.signedIn) return onSignedIn(r.value)
+    if (r.ok) return setError(t('account.stillRefused'))
+    setError(r.problem === 'signed-out' && r.cause === 'unknown-device' ? t('account.stillRefused') : problemText(r.problem, r.cause))
+  }
+
+  return (
+    <>
+      <div className="field">
+        <div className="field-label">{t('account.email')}</div>
+        <div className="account-email">{kept.email}</div>
+      </div>
+      <p className="hint warning account-refused">{t('account.refused', { name: kept.deviceName })}</p>
+      <div className="input-row">
+        <button className="button primary" disabled={busy} onClick={() => void retry()}>
+          {t('account.tryAgain')}
+        </button>
+        <button className="button" disabled={busy} onClick={onSignInAgain}>
+          {t('account.signInAgain')}
+        </button>
+      </div>
+      <p className="hint">{t('account.signInAgainText')}</p>
+      {error && <div className="error">{error}</div>}
+    </>
+  )
+}
+
+function SignIn({ state, initialEmail, onSignedIn }: { state: AccountState; initialEmail?: string; onSignedIn: (s: AccountState) => void }): ReactNode {
+  const [email, setEmail] = useState(initialEmail ?? '')
   const [name, setName] = useState(state.computerName)
   const [code, setCode] = useState('')
   const [sentTo, setSentTo] = useState<string | null>(null)
@@ -228,7 +285,7 @@ function SignedIn({ state, onSignedOut }: { state: AccountState; onSignedOut: (w
     if (r.ok) {
       setInfo(r.value)
       setError(null)
-    } else if (r.problem === 'signed-out') onSignedOut(t('account.signedOut'))
+    } else if (r.problem === 'signed-out') onSignedOut(signedOutWhy(r.cause))
     else setError(problemText(r.problem, r.cause))
   }
   useEffect(() => void load(), [])
@@ -238,7 +295,7 @@ function SignedIn({ state, onSignedOut }: { state: AccountState; onSignedOut: (w
     const r = await run()
     setBusy(false)
     if (r.ok) return true
-    if (r.problem === 'signed-out') onSignedOut(t('account.signedOut'))
+    if (r.problem === 'signed-out') onSignedOut(signedOutWhy(r.cause))
     else setError(problemText(r.problem, r.cause))
     return false
   }

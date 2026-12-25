@@ -12,6 +12,8 @@ const uploads: { signed: boolean }[] = []
 let refuseSigned: string | null = null
 let tooBig = false
 const forgotten = vi.fn()
+/** BUG-022: refused as unknown, the key kept. */
+const kept = vi.fn()
 /** CR-076: the service in use (a new one gives a new session), its account list and its answers by id. */
 let service = 'http://share.test'
 let listed: { id: string; gone: boolean; viewsLeft: number | null; reason?: 'revoked' | 'burned' | 'expired' | null }[] = []
@@ -25,6 +27,7 @@ vi.mock('../src/main/shareNet', async (original) => {
     shareService: () => service,
     listShares: async () => {
       calls.list++
+      if (refuseSigned) throw new real.DeviceRefusedError(refuseSigned)
       return listed
     },
     shareInfo: async (_service: string, id: string) => {
@@ -44,7 +47,9 @@ vi.mock('../src/main/shareNet', async (original) => {
 })
 let signedIn = true
 vi.mock('../src/main/account', () => ({ deviceAuthorize: () => () => (signedIn ? 'KeeStore-Device test' : null) }))
-vi.mock('../src/main/deviceKey', () => ({ forgetDevice: () => forgotten(), currentDevice: () => (signedIn ? { deviceId: 'd' } : null), serviceKey: (s: string) => new URL(s).origin }))
+vi.mock('../src/main/deviceKey', () => ({
+  refuseDevice: (_s: string, reason: string) => (reason === 'device-removed' ? (forgotten(), true) : reason === 'unknown-device' ? (kept(), true) : false),
+  currentDevice: () => (signedIn ? { deviceId: 'd' } : null), serviceKey: (s: string) => new URL(s).origin }))
 
 const { registerShare } = await import('../src/main/share')
 const recorded: unknown[] = []
@@ -92,6 +97,7 @@ beforeEach(() => {
   tooBig = false
   signedIn = true
   forgotten.mockClear()
+  kept.mockClear()
 })
 
 describe('Share… with an account', () => {
@@ -114,6 +120,14 @@ describe('Share… with an account', () => {
     expect(await create()).toMatchObject({ ok: false, problem: 'signed-out' })
     expect(forgotten).toHaveBeenCalledOnce()
     expect(uploads).toEqual([{ signed: true }])
+    expect(recorded).toHaveLength(0)
+  })
+
+  it('a device unknown to the service is signed out with its key kept (BUG-022)', async () => {
+    refuseSigned = 'unknown-device'
+    expect(await create()).toMatchObject({ ok: false, problem: 'signed-out' })
+    expect(kept).toHaveBeenCalledOnce()
+    expect(forgotten).not.toHaveBeenCalled()
     expect(recorded).toHaveLength(0)
   })
 
@@ -186,6 +200,19 @@ describe('share status from the service (CR-076)', () => {
     await status('d1')
     expect(calls).toEqual({ list: 0, info: 1 })
     expect(applied[0]).toEqual([{ id: id(1), gone: true, viewsLeft: 0, reason: null }])
+  })
+
+  it('the account list refused: an unknown device is kept, a removed one forgotten, the lookups go on (BUG-022)', async () => {
+    for (const reason of ['unknown-device', 'device-removed']) {
+      const svc = newSession()
+      refuseSigned = reason
+      docShares.set('d1', [{ id: id(1), service: svc }])
+      infos.set(id(1), 2)
+      await status('d1')
+      expect(applied.at(-1)).toEqual([{ id: id(1), gone: false, viewsLeft: 2 }])
+    }
+    expect(kept).toHaveBeenCalledOnce()
+    expect(forgotten).toHaveBeenCalledOnce()
   })
 
   it('asks nothing for a database without live shares, or with shares of another service only', async () => {

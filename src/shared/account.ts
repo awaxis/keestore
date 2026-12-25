@@ -43,6 +43,8 @@ export interface AccountState {
   computerName: string
   /** The plan's limits as last given by the service (sign-in, Settings → Account): for Share… without a request. */
   limits?: AccountLimits
+  /** BUG-022: signed out because the service said this session it doesn't know the device; its key is kept. */
+  refused?: { email: string; deviceName: string }
 }
 
 /**

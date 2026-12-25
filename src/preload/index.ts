@@ -94,6 +94,7 @@ const api: KeeStoreApi = {
   accountRename: (id, name) => ipcRenderer.invoke('account:rename', id, name),
   accountRemove: (id) => ipcRenderer.invoke('account:remove', id),
   accountSignOut: () => ipcRenderer.invoke('account:signOut'),
+  accountRetry: () => ipcRenderer.invoke('account:retry'),
   vaultKeepKeys: (docs) => ipcRenderer.invoke('vault:keep-keys', docs),
   vaultCopy: (doc, entry, field, version) => ipcRenderer.invoke('vault:copy', doc, entry, field, version ?? null),
   vaultAutoType: (doc, entry, sequence) => ipcRenderer.invoke('vault:auto-type', doc, entry, sequence),

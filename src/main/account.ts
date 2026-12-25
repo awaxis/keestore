@@ -4,11 +4,11 @@
  * deviceKey.ts and never reaches a window. Windows only get the address, the device names and the plan.
  */
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { cleanDeviceName, isCode, isDeviceGone, isEmail, isPuzzleProof, type AccountInfo, type AccountProblem, type AccountResult, type AccountState, type PuzzleProof } from '../shared/account'
+import { cleanDeviceName, isCode, isEmail, isPuzzleProof, type AccountInfo, type AccountProblem, type AccountResult, type AccountState, type PuzzleProof } from '../shared/account'
 import { t } from '../shared/i18n'
 import { AccountNetError, accountInfo, registerDevice, removeDevice, renameDevice, requestChallenge, requestCode } from './accountNet'
 import { PuzzleCancelled, solvePuzzle, type Solving } from './pow'
-import { computerName, currentDevice, forgetDevice, keepLimits, newDeviceKey, renameCurrentDevice, saveDevice, secretStore, signRequest } from './deviceKey'
+import { computerName, currentDevice, forgetDevice, keepLimits, newDeviceKey, refuseDevice, refusedDevice, renameCurrentDevice, retryDevice, saveDevice, secretStore, signRequest } from './deviceKey'
 import { DeviceRefusedError, shareService, type Authorize } from './shareNet'
 
 export interface AccountHost {
@@ -20,6 +20,7 @@ export const deviceAuthorize = (service: string): Authorize => (method, path, bo
 
 export async function accountState(): Promise<AccountState> {
   const device = currentDevice(shareService())
+  const kept = refusedDevice(shareService())
   let secure = false
   try {
     secure = await secretStore().secure()
@@ -30,19 +31,17 @@ export async function accountState(): Promise<AccountState> {
     signedIn: !!device,
     ...(device ? { email: device.email, deviceId: device.deviceId, deviceName: device.deviceName, ...(device.limits ? { limits: device.limits } : {}) } : {}),
     secureStore: secure,
-    computerName: computerName()
+    computerName: computerName(),
+    ...(kept ? { refused: { email: kept.email, deviceName: kept.deviceName } } : {})
   }
 }
 
 function fail<T>(err: unknown): AccountResult<T> {
   if (err instanceof PuzzleCancelled) return { ok: false, problem: 'cancelled' }
   if (err instanceof DeviceRefusedError) {
-    // Removed from another device, or unknown to the service: this computer is signed out. Any other refusal (a
-    // clock off, a signature refused) keeps the device: signing out would lose it for nothing.
-    if (isDeviceGone(err.reason)) {
-      forgetDevice(shareService())
-      return { ok: false, problem: 'signed-out', cause: err.reason }
-    }
+    // Removed (its key deleted), or unknown to the service (its key kept, BUG-022): this computer is signed out.
+    // Any other refusal (a clock off, a signature refused) keeps the device: signing out would lose it for nothing.
+    if (refuseDevice(shareService(), err.reason)) return { ok: false, problem: 'signed-out', cause: err.reason }
     return { ok: false, problem: err.reason === 'stale' ? 'clock' : 'failed', cause: err.reason }
   }
   if (err instanceof AccountNetError) {
@@ -127,6 +126,21 @@ export function registerAccount(host: AccountHost): void {
       return { ok: true, value: await accountState() }
     } catch (err) {
       return fail(err)
+    }
+  })
+
+  // BUG-022: Try Again with the device the service said it didn't know; refused again if it still doesn't.
+  handle('account:retry', async (): Promise<AccountResult<AccountState>> => {
+    const service = shareService()
+    if (!retryDevice(service)) return { ok: true, value: await accountState() }
+    try {
+      keepLimits(service, (await accountInfo(service, deviceAuthorize(service))).limits)
+      return { ok: true, value: await accountState() }
+    } catch (err) {
+      const r = fail<AccountState>(err)
+      // Not reached, or any other failure: still not known to work, so still refused.
+      if (currentDevice(service)) refuseDevice(service, 'unknown-device')
+      return r
     }
   })
 

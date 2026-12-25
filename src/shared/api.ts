@@ -695,6 +695,8 @@ export interface KeeStoreApi {
   accountRemove(deviceId: string): Promise<import('./account').AccountResult<true>>
   /** Deletes this computer's device key and asks the service to remove the device. */
   accountSignOut(): Promise<import('./account').AccountResult<true>>
+  /** BUG-022: Try Again with the device the service said it didn't know (its key kept). */
+  accountRetry(): Promise<import('./account').AccountResult<import('./account').AccountState>>
   /** The paths on disk of dropped files (empty for those that have none). */
   pathsOfFiles(files: File[]): string[]
   /** Touch ID was turned on: the main process keeps the master keys of these open databases. */
