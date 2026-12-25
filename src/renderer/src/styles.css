@@ -3631,6 +3631,17 @@ button.custom-label.renamable:hover {
 }
 
 /* Settings → Account (CR-072 addition) */
+.account-name {
+  gap: 12px;
+  align-items: baseline;
+}
+.account-name a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.account-name a:hover {
+  text-decoration: underline;
+}
 .account-email {
   user-select: text;
 }

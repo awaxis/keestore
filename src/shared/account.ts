@@ -39,6 +39,10 @@ export interface AccountSession {
 /** What the window shows of the account. */
 export interface AccountInfo {
   email: string
+  /** CR-081: the name the account gave itself on the website (null: none, or a service before it). */
+  name: string | null
+  /** CR-081: the website's Profile page, where the name is changed. */
+  profileUrl: string
   plan: string
   limits: AccountLimits
   devices: AccountDevice[]

@@ -83,7 +83,9 @@ export async function accountInfo(service: string, authorize: Authorize): Promis
     created: text(s.created, 64),
     lastUsed: text(s.lastUsed, 64)
   }))
-  return { email: text(v.email, 254), plan: text(v.plan, 32) || 'free', limits: limitsOf(v.limits), devices, sessions }
+  // CR-081: the name as the service keeps it (100 characters, no control characters); the page that changes it.
+  const name = text(v.name, 400).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim()
+  return { email: text(v.email, 254), name: name ? [...name].slice(0, 100).join('') : null, profileUrl: `${service}/account/profile`, plan: text(v.plan, 32) || 'free', limits: limitsOf(v.limits), devices, sessions }
 }
 
 /** CR-079: ends a browser session of the account. */

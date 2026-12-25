@@ -1,7 +1,8 @@
 /**
  * Settings → Account (CR-072 addition: accounts and device keys). Signed out: the address, this computer's name,
  * Send Code (after the check of CR-074: Checking…, then a tick), then the code and Sign In. Signed in: the address, the plan and its limits, the account's devices
- * (rename, remove), its browser sessions on share.keestore.app (remove, CR-079), and Sign Out. The device key itself never reaches the window. Signed out because the service
+ * (rename, remove), its browser sessions on share.keestore.app (remove, CR-079), its name (read only, changed on the
+ * website's Profile page, CR-081), and Sign Out. The device key itself never reaches the window. Signed out because the service
  * said it doesn't know the device (BUG-022, its key kept): Try Again, or Sign In Again.
  */
 import { formatDate, t } from '@shared/i18n'
@@ -315,6 +316,15 @@ function SignedIn({ state, onSignedOut }: { state: AccountState; onSignedOut: (w
       </div>
       {info ? (
         <>
+          <div className="field">
+            <div className="field-label">{t('account.name')}</div>
+            <div className="input-row account-name">
+              {info.name ? <span>{info.name}</span> : <span className="hint">{t('account.nameNone')}</span>}
+              <a href={info.profileUrl} target="_blank" rel="noreferrer">
+                {t('account.nameEdit')}
+              </a>
+            </div>
+          </div>
           <div className="field">
             <div className="field-label">{t('account.plan')}</div>
             <div>
