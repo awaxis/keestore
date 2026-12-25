@@ -168,6 +168,16 @@ describe('Opens without a view (CR-078)', () => {
     expect(uploads).toHaveLength(4)
   })
 
+  it('sends the subject trimmed, none when empty, and refuses one over 200 characters (CR-079)', async () => {
+    await make({ subject: '  Bank – Ada  ' })
+    await make({ subject: '   ' })
+    await make({ subject: 'é'.repeat(200) })
+    expect(uploadSettings.map((o) => (o as { subject?: string }).subject)).toEqual(['Bank – Ada', undefined, 'é'.repeat(200)])
+    expect(await make({ subject: 'é'.repeat(201) })).toMatchObject({ ok: false })
+    expect(await make({ subject: 42 })).toMatchObject({ ok: false })
+    expect(uploads).toHaveLength(3)
+  })
+
   const id = 'OwNeDsHaReIdEnTiFiErXy'
   const link = (sid = id) => shareLink(service, sid, new Uint8Array(32).fill(7))
 

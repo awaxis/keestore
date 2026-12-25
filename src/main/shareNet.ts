@@ -8,6 +8,7 @@
  *   Answers 201 { id, ownerToken, expires }.
  * - GET /api/shares/{id}: what it is, without using a view. Answers { expires, viewsLeft, passwordNeeded, size }.
  * - POST /api/shares/{id}/open: the encrypted share; uses a view (none with `Authorization: Owner <token>`, CR-078).
+ *   CR-079: X-Share-Subject, what the sender calls the share (percent-encoded), kept for the account's history.
  *   A share may have a re-open delay (X-Share-Reopen, minutes): the viewer's browser then opens it again for free.
  * - DELETE /api/shares/{id}, with `Authorization: Owner <token>`: revokes it.
  * 404: unknown; 410: expired, burned or revoked; 413: too big.
@@ -153,11 +154,11 @@ const isDate = (v: unknown): v is string => typeof v === 'string' && v.length <=
 export async function uploadShare(
   service: string,
   data: Uint8Array,
-  o: { expires: number; views: number; password: boolean; reopen?: number },
+  o: { expires: number; views: number; password: boolean; reopen?: number; subject?: string },
   authorize?: Authorize
 ): Promise<{ id: string; token: string; expires: string }> {
   if (data.byteLength > SHARE_MAX_BYTES) throw new ShareNetError('too-big')
-  const a = await send('POST', url(service, ''), { 'Content-Type': 'application/octet-stream', 'X-Share-Expires': o.expires === SHARE_NEVER ? 'never' : String(o.expires), 'X-Share-Views': o.views === SHARE_UNLIMITED ? 'unlimited' : String(o.views), 'X-Share-Password': o.password ? '1' : '0', ...(o.reopen ? { 'X-Share-Reopen': String(o.reopen) } : {}) }, data, MAX_JSON, authorize)
+  const a = await send('POST', url(service, ''), { 'Content-Type': 'application/octet-stream', 'X-Share-Expires': o.expires === SHARE_NEVER ? 'never' : String(o.expires), 'X-Share-Views': o.views === SHARE_UNLIMITED ? 'unlimited' : String(o.views), 'X-Share-Password': o.password ? '1' : '0', ...(o.reopen ? { 'X-Share-Reopen': String(o.reopen) } : {}), ...(o.subject ? { 'X-Share-Subject': encodeURIComponent(o.subject) } : {}) }, data, MAX_JSON, authorize)
   if (a.status === 401) throw new DeviceRefusedError(errorOf(a))
   if (a.status !== 201 && a.status !== 200) throw problemOf(a.status)
   const v = json(a)

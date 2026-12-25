@@ -9,8 +9,9 @@
  * - POST /api/login/device { email, code, publicKey, name }: 201 { account, device }.
  * - GET /api/account (signed): the account, its plan and limits, its devices.
  * - PATCH /api/devices/{id} (signed) { name }; DELETE /api/devices/{id} (signed).
+ * - DELETE /api/sessions/{id} (signed): ends a browser session on the website (CR-079; listed by GET /api/account).
  */
-import type { AccountDevice, AccountInfo, AccountLimits, PuzzleProof } from '../shared/account'
+import type { AccountDevice, AccountInfo, AccountLimits, PuzzleProof, AccountSession } from '../shared/account'
 import { DeviceRefusedError, ShareNetError, errorOf, json, send, type Authorize } from './shareNet'
 
 const MAX_JSON = 64 * 1024
@@ -76,7 +77,18 @@ export async function accountInfo(service: string, authorize: Authorize): Promis
     lastUsed: typeof d.lastUsed === 'string' ? d.lastUsed.slice(0, 64) : null,
     current: d.current === true
   }))
-  return { email: text(v.email, 254), plan: text(v.plan, 32) || 'free', limits: limitsOf(v.limits), devices }
+  const sessions: AccountSession[] = (Array.isArray(v.sessions) ? v.sessions : []).slice(0, 100).map((s: Record<string, unknown>) => ({
+    id: text(s.id, 64),
+    name: text(s.name, 64),
+    created: text(s.created, 64),
+    lastUsed: text(s.lastUsed, 64)
+  }))
+  return { email: text(v.email, 254), plan: text(v.plan, 32) || 'free', limits: limitsOf(v.limits), devices, sessions }
+}
+
+/** CR-079: ends a browser session of the account. */
+export async function endSession(service: string, id: string, authorize: Authorize): Promise<void> {
+  await call(service, 'DELETE', `/sessions/${encodeURIComponent(id)}`, undefined, authorize)
 }
 
 export async function renameDevice(service: string, id: string, name: string, authorize: Authorize): Promise<void> {

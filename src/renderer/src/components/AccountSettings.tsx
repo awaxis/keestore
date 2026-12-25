@@ -1,7 +1,7 @@
 /**
  * Settings → Account (CR-072 addition: accounts and device keys). Signed out: the address, this computer's name,
  * Send Code (after the check of CR-074: Checking…, then a tick), then the code and Sign In. Signed in: the address, the plan and its limits, the account's devices
- * (rename, remove), and Sign Out. The device key itself never reaches the window. Signed out because the service
+ * (rename, remove), its browser sessions on share.keestore.app (remove, CR-079), and Sign Out. The device key itself never reaches the window. Signed out because the service
  * said it doesn't know the device (BUG-022, its key kept): Try Again, or Sign In Again.
  */
 import { formatDate, t } from '@shared/i18n'
@@ -341,6 +341,31 @@ function SignedIn({ state, onSignedOut }: { state: AccountState; onSignedOut: (w
                 />
               ))}
             </ul>
+          </div>
+          <div className="field">
+            <div className="field-label">{t('account.sessions')}</div>
+            {info.sessions.length ? (
+              <ul className="account-devices account-sessions">
+                {info.sessions.map((s) => (
+                  <li key={s.id} className="account-device">
+                    <div className="input-row">
+                      <div className="account-device-name">
+                        <strong>{s.name}</strong>
+                        <div className="hint">
+                          {t('account.added', { date: formatDate(new Date(s.created)) })} · {t('account.lastUsed', { date: formatDate(new Date(s.lastUsed)) })}
+                        </div>
+                      </div>
+                      <span className="spacer" />
+                      <button className="button" disabled={busy} onClick={() => void act(() => window.keestore.accountEndSession(s.id)).then((ok) => { if (ok) void load() })}>
+                        {t('account.remove')}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="hint">{t('account.sessionsNone')}</p>
+            )}
           </div>
         </>
       ) : (

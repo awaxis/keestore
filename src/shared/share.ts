@@ -84,6 +84,8 @@ export const SHARE_VIEW_CHOICES: readonly number[] = [...SHARE_VIEWS, SHARE_UNLI
 export const SHARE_REOPEN_CHOICES = [5, 10, 30, 60, 1440] as const
 export const SHARE_REOPEN_MAX = 1440
 export const SHARE_REOPEN_ONCE_MAX = 10
+/** CR-079: the longest subject, in characters: the service keeps it, in plain text, for the account's history. */
+export const SHARE_SUBJECT_MAX = 200
 /** CR-077: a share that never expires, in a request (plans that allow it; its views are without limit). */
 export const SHARE_NEVER = 0
 /** The longest expiry a request may ask, in seconds (a specific date): the service holds it to the plan's. */
@@ -119,6 +121,8 @@ export interface ShareRequest {
   exclude?: ShareExclude
   /** CR-078: minutes the same browser may open it again without a view after a counted open; 0 or none: off. */
   reopen?: number
+  /** CR-079: what the service keeps as the share's subject, seen only by the account; '' or none: no subject. */
+  subject?: string
 }
 
 /** A share made, as the window shows it: the link holds the key, shown and copied, never stored by the window. */

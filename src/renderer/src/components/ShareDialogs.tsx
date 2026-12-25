@@ -6,7 +6,7 @@
  */
 import { formatDate, t } from '@shared/i18n'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode } from 'react'
-import type { EntryView, ExportCount } from '@shared/engine'
+import type { EntryView, ExportCount, GroupView } from '@shared/engine'
 import {
   SHARE_EXCLUDE_TOTP,
   SHARE_EXPIRIES,
@@ -14,6 +14,7 @@ import {
   SHARE_NEVER,
   SHARE_REOPEN_CHOICES,
   SHARE_REOPEN_ONCE_MAX,
+  SHARE_SUBJECT_MAX,
   SHARE_UNLIMITED,
   SHARE_VIEWS,
   neverExpires,
@@ -27,7 +28,7 @@ import {
 import { encode } from 'uqr'
 import type { AccountLimits } from '@shared/account'
 import { changedBy, copyValue, openSharedTab, updateSettings, useStore } from '../store'
-import { entryRequest, refreshViews, useVault } from '../vaultLink'
+import { entryRequest, groupRequest, refreshViews, useVault } from '../vaultLink'
 import { isPasskeyField } from '../kdbx/passkey'
 import { isTotpField } from '../kdbx/totp'
 import { isUrlField } from '../kdbx/urls'
@@ -210,6 +211,13 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   const entry = useVault<EntryView>(single ? entryRequest(doc, ids[0]) : null)
   const [exclude, setExclude] = useState<ShareExclude | null>(null)
   if (entry && !exclude) setExclude(entry.shareExclude)
+  // CR-079: the subject the service keeps for the account's history: the title, as the sender leaves it.
+  const group = useVault<GroupView>(kind === 'group' ? groupRequest(doc, ids[0]) : null)
+  const [subject, setSubject] = useState<string | null>(null)
+  if (subject === null) {
+    const title = single ? (entry ? entry.title.value || t('new.entry') : null) : kind === 'group' ? (group ? group.name : null) : t('share.entriesTitle', { n: ids.length })
+    if (title !== null) setSubject([...title].slice(0, SHARE_SUBJECT_MAX).join(''))
+  }
   /** The plan's limits kept on this computer: no request when the dialog opens. */
   const [limits, setLimits] = useState<AccountLimits | undefined>(undefined)
   /** Sharing needs an account; null: not known yet. */
@@ -277,7 +285,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
     if (seconds === null) return
     setBusy(true)
     setError(null)
-    const r = await window.keestore.shareCreate({ doc, kind, ids, attachments, expires: seconds, views: seconds === SHARE_NEVER ? SHARE_UNLIMITED : views, password, reopen: seconds === SHARE_NEVER ? 0 : reopenMinutes, ...(single && exclude ? { exclude } : {}) })
+    const r = await window.keestore.shareCreate({ doc, kind, ids, attachments, expires: seconds, views: seconds === SHARE_NEVER ? SHARE_UNLIMITED : views, password, reopen: seconds === SHARE_NEVER ? 0 : reopenMinutes, ...(single && exclude ? { exclude } : {}), subject: (subject ?? '').trim() })
     setBusy(false)
     if (!r.ok) {
       if (r.problem === 'signed-out') setSignedIn(false)
@@ -349,6 +357,11 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
         <label className="check">
           <input type="checkbox" checked={attachments} onChange={(e) => setAttachments(e.target.checked)} />
           {t('share.attachments')}
+        </label>
+        <label className="field">
+          <div className="field-label">{t('share.subject')}</div>
+          <input className="share-subject" value={subject ?? ''} maxLength={SHARE_SUBJECT_MAX} onChange={(e) => setSubject(e.target.value)} />
+          <div className="hint">{t('share.subjectHint')}</div>
         </label>
         <div className="share-limits">
           <label className="field">

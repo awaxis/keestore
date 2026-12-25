@@ -6,7 +6,7 @@
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { cleanDeviceName, isCode, isEmail, isPuzzleProof, type AccountInfo, type AccountProblem, type AccountResult, type AccountState, type PuzzleProof } from '../shared/account'
 import { t } from '../shared/i18n'
-import { AccountNetError, accountInfo, registerDevice, removeDevice, renameDevice, requestChallenge, requestCode } from './accountNet'
+import { AccountNetError, accountInfo, registerDevice, removeDevice, renameDevice, requestChallenge, requestCode, endSession } from './accountNet'
 import { PuzzleCancelled, solvePuzzle, type Solving } from './pow'
 import { computerName, currentDevice, forgetDevice, keepLimits, newDeviceKey, refuseDevice, refusedDevice, renameCurrentDevice, retryDevice, saveDevice, secretStore, signRequest } from './deviceKey'
 import { DeviceRefusedError, shareService, type Authorize } from './shareNet'
@@ -180,6 +180,19 @@ export function registerAccount(host: AccountHost): void {
     try {
       await removeDevice(service, id, deviceAuthorize(service))
       if (id === device.deviceId) forgetDevice(service)
+      return { ok: true, value: true }
+    } catch (err) {
+      return fail(err)
+    }
+  })
+
+  // CR-079: a browser session on the website, ended from here.
+  handle('account:endSession', async (id: unknown): Promise<AccountResult<true>> => {
+    const service = shareService()
+    if (!currentDevice(service)) return { ok: false, problem: 'signed-out' }
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(id)) return { ok: false, problem: 'failed', cause: 'bad request' }
+    try {
+      await endSession(service, id, deviceAuthorize(service))
       return { ok: true, value: true }
     } catch (err) {
       return fail(err)

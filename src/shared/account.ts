@@ -27,12 +27,23 @@ export interface AccountDevice {
   current: boolean
 }
 
+/** CR-079: a browser signed in to the account on share.keestore.app. */
+export interface AccountSession {
+  id: string
+  /** The browser and system: "Firefox on macOS". */
+  name: string
+  created: string
+  lastUsed: string
+}
+
 /** What the window shows of the account. */
 export interface AccountInfo {
   email: string
   plan: string
   limits: AccountLimits
   devices: AccountDevice[]
+  /** CR-079: its browser sessions on the website (none from services before it). */
+  sessions: AccountSession[]
 }
 
 /** What the window knows without asking the service: whether this computer is signed in, and as whom. */

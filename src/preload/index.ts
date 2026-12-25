@@ -93,6 +93,7 @@ const api: KeeStoreApi = {
   accountInfo: () => ipcRenderer.invoke('account:info'),
   accountRename: (id, name) => ipcRenderer.invoke('account:rename', id, name),
   accountRemove: (id) => ipcRenderer.invoke('account:remove', id),
+  accountEndSession: (id) => ipcRenderer.invoke('account:endSession', id),
   accountSignOut: () => ipcRenderer.invoke('account:signOut'),
   accountRetry: () => ipcRenderer.invoke('account:retry'),
   vaultKeepKeys: (docs) => ipcRenderer.invoke('vault:keep-keys', docs),

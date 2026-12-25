@@ -694,6 +694,8 @@ export interface KeeStoreApi {
   accountRename(deviceId: string, name: string): Promise<import('./account').AccountResult<true>>
   /** Removes a device of the account; removing this one signs out. */
   accountRemove(deviceId: string): Promise<import('./account').AccountResult<true>>
+  /** CR-079: ends a browser session of the account on share.keestore.app. */
+  accountEndSession(sessionId: string): Promise<import('./account').AccountResult<true>>
   /** Deletes this computer's device key and asks the service to remove the device. */
   accountSignOut(): Promise<import('./account').AccountResult<true>>
   /** BUG-022: Try Again with the device the service said it didn't know (its key kept). */

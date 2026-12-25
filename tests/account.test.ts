@@ -42,7 +42,9 @@ const service = {
   challenges: new Map<string, boolean>(),
   bits: 8,
   /** Answers puzzle-expired this many times. */
-  expire: 0
+  expire: 0,
+  /** CR-079: browser sessions of the website, by account address. */
+  sessions: new Map<string, { email: string; name: string }>()
 }
 
 /** Checks a solution the way the service does, rebuilt here rather than with the app's own helper. */
@@ -119,8 +121,16 @@ async function fakeSend(method: string, url: string, headers: Record<string, str
       email: me.email,
       plan: 'pro',
       limits: { maxBytes: 25 * 1024 * 1024, maxExpires: 90 * 86_400, maxViews: null, maxDevices: 10 },
-      devices: devices.map(([id, d]) => ({ id, name: d.name, created: new Date().toISOString(), lastUsed: null, current: id === who }))
+      devices: devices.map(([id, d]) => ({ id, name: d.name, created: new Date().toISOString(), lastUsed: null, current: id === who })),
+      sessions: [...service.sessions.entries()].filter(([, s]) => s.email === me.email).map(([id, s]) => ({ id, name: s.name, created: '2026-12-20T10:00:00.000Z', lastUsed: '2026-12-24T10:00:00.000Z' }))
     })
+  }
+  const sm = /^\/api\/sessions\/([^/]+)$/.exec(path)
+  if (sm && method === 'DELETE') {
+    const s = service.sessions.get(sm[1])
+    if (!s || s.email !== me.email) return answer(404, { error: 'unknown' })
+    service.sessions.delete(sm[1])
+    return answer(204)
   }
   const dm = /^\/api\/devices\/([^/]+)$/.exec(path)
   if (dm && method === 'DELETE') {
@@ -195,6 +205,21 @@ describe('account', () => {
     expect(await call('account:rename', state.deviceId, 'Work desk')).toEqual({ ok: true, value: true })
     expect(service.devices.get(state.deviceId!)?.name).toBe('Work desk')
     expect((await call<AccountState>('account:state')).deviceName).toBe('Work desk')
+  })
+
+  it('lists the website’s browser sessions and ends one, signed (CR-079)', async () => {
+    await signIn()
+    service.sessions.set('sessionOfAdaFirefox01', { email: 'ada@example.org', name: 'Firefox on macOS' })
+    service.sessions.set('sessionOfSomeoneElse01', { email: 'bo@example.org', name: 'Safari on iOS' })
+    const info = await call<AccountResult<AccountInfo>>('account:info')
+    expect(info.ok && info.value.sessions).toEqual([{ id: 'sessionOfAdaFirefox01', name: 'Firefox on macOS', created: '2026-12-20T10:00:00.000Z', lastUsed: '2026-12-24T10:00:00.000Z' }])
+    expect(await call('account:endSession', 'sessionOfAdaFirefox01')).toEqual({ ok: true, value: true })
+    expect(service.requests.at(-1)).toMatchObject({ method: 'DELETE', path: '/api/sessions/sessionOfAdaFirefox01', signed: true })
+    expect(service.sessions.has('sessionOfAdaFirefox01')).toBe(false)
+    expect(await call('account:endSession', 'sessionOfSomeoneElse01')).toMatchObject({ ok: false })
+    expect(await call('account:endSession', '../devices/x')).toMatchObject({ ok: false, cause: 'bad request' })
+    await call('account:signOut')
+    expect(await call('account:endSession', 'sessionOfAdaFirefox01')).toEqual({ ok: false, problem: 'signed-out' })
   })
 
   it('signs each request once: the same signature is never sent twice', async () => {

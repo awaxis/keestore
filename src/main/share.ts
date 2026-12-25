@@ -8,7 +8,7 @@ import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { EngineResult } from '../shared/api'
 import type { EngineRequest, ShareBuilt } from '../shared/engine'
 import { t } from '../shared/i18n'
-import { SHARE_MAX_EXPIRES, SHARE_NEVER, SHARE_REOPEN_MAX, SHARE_REOPEN_ONCE_MAX, SHARE_UNLIMITED, SHARE_VIEW_CHOICES, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareInfo, type ShareMade, type ShareExclude, type ShareRecord, type ShareGone, type ShareResult, type ShareStatus } from '../shared/share'
+import { SHARE_MAX_EXPIRES, SHARE_NEVER, SHARE_REOPEN_MAX, SHARE_REOPEN_ONCE_MAX, SHARE_SUBJECT_MAX, SHARE_UNLIMITED, SHARE_VIEW_CHOICES, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareInfo, type ShareMade, type ShareExclude, type ShareRecord, type ShareGone, type ShareResult, type ShareStatus } from '../shared/share'
 import type { StorageProvider } from './storage'
 import { DeviceRefusedError, ShareNetError, listShares, openShare, revokeShare, shareInfo, shareService, uploadShare } from './shareNet'
 import { deviceAuthorize } from './account'
@@ -124,6 +124,9 @@ const isExpiry = (v: unknown): v is number => v === SHARE_NEVER || (Number.isSaf
 const isReopen = (v: unknown, views: unknown): boolean =>
   v === undefined || (Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= (views === 1 ? SHARE_REOPEN_ONCE_MAX : SHARE_REOPEN_MAX))
 
+/** CR-079: a subject a request may send: text of 200 characters at most. */
+const isSubject = (v: unknown): boolean => v === undefined || (typeof v === 'string' && [...v].length <= SHARE_SUBJECT_MAX)
+
 const isNames = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 1000 && v.every((x) => typeof x === 'string' && x.length <= 1024)
 /** CR-077: what one shared entry keeps out, as the Share dialog asks; undefined when not given. Null: not valid. */
 function excludeOf(v: unknown): ShareExclude | undefined | null {
@@ -174,6 +177,7 @@ export function registerShare(host: ShareHost): void {
       typeof r.password !== 'string' ||
       excludeOf(r.exclude) === null ||
       !isReopen(r.reopen, r.views) ||
+      !isSubject(r.subject) ||
       // Exclusions chosen in the dialog are for one entry.
       (r.exclude !== undefined && (r.kind !== 'entry' || ids.length !== 1))
     ) {
@@ -193,7 +197,7 @@ export function registerShare(host: ShareHost): void {
       const data = new Uint8Array(share.data)
       // A share without view limit counts no opens: no re-open delay.
       const reopen = r.views === SHARE_UNLIMITED ? 0 : ((r.reopen as number | undefined) ?? 0)
-      const settings = { expires: r.expires as number, views: r.views as number, password: !!r.password, ...(reopen ? { reopen } : {}) }
+      const settings = { expires: r.expires as number, views: r.views as number, password: !!r.password, ...(reopen ? { reopen } : {}), ...(typeof r.subject === 'string' && r.subject.trim() ? { subject: r.subject.trim() } : {}) }
       let up: Awaited<ReturnType<typeof uploadShare>>
       try {
         // Signed by this computer's device key: the account's plan limits apply.
