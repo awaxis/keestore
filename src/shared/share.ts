@@ -80,6 +80,25 @@ export const SHARE_UNLIMITED = 0
 export const SHARE_EXPIRIES_PLAN = [30 * 86_400, 90 * 86_400] as const
 export const SHARE_EXPIRY_CHOICES: readonly number[] = [...SHARE_EXPIRIES, ...SHARE_EXPIRIES_PLAN]
 export const SHARE_VIEW_CHOICES: readonly number[] = [...SHARE_VIEWS, SHARE_UNLIMITED]
+/** CR-077: a share that never expires, in a request (plans that allow it; its views are without limit). */
+export const SHARE_NEVER = 0
+/** The longest expiry a request may ask, in seconds (a specific date): the service holds it to the plan's. */
+export const SHARE_MAX_EXPIRES = 3660 * 86_400
+/** The expiry the service gives a share that never expires. */
+export const SHARE_NEVER_EXPIRES = '9999-12-31T23:59:59.000Z'
+/** Whether a share's expiry is the one of a share that never expires. */
+export const neverExpires = (iso: string): boolean => Date.parse(iso) >= Date.UTC(9999, 0, 1)
+
+/**
+ * CR-077: what an entry keeps out of every share, by name: its fields (UserName, Password, URL with the additional
+ * URLs, Notes, custom fields; SHARE_EXCLUDE_TOTP for its one-time password) and its attachments. The title is always
+ * shared.
+ */
+export interface ShareExclude {
+  fields: string[]
+  files: string[]
+}
+export const SHARE_EXCLUDE_TOTP = '@totp'
 
 /** What the window asks for when it shares. */
 export interface ShareRequest {
@@ -87,11 +106,13 @@ export interface ShareRequest {
   kind: 'entry' | 'group'
   ids: string[]
   attachments: boolean
-  /** Seconds. */
+  /** Seconds; SHARE_NEVER: never (CR-077). */
   expires: number
   views: number
   /** '' for none. */
   password: string
+  /** CR-077: one entry shared: what this share keeps out, instead of the entry's own exclusions. */
+  exclude?: ShareExclude
 }
 
 /** A share made, as the window shows it: the link holds the key, shown and copied, never stored by the window. */

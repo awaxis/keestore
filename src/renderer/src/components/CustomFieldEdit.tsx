@@ -24,6 +24,8 @@ export function CustomFieldEdit(props: {
   editName?: boolean
   onChange: (p: Partial<K.CustomField>) => void
   onRemove: () => void
+  /** By the name: the "exclude from share" tick (CR-077). */
+  labelExtra?: ReactNode
 }): ReactNode {
   const { field: f, fixedLabel } = props
   const [name, setName] = useState<string | null>(props.editName ? f.key : null)
@@ -79,6 +81,7 @@ export function CustomFieldEdit(props: {
             {f.key || t('name')}
           </button>
         )}
+        {name === null && props.labelExtra}
         {message && <span className="custom-name-problem">{message}</span>}
       </div>
       <div className="custom-edit-value">

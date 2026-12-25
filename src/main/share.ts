@@ -8,7 +8,7 @@ import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { EngineResult } from '../shared/api'
 import type { EngineRequest, ShareBuilt } from '../shared/engine'
 import { t } from '../shared/i18n'
-import { SHARE_EXPIRY_CHOICES, SHARE_UNLIMITED, SHARE_VIEW_CHOICES, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareInfo, type ShareMade, type ShareRecord, type ShareGone, type ShareResult, type ShareStatus } from '../shared/share'
+import { SHARE_MAX_EXPIRES, SHARE_NEVER, SHARE_UNLIMITED, SHARE_VIEW_CHOICES, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareInfo, type ShareMade, type ShareExclude, type ShareRecord, type ShareGone, type ShareResult, type ShareStatus } from '../shared/share'
 import type { StorageProvider } from './storage'
 import { DeviceRefusedError, ShareNetError, listShares, openShare, revokeShare, shareInfo, shareService, uploadShare } from './shareNet'
 import { deviceAuthorize } from './account'
@@ -117,6 +117,17 @@ const fail = (err: unknown): { ok: false; problem: ShareNetError['problem']; cau
 const MAX_ID = 64
 const isId = (v: unknown): v is string => typeof v === 'string' && !!v && v.length <= MAX_ID
 
+/** CR-077: an expiry a request may ask: never, or seconds up to SHARE_MAX_EXPIRES (the service holds it to the plan). */
+const isExpiry = (v: unknown): v is number => v === SHARE_NEVER || (Number.isSafeInteger(v) && (v as number) >= 60 && (v as number) <= SHARE_MAX_EXPIRES)
+
+const isNames = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 1000 && v.every((x) => typeof x === 'string' && x.length <= 1024)
+/** CR-077: what one shared entry keeps out, as the Share dialog asks; undefined when not given. Null: not valid. */
+function excludeOf(v: unknown): ShareExclude | undefined | null {
+  if (v === undefined) return undefined
+  const x = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  return isNames(x.fields) && isNames(x.files) && Object.keys(x).length === 2 ? { fields: x.fields, files: x.files } : null
+}
+
 /** A link the app may open: of the share service it uses. */
 function linkOf(raw: unknown): ReturnType<typeof parseShareLink> {
   const parsed = typeof raw === 'string' && raw.length <= 2048 ? parseShareLink(raw) : null
@@ -152,9 +163,14 @@ export function registerShare(host: ShareHost): void {
       ids.length > 10_000 ||
       !ids.every(isId) ||
       typeof r.attachments !== 'boolean' ||
-      !(SHARE_EXPIRY_CHOICES as readonly unknown[]).includes(r.expires) ||
+      !isExpiry(r.expires) ||
       !(SHARE_VIEW_CHOICES as readonly unknown[]).includes(r.views) ||
-      typeof r.password !== 'string'
+      // A share that never expires has views without limit.
+      (r.expires === SHARE_NEVER && r.views !== SHARE_UNLIMITED) ||
+      typeof r.password !== 'string' ||
+      excludeOf(r.exclude) === null ||
+      // Exclusions chosen in the dialog are for one entry.
+      (r.exclude !== undefined && (r.kind !== 'entry' || ids.length !== 1))
     ) {
       return { ok: false, problem: 'failed', cause: 'bad request' }
     }
@@ -162,7 +178,8 @@ export function registerShare(host: ShareHost): void {
     const kind = r.kind
     // Sharing needs an account (the service refuses unsigned uploads): nothing is built while signed out.
     if (!currentDevice(shareService())) return { ok: false, problem: 'signed-out' }
-    const built = await ask({ action: 'shareBuild', doc, kind, ids: ids as string[], attachments: r.attachments, password: r.password })
+    const exclude = excludeOf(r.exclude) ?? undefined
+    const built = await ask({ action: 'shareBuild', doc, kind, ids: ids as string[], attachments: r.attachments, password: r.password, exclude: exclude ?? null })
     if (!built.ok) return { ok: false, problem: 'failed', cause: built.error }
     const share = built.value as ShareBuilt
     const key = new Uint8Array(share.key)

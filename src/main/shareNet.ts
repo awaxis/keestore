@@ -3,7 +3,8 @@
  * the link key never leaves the computer. Nothing is sent unless the user creates, opens or revokes a share.
  *
  * The service's API (see the page "share.keestore.app: service design"):
- * - POST /api/shares: the encrypted share; headers X-Share-Expires (seconds), X-Share-Views, X-Share-Password (1/0).
+ * - POST /api/shares: the encrypted share; headers X-Share-Expires (seconds, or "never": CR-077), X-Share-Views,
+ *   X-Share-Password (1/0).
  *   Answers 201 { id, ownerToken, expires }.
  * - GET /api/shares/{id}: what it is, without using a view. Answers { expires, viewsLeft, passwordNeeded, size }.
  * - POST /api/shares/{id}/open: the encrypted share; uses a view.
@@ -14,7 +15,7 @@
  * plan limits; the service answers 401 when it no longer knows the device.
  */
 import { net, session, type Session } from 'electron'
-import { SHARE_MAX_BYTES, SHARE_SERVICE, SHARE_UNLIMITED, isShareId, type ShareInfo, type ShareProblem, type ShareStatus } from '../shared/share'
+import { SHARE_MAX_BYTES, SHARE_NEVER, SHARE_SERVICE, SHARE_UNLIMITED, isShareId, type ShareInfo, type ShareProblem, type ShareStatus } from '../shared/share'
 
 const TIMEOUT = 30_000
 /** Answers other than a share's bytes are small JSON. */
@@ -155,7 +156,7 @@ export async function uploadShare(
   authorize?: Authorize
 ): Promise<{ id: string; token: string; expires: string }> {
   if (data.byteLength > SHARE_MAX_BYTES) throw new ShareNetError('too-big')
-  const a = await send('POST', url(service, ''), { 'Content-Type': 'application/octet-stream', 'X-Share-Expires': String(o.expires), 'X-Share-Views': o.views === SHARE_UNLIMITED ? 'unlimited' : String(o.views), 'X-Share-Password': o.password ? '1' : '0' }, data, MAX_JSON, authorize)
+  const a = await send('POST', url(service, ''), { 'Content-Type': 'application/octet-stream', 'X-Share-Expires': o.expires === SHARE_NEVER ? 'never' : String(o.expires), 'X-Share-Views': o.views === SHARE_UNLIMITED ? 'unlimited' : String(o.views), 'X-Share-Password': o.password ? '1' : '0' }, data, MAX_JSON, authorize)
   if (a.status === 401) throw new DeviceRefusedError(errorOf(a))
   if (a.status !== 201 && a.status !== 200) throw problemOf(a.status)
   const v = json(a)

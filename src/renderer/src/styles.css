@@ -3013,7 +3013,7 @@ button.custom-label.renamable:hover {
   padding: 0 5px;
   border-radius: 3px;
   font-size: 11px;
-  color: var(--danger, #c0392b);
+  color: var(--danger);
   border: 1px solid currentColor;
 }
 
@@ -3520,6 +3520,80 @@ button.custom-label.renamable:hover {
 }
 .share-info p {
   margin: 4px 0;
+}
+/* CR-077: what one share of an entry leaves out. */
+.share-exclude-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.share-exclude-chips .tag-chip-text {
+  cursor: default;
+}
+.share-exclude-add {
+  width: auto;
+}
+.share-exclude .hint {
+  margin: 4px 0 0;
+}
+/* CR-077: "Exclude from share" by a field's label (editing), and its mark (view mode). */
+.share-exclude-tick {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin-left: 4px;
+  vertical-align: middle;
+  opacity: 0.45;
+}
+.share-exclude-tick:hover,
+.share-exclude-tick:focus-visible,
+.share-exclude-tick.excluded {
+  opacity: 1;
+}
+.share-exclude-tick.excluded {
+  color: var(--danger);
+}
+.share-excluded-mark {
+  display: inline-flex;
+  margin-left: 4px;
+  vertical-align: middle;
+  color: var(--danger);
+}
+.list-row .share-exclude-tick,
+.list-row .share-excluded-mark {
+  margin: 0 2px;
+}
+.field-label-text {
+  display: inline-flex;
+  align-items: center;
+}
+/* Attachment rows: a click selects one, Space previews it. */
+.file-row {
+  margin: 0 -6px;
+  padding-right: 6px;
+  padding-left: 6px;
+  border-radius: 4px;
+  outline: none;
+}
+.file-row:hover {
+  background: var(--hover);
+}
+.file-row.selected {
+  background: var(--selection-inactive);
+}
+.file-row.selected:focus {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.file-row.selected:focus .list-dim,
+.file-row.selected:focus .icon-button,
+.file-row.selected:focus .share-excluded-mark {
+  color: var(--accent-text);
+}
+/* The Share dialog's buttons, apart from the settings above them. */
+.modal.share-dialog > .modal-foot {
+  border-top: 1px solid var(--border);
 }
 .header-actions {
   align-items: center;

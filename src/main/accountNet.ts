@@ -42,7 +42,7 @@ async function call(service: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE'
 function limitsOf(v: unknown): AccountLimits {
   const l = (v ?? {}) as Record<string, unknown>
   const n = (x: unknown): number => (Number.isSafeInteger(x) && (x as number) >= 0 ? (x as number) : 0)
-  return { maxBytes: n(l.maxBytes), maxExpires: n(l.maxExpires), maxViews: l.maxViews === null ? null : n(l.maxViews), maxDevices: n(l.maxDevices) }
+  return { maxBytes: n(l.maxBytes), maxExpires: n(l.maxExpires), maxViews: l.maxViews === null ? null : n(l.maxViews), allowNever: l.allowNever === true, maxDevices: n(l.maxDevices) }
 }
 
 const text = (v: unknown, max = 256): string => (typeof v === 'string' ? v.slice(0, max) : '')

@@ -1,7 +1,7 @@
 import { isExecutable } from '@shared/attachments'
 import { formatDate, formatDecimal, t } from '@shared/i18n'
 import type { BrowserSite, ChangedPart, CustomFieldView, EntryView, GroupDetails, PathItem, TextView } from '@shared/engine'
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { DEFAULT_SEQUENCE } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
 import { droppedPasskeys, readDropped, useFileDrop } from '../fileDrop'
@@ -22,6 +22,8 @@ import { ReadWindows, WindowsEdit, windowsBlocked } from './WindowsEdit'
 import { SshTab } from './SshKey'
 import { TagsEdit } from './TagsEdit'
 import { TotpEdit, TotpField } from './TotpFields'
+import { useShareExclude } from './ShareExclude'
+import { SHARE_EXCLUDE_TOTP } from '@shared/share'
 import { UrlsEdit } from './UrlFields'
 import { BrowserLine, BrowserTab } from './BrowserTab'
 
@@ -85,6 +87,8 @@ function ReadField(props: {
   monospace?: boolean
   hideLabel?: boolean
   onPreview?: (value: string) => void
+  /** By the label: the "excluded from share" mark (CR-077). */
+  labelExtra?: ReactNode
 }): ReactNode {
   const text: TextView = typeof props.value === 'string' ? { value: props.value, hidden: false, filled: props.value !== '' } : props.value
   /** The value while shown; for a hidden one, as the vault gave it. */
@@ -112,7 +116,14 @@ function ReadField(props: {
     <div className={`field${props.hideLabel ? ' follows' : ''}`}>
       {!props.hideLabel && (
         <div className={`field-label${props.onPreview && text.filled ? ' with-button' : ''}`}>
-          {label}
+          {props.labelExtra ? (
+            <span className="field-label-text">
+              {label}
+              {props.labelExtra}
+            </span>
+          ) : (
+            label
+          )}
           {/* Notes: the buttons go by the label, so the text takes the whole width (CR-039). */}
           {props.onPreview && text.filled && (
             <span className="field-label-actions">
@@ -183,26 +194,34 @@ function ReadUrls({ fields, link, reveal }: { fields: CustomFieldView[]; link?: 
     .map((f, i) => <ReadField key={f.key} label={t('urls.label')} hideLabel={i > 0} value={f} reveal={reveal(f.key)} link={link} />)
 }
 
-function EditField(props: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; placeholder?: string; select?: boolean }): ReactNode {
+function EditField(props: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; placeholder?: string; select?: boolean; labelExtra?: ReactNode }): ReactNode {
   const selected = useRef(false)
+  const id = useId()
   const selectOnce = (el: HTMLInputElement | null): void => {
     if (!el || !props.select || selected.current) return
     selected.current = true
     el.select()
   }
   return (
-    <label className="field">
-      <div className="field-label">{props.label}</div>
-      <input type="text" ref={selectOnce} value={props.value} onChange={(e) => props.onChange(e.target.value)} autoFocus={props.autoFocus} placeholder={props.placeholder} spellCheck={false} />
-    </label>
+    <div className="field">
+      {/* The tick stays out of the label: not part of the field's name. */}
+      <div className="field-label">
+        <label htmlFor={id}>{props.label}</label>
+        {props.labelExtra}
+      </div>
+      <input id={id} type="text" ref={selectOnce} value={props.value} onChange={(e) => props.onChange(e.target.value)} autoFocus={props.autoFocus} placeholder={props.placeholder} spellCheck={false} />
+    </div>
   )
 }
 
-function PasswordEdit(props: { value: string; onChange: (v: string) => void }): ReactNode {
+function PasswordEdit(props: { value: string; onChange: (v: string) => void; labelExtra?: ReactNode }): ReactNode {
   const [revealed, setRevealed] = useState(false)
   return (
     <div className="field">
-      <div className="field-label">{t('password')}</div>
+      <div className="field-label">
+        {t('password')}
+        {props.labelExtra}
+      </div>
       <div className="input-row">
         <input data-secret type={revealed ? 'text' : 'password'} className="monospace" value={props.value} onChange={(e) => props.onChange(e.target.value)} spellCheck={false} autoComplete="off" />
         <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)} />
@@ -464,6 +483,9 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
   const tab =
     (chosen === 'ssh' && !ssh) || (chosen === 'passkey' && !passkeyTab) || (chosen === 'browser' && !browser) || (inViewer && (chosen === 'autotype' || chosen === 'history')) ? 'general' : chosen
   const set = (p: Partial<K.EntryDraft>): void => updateDraft<K.EntryDraft>(p)
+  // CR-077: the "exclude from share" ticks (editing) and marks (view mode); none in the viewer.
+  const exclusion = useShareExclude(v, draft)
+  const exclude = (kind: 'fields' | 'files', name: string): ReactNode => (inViewer ? null : exclusion.extra(kind, name))
   const readFields = useMemo<ShownField[]>(() => v.custom.map((f) => (isUrlField(f.key) ? { ...f, url: true } : f)), [v])
   const fields: (K.CustomField | ShownField)[] = draft ? draft.custom : readFields
   // The additional URLs and the fields of a one-time password appear in General. One that cannot be read stays here as it is.
@@ -485,12 +507,13 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
   const [bodyRef, bodyWidth] = useWidth()
   const side = atBottom && bodyWidth >= SIDE_COLUMN_FROM
   const notesField = draft ? (
-    <NotesEdit value={draft.notes} monospace={draft.notesMonospace} onChange={set} />
+    <NotesEdit value={draft.notes} monospace={draft.notesMonospace} onChange={set} labelExtra={exclude('fields', 'Notes')} />
   ) : (
     <ReadField
       label={t('notes')}
       value={v.notes}
       reveal={reveal('Notes')}
+      labelExtra={exclude('fields', 'Notes')}
       monospace={v.notesMonospace}
       multiline
       onPreview={(notes) => previewNotes(v.title.value, notes, v.notesMonospace)}
@@ -510,6 +533,23 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
   )
   const withData = (name: string, then: (data: ArrayBuffer) => void) => (): void =>
     void attachmentBytes(doc, v.id, name).then((data) => data && then(data))
+  // An attachment row: a click selects it, Space previews it.
+  const [fileChosen, setFileChosen] = useState<string | null>(null)
+  const fileRow = (name: string, preview: () => void) => ({
+    className: `list-row file-row${fileChosen === name ? ' selected' : ''}`,
+    tabIndex: 0,
+    'aria-selected': fileChosen === name,
+    onClick: (e: MouseEvent) => {
+      // Its buttons do their own thing.
+      if (!(e.target as HTMLElement).closest('button')) setFileChosen(name)
+    },
+    onFocus: () => setFileChosen(name),
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key !== ' ' || e.target !== e.currentTarget) return
+      e.preventDefault()
+      preview()
+    }
+  })
 
   return (
     <>
@@ -545,10 +585,10 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
           (draft ? (
             <>
               <EditField label={t('title')} value={draft.title} onChange={(title) => set({ title })} autoFocus select={selectTitle} />
-              <EditField label={t('username')} value={draft.username} onChange={(username) => set({ username })} />
-              <PasswordEdit value={draft.password} onChange={(password) => set({ password })} />
-              <TotpEdit draft={draft} />
-              <EditField label={t('history.url')} value={draft.url} onChange={(url) => set({ url })} placeholder="https://" />
+              <EditField label={t('username')} value={draft.username} onChange={(username) => set({ username })} labelExtra={exclude('fields', 'UserName')} />
+              <PasswordEdit value={draft.password} onChange={(password) => set({ password })} labelExtra={exclude('fields', 'Password')} />
+              <TotpEdit draft={draft} labelExtra={exclude('fields', SHARE_EXCLUDE_TOTP)} />
+              <EditField label={t('history.url')} value={draft.url} onChange={(url) => set({ url })} placeholder="https://" labelExtra={exclude('fields', 'URL')} />
               <UrlsEdit draft={draft} />
               <TagsEdit tags={draft.tags} onChange={(tags) => set({ tags })} />
               <ExpiryEdit expires={draft.expires} expiryTime={draft.expiryTime} onChange={set} />
@@ -556,9 +596,9 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
             </>
           ) : (
             <>
-              <ReadField label={t('username')} value={v.username} reveal={reveal('UserName')} />
-              <ReadField label={t('password')} value={v.password} reveal={reveal('Password')} secret />
-              {v.hasTotp && <TotpField doc={doc} entry={v.id} />}
+              <ReadField label={t('username')} value={v.username} reveal={reveal('UserName')} labelExtra={exclude('fields', 'UserName')} />
+              <ReadField label={t('password')} value={v.password} reveal={reveal('Password')} secret labelExtra={exclude('fields', 'Password')} />
+              {v.hasTotp && <TotpField doc={doc} entry={v.id} labelExtra={exclude('fields', SHARE_EXCLUDE_TOTP)} />}
               {v.tags.length > 0 && (
                 <div className="field">
                   <div className="field-label">{t('tags')}</div>
@@ -571,7 +611,7 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
                   </div>
                 </div>
               )}
-              <ReadField label={t('history.url')} value={v.url} reveal={reveal('URL')} link />
+              <ReadField label={t('history.url')} value={v.url} reveal={reveal('URL')} link labelExtra={exclude('fields', 'URL')} />
               <ReadUrls fields={v.custom} reveal={reveal} link />
               {browser && <BrowserLine v={v} sites={sites} onManage={() => setTab('browser')} />}
               {v.expires !== null && (
@@ -623,9 +663,10 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
             <div className="list">
               {draft.attachments.length === 0 && <div className="empty-note">{t('inspector.noFiles')}</div>}
               {draft.attachments.map((a) => (
-                <div key={a.name} className="list-row">
+                <div key={a.name} {...fileRow(a.name, () => previewAttachment(a.name, a.data))}>
                   <span className="list-main">{a.name}</span>
                   <span className="list-dim">{formatSize(a.data.byteLength)}</span>
+                  {exclude('files', a.name)}
                   <IconButton glyph="minus" title={t('remove')} onClick={() => set({ attachments: draft.attachments.filter((x) => x !== a) })} />
                 </div>
               ))}
@@ -644,9 +685,10 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
             <div className="list">
               {v.attachments.length === 0 && <div className="empty-note">{t('inspector.noFiles')}</div>}
               {v.attachments.map((a) => (
-                <div key={a.name} className="list-row" onDoubleClick={withData(a.name, (data) => previewAttachment(a.name, data))}>
+                <div key={a.name} {...fileRow(a.name, withData(a.name, (data) => previewAttachment(a.name, data)))} onDoubleClick={withData(a.name, (data) => previewAttachment(a.name, data))}>
                   <span className="list-main">{a.name}</span>
                   <span className="list-dim">{formatSize(a.size)}</span>
+                  {exclude('files', a.name)}
                   <IconButton glyph="eye" title={t('file.preview')} onClick={withData(a.name, (data) => previewAttachment(a.name, data))} />
                   {isExecutable(a.name) ? (
                     <button className="icon-button" disabled title={t('file.refused')} aria-label={t('file.refused')}>
@@ -674,7 +716,7 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
               const { index: i, label } = item
               if (!draft) {
                 const f = readFields[i]
-                return <ReadField key={f.key} label={label ?? f.key} value={f} reveal={reveal(f.key)} secret={f.protected} multiline={f.value.includes('\n')} />
+                return <ReadField key={f.key} label={label ?? f.key} value={f} reveal={reveal(f.key)} secret={f.protected} multiline={f.value.includes('\n')} labelExtra={exclude('fields', f.key)} />
               }
               const f = draft.custom[i]
               return (
@@ -684,7 +726,8 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
                   fixedLabel={label}
                   others={draft.custom.filter((_, j) => j !== i).map((x) => x.key)}
                   editName={i === justAdded}
-                  onChange={(p) => set({ custom: draft.custom.map((x, j) => (j === i ? { ...x, ...p } : x)) })}
+                  labelExtra={exclude('fields', f.key)}
+                  onChange={(p) => set({ custom: draft.custom.map((x, j) => (j === i ? { ...x, ...p } : x)), ...(p.key !== undefined ? exclusion.rename(f.key, p.key) : {}) })}
                   onRemove={() => {
                     // Asked in a dialog first: the draft is read again, it may be another entry's by then.
                     const now = useStore.getState().draft

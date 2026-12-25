@@ -5,7 +5,7 @@
  * Types only: the engine checks every request on arrival (src/renderer/src/engine/check.ts).
  */
 
-import type { ShareRecord, ShareStatus } from './share'
+import type { ShareExclude, ShareRecord, ShareStatus } from './share'
 import type { BrowserReply, BrowserRequest, ContextMenuItem, GeneratorPreset } from './api'
 import type { TypeStep } from './autotype'
 import type { LanguageSetting } from './i18n'
@@ -118,6 +118,8 @@ export interface EntryDraft {
   totpText?: string
   /** Its browser options (CR-070); left as they are when absent. */
   browser?: BrowserOptions
+  /** What it keeps out of shares (CR-077); left as it is when absent. */
+  shareExclude?: ShareExclude
 }
 
 /** A group being edited. */
@@ -526,7 +528,7 @@ export type EngineRequest =
    * Main process only (CR-072): a share of these entries, or of one group, as a new database encrypted with a new
    * random link key (as a key file) and the share password ('' for none). Answers `ShareBuilt`.
    */
-  | { action: 'shareBuild'; doc: string; kind: 'entry' | 'group'; ids: string[]; attachments: boolean; password: string }
+  | { action: 'shareBuild'; doc: string; kind: 'entry' | 'group'; ids: string[]; attachments: boolean; password: string; exclude: ShareExclude | null }
   /** Main process only: records a share made, so it can be revoked later (not undone). */
   | { action: 'shareRecord'; doc: string; record: ShareRecord }
   /** Main process only: a share's record, owner token included, or null. */
@@ -706,6 +708,8 @@ export interface EntryView {
   /** The template's arrangement of the fields. */
   layout: { key: string; label: string; divider: boolean; secret: boolean }[]
   attachments: { name: string; size: number }[]
+  /** What it keeps out of shares (CR-077), by name. */
+  shareExclude: ShareExclude
   /** Its earlier versions, oldest first. Empty for a version. */
   history: VersionView[]
   /** Its browser options and the sites its database allows or denies (CR-070). */

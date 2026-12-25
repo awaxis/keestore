@@ -9,6 +9,7 @@ import { groupPath, pathText } from '../kdbx/groupPath'
 import { browserOptions } from '../kdbx/browserAccess'
 import { entryUrls, hostOf } from '../kdbx/browser'
 import { notesMonospace } from '../kdbx/notes'
+import { shareExcludeOf } from '../kdbx/shareExclude'
 import { draftPasskey, hasPasskey, isPasskeyField, PK } from '../kdbx/passkey'
 import { sharedEntries, sharedGroupIds } from '../kdbx/share'
 import { hidesMeta, templateLayout, templateOf } from '../kdbx/templates'
@@ -152,6 +153,7 @@ export function entryView(db: Kdbx, entry: Entry, version?: Entry): EntryView {
     hidesMeta: hidesMeta(e),
     layout: template ? templateLayout(template) : [],
     attachments: attachments(e),
+    shareExclude: shareExcludeOf(e),
     browser: browserOptions(e),
     browserHosts: [...new Set(entryUrls(e).map(hostOf).filter(Boolean))],
     history: version

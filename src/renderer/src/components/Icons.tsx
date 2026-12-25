@@ -116,6 +116,16 @@ const paths: Record<string, ReactNode> = {
       <path d="M8.7 10.8l6.6-4M8.7 13.2l6.6 4" />
     </>
   ),
+  /** CR-077: excluded from share. */
+  'share-off': (
+    <>
+      <circle cx="17.5" cy="5.5" r="2.5" />
+      <circle cx="6.5" cy="12" r="2.5" />
+      <circle cx="17.5" cy="18.5" r="2.5" />
+      <path d="M8.7 10.8l6.6-4M8.7 13.2l6.6 4" />
+      <path d="M3 3l18 18" />
+    </>
+  ),
   /** A plus in a circle (CR-061): the person-like key read as something else. */
   'add-entry': (
     <>

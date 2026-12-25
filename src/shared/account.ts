@@ -11,6 +11,8 @@ export interface AccountLimits {
   /** Seconds. */
   maxExpires: number
   maxViews: number | null
+  /** CR-077: shares that never expire are allowed (absent from services before it: not allowed). */
+  allowNever?: boolean
   maxDevices: number
 }
 

@@ -9,6 +9,9 @@ const handlers = new Map<string, Handler>()
 vi.mock('electron', () => ({ ipcMain: { handle: (channel: string, fn: Handler) => handlers.set(channel, fn) }, net: {}, session: {} }))
 
 const uploads: { signed: boolean }[] = []
+/** CR-077: the settings each upload was given, and what each build was asked. */
+const uploadSettings: unknown[] = []
+const builds: EngineRequest[] = []
 let refuseSigned: string | null = null
 let tooBig = false
 const forgotten = vi.fn()
@@ -39,6 +42,7 @@ vi.mock('../src/main/shareNet', async (original) => {
     uploadShare: async (_service: string, _data: Uint8Array, _o: unknown, authorize?: (m: string, p: string, b: Uint8Array | null) => string | null) => {
       const auth = authorize?.('POST', '/api/shares', _data) ?? null
       uploads.push({ signed: !!auth })
+      uploadSettings.push(_o)
       if (auth && refuseSigned) throw new real.DeviceRefusedError(refuseSigned)
       if (tooBig) throw new real.ShareNetError('too-big')
       return { id: 'AbCdEfGhIjKlMnOpQrStUv', token: 'T'.repeat(43), expires: '2026-12-24T10:00:00.000Z' }
@@ -60,6 +64,7 @@ registerShare({
   windowOf: () => ({ key: 'w' }),
   allow: () => {},
   ask: async (request: EngineRequest) => {
+    if (request.action === 'shareBuild') builds.push(request)
     if (request.action === 'shareBuild') return { ok: true, value: { data: new Uint8Array([3, 0xd9, 0xa2, 0x9a]).buffer, key: new Uint8Array(32).buffer, title: 'Mail', entries: 1 } }
     if (request.action === 'shareIds') return { ok: true, value: (docShares.get(request.doc) ?? []).map((x) => ({ title: 'T', ...x })) }
     if (request.action === 'shareStatus') {
@@ -92,12 +97,45 @@ beforeEach(() => {
   docShares.clear()
   applied.length = 0
   uploads.length = 0
+  uploadSettings.length = 0
+  builds.length = 0
   recorded.length = 0
   refuseSigned = null
   tooBig = false
   signedIn = true
   forgotten.mockClear()
   kept.mockClear()
+})
+
+describe('Share options (CR-077)', () => {
+  const make = (o: Record<string, unknown>) =>
+    handlers.get('share:create')!({}, { doc: 'd1', kind: 'entry', ids: ['e1'], attachments: false, expires: 86_400, views: 5, password: '', ...o }) as Promise<{ ok: boolean; problem?: string }>
+
+  it('never expires with views without limit only', async () => {
+    expect(await make({ expires: 0, views: 0 })).toMatchObject({ ok: true })
+    expect(uploadSettings).toEqual([{ expires: 0, views: 0, password: false }])
+    expect(await make({ expires: 0, views: 5 })).toMatchObject({ ok: false, cause: 'bad request' })
+    expect(uploads).toHaveLength(1)
+  })
+
+  it('takes any expiry of a specific date, within bounds', async () => {
+    expect(await make({ expires: 5 * 86_400 + 1234 })).toMatchObject({ ok: true })
+    expect(await make({ expires: 30 })).toMatchObject({ ok: false })
+    expect(await make({ expires: 3661 * 86_400 })).toMatchObject({ ok: false })
+    expect(await make({ expires: 1.5 })).toMatchObject({ ok: false })
+    expect(uploadSettings).toEqual([{ expires: 5 * 86_400 + 1234, views: 5, password: false }])
+  })
+
+  it('gives the engine the exclusions chosen for one entry, none otherwise', async () => {
+    await make({ exclude: { fields: ['Password'], files: ['a.txt'] } })
+    await make({})
+    expect(builds.map((b) => (b as { exclude: unknown }).exclude)).toEqual([{ fields: ['Password'], files: ['a.txt'] }, null])
+    expect(await make({ kind: 'group', exclude: { fields: [], files: [] } })).toMatchObject({ ok: false })
+    expect(await make({ ids: ['e1', 'e2'], exclude: { fields: [], files: [] } })).toMatchObject({ ok: false })
+    expect(await make({ exclude: { fields: [3], files: [] } })).toMatchObject({ ok: false })
+    expect(await make({ exclude: { fields: [], files: [], more: [] } })).toMatchObject({ ok: false })
+    expect(builds).toHaveLength(2)
+  })
 })
 
 describe('Share… with an account', () => {

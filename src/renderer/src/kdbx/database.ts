@@ -8,6 +8,7 @@ import { customDataRead, customDataWriting, customDataWritten, mergeWithCustomDa
 import { hasMoreThanDisk, keepDiskVersions } from './diskDiff'
 import { carryHistory, itemsBefore, pushHistory, settleItems } from './itemData'
 import { notesMonospace, setNotesMonospace } from './notes'
+import { setShareExclude, shareExcludeOf } from './shareExclude'
 import { parseTotp, readTotp, type Totp } from './totp'
 import { isUrlField, storedFields } from './urls'
 
@@ -500,7 +501,8 @@ export function entryDraft(entry: Entry): EntryDraft {
     attachments: [...entry.binaries.keys()].map((name) => ({ name, data: attachmentData(entry, name)! })),
     fgColor: entry.fgColor ?? '',
     bgColor: entry.bgColor ?? '',
-    browser: browserOptions(entry)
+    browser: browserOptions(entry),
+    shareExclude: shareExcludeOf(entry)
   }
 }
 
@@ -580,6 +582,8 @@ export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Pr
     if (!current || !sameBytes(current, a.data)) entry.binaries.set(a.name, await db.createBinary(a.data))
   }
   if (d.browser) setBrowserOptions(entry, d.browser)
+  // After its fields and attachments: an exclusion of one no longer there goes (CR-077).
+  if (d.shareExclude) setShareExclude(entry, d.shareExclude)
   entry.times.update()
   trimHistory(db, entry)
 }

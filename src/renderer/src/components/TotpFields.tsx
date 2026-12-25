@@ -100,7 +100,7 @@ function useNow(): number {
 }
 
 /** The current code of an entry's one-time password: the vault computes it, the secret stays there. */
-export function TotpField({ doc, entry }: { doc: string; entry: string }): ReactNode {
+export function TotpField({ doc, entry, labelExtra }: { doc: string; entry: string; labelExtra?: ReactNode }): ReactNode {
   const now = useNow()
   const [period, setPeriod] = useState(30)
   const step = Math.floor(now / 1000 / period)
@@ -111,7 +111,10 @@ export function TotpField({ doc, entry }: { doc: string; entry: string }): React
   if (!view) return null
   return (
     <div className="field">
-      <div className="field-label">{t('totp.code')}</div>
+      <div className="field-label">
+        {t('totp.code')}
+        {labelExtra}
+      </div>
       <CodeView code={view.code} left={view.period - (Math.floor(now / 1000) % view.period)} period={view.period} steam={view.steam} onCopy={() => void copyTotp(entry)} />
     </div>
   )
@@ -123,7 +126,7 @@ type TotpPatch = Pick<K.EntryDraft, 'custom' | 'totpText'>
  * The one-time password of the entry being edited (CR-052): its code, computed from the edit, so the
  * site can be checked before Done; the secret and the settings in a popup.
  */
-export function TotpEdit({ draft }: { draft: K.EntryDraft }): ReactNode {
+export function TotpEdit({ draft, labelExtra }: { draft: K.EntryDraft; labelExtra?: ReactNode }): ReactNode {
   const [open, setOpen] = useState(false)
   const totp = useMemo(() => T.readTotp(draft.custom), [draft.custom])
   const invalid = K.invalidTotp(draft)
@@ -134,7 +137,11 @@ export function TotpEdit({ draft }: { draft: K.EntryDraft }): ReactNode {
   )
   return (
     <div className="field">
-      <div className="field-label">{t('totp.code')}</div>
+      <div className="field-label">
+        {t('totp.code')}
+        {/* The tick only once there is a one-time password to keep out. */}
+        {totp && labelExtra}
+      </div>
       {totp && !invalid ? (
         <DraftCode totp={totp} onCopy={() => void copyTotpCode(totp)}>
           {gear}

@@ -36,14 +36,17 @@ export function NotesText({ text }: { text: string }): ReactNode {
   )
 }
 
-export function NotesEdit(props: { value: string; monospace: boolean; onChange: (p: { notes?: string; notesMonospace?: boolean }) => void }): ReactNode {
+export function NotesEdit(props: { value: string; monospace: boolean; onChange: (p: { notes?: string; notesMonospace?: boolean }) => void; labelExtra?: ReactNode }): ReactNode {
   // Custom data of entries and groups came with KDBX 4.
   const docId = useStore((s) => s.docId)
   const supported = !!useVault<SettingsView>(docId ? { action: 'settings', doc: docId } : null)?.kdbx4
   return (
     <div className="field">
       <div className="notes-head">
-        <span className="field-label">{t('notes')}</span>
+        <span className="field-label">
+          {t('notes')}
+          {props.labelExtra}
+        </span>
         <label className="checkbox small" title={supported ? t('notes.monospaceTip') : t('notes.kdbx4')}>
           <input type="checkbox" checked={props.monospace} disabled={!supported} onChange={(e) => props.onChange({ notesMonospace: e.target.checked })} />
           {t('notes.monospace')}

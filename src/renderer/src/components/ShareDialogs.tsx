@@ -6,17 +6,52 @@
  */
 import { formatDate, t } from '@shared/i18n'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode } from 'react'
-import type { ExportCount } from '@shared/engine'
-import { SHARE_EXPIRIES, SHARE_EXPIRIES_PLAN, SHARE_UNLIMITED, SHARE_VIEWS, parseShareLink, type ShareInfo, type ShareListed, type ShareMade, type ShareProblem } from '@shared/share'
+import type { EntryView, ExportCount } from '@shared/engine'
+import {
+  SHARE_EXCLUDE_TOTP,
+  SHARE_EXPIRIES,
+  SHARE_EXPIRIES_PLAN,
+  SHARE_NEVER,
+  SHARE_UNLIMITED,
+  SHARE_VIEWS,
+  neverExpires,
+  parseShareLink,
+  type ShareExclude,
+  type ShareInfo,
+  type ShareListed,
+  type ShareMade,
+  type ShareProblem
+} from '@shared/share'
 import { encode } from 'uqr'
 import type { AccountLimits } from '@shared/account'
 import { changedBy, copyValue, openSharedTab, updateSettings, useStore } from '../store'
-import { refreshViews, useVault } from '../vaultLink'
+import { entryRequest, refreshViews, useVault } from '../vaultLink'
+import { isPasskeyField } from '../kdbx/passkey'
+import { isTotpField } from '../kdbx/totp'
+import { isUrlField } from '../kdbx/urls'
+import { Glyph } from './Icons'
 import { Dialog, Generator } from './Modals'
 
 const close = (): void => useStore.setState({ modal: null })
 
 const when = (iso: string): string => formatDate(new Date(iso))
+
+/** CR-077: the Expires after choice of a specific date (Never is SHARE_NEVER). */
+const ON_DATE = -1
+
+/** A date and time as a datetime-local input takes it. */
+function localInput(d: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** The date offered first: in 7 days at 23:59, or the latest the plan allows. */
+function firstDate(maxSeconds: number, now = new Date()): string {
+  const d = new Date(now.getTime() + 7 * 86_400_000)
+  d.setHours(23, 59, 0, 0)
+  const max = new Date(now.getTime() + maxSeconds * 1000)
+  return localInput(d > max ? max : d)
+}
 
 const EXPIRY_LABELS: Record<number, () => string> = {
   3600: () => t('share.expires.hour'),
@@ -30,11 +65,96 @@ const viewsLabel = (n: number | null): string =>
   n === null || n === SHARE_UNLIMITED ? t('share.views.unlimited') : n === 1 ? t('share.views.once') : t('share.views.n', { n })
 
 /** The choices this computer's plan allows (signed in to an account), or the free ones. The service checks them. */
-function choicesFor(limits: AccountLimits | undefined): { expiries: number[]; views: number[] } {
-  if (!limits) return { expiries: [...SHARE_EXPIRIES], views: [...SHARE_VIEWS] }
+function choicesFor(limits: AccountLimits | undefined): { expiries: number[]; views: number[]; never: boolean } {
+  if (!limits) return { expiries: [...SHARE_EXPIRIES], views: [...SHARE_VIEWS], never: false }
   const expiries = [...SHARE_EXPIRIES, ...SHARE_EXPIRIES_PLAN].filter((s) => s <= limits.maxExpires)
   const views = SHARE_VIEWS.filter((n) => limits.maxViews === null || n <= limits.maxViews)
-  return { expiries: expiries.length ? expiries : [SHARE_EXPIRIES[0]], views: limits.maxViews === null ? [...views, SHARE_UNLIMITED] : [...views] }
+  // CR-077: Never comes with views without limit.
+  const never = limits.allowNever === true && limits.maxViews === null
+  return { expiries: expiries.length ? expiries : [SHARE_EXPIRIES[0]], views: limits.maxViews === null ? [...views, SHARE_UNLIMITED] : [...views], never }
+}
+
+/** A field's name as the inspector shows it (CR-077). */
+function fieldName(name: string): string {
+  switch (name) {
+    case 'UserName':
+      return t('username')
+    case 'Password':
+      return t('password')
+    case 'URL':
+      return t('history.url')
+    case 'Notes':
+      return t('notes')
+    case SHARE_EXCLUDE_TOTP:
+      return t('share.otp')
+    default:
+      return name
+  }
+}
+
+/** The fields and attachments of an entry that a share can leave out: those with a value. */
+function excludable(v: EntryView): ShareExclude {
+  const fields: string[] = []
+  if (v.username.filled) fields.push('UserName')
+  if (v.password.filled) fields.push('Password')
+  if (v.hasTotp) fields.push(SHARE_EXCLUDE_TOTP)
+  if (v.url.filled || v.custom.some((f) => isUrlField(f.key))) fields.push('URL')
+  if (v.notes.filled) fields.push('Notes')
+  for (const f of v.custom) if (!isUrlField(f.key) && !isTotpField(f.key) && !isPasskeyField(f.key)) fields.push(f.key)
+  return { fields, files: v.attachments.map((a) => a.name) }
+}
+
+/**
+ * CR-077: what this share of one entry leaves out, starting from the entry's own exclusions: a chip each, with × to
+ * include it again, and Exclude… to add one. Never saved to the entry.
+ */
+function ShareExcludeEdit({ v, value, attachments, onChange }: { v: EntryView; value: ShareExclude; attachments: boolean; onChange: (x: ShareExclude) => void }): ReactNode {
+  const all = excludable(v)
+  const chips = [...value.fields.map((name) => ({ kind: 'fields' as const, name })), ...(attachments ? value.files.map((name) => ({ kind: 'files' as const, name })) : [])]
+  const left = [...all.fields.filter((n) => !value.fields.includes(n)).map((name) => ({ kind: 'fields' as const, name })), ...(attachments ? all.files.filter((n) => !value.files.includes(n)).map((name) => ({ kind: 'files' as const, name })) : [])]
+  return (
+    <div className="field share-exclude">
+      <div className="field-label">{t('share.excludedLabel')}</div>
+      <div className="share-exclude-chips">
+        {!chips.length && <span className="hint">{t('share.excludeNone')}</span>}
+        {chips.map((c) => {
+          const label = c.kind === 'files' ? c.name : fieldName(c.name)
+          return (
+            <span key={`${c.kind}:${c.name}`} className="tag tag-chip">
+              <span className="tag-chip-text">
+                {c.kind === 'files' && <Glyph name="paperclip" size={11} />} {label}
+              </span>
+              <button type="button" className="tag-chip-remove" title={t('share.excludeRemove', { name: label })} aria-label={t('share.excludeRemove', { name: label })} onClick={() => onChange({ ...value, [c.kind]: value[c.kind].filter((n) => n !== c.name) })}>
+                <Glyph name="close" size={10} />
+              </button>
+            </span>
+          )
+        })}
+        {left.length > 0 && (
+          <select
+            className="share-exclude-add"
+            aria-label={t('share.excludeAdd')}
+            value=""
+            onChange={(e) => {
+              const [kind, ...rest] = e.target.value.split(':')
+              const name = rest.join(':')
+              if (kind === 'fields' || kind === 'files') onChange({ ...value, [kind]: [...value[kind], name] })
+            }}
+          >
+            <option value="" disabled>
+              {t('share.excludeAdd')}
+            </option>
+            {left.map((c) => (
+              <option key={`${c.kind}:${c.name}`} value={`${c.kind}:${c.name}`}>
+                {c.kind === 'files' ? c.name : fieldName(c.name)}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <p className="hint">{t('share.excludeHint')}</p>
+    </div>
+  )
 }
 
 export function problemText(problem: ShareProblem, detail?: string): string {
@@ -75,20 +195,48 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   const [attachments, setAttachments] = useState(false)
   const [expires, setExpires] = useState<number>(86_400)
   const [views, setViews] = useState<number>(5)
+  /** CR-077: the date chosen with Specific date…, as the input gives it. */
+  const [date, setDate] = useState('')
+  // CR-077: one entry shared: what this link leaves out, from the entry's own exclusions.
+  const single = kind === 'entry' && ids.length === 1
+  const entry = useVault<EntryView>(single ? entryRequest(doc, ids[0]) : null)
+  const [exclude, setExclude] = useState<ShareExclude | null>(null)
+  if (entry && !exclude) setExclude(entry.shareExclude)
   /** The plan's limits kept on this computer: no request when the dialog opens. */
   const [limits, setLimits] = useState<AccountLimits | undefined>(undefined)
   /** Sharing needs an account; null: not known yet. */
   const [signedIn, setSignedIn] = useState<boolean | null>(null)
   useEffect(
     () =>
-      void window.keestore.accountState().then((s) => {
+      void window.keestore.accountState().then(async (s) => {
         setSignedIn(s.signedIn)
         setLimits(s.signedIn ? s.limits : undefined)
+        // Limits kept before CR-077 don't say whether Never is allowed: asked once.
+        if (s.signedIn && s.limits && s.limits.allowNever === undefined) {
+          const info = await window.keestore.accountInfo()
+          if (info.ok) setLimits(info.value.limits)
+        }
       }),
     []
   )
   const choices = choicesFor(limits)
+  const maxSeconds = limits?.maxExpires ?? SHARE_EXPIRIES[SHARE_EXPIRIES.length - 1]
+  const never = expires === SHARE_NEVER
+  /** The seconds a specific date gives from now, or null when it's out of bounds. */
+  const dateSeconds = (): number | null => {
+    const at = new Date(date).getTime()
+    const s = Math.floor((at - Date.now()) / 1000)
+    return Number.isFinite(at) && s >= 60 && s <= maxSeconds ? s : null
+  }
+  const dateWrong = expires === ON_DATE && dateSeconds() === null
+  const chooseExpiry = (value: number): void => {
+    setExpires(value)
+    if (value === SHARE_NEVER) setViews(SHARE_UNLIMITED)
+    if (value === ON_DATE && !date) setDate(firstDate(maxSeconds))
+  }
   const [password, setPassword] = useState('')
+  /** A share password is asked only when the user wants one. */
+  const [protect, setProtect] = useState(false)
   const [shown, setShown] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -101,9 +249,11 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   const create = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
     if (busy || !count?.entries || !signedIn) return
+    const seconds = expires === ON_DATE ? dateSeconds() : expires
+    if (seconds === null) return
     setBusy(true)
     setError(null)
-    const r = await window.keestore.shareCreate({ doc, kind, ids, attachments, expires, views, password })
+    const r = await window.keestore.shareCreate({ doc, kind, ids, attachments, expires: seconds, views: seconds === SHARE_NEVER ? SHARE_UNLIMITED : views, password, ...(single && exclude ? { exclude } : {}) })
     setBusy(false)
     if (!r.ok) {
       if (r.problem === 'signed-out') setSignedIn(false)
@@ -128,7 +278,11 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
     return (
       <Dialog title={t('share.madeTitle')} icon="share" className="share-dialog" onClose={close}>
         <div className="form">
-          <p>{t('share.made', { entries: t('count.entries', { n: made.entries }), date: when(made.expires), views: viewsLabel(made.views) })}</p>
+          <p>
+            {neverExpires(made.expires)
+              ? t('share.madeNever', { entries: t('count.entries', { n: made.entries }), views: viewsLabel(made.views) })
+              : t('share.made', { entries: t('count.entries', { n: made.entries }), date: when(made.expires), views: viewsLabel(made.views) })}
+          </p>
           <div className="input-row share-link">
             <input readOnly value={made.link} aria-label={t('share.link')} onFocus={(e) => e.currentTarget.select()} spellCheck={false} />
             <button type="button" className="button primary" onClick={() => void copyValue(made.link, true, t('share.copied'))}>
@@ -175,17 +329,19 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
         <div className="share-limits">
           <label className="field">
             <div className="field-label">{t('share.expiresLabel')}</div>
-            <select value={expires} onChange={(e) => setExpires(Number(e.target.value))}>
+            <select value={expires} onChange={(e) => chooseExpiry(Number(e.target.value))}>
               {choices.expiries.map((s) => (
                 <option key={s} value={s}>
                   {EXPIRY_LABELS[s]()}
                 </option>
               ))}
+              {choices.never && <option value={SHARE_NEVER}>{t('share.expires.never')}</option>}
+              <option value={ON_DATE}>{t('share.expires.date')}</option>
             </select>
           </label>
           <label className="field">
             <div className="field-label">{t('share.viewsLabel')}</div>
-            <select value={views} onChange={(e) => setViews(Number(e.target.value))}>
+            <select value={never ? SHARE_UNLIMITED : views} disabled={never} onChange={(e) => setViews(Number(e.target.value))}>
               {choices.views.map((n) => (
                 <option key={n} value={n}>
                   {viewsLabel(n)}
@@ -194,24 +350,60 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
             </select>
           </label>
         </div>
-        <label className="field">
-          <div className="field-label">{t('share.passwordLabel')}</div>
-          <div className="input-row">
-            <input type={shown ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" spellCheck={false} placeholder={t('share.passwordNone')} />
-            <button type="button" className="button" onClick={() => setShown(!shown)}>
-              {shown ? t('hide') : t('show')}
-            </button>
-            <button type="button" className="button" onClick={() => setGenerating(true)}>
-              {t('export.generate')}
-            </button>
-          </div>
+        {expires === ON_DATE && (
+          <label className="field">
+            <div className="field-label">{t('share.expiresOn')}</div>
+            <input
+              type="datetime-local"
+              value={date}
+              min={localInput(new Date(Date.now() + 60_000))}
+              max={localInput(new Date(Date.now() + maxSeconds * 1000))}
+              onChange={(e) => setDate(e.target.value)}
+              aria-invalid={dateWrong}
+            />
+            {dateWrong && <div className="error">{t('share.dateProblem', { min: formatDate(new Date(Date.now() + 60_000)), max: formatDate(new Date(Date.now() + maxSeconds * 1000)) })}</div>}
+          </label>
+        )}
+        {never && <p className="hint">{t('share.neverHint')}</p>}
+        {single && entry && exclude && <ShareExcludeEdit v={entry} value={exclude} attachments={attachments} onChange={setExclude} />}
+        {!single && <p className="hint">{t('share.excludeGroup')}</p>}
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={protect}
+            onChange={(e) => {
+              setProtect(e.target.checked)
+              // Off: no password goes with the link.
+              if (!e.target.checked) setPassword('')
+            }}
+          />
+          {t('share.protect')}
         </label>
+        {protect && (
+          <label className="field">
+            <div className="field-label">{t('share.passwordLabel')}</div>
+            <div className="input-row">
+              <input autoFocus type={shown ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" spellCheck={false} aria-label={t('share.passwordLabel')} />
+              <button type="button" className="button" onClick={() => setShown(!shown)}>
+                {shown ? t('hide') : t('show')}
+              </button>
+              <button type="button" className="button" onClick={() => setGenerating(true)}>
+                {t('export.generate')}
+              </button>
+            </div>
+          </label>
+        )}
         {!!shares?.length && (
           <div className="share-list">
             <div className="field-label">{t('share.active')}</div>
             {shares.map((s) => (
               <div key={s.id} className="share-row">
-                <span className="share-row-text">{t('share.activeRow', { created: when(s.created), expires: when(s.expires), views: typeof s.viewsLeft === 'number' ? t('share.viewsLeft', { n: s.viewsLeft }) : viewsLabel(s.views) })}</span>
+                <span className="share-row-text">
+                  {(() => {
+                    const views = typeof s.viewsLeft === 'number' ? t('share.viewsLeft', { n: s.viewsLeft }) : viewsLabel(s.views)
+                    return neverExpires(s.expires) ? t('share.activeRowNever', { created: when(s.created), views }) : t('share.activeRow', { created: when(s.created), expires: when(s.expires), views })
+                  })()}
+                </span>
                 <div className="input-row share-link">
                   {s.link && <input readOnly value={s.link} aria-label={t('share.link')} onFocus={(e) => e.currentTarget.select()} spellCheck={false} />}
                   {s.link && (
@@ -239,7 +431,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
         <button type="button" className="button" onClick={close}>
           {t('cancel')}
         </button>
-        <button type="submit" form={formId} className="button primary" disabled={busy || !count?.entries || !signedIn}>
+        <button type="submit" form={formId} className="button primary" disabled={busy || !count?.entries || !signedIn || dateWrong}>
           {busy ? t('share.creating') : t('share.create')}
         </button>
       </div>
@@ -334,7 +526,12 @@ export function OpenShareDialog({ link: given }: { link: string | null }): React
         {link && !valid && <div className="hint">{t('share.problem.link')}</div>}
         {info && (
           <div className="share-info">
-            <p>{t('share.info', { date: when(info.expires), views: info.viewsLeft === null ? t('share.views.unlimited') : t('share.viewsLeft', { n: info.viewsLeft }) })}</p>
+            <p>
+              {(() => {
+                const views = info.viewsLeft === null ? t('share.views.unlimited') : t('share.viewsLeft', { n: info.viewsLeft })
+                return neverExpires(info.expires) ? t('share.infoNever', { views }) : t('share.info', { date: when(info.expires), views })
+              })()}
+            </p>
             {info.passwordNeeded && <p className="hint">{t('share.needsPassword')}</p>}
             <p className="hint">{t('share.useView')}</p>
           </div>

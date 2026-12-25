@@ -6,10 +6,11 @@
  * when asked) and never what belongs to the sender's own use: history, auto-type, browser decisions, passkeys.
  */
 import type * as kdbxweb from 'kdbxweb'
-import type { ShareListed, ShareRecord, ShareStatus } from '../../../shared/share'
+import { neverExpires, type ShareExclude, type ShareListed, type ShareRecord, type ShareStatus } from '../../../shared/share'
 import { createDatabase, exportGroup, importItem, isInside, itemsOf, recycleBin, type Entry, type Group, type Kdbx, type KdfStrength } from './database'
 import { MONOSPACE } from './notes'
 import { isPasskeyField } from './passkey'
+import { applyShareExclude, shareExcludeOf } from './shareExclude'
 
 /** The link key can't be guessed: the KDF only has to be there. A share password gets the usual strength. */
 export const LIGHT_KDF: KdfStrength = { memoryMiB: 1, iterations: 1, parallelism: 1 }
@@ -24,6 +25,8 @@ export interface ShareOptions {
   /** The share's name, shown as its root group and tab. */
   title: string
   attachments: boolean
+  /** CR-077: one entry shared: what it keeps out, instead of its own exclusions. */
+  exclude?: ShareExclude
 }
 
 /** Keeps only the custom data a recipient sees (monospace notes); browser settings and the like stay home. */
@@ -32,7 +35,9 @@ function ownData(data: Map<string, kdbxweb.KdbxCustomDataItem> | undefined): Map
   return mono ? new Map([[MONOSPACE, mono]]) : undefined
 }
 
-function stripEntry(e: Entry, attachments: boolean): void {
+function stripEntry(e: Entry, attachments: boolean, exclude?: ShareExclude): void {
+  // CR-077: what the entry keeps out of shares (read before its custom data goes).
+  applyShareExclude(e, exclude ?? shareExcludeOf(e))
   e.history = []
   e.autoType.items = []
   e.autoType.defaultSequence = undefined
@@ -42,12 +47,12 @@ function stripEntry(e: Entry, attachments: boolean): void {
   if (!attachments) e.binaries.clear()
 }
 
-function stripGroup(g: Group, attachments: boolean): void {
+function stripGroup(g: Group, attachments: boolean, exclude?: ShareExclude): void {
   g.customData = ownData(g.customData)
   g.enableAutoType = null
   g.defaultAutoTypeSeq = undefined
-  for (const e of g.entries) stripEntry(e, attachments)
-  for (const c of g.groups) stripGroup(c, attachments)
+  for (const e of g.entries) stripEntry(e, attachments, exclude)
+  for (const c of g.groups) stripGroup(c, attachments, exclude)
 }
 
 /**
@@ -75,7 +80,8 @@ export function buildShare(src: Kdbx, items: (Entry | Group)[], options: ShareOp
   db.meta.recycleBinUuid = undefined
   root.name = options.title
   db.meta.name = options.title
-  stripGroup(root, options.attachments)
+  // Exclusions chosen in the Share dialog are for a share of one entry: each entry of a group keeps its own.
+  stripGroup(root, options.attachments, !group && kept.length === 1 ? options.exclude : undefined)
   db.cleanup({ customIcons: true, binaries: true })
   db.meta.customData.set(SHARE_MARK, { value: JSON.stringify({ v: 1 }), lastModified: new Date() })
   let entries = 0
@@ -136,7 +142,8 @@ export function setShareStatuses(list: readonly ShareStatus[]): void {
 }
 
 /** Expired, or gone on the service: not a live share. */
-const expired = (r: ShareRecord, now: Date): boolean => !(new Date(r.expires).getTime() > now.getTime()) || statuses.get(r.id)?.gone === true
+const expired = (r: ShareRecord, now: Date): boolean =>
+  (!neverExpires(r.expires) && !(new Date(r.expires).getTime() > now.getTime())) || statuses.get(r.id)?.gone === true
 
 /** A live share to ask the service about: never its token. `item`: the (first) item shared, to show it. */
 export interface ShareToCheck {

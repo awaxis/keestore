@@ -8,9 +8,10 @@ import { mergeWithCustomData, customDataRead } from '../src/renderer/src/kdbx/cu
 import { setNotesMonospace, notesMonospace } from '../src/renderer/src/kdbx/notes'
 import { PK } from '../src/renderer/src/kdbx/passkey'
 import { ENTRY_SETTINGS } from '../src/renderer/src/kdbx/browserAccess'
+import { SHARE_EXCLUDE, applyShareExclude, prunedExclude, setShareExclude, shareExcludeOf } from '../src/renderer/src/kdbx/shareExclude'
 import { SHARES_KEY, addShare, buildShare, isShare, mergeShares, readShares, removeShare, setShareStatuses, shareIdsToCheck, shareLinkOf, shareRecord, sharesOf } from '../src/renderer/src/kdbx/share'
 import { entryRow, groupViews } from '../src/renderer/src/engine/views'
-import { base64url, fromBase64url, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareRecord } from '../src/shared/share'
+import { SHARE_EXCLUDE_TOTP, SHARE_NEVER_EXPIRES, base64url, fromBase64url, isShareLocation, neverExpires, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareRecord } from '../src/shared/share'
 
 const fastKdf = { memoryMiB: 1, iterations: 1, parallelism: 1 }
 const p = (s: string): kdbxweb.ProtectedValue => kdbxweb.ProtectedValue.fromString(s)
@@ -184,6 +185,89 @@ const record = (id: string, over: Partial<ShareRecord> = {}): ShareRecord => ({
   ...over
 })
 
+describe('fields excluded from share (CR-077)', () => {
+  async function excluding(): Promise<{ db: Kdbx; ids: Record<string, string>; a: kdbxweb.KdbxEntry; b: kdbxweb.KdbxEntry }> {
+    const { db, ids } = await source()
+    const all = entriesOf(db.getDefaultGroup())
+    const a = all.find((e) => e.uuid.id === ids.a)!
+    const b = all.find((e) => e.uuid.id === ids.b)!
+    a.fields.set('URL', 'https://mail.example.com')
+    a.fields.set('KP2A_URL_1', 'https://webmail.example.com')
+    a.fields.set('Notes', 'private note')
+    a.fields.set('PIN', p('1234'))
+    a.fields.set('Kept', 'shown')
+    return { db, ids, a, b }
+  }
+
+  it('keeps them in the entry\'s custom data by name, without the ones it no longer has', async () => {
+    const { a } = await excluding()
+    expect(shareExcludeOf(a)).toEqual({ fields: [], files: [] })
+    setShareExclude(a, { fields: ['Password', 'PIN', 'Gone', SHARE_EXCLUDE_TOTP, 'Title'], files: ['note.txt', 'other.bin'] })
+    expect(shareExcludeOf(a)).toEqual({ fields: ['Password', 'PIN', SHARE_EXCLUDE_TOTP], files: ['note.txt'] })
+    expect(JSON.parse(a.customData!.get(SHARE_EXCLUDE)!.value!)).toEqual({ fields: ['Password', 'PIN', SHARE_EXCLUDE_TOTP], files: ['note.txt'] })
+    // Nothing excluded: no custom data left for it.
+    setShareExclude(a, { fields: [], files: [] })
+    expect(a.customData?.has(SHARE_EXCLUDE) ?? false).toBe(false)
+    a.customData = new Map([[SHARE_EXCLUDE, { value: 'not json' }]])
+    expect(shareExcludeOf(a)).toEqual({ fields: [], files: [] })
+    expect(prunedExclude(a, { fields: ['Notes', 'Notes', 'UserName'], files: [] })).toEqual({ fields: ['Notes', 'UserName'], files: [] })
+  })
+
+  it('leaves them out of a share, the title always in', async () => {
+    const { db, a } = await excluding()
+    setShareExclude(a, { fields: ['Password', 'URL', 'Notes', 'PIN', SHARE_EXCLUDE_TOTP, 'UserName'], files: ['note.txt'] })
+    const out = await reopen(buildShare(db, [a], { title: 'Mailbox', attachments: true }, KEY.slice().buffer, '').db)
+    const e = byTitle(out, 'Mailbox')!
+    expect(fieldText(e, 'Title')).toBe('Mailbox')
+    expect([fieldText(e, 'UserName'), fieldText(e, 'Password'), fieldText(e, 'URL'), fieldText(e, 'Notes')]).toEqual(['', '', '', ''])
+    expect([...e.fields.keys()].filter((k) => !['Title', 'UserName', 'Password', 'URL', 'Notes'].includes(k))).toEqual(['Kept'])
+    expect(e.binaries.size).toBe(0)
+    // The exclusions themselves stay home.
+    expect(e.customData?.has(SHARE_EXCLUDE) ?? false).toBe(false)
+  })
+
+  it('takes the ones chosen in the Share dialog for one entry, each entry\'s own in a group', async () => {
+    const { db, ids, a, b } = await excluding()
+    setShareExclude(a, { fields: ['Password'], files: [] })
+    setShareExclude(b, { fields: ['Password'], files: [] })
+    const one = await reopen(buildShare(db, [a], { title: 'Mailbox', attachments: true, exclude: { fields: ['PIN'], files: ['note.txt'] } }, KEY.slice().buffer, '').db)
+    const e = byTitle(one, 'Mailbox')!
+    expect(fieldText(e, 'Password')).toBe('pw-2')
+    expect(e.fields.has('PIN')).toBe(false)
+    expect(e.binaries.size).toBe(0)
+    // The entry itself isn't changed.
+    expect(shareExcludeOf(a)).toEqual({ fields: ['Password'], files: [] })
+    const team = db.getDefaultGroup().groups.find((g) => g.uuid.id === ids.team)!
+    const group = await reopen(buildShare(db, [team], { title: 'Team', attachments: true, exclude: { fields: [], files: [] } }, KEY.slice().buffer, '').db)
+    expect(fieldText(byTitle(group, 'Mailbox')!, 'Password')).toBe('')
+    expect(fieldText(byTitle(group, 'Router')!, 'Password')).toBe('')
+  })
+
+  it('empties standard fields and removes the others', () => {
+    const e = new kdbxweb.KdbxEntry()
+    e.fields.set('Title', 'T')
+    e.fields.set('Password', p('x'))
+    e.fields.set('TimeOtp-Secret-Base32', 'JBSW')
+    applyShareExclude(e, { fields: ['Password', SHARE_EXCLUDE_TOTP, 'Title'], files: [] })
+    expect(fieldText(e, 'Title')).toBe('T')
+    expect(e.fields.get('Password')).toBeInstanceOf(kdbxweb.ProtectedValue)
+    expect(fieldText(e, 'Password')).toBe('')
+    expect(e.fields.has('TimeOtp-Secret-Base32')).toBe(false)
+  })
+})
+
+describe('shares that never expire (CR-077)', () => {
+  it('are never taken as expired', () => {
+    const db = createDatabase('Home', 'master', null, fastKdf)
+    const entry = addEntry(db, db.getDefaultGroup())
+    expect(neverExpires(SHARE_NEVER_EXPIRES)).toBe(true)
+    expect(neverExpires('2027-01-01T00:00:00.000Z')).toBe(false)
+    addShare(db, { ...record('NeverExpiringShare01'), expires: SHARE_NEVER_EXPIRES, views: 0, items: [entry.uuid.id] }, new Date('2030-01-01'))
+    addShare(db, record('anotherShareId0001'), new Date('2030-01-01'))
+    expect(sharesOf(db, 'entry', entry.uuid.id, new Date('2090-01-01')).map((s) => s.id)).toEqual(['NeverExpiringShare01'])
+  })
+})
+
 describe('shares recorded in the database', () => {
   it('marks the shared entries and the shared group in the list and the tree', () => {
     const db = createDatabase('x', 'pw', null, fastKdf)
@@ -329,9 +413,13 @@ describe('vault engine: shares', () => {
   }
 
   it('checks the share requests', () => {
-    expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'entry', ids: ['a'], attachments: false, password: '' })).not.toBeNull()
-    expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'entry', ids: [], attachments: false, password: '' })).toBeNull()
-    expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'other', ids: ['a'], attachments: false, password: '' })).toBeNull()
+    expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'entry', ids: ['a'], attachments: false, password: '', exclude: null })).not.toBeNull()
+    expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'entry', ids: [], attachments: false, password: '', exclude: null })).toBeNull()
+    expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'other', ids: ['a'], attachments: false, password: '', exclude: null })).toBeNull()
+    // CR-077: the exclusions of one entry, or none; always given.
+    expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'entry', ids: ['a'], attachments: false, password: '', exclude: { fields: ['Password'], files: [] } })).not.toBeNull()
+    expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'entry', ids: ['a'], attachments: false, password: '' })).toBeNull()
+    expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'entry', ids: ['a'], attachments: false, password: '', exclude: { fields: [1], files: [] } })).toBeNull()
     expect(checkRequest({ action: 'shareRecord', doc: 'd', record: { ...record('abcdefghijklmnop'), extra: 1 } })).toBeNull()
     expect(checkRequest({ action: 'shareRecord', doc: 'd', record: record('abcdefghijklmnop') })).not.toBeNull()
     expect(checkRequest({ action: 'shares', doc: 'd', kind: 'group', id: 'g' })).not.toBeNull()
@@ -351,7 +439,7 @@ describe('vault engine: shares', () => {
 
   it('builds a share for the main process only, with a new key each time', async () => {
     const { vault, ids } = await opened()
-    const request = { action: 'shareBuild', doc: 'd', kind: 'group', ids: [ids.team], attachments: false, password: '' }
+    const request = { action: 'shareBuild', doc: 'd', kind: 'group', ids: [ids.team], attachments: false, password: '', exclude: null }
     expect(await ask(vault, request, 'window')).toMatchObject({ ok: false, error: 'bad-request' })
     const one = await ask<ShareBuilt>(vault, request)
     const two = await ask<ShareBuilt>(vault, request)
@@ -366,11 +454,11 @@ describe('vault engine: shares', () => {
 
   it('names a share of entries, and refuses one with only deleted entries', async () => {
     const { vault, ids } = await opened()
-    const one = await ask<ShareBuilt>(vault, { action: 'shareBuild', doc: 'd', kind: 'entry', ids: [ids.a], attachments: false, password: '' })
+    const one = await ask<ShareBuilt>(vault, { action: 'shareBuild', doc: 'd', kind: 'entry', ids: [ids.a], attachments: false, password: '', exclude: null })
     expect(one.value!.title).toBe('Mailbox')
-    const two = await ask<ShareBuilt>(vault, { action: 'shareBuild', doc: 'd', kind: 'entry', ids: [ids.a, ids.b], attachments: false, password: '' })
+    const two = await ask<ShareBuilt>(vault, { action: 'shareBuild', doc: 'd', kind: 'entry', ids: [ids.a, ids.b], attachments: false, password: '', exclude: null })
     expect(two.value!.title).toBe('2 entries')
-    expect(await ask(vault, { action: 'shareBuild', doc: 'd', kind: 'entry', ids: [ids.gone], attachments: false, password: '' })).toMatchObject({ ok: false })
+    expect(await ask(vault, { action: 'shareBuild', doc: 'd', kind: 'entry', ids: [ids.gone], attachments: false, password: '', exclude: null })).toMatchObject({ ok: false })
   })
 
   it('records, lists to the window without tokens, and forgets', async () => {
@@ -397,5 +485,27 @@ describe('shares already said to be gone (CR-076)', () => {
     expect(sanitizeIdList(['a', 'a', 3, '', 'x'.repeat(65), 'b'])).toEqual(['a', 'b'])
     const many = Array.from({ length: 600 }, (_, n) => `id${n}`)
     expect(sanitizeIdList(many)).toEqual(many.slice(100))
+  })
+})
+
+describe('exclusions in an edit (CR-077)', () => {
+  it('come with the draft, follow a renamed field, and go with a deleted one; an edit keeps history', async () => {
+    const { applyEntryDraft, entryDraft } = await import('../src/renderer/src/kdbx/database')
+    const db = createDatabase('Home', 'master', null, fastKdf)
+    const e = addEntry(db, db.getDefaultGroup())
+    e.fields.set('PIN', p('1'))
+    e.fields.set('Code', 'c')
+    setShareExclude(e, { fields: ['PIN', 'Code'], files: [] })
+    const d = entryDraft(e)
+    expect(d.shareExclude).toEqual({ fields: ['PIN', 'Code'], files: [] })
+    const history = e.history.length
+    // The window renames PIN to Pin (and its exclusion with it) and removes Code.
+    await applyEntryDraft(db, e, { ...d, custom: d.custom.filter((f) => f.key !== 'Code').map((f) => (f.key === 'PIN' ? { ...f, key: 'Pin' } : f)), shareExclude: { fields: ['Pin', 'Code', 'Password'], files: [] } })
+    expect(shareExcludeOf(e)).toEqual({ fields: ['Pin', 'Password'], files: [] })
+    expect(e.history.length).toBe(history + 1)
+    // A draft without exclusions leaves them as they are.
+    const { shareExclude: _none, ...without } = entryDraft(e)
+    await applyEntryDraft(db, e, without)
+    expect(shareExcludeOf(e)).toEqual({ fields: ['Pin', 'Password'], files: [] })
   })
 })

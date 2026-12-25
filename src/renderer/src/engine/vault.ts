@@ -1101,7 +1101,7 @@ export class Vault {
               : t('share.entriesTitle', { n: items.length })
         const key = crypto.getRandomValues(new Uint8Array(LINK_KEY_BYTES))
         try {
-          const built = buildShare(db, r.kind === 'group' ? [items[0]] : items, { title, attachments: r.attachments }, key.slice().buffer, r.password)
+          const built = buildShare(db, r.kind === 'group' ? [items[0]] : items, { title, attachments: r.attachments, ...(r.exclude ? { exclude: r.exclude } : {}) }, key.slice().buffer, r.password)
           // Only entries from the recycle bin: nothing to share.
           if (r.kind === 'entry' && !built.entries) throw new Refusal('unknown-item')
           const value: ShareBuilt = { data: await saveDatabase(built.db), key: key.slice().buffer, entries: built.entries, title }

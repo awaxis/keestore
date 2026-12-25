@@ -60,6 +60,9 @@ const files = (v: unknown): boolean =>
   list(record({ name: text(LIMITS.field), data: bytes(LIMITS.database) }))(v) &&
   (v as { data: ArrayBuffer }[]).reduce((n, f) => n + f.data.byteLength, 0) <= LIMITS.database
 
+/** CR-077: what an entry keeps out of shares, by name. */
+const isShareExclude = record({ fields: list(text(LIMITS.field)), files: list(text(LIMITS.field)) })
+
 const isEntryDraft = record(
   {
     icon: isIcon,
@@ -83,6 +86,7 @@ const isEntryDraft = record(
   },
   {
     totpText: value,
+    shareExclude: isShareExclude,
     browser: record({
       hide: bool,
       skipAutoSubmit: bool,
@@ -266,7 +270,7 @@ const shapes: Record<EngineAction, Shape> = {
   passkeysRun: { token: isId, doc: isId, entry: orNull(isId), group: orNull(isId) },
   passkeysDrop: { token: isId },
   passkeyFile: { doc: isId, entry: isId },
-  shareBuild: { doc: isId, kind: isKind, ids: (v) => idList(v) && (v as unknown[]).length >= 1, attachments: bool, password: text(LIMITS.password) },
+  shareBuild: { doc: isId, kind: isKind, ids: (v) => idList(v) && (v as unknown[]).length >= 1, attachments: bool, password: text(LIMITS.password), exclude: orNull(isShareExclude) },
   shareRecord: {
     doc: isId,
     record: record({
