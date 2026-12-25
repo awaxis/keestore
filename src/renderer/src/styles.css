@@ -3563,11 +3563,15 @@ button.custom-label.renamable:hover {
 }
 .account-devices {
   list-style: none;
-  margin: 0;
-  padding: 0;
+  margin: 0 0 6px;
+  padding: 2px 12px;
+  /* A card: the devices apart from the Sign Out below. */
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 .account-device {
-  padding: 6px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--border);
 }
 .account-device:last-child {

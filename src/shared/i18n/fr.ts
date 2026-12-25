@@ -1241,6 +1241,7 @@ export const fr: Dictionary = {
   'account.days': { one: '{n} jour', other: '{n} jours' },
   'account.devices': 'Appareils',
   'account.thisDevice': 'Cet ordinateur',
+  'account.added': 'Ajouté le {date}',
   'account.lastUsed': 'Utilisé le {date}',
   'account.neverUsed': 'Pas encore utilisé',
   'account.rename': 'Renommer',

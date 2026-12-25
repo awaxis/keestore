@@ -307,7 +307,10 @@ function DeviceRow(props: { device: AccountDevice; busy: boolean; onRename: (nam
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(d.name)
   const [confirming, setConfirming] = useState(false)
-  const used = d.lastUsed ? t('account.lastUsed', { date: formatDate(new Date(d.lastUsed)) }) : t('account.neverUsed')
+  const lastUsed = d.lastUsed ? t('account.lastUsed', { date: formatDate(new Date(d.lastUsed)) }) : t('account.neverUsed')
+  // When it was added tells apart devices of the same name (one computer signed in again).
+  const added = d.created && !Number.isNaN(Date.parse(d.created)) ? t('account.added', { date: formatDate(new Date(d.created)) }) : ''
+  const used = added ? `${added} · ${lastUsed}` : lastUsed
   return (
     <li className="account-device">
       {editing ? (

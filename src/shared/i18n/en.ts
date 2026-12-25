@@ -1240,6 +1240,7 @@ export const en = {
   'account.days': { one: '{n} day', other: '{n} days' },
   'account.devices': 'Devices',
   'account.thisDevice': 'This computer',
+  'account.added': 'Added {date}',
   'account.lastUsed': 'Last used {date}',
   'account.neverUsed': 'Not used yet',
   'account.rename': 'Rename',
