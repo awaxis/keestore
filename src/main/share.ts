@@ -8,7 +8,7 @@ import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { EngineResult } from '../shared/api'
 import type { EngineRequest, ShareBuilt } from '../shared/engine'
 import { t } from '../shared/i18n'
-import { SHARE_MAX_EXPIRES, SHARE_NEVER, SHARE_UNLIMITED, SHARE_VIEW_CHOICES, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareInfo, type ShareMade, type ShareExclude, type ShareRecord, type ShareGone, type ShareResult, type ShareStatus } from '../shared/share'
+import { SHARE_MAX_EXPIRES, SHARE_NEVER, SHARE_REOPEN_MAX, SHARE_REOPEN_ONCE_MAX, SHARE_UNLIMITED, SHARE_VIEW_CHOICES, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareInfo, type ShareMade, type ShareExclude, type ShareRecord, type ShareGone, type ShareResult, type ShareStatus } from '../shared/share'
 import type { StorageProvider } from './storage'
 import { DeviceRefusedError, ShareNetError, listShares, openShare, revokeShare, shareInfo, shareService, uploadShare } from './shareNet'
 import { deviceAuthorize } from './account'
@@ -120,6 +120,10 @@ const isId = (v: unknown): v is string => typeof v === 'string' && !!v && v.leng
 /** CR-077: an expiry a request may ask: never, or seconds up to SHARE_MAX_EXPIRES (the service holds it to the plan). */
 const isExpiry = (v: unknown): v is number => v === SHARE_NEVER || (Number.isSafeInteger(v) && (v as number) >= 60 && (v as number) <= SHARE_MAX_EXPIRES)
 
+/** CR-078: a re-open delay a request may ask, in minutes; none: off. */
+const isReopen = (v: unknown, views: unknown): boolean =>
+  v === undefined || (Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= (views === 1 ? SHARE_REOPEN_ONCE_MAX : SHARE_REOPEN_MAX))
+
 const isNames = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 1000 && v.every((x) => typeof x === 'string' && x.length <= 1024)
 /** CR-077: what one shared entry keeps out, as the Share dialog asks; undefined when not given. Null: not valid. */
 function excludeOf(v: unknown): ShareExclude | undefined | null {
@@ -169,6 +173,7 @@ export function registerShare(host: ShareHost): void {
       (r.expires === SHARE_NEVER && r.views !== SHARE_UNLIMITED) ||
       typeof r.password !== 'string' ||
       excludeOf(r.exclude) === null ||
+      !isReopen(r.reopen, r.views) ||
       // Exclusions chosen in the dialog are for one entry.
       (r.exclude !== undefined && (r.kind !== 'entry' || ids.length !== 1))
     ) {
@@ -186,7 +191,9 @@ export function registerShare(host: ShareHost): void {
     try {
       const service = shareService()
       const data = new Uint8Array(share.data)
-      const settings = { expires: r.expires as number, views: r.views as number, password: !!r.password }
+      // A share without view limit counts no opens: no re-open delay.
+      const reopen = r.views === SHARE_UNLIMITED ? 0 : ((r.reopen as number | undefined) ?? 0)
+      const settings = { expires: r.expires as number, views: r.views as number, password: !!r.password, ...(reopen ? { reopen } : {}) }
       let up: Awaited<ReturnType<typeof uploadShare>>
       try {
         // Signed by this computer's device key: the account's plan limits apply.
@@ -258,11 +265,20 @@ export function registerShare(host: ShareHost): void {
     return { changed: true }
   })
 
-  handle('share:info', async (_ask, link: unknown): Promise<ShareResult<ShareInfo>> => {
+  /** CR-078: the owner token of a share made from this database (the window's), to open it without a view. */
+  const ownerToken = async (ask: (r: EngineRequest) => Promise<EngineResult>, doc: unknown, service: string, id: string): Promise<string | null> => {
+    if (!isId(doc)) return null
+    const r = await ask({ action: 'shareToken', doc, id })
+    const record = r.ok ? (r.value as ShareRecord | null) : null
+    return record && serviceKey(record.service) === serviceKey(service) ? record.token : null
+  }
+
+  handle('share:info', async (ask, link: unknown, doc: unknown): Promise<ShareResult<ShareInfo>> => {
     const parsed = linkOf(link)
     if (!parsed) return { ok: false, problem: 'unknown', cause: 'link' }
     try {
-      return { ok: true, value: await shareInfo(parsed.service, parsed.id) }
+      const owned = !!(await ownerToken(ask, doc, parsed.service, parsed.id))
+      return { ok: true, value: { ...(await shareInfo(parsed.service, parsed.id)), ...(owned ? { owned } : {}) } }
     } catch (err) {
       return fail(err)
     } finally {
@@ -270,7 +286,7 @@ export function registerShare(host: ShareHost): void {
     }
   })
 
-  handle('share:open', async (_ask, link: unknown): Promise<ShareResult<string>> => {
+  handle('share:open', async (ask, link: unknown, doc: unknown): Promise<ShareResult<string>> => {
     const parsed = linkOf(link)
     if (!parsed) return { ok: false, problem: 'unknown', cause: 'link' }
     const location = shareLocation(parsed.id)
@@ -281,7 +297,8 @@ export function registerShare(host: ShareHost): void {
       return { ok: true, value: location }
     }
     try {
-      const data = await openShare(parsed.service, parsed.id)
+      // CR-078: a share made from this database opens with its owner token: no view used.
+      const data = await openShare(parsed.service, parsed.id, (await ownerToken(ask, doc, parsed.service, parsed.id)) ?? undefined)
       if (!isKdbx(data)) return { ok: false, problem: 'failed', cause: 'not a share' }
       opened.set(location, { data, key: parsed.key })
       host.allow(location)

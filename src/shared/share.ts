@@ -80,6 +80,10 @@ export const SHARE_UNLIMITED = 0
 export const SHARE_EXPIRIES_PLAN = [30 * 86_400, 90 * 86_400] as const
 export const SHARE_EXPIRY_CHOICES: readonly number[] = [...SHARE_EXPIRIES, ...SHARE_EXPIRIES_PLAN]
 export const SHARE_VIEW_CHOICES: readonly number[] = [...SHARE_VIEWS, SHARE_UNLIMITED]
+/** CR-078: the re-open delays the Share dialog offers, in minutes; 0: off. A share that opens once: 10 at most. */
+export const SHARE_REOPEN_CHOICES = [5, 10, 30, 60, 1440] as const
+export const SHARE_REOPEN_MAX = 1440
+export const SHARE_REOPEN_ONCE_MAX = 10
 /** CR-077: a share that never expires, in a request (plans that allow it; its views are without limit). */
 export const SHARE_NEVER = 0
 /** The longest expiry a request may ask, in seconds (a specific date): the service holds it to the plan's. */
@@ -113,6 +117,8 @@ export interface ShareRequest {
   password: string
   /** CR-077: one entry shared: what this share keeps out, instead of the entry's own exclusions. */
   exclude?: ShareExclude
+  /** CR-078: minutes the same browser may open it again without a view after a counted open; 0 or none: off. */
+  reopen?: number
 }
 
 /** A share made, as the window shows it: the link holds the key, shown and copied, never stored by the window. */
@@ -174,6 +180,10 @@ export interface ShareInfo {
   viewsLeft: number | null
   passwordNeeded: boolean
   size: number
+  /** CR-078: this browser opens it again without a view until then (the viewer only). */
+  reopenUntil?: string | null
+  /** CR-078: made from the database open in the app: opening it uses no view. */
+  owned?: boolean
 }
 
 /** Why a share can't be had: gone (expired, burned or revoked), unknown, or the service failed or can't be reached. */

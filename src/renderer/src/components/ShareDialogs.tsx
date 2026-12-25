@@ -12,6 +12,8 @@ import {
   SHARE_EXPIRIES,
   SHARE_EXPIRIES_PLAN,
   SHARE_NEVER,
+  SHARE_REOPEN_CHOICES,
+  SHARE_REOPEN_ONCE_MAX,
   SHARE_UNLIMITED,
   SHARE_VIEWS,
   neverExpires,
@@ -60,6 +62,9 @@ const EXPIRY_LABELS: Record<number, () => string> = {
   2592000: () => t('share.expires.month'),
   7776000: () => t('share.expires.quarter')
 }
+
+/** CR-078: a re-open delay as the Share dialog names it. */
+const reopenLabel = (m: number): string => (m === 60 ? t('share.reopen.hour') : m === 1440 ? t('share.reopen.day') : t('share.reopen.minutes', { n: m }))
 
 const viewsLabel = (n: number | null): string =>
   n === null || n === SHARE_UNLIMITED ? t('share.views.unlimited') : n === 1 ? t('share.views.once') : t('share.views.n', { n })
@@ -195,6 +200,9 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   const [attachments, setAttachments] = useState(false)
   const [expires, setExpires] = useState<number>(86_400)
   const [views, setViews] = useState<number>(5)
+  /** CR-078: the re-open delay in minutes (0: off), and whether it is typed (Custom…). */
+  const [reopen, setReopen] = useState(0)
+  const [reopenTyped, setReopenTyped] = useState<string | null>(null)
   /** CR-077: the date chosen with Specific date…, as the input gives it. */
   const [date, setDate] = useState('')
   // CR-077: one entry shared: what this link leaves out, from the entry's own exclusions.
@@ -212,7 +220,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
         setSignedIn(s.signedIn)
         setLimits(s.signedIn ? s.limits : undefined)
         // Limits kept before CR-077 don't say whether Never is allowed: asked once.
-        if (s.signedIn && s.limits && s.limits.allowNever === undefined) {
+        if (s.signedIn && s.limits && (s.limits.allowNever === undefined || s.limits.maxReopenMinutes === undefined)) {
           const info = await window.keestore.accountInfo()
           if (info.ok) setLimits(info.value.limits)
         }
@@ -220,6 +228,22 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
     []
   )
   const choices = choicesFor(limits)
+  // CR-078: a re-open delay counts for shares that count their views; one that opens once, 10 minutes at most.
+  const maxReopen = limits?.maxReopenMinutes ?? 0
+  const counted = expires !== SHARE_NEVER && views !== SHARE_UNLIMITED
+  const once = views === 1
+  const reopenChoices = once ? SHARE_REOPEN_CHOICES.filter((m) => m <= SHARE_REOPEN_ONCE_MAX) : SHARE_REOPEN_CHOICES.filter((m) => m <= maxReopen)
+  const typedMinutes = reopenTyped === null ? null : Number(reopenTyped)
+  const reopenWrong = reopenTyped !== null && !(Number.isSafeInteger(typedMinutes) && (typedMinutes as number) >= 1 && (typedMinutes as number) <= maxReopen)
+  const reopenMinutes = !counted || maxReopen === 0 ? 0 : reopenTyped !== null ? (reopenWrong ? 0 : (typedMinutes as number)) : reopen
+  const chooseViews = (n: number): void => {
+    setViews(n)
+    // Once: the delay is held to 10 minutes, without a typed one.
+    if (n === 1 && (reopenTyped !== null || reopen > SHARE_REOPEN_ONCE_MAX)) {
+      setReopenTyped(null)
+      setReopen(Math.min(reopen || SHARE_REOPEN_ONCE_MAX, SHARE_REOPEN_ONCE_MAX))
+    }
+  }
   const maxSeconds = limits?.maxExpires ?? SHARE_EXPIRIES[SHARE_EXPIRIES.length - 1]
   const never = expires === SHARE_NEVER
   /** The seconds a specific date gives from now, or null when it's out of bounds. */
@@ -253,7 +277,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
     if (seconds === null) return
     setBusy(true)
     setError(null)
-    const r = await window.keestore.shareCreate({ doc, kind, ids, attachments, expires: seconds, views: seconds === SHARE_NEVER ? SHARE_UNLIMITED : views, password, ...(single && exclude ? { exclude } : {}) })
+    const r = await window.keestore.shareCreate({ doc, kind, ids, attachments, expires: seconds, views: seconds === SHARE_NEVER ? SHARE_UNLIMITED : views, password, reopen: seconds === SHARE_NEVER ? 0 : reopenMinutes, ...(single && exclude ? { exclude } : {}) })
     setBusy(false)
     if (!r.ok) {
       if (r.problem === 'signed-out') setSignedIn(false)
@@ -341,7 +365,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
           </label>
           <label className="field">
             <div className="field-label">{t('share.viewsLabel')}</div>
-            <select value={never ? SHARE_UNLIMITED : views} disabled={never} onChange={(e) => setViews(Number(e.target.value))}>
+            <select value={never ? SHARE_UNLIMITED : views} disabled={never} onChange={(e) => chooseViews(Number(e.target.value))}>
               {choices.views.map((n) => (
                 <option key={n} value={n}>
                   {viewsLabel(n)}
@@ -365,6 +389,37 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
           </label>
         )}
         {never && <p className="hint">{t('share.neverHint')}</p>}
+        {counted && maxReopen > 0 && (
+          <div className="share-limits">
+            <label className="field">
+              <div className="field-label">{t('share.reopenLabel')}</div>
+              <select
+                value={reopenTyped !== null ? 'typed' : String(reopen)}
+                onChange={(e) => {
+                  if (e.target.value === 'typed') return setReopenTyped(String(reopen || 15))
+                  setReopenTyped(null)
+                  setReopen(Number(e.target.value))
+                }}
+              >
+                <option value="0">{t('share.reopen.off')}</option>
+                {reopenChoices.map((m) => (
+                  <option key={m} value={m}>
+                    {reopenLabel(m)}
+                  </option>
+                ))}
+                {!once && <option value="typed">{t('share.reopen.custom')}</option>}
+              </select>
+            </label>
+            {reopenTyped !== null && (
+              <label className="field">
+                <div className="field-label">{t('share.reopenMinutes')}</div>
+                <input type="number" min={1} max={maxReopen} step={1} value={reopenTyped} onChange={(e) => setReopenTyped(e.target.value)} aria-invalid={reopenWrong} />
+                {reopenWrong && <div className="error">{t('share.reopenProblem', { max: maxReopen })}</div>}
+              </label>
+            )}
+          </div>
+        )}
+        {counted && reopenMinutes > 0 && <p className={`hint${once ? ' share-reopen-warning' : ''}`}>{once ? t('share.reopenOnce') : t('share.reopenHint')}</p>}
         {single && entry && exclude && <ShareExcludeEdit v={entry} value={exclude} attachments={attachments} onChange={setExclude} />}
         {!single && <p className="hint">{t('share.excludeGroup')}</p>}
         <label className="check">
@@ -431,7 +486,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
         <button type="button" className="button" onClick={close}>
           {t('cancel')}
         </button>
-        <button type="submit" form={formId} className="button primary" disabled={busy || !count?.entries || !signedIn || dateWrong}>
+        <button type="submit" form={formId} className="button primary" disabled={busy || !count?.entries || !signedIn || dateWrong || (counted && reopenWrong)}>
           {busy ? t('share.creating') : t('share.create')}
         </button>
       </div>
@@ -463,6 +518,8 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
 
 export function OpenShareDialog({ link: given }: { link: string | null }): ReactNode {
   const [link, setLink] = useState(given ?? '')
+  // CR-078: the unlocked database of this window: a share made from it opens without a view.
+  const docId = useStore((s) => (s.db ? s.docId : null))
   const [info, setInfo] = useState<ShareInfo | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -474,7 +531,7 @@ export function OpenShareDialog({ link: given }: { link: string | null }): React
     setError(null)
     if (!parseShareLink(text)) return
     setBusy(true)
-    const r = await window.keestore.shareInfo(text.trim())
+    const r = await window.keestore.shareInfo(text.trim(), docId)
     setBusy(false)
     if (!r.ok) return setError(problemText(r.problem, r.cause))
     setInfo(r.value)
@@ -491,7 +548,7 @@ export function OpenShareDialog({ link: given }: { link: string | null }): React
     if (!info) return void look(link)
     setBusy(true)
     setError(null)
-    const r = await window.keestore.shareOpen(link.trim())
+    const r = await window.keestore.shareOpen(link.trim(), docId)
     setBusy(false)
     if (!r.ok) return setError(problemText(r.problem, r.cause))
     close()
@@ -533,7 +590,7 @@ export function OpenShareDialog({ link: given }: { link: string | null }): React
               })()}
             </p>
             {info.passwordNeeded && <p className="hint">{t('share.needsPassword')}</p>}
-            <p className="hint">{t('share.useView')}</p>
+            <p className="hint">{info.owned ? t('share.ownOpen') : t('share.useView')}</p>
           </div>
         )}
         {error && <div className="error">{error}</div>}

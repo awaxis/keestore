@@ -22,6 +22,9 @@ let service = 'http://share.test'
 let listed: { id: string; gone: boolean; viewsLeft: number | null; reason?: 'revoked' | 'burned' | 'expired' | null }[] = []
 const infos = new Map<string, number | null | 'gone' | 'unknown' | 'failed'>()
 const calls = { list: 0, info: 0 }
+/** CR-078: the owner token each open was given, and the shares recorded in the database ('d1'). */
+const opens: (string | undefined)[] = []
+const tokens = new Map<string, { service: string; token: string }>()
 
 vi.mock('../src/main/shareNet', async (original) => {
   const real = await original<typeof import('../src/main/shareNet')>()
@@ -38,6 +41,10 @@ vi.mock('../src/main/shareNet', async (original) => {
       const v = infos.get(id)
       if (v === 'gone' || v === 'unknown' || v === 'failed' || v === undefined) throw new real.ShareNetError(v === undefined ? 'unknown' : v)
       return { expires: '2026-12-30T10:00:00.000Z', viewsLeft: v, passwordNeeded: false, size: 10 }
+    },
+    openShare: async (_service: string, _id: string, ownerToken?: string) => {
+      opens.push(ownerToken)
+      return new Uint8Array([0x03, 0xd9, 0xa2, 0x9a, 0x67, 0xfb, 0x4b, 0xb5, 0, 0, 0, 0, 0])
     },
     uploadShare: async (_service: string, _data: Uint8Array, _o: unknown, authorize?: (m: string, p: string, b: Uint8Array | null) => string | null) => {
       const auth = authorize?.('POST', '/api/shares', _data) ?? null
@@ -56,6 +63,7 @@ vi.mock('../src/main/deviceKey', () => ({
   currentDevice: () => (signedIn ? { deviceId: 'd' } : null), serviceKey: (s: string) => new URL(s).origin }))
 
 const { registerShare } = await import('../src/main/share')
+const { shareLink } = await import('../src/shared/share')
 const recorded: unknown[] = []
 /** CR-076: the live shares the engine gives per database, and the statuses given back to it. */
 const docShares = new Map<string, { id: string; service: string; title?: string; kind?: string; item?: string }[]>()
@@ -71,6 +79,7 @@ registerShare({
       applied.push(request.statuses)
       return { ok: true, value: true }
     }
+    if (request.action === 'shareToken') return { ok: true, value: request.doc === 'd1' ? (tokens.get(request.id) ?? null) : null }
     if (request.action === 'shareRecord') {
       recorded.push(request)
       return { ok: true, value: true }
@@ -98,6 +107,8 @@ beforeEach(() => {
   applied.length = 0
   uploads.length = 0
   uploadSettings.length = 0
+  opens.length = 0
+  tokens.clear()
   builds.length = 0
   recorded.length = 0
   refuseSigned = null
@@ -135,6 +146,55 @@ describe('Share options (CR-077)', () => {
     expect(await make({ exclude: { fields: [3], files: [] } })).toMatchObject({ ok: false })
     expect(await make({ exclude: { fields: [], files: [], more: [] } })).toMatchObject({ ok: false })
     expect(builds).toHaveLength(2)
+  })
+})
+
+describe('Opens without a view (CR-078)', () => {
+  const make = (o: Record<string, unknown>) =>
+    handlers.get('share:create')!({}, { doc: 'd1', kind: 'entry', ids: ['e1'], attachments: false, expires: 86_400, views: 5, password: '', ...o }) as Promise<{ ok: boolean }>
+
+  it('sends the re-open delay within bounds, 10 minutes at most for one view, none without a view limit', async () => {
+    expect(await make({ reopen: 30 })).toMatchObject({ ok: true })
+    expect(await make({ views: 1, reopen: 10 })).toMatchObject({ ok: true })
+    expect(await make({ views: 0, reopen: 60 })).toMatchObject({ ok: true })
+    expect(await make({ reopen: 0 })).toMatchObject({ ok: true })
+    expect(uploadSettings).toEqual([
+      { expires: 86_400, views: 5, password: false, reopen: 30 },
+      { expires: 86_400, views: 1, password: false, reopen: 10 },
+      { expires: 86_400, views: 0, password: false },
+      { expires: 86_400, views: 5, password: false }
+    ])
+    for (const bad of [{ views: 1, reopen: 11 }, { reopen: 1441 }, { reopen: -1 }, { reopen: 2.5 }, { reopen: '5' }]) expect(await make(bad)).toMatchObject({ ok: false })
+    expect(uploads).toHaveLength(4)
+  })
+
+  const id = 'OwNeDsHaReIdEnTiFiErXy'
+  const link = (sid = id) => shareLink(service, sid, new Uint8Array(32).fill(7))
+
+  beforeEach(() => {
+    service = 'https://share.example'
+  })
+
+  it('opens a share of this database with its owner token, and says so', async () => {
+    tokens.set(id, { service, token: 'O'.repeat(43) })
+    infos.set(id, 3)
+    expect(await handlers.get('share:info')!({}, link(), 'd1')).toMatchObject({ ok: true, value: { viewsLeft: 3, owned: true } })
+    expect(await handlers.get('share:open')!({}, link(), 'd1')).toMatchObject({ ok: true })
+    expect(opens).toEqual(['O'.repeat(43)])
+  })
+
+  it('opens any other share as before: another database, another service, no database', async () => {
+    // Ids not opened before in this session: an opened share is not fetched again.
+    const elsewhere = 'ElSeWhErEsHaReIdEnTiFi'
+    tokens.set(elsewhere, { service: 'https://other.example', token: 'O'.repeat(43) })
+    infos.set(elsewhere, 3)
+    expect((await handlers.get('share:info')!({}, link(elsewhere), 'd1')) as { value: object }).not.toHaveProperty('value.owned')
+    const other = 'AnOtHeRsHaReIdEnTiFiEr'
+    await handlers.get('share:open')!({}, link(elsewhere), 'd1')
+    tokens.set(other, { service, token: 'P'.repeat(43) })
+    await handlers.get('share:open')!({}, link(other), 'd2')
+    await handlers.get('share:open')!({}, link('ThIrDsHaReIdEnTiFiErZz'), null)
+    expect(opens).toEqual([undefined, undefined, undefined])
   })
 })
 

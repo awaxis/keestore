@@ -7,7 +7,8 @@
  *   X-Share-Password (1/0).
  *   Answers 201 { id, ownerToken, expires }.
  * - GET /api/shares/{id}: what it is, without using a view. Answers { expires, viewsLeft, passwordNeeded, size }.
- * - POST /api/shares/{id}/open: the encrypted share; uses a view.
+ * - POST /api/shares/{id}/open: the encrypted share; uses a view (none with `Authorization: Owner <token>`, CR-078).
+ *   A share may have a re-open delay (X-Share-Reopen, minutes): the viewer's browser then opens it again for free.
  * - DELETE /api/shares/{id}, with `Authorization: Owner <token>`: revokes it.
  * 404: unknown; 410: expired, burned or revoked; 413: too big.
  *
@@ -152,11 +153,11 @@ const isDate = (v: unknown): v is string => typeof v === 'string' && v.length <=
 export async function uploadShare(
   service: string,
   data: Uint8Array,
-  o: { expires: number; views: number; password: boolean },
+  o: { expires: number; views: number; password: boolean; reopen?: number },
   authorize?: Authorize
 ): Promise<{ id: string; token: string; expires: string }> {
   if (data.byteLength > SHARE_MAX_BYTES) throw new ShareNetError('too-big')
-  const a = await send('POST', url(service, ''), { 'Content-Type': 'application/octet-stream', 'X-Share-Expires': o.expires === SHARE_NEVER ? 'never' : String(o.expires), 'X-Share-Views': o.views === SHARE_UNLIMITED ? 'unlimited' : String(o.views), 'X-Share-Password': o.password ? '1' : '0' }, data, MAX_JSON, authorize)
+  const a = await send('POST', url(service, ''), { 'Content-Type': 'application/octet-stream', 'X-Share-Expires': o.expires === SHARE_NEVER ? 'never' : String(o.expires), 'X-Share-Views': o.views === SHARE_UNLIMITED ? 'unlimited' : String(o.views), 'X-Share-Password': o.password ? '1' : '0', ...(o.reopen ? { 'X-Share-Reopen': String(o.reopen) } : {}) }, data, MAX_JSON, authorize)
   if (a.status === 401) throw new DeviceRefusedError(errorOf(a))
   if (a.status !== 201 && a.status !== 200) throw problemOf(a.status)
   const v = json(a)
@@ -193,9 +194,9 @@ export async function shareInfo(service: string, id: string): Promise<ShareInfo>
   return { expires: new Date(v.expires).toISOString(), viewsLeft: views as number | null, passwordNeeded: v.passwordNeeded, size: v.size as number }
 }
 
-/** The encrypted share: uses a view. */
-export async function openShare(service: string, id: string): Promise<Uint8Array> {
-  const a = await send('POST', url(service, `/${id}/open`), { Accept: 'application/octet-stream' }, null, SHARE_MAX_BYTES)
+/** The encrypted share: uses a view, unless the sender's owner token is given (CR-078). */
+export async function openShare(service: string, id: string, ownerToken?: string): Promise<Uint8Array> {
+  const a = await send('POST', url(service, `/${id}/open`), { Accept: 'application/octet-stream', ...(ownerToken ? { Authorization: `Owner ${ownerToken}` } : {}) }, null, SHARE_MAX_BYTES)
   if (a.status !== 200) throw problemOf(a.status)
   return new Uint8Array(a.body)
 }

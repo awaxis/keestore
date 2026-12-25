@@ -672,13 +672,14 @@ export interface KeeStoreApi {
   /** Revokes a share recorded in the database, and forgets it. */
   shareRevoke(doc: string, id: string): Promise<import('./share').ShareResult<true>>
   /** What a share link is, without using a view. */
-  shareInfo(link: string): Promise<import('./share').ShareResult<import('./share').ShareInfo>>
+  /** CR-078: `doc`, the database open in this window: a share made from it opens without a view. */
+  shareInfo(link: string, doc?: string | null): Promise<import('./share').ShareResult<import('./share').ShareInfo>>
   /** CR-076: after an unlock, asks the service about the database's live shares (once per session); `changed`: refresh the views. */
   shareStatus(doc: string): Promise<{ changed: boolean; gone: import('./share').ShareGone[] }>
   /** CR-076: the Share dialog's active links asked again (no view used); `changed`: ask the list again. */
   shareRefresh(doc: string, ids: string[]): Promise<{ changed: boolean }>
   /** Fetches a share (uses a view) and keeps it for the session. Answers its location, to open in a read-only tab. */
-  shareOpen(link: string): Promise<import('./share').ShareResult<string>>
+  shareOpen(link: string, doc?: string | null): Promise<import('./share').ShareResult<string>>
   /** Settings → Account (CR-072 addition): this computer's sign-in state, without asking the service. */
   accountState(): Promise<import('./account').AccountState>
   /** Asks the service to email a sign-in code to the address. */

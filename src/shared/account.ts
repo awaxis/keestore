@@ -13,6 +13,8 @@ export interface AccountLimits {
   maxViews: number | null
   /** CR-077: shares that never expire are allowed (absent from services before it: not allowed). */
   allowNever?: boolean
+  /** CR-078: the longest re-open delay, in minutes (absent from services before it: none offered). */
+  maxReopenMinutes?: number
   maxDevices: number
 }
 
