@@ -18,11 +18,11 @@ export interface AccountHost {
 /** Signs requests to the service with this computer's device key; unsigned when not signed in. */
 export const deviceAuthorize = (service: string): Authorize => (method, path, body) => signRequest(service, method, path, body)
 
-export function accountState(): AccountState {
+export async function accountState(): Promise<AccountState> {
   const device = currentDevice(shareService())
   let secure = false
   try {
-    secure = secretStore().secure
+    secure = await secretStore().secure()
   } catch {
     // No secret store at all: treated as an unsafe one.
   }
@@ -40,7 +40,7 @@ function fail<T>(err: unknown): AccountResult<T> {
     // Removed from another device, or unknown to the service: this computer is signed out. Any other refusal (a
     // clock off, a signature refused) keeps the device: signing out would lose it for nothing.
     if (isDeviceGone(err.reason)) {
-      forgetDevice()
+      forgetDevice(shareService())
       return { ok: false, problem: 'signed-out', cause: err.reason }
     }
     return { ok: false, problem: err.reason === 'stale' ? 'clock' : 'failed', cause: err.reason }
@@ -80,7 +80,7 @@ export function registerAccount(host: AccountHost): void {
     })
   }
 
-  handle('account:state', (): AccountState => accountState())
+  handle('account:state', (): Promise<AccountState> => accountState())
 
   handle('account:check', async (email: unknown): Promise<AccountResult<PuzzleProof>> => {
     if (!isEmail(email)) return { ok: false, problem: 'bad-email' }
@@ -116,15 +116,15 @@ export function registerAccount(host: AccountHost): void {
     if (!isEmail(email)) return { ok: false, problem: 'bad-email' }
     if (!isCode(code)) return { ok: false, problem: 'bad-code' }
     const store = secretStore()
-    if (!store.available) return { ok: false, problem: 'failed', cause: t('account.noSecretStore') }
-    if (!store.secure && allowWeakStore !== true) return { ok: false, problem: 'weak-store' }
+    if (!(await store.available())) return { ok: false, problem: 'failed', cause: t('account.noSecretStore') }
+    if (!(await store.secure()) && allowWeakStore !== true) return { ok: false, problem: 'weak-store' }
     const service = shareService()
     const deviceName = cleanDeviceName(name) || computerName()
     const { publicKey, privateKey } = newDeviceKey()
     try {
       const r = await registerDevice(service, { email: email.trim().toLowerCase(), code, publicKey, name: deviceName })
-      saveDevice({ service, email: r.email, deviceId: r.deviceId, deviceName: r.deviceName, limits: r.limits }, privateKey)
-      return { ok: true, value: accountState() }
+      await saveDevice({ service, email: r.email, deviceId: r.deviceId, deviceName: r.deviceName, limits: r.limits }, privateKey)
+      return { ok: true, value: await accountState() }
     } catch (err) {
       return fail(err)
     }
@@ -136,7 +136,7 @@ export function registerAccount(host: AccountHost): void {
     try {
       const info = await accountInfo(service, deviceAuthorize(service))
       // A changed plan shows in Share… from now on.
-      keepLimits(info.limits)
+      keepLimits(service, info.limits)
       return { ok: true, value: info }
     } catch (err) {
       return fail(err)
@@ -151,7 +151,7 @@ export function registerAccount(host: AccountHost): void {
     if (typeof id !== 'string' || !clean) return { ok: false, problem: 'failed', cause: 'bad request' }
     try {
       await renameDevice(service, id, clean, deviceAuthorize(service))
-      if (id === device.deviceId) renameCurrentDevice(clean)
+      if (id === device.deviceId) renameCurrentDevice(service, clean)
       return { ok: true, value: true }
     } catch (err) {
       return fail(err)
@@ -165,7 +165,7 @@ export function registerAccount(host: AccountHost): void {
     if (typeof id !== 'string') return { ok: false, problem: 'failed', cause: 'bad request' }
     try {
       await removeDevice(service, id, deviceAuthorize(service))
-      if (id === device.deviceId) forgetDevice()
+      if (id === device.deviceId) forgetDevice(service)
       return { ok: true, value: true }
     } catch (err) {
       return fail(err)
@@ -179,7 +179,7 @@ export function registerAccount(host: AccountHost): void {
       // The service is asked to remove this device; signed out here even if it can't be reached.
       await removeDevice(service, device.deviceId, deviceAuthorize(service)).catch(() => {})
     }
-    forgetDevice()
+    forgetDevice(service)
     return { ok: true, value: true }
   })
 }

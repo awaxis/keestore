@@ -109,7 +109,7 @@ export function registerShare(host: ShareHost): void {
       } catch (err) {
         if (!(err instanceof DeviceRefusedError) || !(isDeviceGone(err.reason) || err.reason === 'sign-in')) throw err
         // The service no longer knows this device (removed from another one): signed out, nothing shared.
-        if (isDeviceGone(err.reason)) forgetDevice()
+        if (isDeviceGone(err.reason)) forgetDevice(service)
         return { ok: false, problem: 'signed-out' }
       }
       const link = shareLink(service, up.id, key)

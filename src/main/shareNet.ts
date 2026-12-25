@@ -43,7 +43,7 @@ export class DeviceRefusedError extends Error {
 }
 
 /** Signs a request for the device, or null when not signed in (the request then goes unsigned). */
-export type Authorize = (method: string, path: string, body: Uint8Array | null) => string | null
+export type Authorize = (method: string, path: string, body: Uint8Array | null) => Promise<string | null> | string | null
 
 let shareSession: Session | null = null
 
@@ -64,10 +64,10 @@ export interface Answer {
 }
 
 /** A request to the service, in its own session. With `authorize`, signed for the device (the path as sent). */
-export function send(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, headers: Record<string, string>, body: Uint8Array | null, max: number, authorize?: Authorize): Promise<Answer> {
+export async function send(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, headers: Record<string, string>, body: Uint8Array | null, max: number, authorize?: Authorize): Promise<Answer> {
   if (authorize) {
     const u = new URL(url)
-    const auth = authorize(method, u.pathname + u.search, body)
+    const auth = await authorize(method, u.pathname + u.search, body)
     if (auth) headers = { ...headers, Authorization: auth }
   }
   const ses = getSession()
