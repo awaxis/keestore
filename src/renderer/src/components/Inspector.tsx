@@ -26,6 +26,8 @@ import { UrlsEdit } from './UrlFields'
 import { BrowserLine, BrowserTab } from './BrowserTab'
 
 const api = window.keestore
+/** The share viewer in a browser (pro): read only, without Auto-Type, history or editing. */
+const inViewer = api.platform === 'web'
 const fmt = (d: Date | number | undefined | null): string => (d ? formatDate(typeof d === 'number' ? new Date(d) : d) : '—')
 
 /** Date ↔ value of an <input type="datetime-local">. */
@@ -343,14 +345,16 @@ function Header(props: {
               <Glyph name="share" size={16} />
             </button>
           )}
-          <button
-            className="button"
-            onClick={() => void beginEdit()}
-            disabled={readOnly}
-            title={readOnly ? t('db.readOnly') : `${t('edit')} (${api.platform === 'darwin' ? '⌘' : 'Ctrl+'}E)`}
-          >
-            {t('edit')}
-          </button>
+          {!inViewer && (
+            <button
+              className="button"
+              onClick={() => void beginEdit()}
+              disabled={readOnly}
+              title={readOnly ? t('db.readOnly') : `${t('edit')} (${api.platform === 'darwin' ? '⌘' : 'Ctrl+'}E)`}
+            >
+              {t('edit')}
+            </button>
+          )}
           </>
         )}
       </div>
@@ -457,7 +461,8 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
   // While editing, the tab stays after Remove until Done, so the change can be seen.
   const passkeyTab = !!passkey || (editing && !!v.passkey)
   // A tab this entry doesn't have shows General; the choice stays for the next entry.
-  const tab = (chosen === 'ssh' && !ssh) || (chosen === 'passkey' && !passkeyTab) || (chosen === 'browser' && !browser) ? 'general' : chosen
+  const tab =
+    (chosen === 'ssh' && !ssh) || (chosen === 'passkey' && !passkeyTab) || (chosen === 'browser' && !browser) || (inViewer && (chosen === 'autotype' || chosen === 'history')) ? 'general' : chosen
   const set = (p: Partial<K.EntryDraft>): void => updateDraft<K.EntryDraft>(p)
   const readFields = useMemo<ShownField[]>(() => v.custom.map((f) => (isUrlField(f.key) ? { ...f, url: true } : f)), [v])
   const fields: (K.CustomField | ShownField)[] = draft ? draft.custom : readFields
@@ -525,12 +530,12 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
         tabs={[
           { id: 'general', label: t('general'), icon: 'id-card', warning: totpProblem },
           { id: 'custom', label: t('inspector.custom'), icon: 'custom-fields', count: fields.filter(shownHere).length },
-          { id: 'autotype', label: t('group.autotype'), icon: 'keyboard', warning: windowsProblem },
+          ...(inViewer ? [] : [{ id: 'autotype' as const, label: t('group.autotype'), icon: 'keyboard' as const, warning: windowsProblem }]),
           ...(passkeyTab ? [{ id: 'passkey' as const, label: t('passkey.title'), icon: 'passkey' as const }] : []),
           ...(browser ? [{ id: 'browser' as const, label: t('browser.tab'), icon: 'globe' as const, count: sites.length || undefined }] : []),
           ...(ssh ? [{ id: 'ssh' as const, label: t('ssh.tab'), icon: 'terminal' as const }] : []),
           { id: 'files', label: t('files'), icon: 'paperclip', count: draft ? draft.attachments.length : v.attachments.length },
-          { id: 'history', label: t('history'), icon: 'recent', count: v.history.length }
+          ...(inViewer ? [] : [{ id: 'history' as const, label: t('history'), icon: 'recent' as const, count: v.history.length }])
         ]}
       />
       <div className={`inspector-body${side ? ' with-side' : ''}`} ref={bodyRef}>
@@ -920,11 +925,13 @@ function GroupInspector({ g, draft }: { g: GroupDetails; draft: K.GroupDraft | n
                 <div className={`field-value${g.expired ? ' expired-text' : ''}`}>{fmt(g.expires)}</div>
               </div>
             )}
-            <div className="field">
-              <div className="field-label">{t('group.autotype')}</div>
-              <div className="field-value">{triLabel(g.enableAutoType)}</div>
-            </div>
-            {g.defaultAutoTypeSeq && <ReadField label={t('group.sequence')} value={g.defaultAutoTypeSeq} copy={false} />}
+            {!inViewer && (
+              <div className="field">
+                <div className="field-label">{t('group.autotype')}</div>
+                <div className="field-value">{triLabel(g.enableAutoType)}</div>
+              </div>
+            )}
+            {!inViewer && g.defaultAutoTypeSeq && <ReadField label={t('group.sequence')} value={g.defaultAutoTypeSeq} copy={false} />}
             <div className="field">
               <div className="field-label">{t('group.search')}</div>
               <div className="field-value">{triLabel(g.enableSearching)}</div>

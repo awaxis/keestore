@@ -12,12 +12,27 @@ const uploads: { signed: boolean }[] = []
 let refuseSigned: string | null = null
 let tooBig = false
 const forgotten = vi.fn()
+/** CR-076: the service in use (a new one gives a new session), its account list and its answers by id. */
+let service = 'http://share.test'
+let listed: { id: string; gone: boolean; viewsLeft: number | null; reason?: 'revoked' | 'burned' | 'expired' | null }[] = []
+const infos = new Map<string, number | null | 'gone' | 'unknown' | 'failed'>()
+const calls = { list: 0, info: 0 }
 
 vi.mock('../src/main/shareNet', async (original) => {
   const real = await original<typeof import('../src/main/shareNet')>()
   return {
     ...real,
-    shareService: () => 'http://share.test',
+    shareService: () => service,
+    listShares: async () => {
+      calls.list++
+      return listed
+    },
+    shareInfo: async (_service: string, id: string) => {
+      calls.info++
+      const v = infos.get(id)
+      if (v === 'gone' || v === 'unknown' || v === 'failed' || v === undefined) throw new real.ShareNetError(v === undefined ? 'unknown' : v)
+      return { expires: '2026-12-30T10:00:00.000Z', viewsLeft: v, passwordNeeded: false, size: 10 }
+    },
     uploadShare: async (_service: string, _data: Uint8Array, _o: unknown, authorize?: (m: string, p: string, b: Uint8Array | null) => string | null) => {
       const auth = authorize?.('POST', '/api/shares', _data) ?? null
       uploads.push({ signed: !!auth })
@@ -29,15 +44,23 @@ vi.mock('../src/main/shareNet', async (original) => {
 })
 let signedIn = true
 vi.mock('../src/main/account', () => ({ deviceAuthorize: () => () => (signedIn ? 'KeeStore-Device test' : null) }))
-vi.mock('../src/main/deviceKey', () => ({ forgetDevice: () => forgotten(), currentDevice: () => (signedIn ? { deviceId: 'd' } : null) }))
+vi.mock('../src/main/deviceKey', () => ({ forgetDevice: () => forgotten(), currentDevice: () => (signedIn ? { deviceId: 'd' } : null), serviceKey: (s: string) => new URL(s).origin }))
 
 const { registerShare } = await import('../src/main/share')
 const recorded: unknown[] = []
+/** CR-076: the live shares the engine gives per database, and the statuses given back to it. */
+const docShares = new Map<string, { id: string; service: string; title?: string; kind?: string; item?: string }[]>()
+const applied: { id: string; gone: boolean; viewsLeft: number | null; reason?: string | null }[][] = []
 registerShare({
   windowOf: () => ({ key: 'w' }),
   allow: () => {},
   ask: async (request: EngineRequest) => {
     if (request.action === 'shareBuild') return { ok: true, value: { data: new Uint8Array([3, 0xd9, 0xa2, 0x9a]).buffer, key: new Uint8Array(32).buffer, title: 'Mail', entries: 1 } }
+    if (request.action === 'shareIds') return { ok: true, value: (docShares.get(request.doc) ?? []).map((x) => ({ title: 'T', ...x })) }
+    if (request.action === 'shareStatus') {
+      applied.push(request.statuses)
+      return { ok: true, value: true }
+    }
     if (request.action === 'shareRecord') {
       recorded.push(request)
       return { ok: true, value: true }
@@ -49,7 +72,20 @@ registerShare({
 const create = () =>
   handlers.get('share:create')!({}, { doc: 'd1', kind: 'entry', ids: ['e1'], attachments: false, expires: 86_400, views: 5, password: '' }) as Promise<{ ok: boolean; value?: { link: string } }>
 
+const status = (doc: string) => handlers.get('share:status')!({}, doc) as Promise<{ changed: boolean; gone: { id: string; title: string; reason: string | null }[] }>
+const refreshShares = (doc: string, ids: unknown) => handlers.get('share:refresh')!({}, doc, ids) as Promise<{ changed: boolean }>
+let sessionNo = 0
+/** A service of its own: a new session for the statuses. */
+const newSession = (): string => (service = `http://s${++sessionNo}.test`)
+
 beforeEach(() => {
+  service = 'http://share.test'
+  listed = []
+  infos.clear()
+  calls.list = 0
+  calls.info = 0
+  docShares.clear()
+  applied.length = 0
   uploads.length = 0
   recorded.length = 0
   refuseSigned = null
@@ -93,5 +129,101 @@ describe('Share… with an account', () => {
     expect(await create()).toMatchObject({ ok: false, problem: 'too-big' })
     expect(uploads).toEqual([{ signed: true }])
     expect(forgotten).not.toHaveBeenCalled()
+  })
+})
+
+describe('share status from the service (CR-076)', () => {
+  const id = (n: number): string => `Share${String(n).padStart(17, '0')}`
+
+  it('asks the account\'s shares once per session, and gives the engine the gone ones and the views left', async () => {
+    const svc = newSession()
+    docShares.set('d1', [{ id: id(1), service: svc, title: 'Bank', kind: 'group', item: 'GroupUuid000000000000A' }, { id: id(2), service: svc }])
+    docShares.set('d2', [{ id: id(3), service: `${svc}/` }])
+    listed = [
+      { id: id(1), gone: true, viewsLeft: 0, reason: 'burned' },
+      { id: id(2), gone: false, viewsLeft: 3 },
+      { id: id(3), gone: false, viewsLeft: null }
+    ]
+    // The gone ones are named, with why, for the stripe.
+    expect(await status('d1')).toEqual({ changed: true, gone: [{ id: id(1), title: 'Bank', reason: 'burned', kind: 'group', item: 'GroupUuid000000000000A' }] })
+    expect(applied).toEqual([[listed[0], listed[1]]])
+    expect(await status('d2')).toEqual({ changed: true, gone: [] })
+    expect(applied[1]).toEqual([listed[2]])
+    expect(calls).toEqual({ list: 1, info: 0 })
+  })
+
+  it('looks up by id the shares not in the account\'s list, without taking them as gone', async () => {
+    const svc = newSession()
+    docShares.set('d1', [1, 2, 3, 4].map((n) => ({ id: id(n), service: svc })))
+    infos.set(id(1), 4)
+    infos.set(id(2), 'gone')
+    infos.set(id(3), 'unknown')
+    infos.set(id(4), 'failed')
+    await status('d1')
+    expect(applied[0]).toEqual([
+      { id: id(1), gone: false, viewsLeft: 4 },
+      { id: id(2), gone: true, viewsLeft: 0, reason: null },
+      { id: id(3), gone: true, viewsLeft: 0, reason: null }
+    ])
+    expect(calls.info).toBe(4)
+  })
+
+  it('looks up at most 20 shares a session', async () => {
+    const svc = newSession()
+    docShares.set('d1', Array.from({ length: 30 }, (_, n) => ({ id: id(n), service: svc })))
+    for (let n = 0; n < 30; n++) infos.set(id(n), 1)
+    await status('d1')
+    await status('d1')
+    expect(calls.info).toBe(20)
+    expect(applied.at(-1)).toHaveLength(20)
+  })
+
+  it('signed out: no account list, only the lookups', async () => {
+    const svc = newSession()
+    signedIn = false
+    docShares.set('d1', [{ id: id(1), service: svc }])
+    infos.set(id(1), 'gone')
+    await status('d1')
+    expect(calls).toEqual({ list: 0, info: 1 })
+    expect(applied[0]).toEqual([{ id: id(1), gone: true, viewsLeft: 0, reason: null }])
+  })
+
+  it('asks nothing for a database without live shares, or with shares of another service only', async () => {
+    newSession()
+    expect(await status('d1')).toEqual({ changed: false, gone: [] })
+    docShares.set('d2', [{ id: id(1), service: 'https://elsewhere.test' }])
+    expect(await status('d2')).toEqual({ changed: false, gone: [] })
+    expect(calls).toEqual({ list: 0, info: 0 })
+    expect(applied).toEqual([])
+  })
+
+  it('a share made in this session is known without asking', async () => {
+    const svc = newSession()
+    listed = []
+    const made = await create()
+    expect(made.ok).toBe(true)
+    docShares.set('d1', [{ id: 'AbCdEfGhIjKlMnOpQrStUv', service: svc }])
+    await status('d1')
+    expect(applied[0]).toEqual([{ id: 'AbCdEfGhIjKlMnOpQrStUv', gone: false, viewsLeft: 5 }])
+    expect(calls.info).toBe(0)
+  })
+  it('the Share dialog asks its active links again, at most 10, only the database\'s own', async () => {
+    const svc = newSession()
+    docShares.set('d1', Array.from({ length: 12 }, (_, n) => ({ id: id(n), service: svc })))
+    for (let n = 0; n < 12; n++) infos.set(id(n), 3)
+    await status('d1')
+    calls.info = 0
+    infos.set(id(0), 2)
+    infos.set(id(1), 0)
+    expect(await refreshShares('d1', [...Array.from({ length: 12 }, (_, n) => id(n)), 'NotThisDatabase000000'])).toEqual({ changed: true })
+    expect(calls.info).toBe(10)
+    expect(applied.at(-1)?.slice(0, 2)).toEqual([
+      { id: id(0), gone: false, viewsLeft: 2 },
+      { id: id(1), gone: true, viewsLeft: 0, reason: 'burned' }
+    ])
+    // Asked again each time the dialog opens.
+    await refreshShares('d1', [id(0)])
+    expect(calls.info).toBe(11)
+    expect(await refreshShares('d1', 'not a list')).toEqual({ changed: false })
   })
 })

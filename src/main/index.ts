@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, n
 import type { MenuItemConstructorOptions, WebContents } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { combinedDocuments, defaultSettings, sanitizeTextSize, TITLE_BAR_HEIGHT, NO_DOCUMENT, sanitizeDocumentState, sanitizeHandoff, sanitizeSession, unlockedDocs, type DocumentState, type SessionWindow, type TabHandoff, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
+import { combinedDocuments, defaultSettings, sanitizeIdList, sanitizeTextSize, TITLE_BAR_HEIGHT, NO_DOCUMENT, sanitizeDocumentState, sanitizeHandoff, sanitizeSession, unlockedDocs, type DocumentState, type SessionWindow, type TabHandoff, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
 import { sanitizeToolbarItems } from '../shared/toolbar'
 import { sanitizeSteps, type TypeResult } from '../shared/autotype'
 import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
@@ -219,6 +219,7 @@ async function loadSettings(): Promise<void> {
     settings.confirmOpenFile = settings.confirmOpenFile !== false
     settings.matchWindowTitles = settings.matchWindowTitles === true
     settings.shareNoticeSeen = settings.shareNoticeSeen === true
+    settings.goneSharesSeen = sanitizeIdList(settings.goneSharesSeen)
     if (typeof settings.updateCheck !== 'boolean') settings.updateCheck = null
     if (!Number.isFinite(settings.updateCheckedAt) || settings.updateCheckedAt < 0) settings.updateCheckedAt = 0
     if (typeof settings.updateSkipped !== 'string' || settings.updateSkipped.length > 64) settings.updateSkipped = ''
@@ -294,6 +295,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.matchWindowTitles === 'boolean') out.matchWindowTitles = patch.matchWindowTitles
   if (typeof patch.updateCheck === 'boolean') out.updateCheck = patch.updateCheck
   if (typeof patch.shareNoticeSeen === 'boolean') out.shareNoticeSeen = patch.shareNoticeSeen
+  if (Array.isArray(patch.goneSharesSeen)) out.goneSharesSeen = sanitizeIdList(patch.goneSharesSeen)
   if (patch.autoSave === 'off' || patch.autoSave === 'change') out.autoSave = patch.autoSave
   if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep
   if (Number.isFinite(patch.clipboardClearSeconds)) out.clipboardClearSeconds = Math.max(0, Math.min(600, Math.round(patch.clipboardClearSeconds!)))

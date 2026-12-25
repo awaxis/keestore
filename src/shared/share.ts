@@ -121,8 +121,30 @@ export interface ShareRecord {
   link?: string
 }
 
-/** A share as the window lists it: no owner token. */
-export type ShareListed = Omit<ShareRecord, 'token'>
+/** A share as the window lists it: no owner token. `viewsLeft`: as the service last said this session (CR-076). */
+export type ShareListed = Omit<ShareRecord, 'token'> & { viewsLeft?: number | null }
+
+/** CR-076: what the service says of a share this session: gone (revoked, burned, expired), or its views left. */
+export interface ShareStatus {
+  id: string
+  gone: boolean
+  /** null: without limit. */
+  viewsLeft: number | null
+  /** Why it is gone, when the service says (its account's list); null: not said. */
+  reason?: ShareGoneReason | null
+}
+
+export type ShareGoneReason = 'revoked' | 'burned' | 'expired'
+
+/** A share of a database found gone at its unlock (CR-076): for the stripe that says so. */
+export interface ShareGone {
+  id: string
+  title: string
+  reason: ShareGoneReason | null
+  /** What was shared, to show it from the stripe: its kind and its (first) item; null: not known. */
+  kind: 'entry' | 'group'
+  item: string | null
+}
 
 /** What the service says about a share before it is opened: opening it uses a view. */
 export interface ShareInfo {

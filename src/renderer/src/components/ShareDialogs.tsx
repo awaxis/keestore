@@ -5,13 +5,13 @@
  * read-only tab.
  */
 import { formatDate, t } from '@shared/i18n'
-import { useEffect, useId, useMemo, useState, type FormEvent, type JSX, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode } from 'react'
 import type { ExportCount } from '@shared/engine'
 import { SHARE_EXPIRIES, SHARE_EXPIRIES_PLAN, SHARE_UNLIMITED, SHARE_VIEWS, parseShareLink, type ShareInfo, type ShareListed, type ShareMade, type ShareProblem } from '@shared/share'
 import { encode } from 'uqr'
 import type { AccountLimits } from '@shared/account'
 import { changedBy, copyValue, openSharedTab, updateSettings, useStore } from '../store'
-import { useVault } from '../vaultLink'
+import { refreshViews, useVault } from '../vaultLink'
 import { Dialog, Generator } from './Modals'
 
 const close = (): void => useStore.setState({ modal: null })
@@ -61,6 +61,17 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   })
   const [refresh, setRefresh] = useState(0)
   const shares = useVault<ShareListed[]>(ids.length === 1 ? { action: 'shares', doc, kind, id: ids[0] } : null, refresh)
+  // CR-076: the active links asked again once the dialog shows them, so their views left are current.
+  const refreshed = useRef(false)
+  useEffect(() => {
+    if (refreshed.current || !shares?.length) return
+    refreshed.current = true
+    void window.keestore.shareRefresh(doc, shares.map((s) => s.id)).then((r) => {
+      if (!r.changed) return
+      setRefresh((n) => n + 1)
+      void refreshViews()
+    })
+  }, [shares, doc])
   const [attachments, setAttachments] = useState(false)
   const [expires, setExpires] = useState<number>(86_400)
   const [views, setViews] = useState<number>(5)
@@ -200,7 +211,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
             <div className="field-label">{t('share.active')}</div>
             {shares.map((s) => (
               <div key={s.id} className="share-row">
-                <span className="share-row-text">{t('share.activeRow', { created: when(s.created), expires: when(s.expires), views: viewsLabel(s.views) })}</span>
+                <span className="share-row-text">{t('share.activeRow', { created: when(s.created), expires: when(s.expires), views: typeof s.viewsLeft === 'number' ? t('share.viewsLeft', { n: s.viewsLeft }) : viewsLabel(s.views) })}</span>
                 <div className="input-row share-link">
                   {s.link && <input readOnly value={s.link} aria-label={t('share.link')} onFocus={(e) => e.currentTarget.select()} spellCheck={false} />}
                   {s.link && (

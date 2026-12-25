@@ -8,11 +8,11 @@ import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { EngineResult } from '../shared/api'
 import type { EngineRequest, ShareBuilt } from '../shared/engine'
 import { t } from '../shared/i18n'
-import { SHARE_EXPIRY_CHOICES, SHARE_VIEW_CHOICES, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareInfo, type ShareMade, type ShareRecord, type ShareResult } from '../shared/share'
+import { SHARE_EXPIRY_CHOICES, SHARE_UNLIMITED, SHARE_VIEW_CHOICES, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareInfo, type ShareMade, type ShareRecord, type ShareGone, type ShareResult, type ShareStatus } from '../shared/share'
 import type { StorageProvider } from './storage'
-import { DeviceRefusedError, ShareNetError, openShare, revokeShare, shareInfo, shareService, uploadShare } from './shareNet'
+import { DeviceRefusedError, ShareNetError, listShares, openShare, revokeShare, shareInfo, shareService, uploadShare } from './shareNet'
 import { deviceAuthorize } from './account'
-import { currentDevice, forgetDevice } from './deviceKey'
+import { currentDevice, forgetDevice, serviceKey } from './deviceKey'
 import { isDeviceGone } from '../shared/account'
 
 export interface ShareHost {
@@ -53,6 +53,65 @@ export const shareProvider: StorageProvider = {
   watch: () => () => undefined
 }
 
+/**
+ * CR-076: what the service said of shares this session, by service. The account's list is asked once per session
+ * and service; shares not in it (made by another account, or older than its tombstones) are looked up one by one,
+ * at most LOOKUPS per session.
+ */
+interface SessionStatus {
+  listed: boolean
+  known: Map<string, ShareStatus>
+  lookups: number
+}
+const sessions = new Map<string, SessionStatus>()
+export const LOOKUPS = 20
+
+function sessionOf(service: string): SessionStatus {
+  const k = serviceKey(service)
+  let s = sessions.get(k)
+  if (!s) sessions.set(k, (s = { listed: false, known: new Map(), lookups: 0 }))
+  return s
+}
+
+/** The statuses of these shares, asking the service only what this session doesn't know yet. */
+async function statusesOf(service: string, ids: string[]): Promise<ShareStatus[]> {
+  const session = sessionOf(service)
+  if (!session.listed && currentDevice(service)) {
+    // Once per session, even if it fails: nothing is asked again until the app starts again.
+    session.listed = true
+    try {
+      for (const s of await listShares(service, deviceAuthorize(service))) session.known.set(s.id, s)
+    } catch (err) {
+      if (err instanceof DeviceRefusedError && isDeviceGone(err.reason)) forgetDevice(service)
+    }
+  }
+  for (const id of ids) {
+    if (session.known.has(id) || session.lookups >= LOOKUPS) continue
+    session.lookups++
+    try {
+      await lookUp(session, service, id)
+    } catch {
+      // Not reached (offline, failed): left as it is.
+    }
+  }
+  return ids.flatMap((id) => session.known.get(id) ?? [])
+}
+
+/** Asks the service about one share, without using a view; gone or unknown to it: gone (why isn't said). */
+async function lookUp(session: SessionStatus, service: string, id: string): Promise<void> {
+  try {
+    const viewsLeft = (await shareInfo(service, id)).viewsLeft
+    // A share the service doesn't give out any more (no views left) is gone too.
+    session.known.set(id, viewsLeft === 0 ? { id, gone: true, viewsLeft: 0, reason: 'burned' } : { id, gone: false, viewsLeft })
+  } catch (err) {
+    if (err instanceof ShareNetError && (err.problem === 'gone' || err.problem === 'unknown')) return void session.known.set(id, { id, gone: true, viewsLeft: 0, reason: null })
+    throw err
+  }
+}
+
+/** The most shares the Share dialog asks again about when it opens. */
+export const REFRESHED = 10
+
 const fail = (err: unknown): { ok: false; problem: ShareNetError['problem']; cause?: string } =>
   err instanceof ShareNetError ? { ok: false, problem: err.problem, cause: err.message } : { ok: false, problem: 'failed', cause: err instanceof Error ? err.message : String(err) }
 
@@ -63,6 +122,16 @@ const isId = (v: unknown): v is string => typeof v === 'string' && !!v && v.leng
 function linkOf(raw: unknown): ReturnType<typeof parseShareLink> {
   const parsed = typeof raw === 'string' && raw.length <= 2048 ? parseShareLink(raw) : null
   return parsed && parsed.service === shareService() ? parsed : null
+}
+
+/** A database's live shares of the service in use: ids and titles. */
+async function liveShares(ask: (r: EngineRequest) => Promise<EngineResult>, doc: string): Promise<Omit<ShareGone, 'reason'>[]> {
+  const r = await ask({ action: 'shareIds', doc })
+  const service = serviceKey(shareService())
+  const list = r.ok && Array.isArray(r.value) ? (r.value as { id: string; service: string; title: string; kind: string; item: unknown }[]) : []
+  return list
+    .filter((x) => serviceKey(x.service) === service)
+    .map((x) => ({ id: x.id, title: typeof x.title === 'string' ? x.title : '', kind: x.kind === 'group' ? 'group' : 'entry', item: isId(x.item) ? x.item : null }))
 }
 
 export function registerShare(host: ShareHost): void {
@@ -116,6 +185,7 @@ export function registerShare(host: ShareHost): void {
       const record: ShareRecord = { id: up.id, service, token: up.token, created: new Date().toISOString(), expires: up.expires, views: r.views as number, kind, items: ids as string[], title: share.title, link }
       // Shared even if the database went meanwhile; it just can't be revoked from it.
       await ask({ action: 'shareRecord', doc, record })
+      sessionOf(service).known.set(up.id, { id: up.id, gone: false, viewsLeft: r.views === SHARE_UNLIMITED ? null : (r.views as number) })
       return { ok: true, value: { link, id: up.id, expires: up.expires, views: r.views as number, entries: share.entries } }
     } catch (err) {
       return fail(err)
@@ -129,12 +199,47 @@ export function registerShare(host: ShareHost): void {
     const r = await ask({ action: 'shareToken', doc, id })
     const record = r.ok ? (r.value as ShareRecord | null) : null
     try {
-      if (record) await revokeShare(record.service, id, record.token)
+      if (record) {
+        await revokeShare(record.service, id, record.token)
+        sessionOf(record.service).known.set(id, { id, gone: true, viewsLeft: 0 })
+      }
       await ask({ action: 'shareForget', doc, id })
       return { ok: true, value: true }
     } catch (err) {
       return fail(err)
     }
+  })
+
+  // CR-076: after an unlock, what the service says of the database's live shares (once per session and service).
+  // Answers whether anything shown may have changed (a share gone, views left known).
+  // Also answers the shares found gone, with their titles, for the stripe that says so.
+  handle('share:status', async (ask, doc: unknown): Promise<{ changed: boolean; gone: ShareGone[] }> => {
+    const none = { changed: false, gone: [] }
+    if (!isId(doc)) return none
+    const live = await liveShares(ask, doc)
+    if (!live.length) return none
+    const statuses = await statusesOf(shareService(), live.map((x) => x.id))
+    if (!statuses.length) return none
+    await ask({ action: 'shareStatus', statuses })
+    const gone = statuses.flatMap((s): ShareGone[] => {
+      const x = live.find((l) => l.id === s.id)
+      return s.gone && x ? [{ id: s.id, title: x.title, reason: s.reason ?? null, kind: x.kind, item: x.item }] : []
+    })
+    return { changed: true, gone }
+  })
+
+  // CR-076: the Share dialog opened with active links: asked again, so its views left are current.
+  handle('share:refresh', async (ask, doc: unknown, ids: unknown): Promise<{ changed: boolean }> => {
+    if (!isId(doc) || !Array.isArray(ids)) return { changed: false }
+    const service = shareService()
+    const session = sessionOf(service)
+    const live = new Set((await liveShares(ask, doc)).map((x) => x.id))
+    const asked = ids.filter((id): id is string => isId(id) && live.has(id)).slice(0, REFRESHED)
+    for (const id of asked) await lookUp(session, service, id).catch(() => undefined)
+    const statuses = asked.flatMap((id) => session.known.get(id) ?? [])
+    if (!statuses.length) return { changed: false }
+    await ask({ action: 'shareStatus', statuses })
+    return { changed: true }
   })
 
   handle('share:info', async (_ask, link: unknown): Promise<ShareResult<ShareInfo>> => {

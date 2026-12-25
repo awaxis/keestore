@@ -16,6 +16,7 @@ import { KeepsChangingError, writeChecked } from './saveFlow'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
 import type { Added, BrowserSite, ColumnTarget, CsvOptions, ExportDone, ExportFormat, ImportKind, ImportLoaded, ImportSummary, PasskeysImported, PasskeysLoaded, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupDetails, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import { noteGoneShares } from './components/SharesGoneStripe'
 import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
@@ -1011,6 +1012,14 @@ async function openLocked(credentials: { password: string | null; keyFile: KeyFi
       loadIntoView(db, filePath, new Set(opened.expanded), false, stored.readOnly, docId)
       // Never waited for: the agent may be slow, or not there.
       void addSshKeys(docId, db)
+      // CR-076: shares gone on the service (revoked elsewhere, burned) are hidden once it has said so.
+      void api.shareStatus(docId).then(
+        (r) => {
+          if (r.gone.length) noteGoneShares(docId, r.gone)
+          return r.changed ? refreshViews() : undefined
+        },
+        () => undefined
+      )
       return true
     }
     // The tab was closed meanwhile: the vault lets the database go, and Touch ID can't open it.

@@ -329,6 +329,12 @@ textarea:focus {
 .update-stripe .icon-button {
   color: var(--update-text);
 }
+/* CR-076: the gone shares' titles show what was shared. */
+.shares-gone-stripe .link-button {
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+}
 
 .modal.update-notes .update-notes-body {
   max-height: 50vh;

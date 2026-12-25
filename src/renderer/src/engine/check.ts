@@ -283,6 +283,10 @@ const shapes: Record<EngineAction, Shape> = {
   },
   shareToken: { doc: isId, id: isId },
   shareForget: { doc: isId, id: isId },
+  shareIds: { doc: isId },
+  shareStatus: {
+    statuses: (v) => Array.isArray(v) && v.length <= 10_000 && v.every(record({ id: isId, gone: bool, viewsLeft: orNull(isIndex) }, { reason: orNull(oneOf('revoked', 'burned', 'expired')) }))
+  },
   shares: { doc: isId, kind: isKind, id: isId },
   shareLink: { doc: isId, kind: isKind, id: isId }
 }

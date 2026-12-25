@@ -176,6 +176,8 @@ export interface Settings {
   rememberKeyFiles: boolean
   /** The Share… dialog explained once what is sent (CR-072). */
   shareNoticeSeen: boolean
+  /** CR-076: shares already said to be gone (the stripe dismissed), newest last, at most 500: not said again. */
+  goneSharesSeen: string[]
   /** Database path → key file path. Managed by the main process; read-only for the window. */
   keyFiles: Record<string, string>
   /** Database path → recent search queries, newest first. Kept on this computer only. */
@@ -223,6 +225,12 @@ export const TEXT_SIZE_MIN = 50
 export const TEXT_SIZE_MAX = 300
 
 /** A text size in bounds, a whole percent; 100 for anything else. */
+/** CR-076: share ids (goneSharesSeen): short texts, no repeats, the newest 500. */
+export function sanitizeIdList(v: unknown): string[] {
+  const ids = Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 64) : []
+  return [...new Set(ids)].slice(-500)
+}
+
 export function sanitizeTextSize(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(TEXT_SIZE_MIN, Math.min(TEXT_SIZE_MAX, Math.round(v))) : 100
 }
@@ -263,6 +271,7 @@ export const defaultSettings: Settings = {
   recentFiles: [],
   rememberKeyFiles: false,
   shareNoticeSeen: false,
+  goneSharesSeen: [],
   keyFiles: {},
   recentSearches: {},
   generatorPresets: [defaultGeneratorPreset],
@@ -664,6 +673,10 @@ export interface KeeStoreApi {
   shareRevoke(doc: string, id: string): Promise<import('./share').ShareResult<true>>
   /** What a share link is, without using a view. */
   shareInfo(link: string): Promise<import('./share').ShareResult<import('./share').ShareInfo>>
+  /** CR-076: after an unlock, asks the service about the database's live shares (once per session); `changed`: refresh the views. */
+  shareStatus(doc: string): Promise<{ changed: boolean; gone: import('./share').ShareGone[] }>
+  /** CR-076: the Share dialog's active links asked again (no view used); `changed`: ask the list again. */
+  shareRefresh(doc: string, ids: string[]): Promise<{ changed: boolean }>
   /** Fetches a share (uses a view) and keeps it for the session. Answers its location, to open in a read-only tab. */
   shareOpen(link: string): Promise<import('./share').ShareResult<string>>
   /** Settings → Account (CR-072 addition): this computer's sign-in state, without asking the service. */

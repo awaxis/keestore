@@ -5,7 +5,7 @@
  * Types only: the engine checks every request on arrival (src/renderer/src/engine/check.ts).
  */
 
-import type { ShareRecord } from './share'
+import type { ShareRecord, ShareStatus } from './share'
 import type { BrowserReply, BrowserRequest, ContextMenuItem, GeneratorPreset } from './api'
 import type { TypeStep } from './autotype'
 import type { LanguageSetting } from './i18n'
@@ -533,6 +533,10 @@ export type EngineRequest =
   | { action: 'shareToken'; doc: string; id: string }
   /** Main process only: forgets a revoked share (not undone). Answers whether it was recorded. */
   | { action: 'shareForget'; doc: string; id: string }
+  /** Main process only (CR-076): the live shares of a database to ask the service about: ids, services, titles. */
+  | { action: 'shareIds'; doc: string }
+  /** Main process only (CR-076): what the service said of shares this session; gone ones are then treated as expired. */
+  | { action: 'shareStatus'; statuses: ShareStatus[] }
   /** The live shares holding an entry or a group (ShareListed[]), without their owner tokens. */
   | { action: 'shares'; doc: string; kind: 'entry' | 'group'; id: string }
   /** The newest live link holding an entry or a group, its own or a shared group's (Copy Share Link), or null. */
@@ -547,7 +551,7 @@ export type EngineAction = EngineRequest['action']
 export type EngineRole = 'window' | 'main'
 
 /** Actions only the main process may ask for. */
-export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer', 'transfer', 'ownerOf', 'importLoad', 'exportData', 'checkKey', 'exportKept', 'passkeysLoad', 'passkeyFile', 'shareBuild', 'shareRecord', 'shareToken', 'shareForget'])
+export const MAIN_ONLY: ReadonlySet<EngineAction> = new Set<EngineAction>(['masterKey', 'newKeyFile', 'autoType', 'forClipboard', 'browser', 'browserAnswer', 'transfer', 'ownerOf', 'importLoad', 'exportData', 'checkKey', 'exportKept', 'passkeysLoad', 'passkeyFile', 'shareBuild', 'shareRecord', 'shareToken', 'shareForget', 'shareIds', 'shareStatus'])
 
 export interface EngineEnvelope {
   id: number

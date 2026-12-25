@@ -8,7 +8,7 @@ import { mergeWithCustomData, customDataRead } from '../src/renderer/src/kdbx/cu
 import { setNotesMonospace, notesMonospace } from '../src/renderer/src/kdbx/notes'
 import { PK } from '../src/renderer/src/kdbx/passkey'
 import { ENTRY_SETTINGS } from '../src/renderer/src/kdbx/browserAccess'
-import { SHARES_KEY, addShare, buildShare, isShare, mergeShares, readShares, removeShare, shareLinkOf, shareRecord, sharesOf } from '../src/renderer/src/kdbx/share'
+import { SHARES_KEY, addShare, buildShare, isShare, mergeShares, readShares, removeShare, setShareStatuses, shareIdsToCheck, shareLinkOf, shareRecord, sharesOf } from '../src/renderer/src/kdbx/share'
 import { entryRow, groupViews } from '../src/renderer/src/engine/views'
 import { base64url, fromBase64url, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareRecord } from '../src/shared/share'
 
@@ -238,6 +238,34 @@ describe('shares recorded in the database', () => {
     expect(db.meta.customData.has(SHARES_KEY)).toBe(false)
   })
 
+  it('treats a share the service says is gone as expired, and lists the views left of the others (CR-076)', () => {
+    const db = createDatabase('x', 'pw', null, fastKdf)
+    const root = db.getDefaultGroup()
+    const e = addEntry(db, root)
+    addShare(db, record('st-burned', { items: [e.uuid.id], link: 'https://s/burned', created: '2026-12-22T12:00:00.000Z' }))
+    addShare(db, record('st-live', { items: [e.uuid.id], link: 'https://s/live' }))
+    addShare(db, record('st-old', { items: [e.uuid.id], expires: '2026-12-01T00:00:00.000Z' }), new Date('2026-11-30T00:00:00.000Z'))
+    // Only the live ones are asked about.
+    expect(shareIdsToCheck(db).map((x) => x.id).sort()).toEqual(['st-burned', 'st-live'])
+    // With what was shared, to show it from the stripe; never the token.
+    expect(shareIdsToCheck(db).find((x) => x.id === 'st-live')).toEqual({ id: 'st-live', service: expect.any(String), title: expect.any(String), kind: 'entry', item: e.uuid.id })
+    setShareStatuses([
+      { id: 'st-burned', gone: true, viewsLeft: 0 },
+      { id: 'st-live', gone: false, viewsLeft: 3 }
+    ])
+    expect(sharesOf(db, 'entry', e.uuid.id).map((s) => [s.id, s.viewsLeft])).toEqual([['st-live', 3]])
+    expect(shareLinkOf(db, 'entry', e)).toBe('https://s/live')
+    expect(shareIdsToCheck(db).map((x) => x.id)).toEqual(['st-live'])
+    expect(entryRow(db, e).shared).toBe(true)
+    setShareStatuses([{ id: 'st-live', gone: true, viewsLeft: 0 }])
+    expect(entryRow(db, e).shared).toBe(false)
+    expect(shareLinkOf(db, 'entry', e)).toBeNull()
+    // Still in the file until the next share is made there, then dropped with the expired ones.
+    expect(readShares(db)).toHaveLength(3)
+    addShare(db, record('st-next', { items: [e.uuid.id] }))
+    expect(readShares(db).map((r) => r.id)).toEqual(['st-next'])
+  })
+
   it('forgets expired shares, and skips unreadable records', () => {
     const db = createDatabase('x', 'pw', null, fastKdf)
     addShare(db, record('old', { expires: '2026-12-01T00:00:00.000Z' }), new Date('2026-11-30T00:00:00.000Z'))
@@ -307,6 +335,18 @@ describe('vault engine: shares', () => {
     expect(checkRequest({ action: 'shareRecord', doc: 'd', record: { ...record('abcdefghijklmnop'), extra: 1 } })).toBeNull()
     expect(checkRequest({ action: 'shareRecord', doc: 'd', record: record('abcdefghijklmnop') })).not.toBeNull()
     expect(checkRequest({ action: 'shares', doc: 'd', kind: 'group', id: 'g' })).not.toBeNull()
+    expect(checkRequest({ action: 'shareIds', doc: 'd' })).not.toBeNull()
+    expect(checkRequest({ action: 'shareStatus', statuses: [{ id: 'abcdefghijklmnop', gone: true, viewsLeft: 0 }] })).not.toBeNull()
+    expect(checkRequest({ action: 'shareStatus', statuses: [{ id: 'abcdefghijklmnop', gone: 'yes', viewsLeft: 0 }] })).toBeNull()
+    expect(checkRequest({ action: 'shareStatus', statuses: [{ id: 'abcdefghijklmnop', gone: false, viewsLeft: -1 }] })).toBeNull()
+  })
+
+  it('gives share ids and takes share statuses from the main process only (CR-076)', async () => {
+    const { vault } = await opened()
+    expect((await ask(vault, { action: 'shareIds', doc: 'd' }, 'window')).ok).toBe(false)
+    expect((await ask(vault, { action: 'shareStatus', statuses: [] }, 'window')).ok).toBe(false)
+    expect(await ask(vault, { action: 'shareIds', doc: 'd' })).toMatchObject({ ok: true, value: [] })
+    expect(await ask(vault, { action: 'shareStatus', statuses: [] })).toMatchObject({ ok: true, value: true })
   })
 
   it('builds a share for the main process only, with a new key each time', async () => {
@@ -347,5 +387,15 @@ describe('vault engine: shares', () => {
     expect((await ask<ShareRecord>(vault, { action: 'shareToken', doc: 'd', id: rec.id })).value?.token).toBe(rec.token)
     expect((await ask<boolean>(vault, { action: 'shareForget', doc: 'd', id: rec.id })).value).toBe(true)
     expect((await ask<unknown[]>(vault, { action: 'shares', doc: 'd', kind: 'entry', id: ids.a }, 'window')).value).toEqual([])
+  })
+})
+
+describe('shares already said to be gone (CR-076)', () => {
+  it('keeps short id texts, once each, the newest 500', async () => {
+    const { sanitizeIdList } = await import('../src/shared/api')
+    expect(sanitizeIdList('x')).toEqual([])
+    expect(sanitizeIdList(['a', 'a', 3, '', 'x'.repeat(65), 'b'])).toEqual(['a', 'b'])
+    const many = Array.from({ length: 600 }, (_, n) => `id${n}`)
+    expect(sanitizeIdList(many)).toEqual(many.slice(100))
   })
 })

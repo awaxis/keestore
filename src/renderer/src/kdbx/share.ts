@@ -6,7 +6,7 @@
  * when asked) and never what belongs to the sender's own use: history, auto-type, browser decisions, passkeys.
  */
 import type * as kdbxweb from 'kdbxweb'
-import type { ShareListed, ShareRecord } from '../../../shared/share'
+import type { ShareListed, ShareRecord, ShareStatus } from '../../../shared/share'
 import { createDatabase, exportGroup, importItem, isInside, itemsOf, recycleBin, type Entry, type Group, type Kdbx, type KdfStrength } from './database'
 import { MONOSPACE } from './notes'
 import { isPasskeyField } from './passkey'
@@ -125,7 +125,33 @@ function writeShares(db: Kdbx, list: ShareRecord[]): void {
   else db.meta.customData.delete(SHARES_KEY)
 }
 
-const expired = (r: ShareRecord, now: Date): boolean => !(new Date(r.expires).getTime() > now.getTime())
+/**
+ * CR-076: what the service said of the shares this session (kept in memory only). A share it says is gone (revoked
+ * elsewhere, burned) is treated as an expired one: hidden, and its record dropped when the next share is made.
+ */
+const statuses = new Map<string, ShareStatus>()
+
+export function setShareStatuses(list: readonly ShareStatus[]): void {
+  for (const s of list) statuses.set(s.id, s)
+}
+
+/** Expired, or gone on the service: not a live share. */
+const expired = (r: ShareRecord, now: Date): boolean => !(new Date(r.expires).getTime() > now.getTime()) || statuses.get(r.id)?.gone === true
+
+/** A live share to ask the service about: never its token. `item`: the (first) item shared, to show it. */
+export interface ShareToCheck {
+  id: string
+  service: string
+  title: string
+  kind: 'entry' | 'group'
+  item: string | null
+}
+
+/** The live shares to ask the service about (CR-076). */
+export const shareIdsToCheck = (db: Kdbx, now = new Date()): ShareToCheck[] =>
+  readShares(db)
+    .filter((r) => !expired(r, now))
+    .map((r) => ({ id: r.id, service: r.service, title: r.title, kind: r.kind, item: r.items[0] ?? null }))
 
 /** Records a share made, and forgets those that have expired. */
 export function addShare(db: Kdbx, record: ShareRecord, now = new Date()): void {
@@ -146,7 +172,10 @@ export function sharesOf(db: Kdbx, kind: 'entry' | 'group', id: string, now = ne
   return readShares(db)
     .filter((r) => r.kind === kind && r.items.includes(id) && !expired(r, now))
     .sort((a, b) => b.created.localeCompare(a.created))
-    .map(({ token: _token, ...listed }) => listed)
+    .map(({ token: _token, ...listed }) => {
+      const status = statuses.get(listed.id)
+      return status ? { ...listed, viewsLeft: status.viewsLeft } : listed
+    })
 }
 
 /** The groups shared by a live link (not their subgroups). */

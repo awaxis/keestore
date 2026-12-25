@@ -14,11 +14,13 @@
  * plan limits; the service answers 401 when it no longer knows the device.
  */
 import { net, session, type Session } from 'electron'
-import { SHARE_MAX_BYTES, SHARE_SERVICE, SHARE_UNLIMITED, isShareId, type ShareInfo, type ShareProblem } from '../shared/share'
+import { SHARE_MAX_BYTES, SHARE_SERVICE, SHARE_UNLIMITED, isShareId, type ShareInfo, type ShareProblem, type ShareStatus } from '../shared/share'
 
 const TIMEOUT = 30_000
 /** Answers other than a share's bytes are small JSON. */
 const MAX_JSON = 64 * 1024
+/** GET /api/shares: up to 1000 shares of about 220 bytes each. */
+const MAX_LIST = 512 * 1024
 
 /** The service: KEESTORE_SHARE_URL in tests and development, else share.keestore.app. */
 export function shareService(): string {
@@ -159,6 +161,23 @@ export async function uploadShare(
   const v = json(a)
   if (!isShareId(v.id) || typeof v.ownerToken !== 'string' || !v.ownerToken || v.ownerToken.length > 256 || !isDate(v.expires)) throw new ShareNetError('failed', 'bad answer')
   return { id: v.id, token: v.ownerToken, expires: new Date(v.expires).toISOString() }
+}
+
+/** CR-076: the account's shares as the service tells them, live and gone (signed by the device). */
+export async function listShares(service: string, authorize: Authorize): Promise<ShareStatus[]> {
+  const a = await send('GET', url(service, ''), { Accept: 'application/json' }, null, MAX_LIST, authorize)
+  if (a.status === 401) throw new DeviceRefusedError(errorOf(a))
+  if (a.status !== 200) throw problemOf(a.status)
+  const list = json(a).shares
+  if (!Array.isArray(list)) throw new ShareNetError('failed', 'bad answer')
+  const out: ShareStatus[] = []
+  for (const v of list as Record<string, unknown>[]) {
+    const views = v?.viewsLeft
+    if (!isShareId(v?.id) || !(views === null || (Number.isSafeInteger(views) && (views as number) >= 0))) continue
+    const reason = v.goneReason === 'revoked' || v.goneReason === 'burned' || v.goneReason === 'expired' ? v.goneReason : null
+    out.push({ id: v.id, gone: v.goneAt !== null && v.goneAt !== undefined, viewsLeft: views as number | null, reason })
+  }
+  return out
 }
 
 /** What a share is, without using a view. */

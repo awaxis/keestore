@@ -33,7 +33,7 @@ import { ImportRefused, NeedsPasswordError, readApp, WrongPasswordError, type Ap
 import type { ImportedEntry } from '../kdbx/importEntry'
 import { addPasskeyEntry, passkeyFileName, PasskeyFileError, putPasskey, readPasskeyFile, writePasskeyFile, type PasskeyFile } from '../kdbx/passkeyFile'
 import { hasPasskey } from '../kdbx/passkey'
-import { addShare, buildShare, removeShare, shareLinkOf, shareRecord, sharedEntries, sharesOf } from '../kdbx/share'
+import { addShare, buildShare, removeShare, setShareStatuses, shareIdsToCheck, shareLinkOf, shareRecord, sharedEntries, sharesOf } from '../kdbx/share'
 import { LINK_KEY_BYTES } from '../../../shared/share'
 
 /** Rows the import dialog previews. */
@@ -1117,6 +1117,11 @@ export class Vault {
         return shareRecord(this.doc(r.doc).db, r.id) ?? null
       case 'shareForget':
         return removeShare(this.doc(r.doc).db, r.id)
+      case 'shareIds':
+        return shareIdsToCheck(this.doc(r.doc).db)
+      case 'shareStatus':
+        setShareStatuses(r.statuses)
+        return true
       case 'shares':
         return sharesOf(this.doc(r.doc).db, r.kind, r.id)
       case 'shareLink': {

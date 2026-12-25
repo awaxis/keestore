@@ -13,6 +13,7 @@ import { startPanelBridge } from './panelBridge'
 import { Toolbar } from './components/Toolbar'
 import { UnsavedStripe } from './components/UnsavedStripe'
 import { UpdateStripe, checkForUpdates, startUpdateNotices } from './components/UpdateStripe'
+import { SharesGoneStripe } from './components/SharesGoneStripe'
 import {
   addEntry,
   addFromTemplate,
@@ -199,6 +200,7 @@ export function MainView(): ReactNode {
       {settings.toolbarPosition === 'top' && toolbar}
       <UnsavedStripe />
       <UpdateStripe />
+      <SharesGoneStripe />
       <div className="panes">
         <div style={{ width: sidebar }} className="pane-fixed">
           <GroupTree />
