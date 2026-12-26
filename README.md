@@ -26,19 +26,21 @@ Preserve your existing databases and workflow, but with a better experience.
 - Attachments: preview text, images, audio and video inside KeeStore, open a file in its usual application (it is deleted when you lock or close the database), or save it
 - One-time codes (TOTP, including Steam): set up from a secret key, an `otpauth://` address or a screenshot of the site's QR code (paste or drop it in the setup dialog), shown with a countdown and copied with one click. While editing, the entry shows the code at once, so you can give a site its first code before saving; the settings are in a popup. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
 - Password generator with a strength meter and presets: keep several sets of options (length, character sets, look-alike characters, additional characters) and switch between them. Default is always there; check "Select when the generator opens" on the preset you use most. Presets are kept in the database, so they follow it to every computer where KeeStore opens it. A password generated for the browser stays in the generator's "Not Saved Yet" list until a login holds it, so you can save it as an entry if the browser doesn't
+- Share entries through an encrypted link (see [Sharing](#sharing)): the recipient opens them in any browser, read only, and the service never gets the key
 - Browser integration with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) extension (see below)
-- Passkeys: create and use passkeys on websites through the browser extension. They are stored in your database the way KeePassXC stores them, so other KeePass apps can use them too
+- Passkeys: create and use passkeys on websites through the browser extension, and import or export them as KeePassXC's .passkey files. They are stored in your database the way KeePassXC stores them, so other KeePass apps can use them too
 - Auto-type: types the username and password into the application behind KeeStore, on macOS, Windows and Linux (X11), with sequences per entry or group, and windows per entry: give a window title (`*` for any text) and the search panel finds the entry as soon as you open it over that window
 - Search panel: a shortcut from any application (⌥⌘K on macOS, Ctrl+Alt+K on Windows and Linux) brings up a small search box over the application you are in. Type a few letters, press Enter to auto-type the entry into that application, or copy its fields with the buttons under the results. Entries with a one-time code show it on their row, with its countdown: click it to copy. It works from the keyboard alone: Tab goes from the searches to the tags, the results and the actions, ← → choose in a row, Enter uses it
 - Searches for expired entries, weak passwords, one-time codes, SSH keys and passkeys, with a warning when entries have expired
 - Tags on many entries at once: drop entries on a tag in the sidebar, or use the Tags menu on a selection to add or remove one. Pinned searches can be given a name
 - The inspector on the right of the list or under it (View menu)
+- A toolbar you arrange yourself (View → Toolbar → Customize Toolbar…), with buttons to copy a field, auto-type, add an entry or a group
 - SSH keys kept in entries and given to the system's SSH agent while the database is unlocked, with the settings of KeePassXC and KeeAgent: on macOS and Linux the agent of `SSH_AUTH_SOCK`, on Windows the OpenSSH agent, Pageant (PuTTY), or both. Keys in the OpenSSH format or in PEM (`BEGIN RSA PRIVATE KEY`, PKCS#8, `BEGIN EC PRIVATE KEY`)
 - Copied passwords and one-time codes are cleared from the clipboard after a delay (30 s by default). A countdown shows the time left, and a click on it clears the clipboard at once. On macOS, they stay on this Mac
 - Auto-lock after idle time, on sleep and when the screen locks
 - Unlock again with Touch ID on macOS, during a session
 - Can open at login, start minimized, and reopen the last databases, in their windows, on launch
-- Let KeeStore save on its own after each change (Settings > General > Save automatically): the Save button then shows the save operations. Or, save manually, a stripe under the toolbar reminds you when a database has unsaved changes, with a Save button. Saving never overwrites changes saved elsewhere in the meantime: KeeStore merges them and saves again
+- Let KeeStore save on its own after each change (the switch in the title bar, or Settings > General > Save automatically): the title bar and the Save button then show the save operations. Or, save manually, a stripe under the toolbar reminds you when a database has unsaved changes, with a Save button. Saving never overwrites changes saved elsewhere in the meantime: KeeStore merges them and saves again
 - In English and French, following the system's language or your choice. The language changes at once, without a restart
 
 ## Installing
@@ -47,11 +49,11 @@ Download the file for your system from the releases page:
 
 | System | File | How to install |
 |---|---|---|
-| macOS | `KeeStore-1.13.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.13.0-mac.zip` holds the same app.) |
-| Windows | `KeeStore Setup 1.13.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
-| Linux (Ubuntu, Debian) | `keestore_1.13.0_amd64.deb` | `sudo apt install ./keestore_1.13.0_amd64.deb` |
-| Linux (Fedora, RHEL, openSUSE) | `keestore-1.13.0.x86_64.rpm` | `sudo dnf install ./keestore-1.13.0.x86_64.rpm` (`sudo zypper install` on openSUSE) |
-| Linux (any) | `KeeStore-1.13.0.AppImage` | `chmod +x KeeStore-1.13.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
+| macOS | `KeeStore-1.16.0.dmg` | Open it and drag KeeStore to Applications. (`KeeStore-1.16.0-mac.zip` holds the same app.) |
+| Windows | `KeeStore Setup 1.16.0.exe` | Run it. You can choose the folder, and whether to install for you or for all users. |
+| Linux (Ubuntu, Debian) | `keestore_1.16.0_amd64.deb` | `sudo apt install ./keestore_1.16.0_amd64.deb` |
+| Linux (Fedora, RHEL, openSUSE) | `keestore-1.16.0.x86_64.rpm` | `sudo dnf install ./keestore-1.16.0.x86_64.rpm` (`sudo zypper install` on openSUSE) |
+| Linux (any) | `KeeStore-1.16.0.AppImage` | `chmod +x KeeStore-1.16.0.AppImage`, then run it. On Ubuntu 22.04 and later, install `libfuse2` first (`libfuse2t64` on 24.04). |
 
 KeeStore opens `.kdbx` files you double-click once it is installed.
 
@@ -153,7 +155,7 @@ KeeStore works with the official KeePassXC-Browser extension for Chrome, Chromiu
 
 1. In KeeStore, open Settings, turn on **Browser integration** and check your browsers.
 2. Install KeePassXC-Browser in the browser, open a database in KeeStore, and click **Connect** in the extension. Give the connection a name when KeeStore asks.
-3. The first time a site asks for a login, KeeStore asks you which entries it may use. With **Remember this decision on this computer** checked (the default), it doesn't ask again for those logins on that site.
+3. The first time a site asks for a login, KeeStore asks you which entries it may use, in a small window in front of the browser, on the screen where your mouse pointer is. With **Remember this decision on this computer** checked (the default), it doesn't ask again for those logins on that site. The entry's **Browser** tab in the inspector lists those sites, with **Revoke**. To skip the question altogether, turn on **Allow access to logins without asking** in Settings → Browser: a notification then tells you each time a site gets logins.
 
 With several databases open, the extension finds logins in every unlocked database it is connected to, and saves new logins in the database of the active tab. Connecting, groups and locking apply to the active tab.
 
@@ -170,7 +172,20 @@ KeeStore creates and uses passkeys for websites, as KeePassXC does. First turn o
 - When a site offers to create a passkey, KeeStore asks **Create a Passkey?** with the site and your username. Save it as a new entry in the "KeePassXC-Browser Passkeys" group, or add it to the site's existing entry.
 - When a site asks you to sign in with a passkey, KeeStore asks **Sign In with a Passkey?** every time, and lists the site's passkeys to choose from.
 - Passkeys are kept in the entry's fields, under the names KeePassXC uses, so the same database works in KeePassXC, Strongbox and KeePassDX. The entry shows the passkey's site and username, never its private key. To remove a passkey, edit the entry: the site will then refuse it.
+- **Entry → Import Passkey…** and **Export Passkey…** (in the entry's Passkey tab) read and write KeePassXC's .passkey files, to move a passkey between databases or apps. The exported file holds the private key: keep it safe.
 - A site's own two-step check, such as Google's "approve" step, asks for security keys or phones the site already knows. KeeStore has none of those, so the browser takes over there.
+
+## Sharing
+
+**Share…** (an entry's or group's right-click menu, the Actions menu, or the inspector) sends one entry, several entries or a group to someone through a link to share.keestore.app.
+
+- KeeStore copies what you share into a small KeePass database and encrypts it on your computer, with a key that never leaves it: the service keeps only the encrypted copy. History, auto-type settings, browser decisions and passkeys are never shared, and fields or attachments marked **Exclude from share** in an entry or a group stay home.
+- The key is sent **separately** by default: send it another way than the link (a message in another app, a call). The link alone opens nothing.
+- Choose how long the link lasts and how many times it can be opened, and add a share password if you like. **Active Links**, in the Share dialog, lists the links of an entry or group with their views left; revoke one at any time.
+- The recipient opens the link in any browser, phone included, and sees the entries read only, as KeeStore shows them; they can save them as a KeePass file. In KeeStore, **File → Open Shared Link…** opens it as a read-only tab.
+- Sharing needs a free account: **Settings → Account**, signed in with a code sent by email, no password. Each computer gets its own key, kept by the system's secret store. With a Pro account, recipients are emailed their own link and open the share from their KeeStore account without the key.
+
+KeeStore contacts the service only when you sign in, share, or open a shared link. What the service keeps is described in the [privacy page](https://keestore.app/privacy/).
 
 ## Development
 
@@ -202,7 +217,7 @@ tests/          Vitest tests
 
 - The window runs sandboxed with context isolation, no Node.js access, a strict Content Security Policy and no remote content. It cannot navigate away or open new windows.
 - Decryption happens in the vault engine, a hidden page with the same sandbox, its network closed, using [kdbxweb](https://github.com/keeweb/kdbxweb) with Argon2 from [hash-wasm](https://github.com/Daninet/hash-wasm). Windows talk to it over private message ports and get only what they show: a password reaches a window only when you show or edit it. Copies, auto-type and SSH keys go from the engine to the main process, never through a window. Exports in clear are written by the main process and ask for the master key again. The main process reads and writes the encrypted files. It refuses any path the user did not choose in a dialog, open from the OS, or have in the recent-files list.
-- KeeStore makes no network request, except to an entry's own site when you click **Load from URL**, and the update check. The update check is off until you turn it on, or runs when you choose **Check for Updates…**: one request to GitHub's public API for the latest release, sent from the main process without cookies or a referrer, with the User-Agent `KeeStore`. Nothing about your databases or settings is sent; GitHub sees your IP address, as with any download.
+- KeeStore makes no network request, except to an entry's own site when you click **Load from URL**, the update check, and sharing (see [Sharing](#sharing)), only when you sign in, share or open a shared link. The update check is off until you turn it on, or runs when you choose **Check for Updates…**: one request to GitHub's public API for the latest release, sent from the main process without cookies or a referrer, with the User-Agent `KeeStore`. Nothing about your databases or settings is sent; GitHub sees your IP address, as with any download.
 - Saves are atomic: KeeStore writes a temporary file, then renames it over the database.
 - Settings (`settings.json` in the app's data folder) hold no secrets, but they do list recent files, remembered key file locations and recent searches, in plain text. Remembered browser decisions are stored as hashes that don't reveal the site or the login. Clear them in Settings and from the sidebar's right-click menu.
 - Passwords are stored in memory as kdbxweb `ProtectedValue`s. JavaScript strings cannot be wiped from memory, so unlocked secrets can stay in the process until garbage collection. Lock the database when you step away.
@@ -219,6 +234,6 @@ KeeStore is free software under the **MIT License**. See [LICENSE](LICENSE).
 - The entry and group icons are drawn with [Font Awesome Free](https://fontawesome.com) by Fonticons, Inc. The icons are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and the code under MIT.
 - The KDBX format support comes from [kdbxweb](https://github.com/keeweb/kdbxweb) (MIT), with Argon2 from [hash-wasm](https://github.com/Daninet/hash-wasm) (MIT).
 - Calls to the system use [koffi](https://koffi.dev) (MIT), and SSH key passphrases [bcrypt-pbkdf](https://github.com/joyent/node-bcrypt-pbkdf) (BSD).
-- QR codes are read with [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0).
+- QR codes are read with [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0) and made with [uqr](https://github.com/unjs/uqr) (MIT).
 - The browser integration uses [TweetNaCl.js](https://github.com/dchest/tweetnacl-js) (public domain) and is compatible with the [KeePassXC-Browser](https://github.com/keepassxreboot/keepassxc-browser) protocol. KeeStore contains no KeePassXC code.
 - The layout is inspired by [MacPass](https://github.com/MacPass/MacPass). KeeStore is an independent project, shares no code with MacPass and is not affiliated with it.

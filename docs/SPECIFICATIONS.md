@@ -1,6 +1,6 @@
 # KeeStore product specifications
 
-Reference version: **1.15.0** (tag `v1.15.0`).
+Reference version: **1.16.0** (tag `v1.16.0`).
 
 This document and its parts describe what KeeStore does in enough detail to rebuild it without the source code. The [README](../README.md) presents the product; the specifications define it. They are updated once per release, from the change requests and bug reports finished since the last one.
 
@@ -14,18 +14,18 @@ This document and its parts describe what KeeStore does in enough detail to rebu
 |---|---|
 | This document | Product and principles (1), Technology and architecture (2), Security requirements (3), Limits (21), Out of scope (22) |
 | [Data and files](specifications/data.md) | Settings and stored state (5), Database format and operations (6), Saving, watching and merging (8) |
-| [Interface](specifications/interface.md) | Application lifecycle (4), Databases, tabs and locking (7), Main window layout (9), Sidebar (10), Entry list (11), Inspector and editing (12), Item operations and context menus (13), Search (14), Password generator (15), Dialogs (16), Menus and keyboard (17), Visual design (19), Appendix A: standard icons, Appendix C: messages |
+| [Interface](specifications/interface.md) | Application lifecycle (4), Databases, tabs and locking (7), Main window layout (9), Sidebar (10), Entry list (11), Inspector and editing (12), Item operations and context menus (13), Search (14), Password generator (15), Dialogs (16), Menus and keyboard (17), Visual design (19), Sharing (23), Appendix A: standard icons, Appendix C: messages |
 | [Browser integration](specifications/browser.md) | Browser integration (18) |
 | [Build, tests and internal API](specifications/build.md) | Build, packaging and tests (20), Appendix B: window API and IPC channels |
 
 ## 1. Product and principles
 
-KeeStore is a desktop password manager for macOS, Windows and Linux. It opens and saves KeePass `.kdbx` files and has no file format, account or server of its own.
+KeeStore is a desktop password manager for macOS, Windows and Linux. It opens and saves KeePass `.kdbx` files and has no file format of its own. Its only service, share.keestore.app, is used for sharing (23), with an account the user creates only to share.
 
 Principles, in order of priority:
 
 1. **Never lose data.** Writes are atomic, changes made elsewhere are merged before saving, edits keep the previous version, and unsaved work is never dropped silently.
-2. **Secrets stay local.** The app makes no network request, except to the site of an entry when the user clicks **Load from URL** (3.5), and the update check, which asks GitHub for the latest version only when the user allowed it or asked (3.9). Secrets never reach the settings file.
+2. **Secrets stay local.** The app makes no network request, except to the site of an entry when the user clicks **Load from URL** (3.5), the update check, which asks GitHub for the latest version only when the user allowed it or asked (3.9), and sharing, only when the user signs in, shares, or opens a shared link (3.10). Secrets never reach the settings file, and the share service never gets a share's key.
 3. **Compatible.** A database used in KeeStore still works in KeePass, KeePassXC, MacPass, KeeWeb and mobile apps.
 4. **Simple three-pane interface**: groups, entries, inspector. One click on a group shows its entries *and* its details. Details are read-only until the user chooses **Edit**.
 5. **Native conventions** on each operating system: menus, shortcuts, theme, native context menus and file dialogs.
@@ -36,7 +36,7 @@ The interface is in English and French (9.4).
 
 ## 2. Technology and architecture
 
-| Role | Component | Version in 1.15.0 |
+| Role | Component | Version in 1.16.0 |
 |---|---|---|
 | Shell | Electron | 45.5.0 |
 | Build | electron-vite / Vite / electron-builder | 6.0.0 / 8.4.0 / 26.18.0 |
@@ -49,7 +49,7 @@ The interface is in English and French (9.4).
 | Public Suffix List, for passkeys (18.10) | tldts | 7.5.4 |
 | System calls | koffi, prebuilt library only (3.6) | 3.3.8 |
 | SSH key passphrases | bcrypt-pbkdf | 1.0.2 |
-| QR codes (12.6) | jsQR | 1.4.0 |
+| QR codes: reading (12.6) / making (23) | jsQR / uqr | 1.4.0 / 0.1.3 |
 | Icons | Font Awesome Free, solid and brands, SVG data only | 7.3.1 |
 | Tests | Vitest; playwright-core for end-to-end scripts | 5.1.2 / 1.65.1 |
 
@@ -65,22 +65,25 @@ src/main/browser/server.ts     encrypted protocol server
 src/main/browser/install.ts    registration with the browsers
 src/main/autotype.ts       runs an auto-type; quickUnlock.ts: Touch ID; siteIcon.ts, siteIconNet.ts: icon from the URL; updateCheck.ts, updateNet.ts: the update check; openedFiles.ts: attachments opened elsewhere
 src/main/panel.ts          the search panel's window, global shortcut and relay to the main window
+src/main/questionWindow.ts the browser questions' window (18.9); noticeWindow.ts: KeeStore's notifications; browser/questions.ts: the questions' queue
+src/main/share.ts          sharing (23): creating, opening and revoking shares; shareNet.ts: the share service's API; account.ts, accountNet.ts: the account; deviceKey.ts: the device keys; pow.ts: the proof of work before a sign-in code
 src/main/native/           calls to the system through koffi: typing, pasteboard, Touch ID, the title of the window in front
 src/main/ssh/              SSH keys (OpenSSH and PEM) and the client of the SSH agents
-src/preload/               the API exposed to the window (index.ts), to the search panel (panel.ts) and to the vault engine (engine.ts)
-src/shared/api.ts          types, default settings and sanitizers used by both sides; engine.ts: the vault engine's requests and views; panel.ts: the search panel's; attachments.ts: what is shown and opened; updates.ts: versions, GitHub's answer and release notes
+src/preload/               the API exposed to the window (index.ts), to the search panel (panel.ts), to the question window (question.ts) and to the vault engine (engine.ts)
+src/shared/api.ts          types, default settings and sanitizers used by both sides; engine.ts: the vault engine's requests and views; panel.ts: the search panel's; attachments.ts: what is shown and opened; updates.ts: versions, GitHub's answer and release notes; share.ts: share links, keys, choices and the service's answers; shareWrap.ts: share keys encrypted to accounts; account.ts: the account's state; powCore.ts: the proof of work; toolbar.ts: the toolbar's items
 src/shared/i18n/           the interface's texts, one file per language, used by both sides
 src/renderer/src/engine/   the vault engine's page (engine.html, main.ts): vault.ts holds the unlocked databases and answers requests; check.ts checks them; views.ts builds what windows are sent; browser.ts answers the browser extension and the search panel; imports.ts adds imported items
-src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, generatorPresets, itemData, diskDiff, panel, groupPath, tags, fieldNames, windowMatch (with regexRunner and regexWorker); csvImport, importApps, importCrypto, importEntry, importKeePass, zip: imports (16); exportFile: exports (16)
+src/renderer/src/kdbx/     database layer, no interface code: database, totp, urls, notes, search, templates, treeState, autotype, ssh, browser, browserAccess, passkey, customData, generatorPresets, itemData, diskDiff, panel, groupPath, tags, fieldNames, windowMatch (with regexRunner and regexWorker); csvImport, importApps, importCrypto, importEntry, importKeePass, zip: imports (16); exportFile: exports (16); passkeyFile: .passkey files; share, shareExclude: share databases and what they leave out (23)
 src/renderer/src/store.ts  the window's state and every user action; vaultLink.ts: the window's port to the vault engine
 src/renderer/src/saveFlow.ts  writing without overwriting a newer copy; undo.ts: undo and redo steps; recentPasswords.ts: passwords not saved yet; fileDrop.ts: files dropped on entries
 src/renderer/src/selection.ts  rules of the multiple selection; unsaved.ts: the unsaved changes stripe, auto-save and the Save button's state; sidebarSplit.ts: the sidebar's two panes; dropPlace.ts: where a drag over a group row drops
 src/renderer/src/panel/    the search panel's page (panel.html); zones.ts: its keyboard zones
+src/renderer/src/question/ the question window's page and the notifications' page (question.html)
 src/renderer/src/components, views   (components/standardIcons.ts: the standard icons; CustomFieldEdit.tsx: custom fields being edited; TotpFields.tsx: one-time codes and their settings)
 tests/
 ```
 
-**Division of work.** The *main process* reads and writes files, shows native dialogs and menus, owns the settings and clipboard, and runs the browser socket. The *vault engine* (2.1) decrypts, edits, searches and encrypts the databases. The *windows* show them: they hold no database, only what they show. The *preload* script exposes one object, `window.keestore` (appendix B). A third mode of the same program, the *relay*, is started by browsers and opens no window. The *search panel* (14.6) is another window with its own preload, `window.keestorePanel`; it holds no database and asks the main process, which asks the engine.
+**Division of work.** The *main process* reads and writes files, shows native dialogs and menus, owns the settings and clipboard, and runs the browser socket. The *vault engine* (2.1) decrypts, edits, searches and encrypts the databases. The *windows* show them: they hold no database, only what they show. The *preload* script exposes one object, `window.keestore` (appendix B). A third mode of the same program, the *relay*, is started by browsers and opens no window. The *search panel* (14.6) is another window with its own preload, `window.keestorePanel`; it holds no database and asks the main process, which asks the engine. The *question window* (18.9) and the notifications have their own page and preload, `window.keestoreQuestion`: they get only what a question or a notification shows.
 
 ### 2.1 Vault engine
 
@@ -142,7 +145,7 @@ Electron fuses: `runAsNode` off, Node options variable off, Node inspect argumen
 
 ### 3.5 Icon from the URL
 
-A network request made by the main process when the user clicks **Load from URL**; the only other one is the update check (3.9). The window gives a URL and receives an image; its Content Security Policy does not change.
+A network request made by the main process when the user clicks **Load from URL**; the only others are the update check (3.9) and sharing (3.10). The window gives a URL and receives an image; its Content Security Policy does not change.
 
 - Only the origin of the URL is requested, without its path, query, user name or password, and never an icon service. A separate in-memory session: no cookies, credentials, cache or referrer, and a neutral user agent. Certificate errors are refused.
 - Looked for: the icons declared by the home page, the Apple touch icon, then `/favicon.ico`. The best is the smallest of at least 64 px, otherwise the largest.
@@ -164,12 +167,24 @@ Opening an attachment in another application (12.1) writes it to a temporary fil
 
 ### 3.9 Update check
 
-The only network request besides 3.5. Made by the main process, never by the window, whose Content Security Policy does not change.
+A network request besides 3.5 and 3.10. Made by the main process, never by the window, whose Content Security Policy does not change.
 
 - When: 30 seconds after launch, then at most once a day while KeeStore runs, only if **Check for updates once a day** is on (off until the user answers the question of the update stripe, 9.6); and at once when the user chooses **Check for Updates…**, whatever the setting. A clock moved back counts as a day passed.
 - What: one `GET https://api.github.com/repos/awaxis/keestore/releases/latest`, which lists published releases only. Nothing about the databases or settings is sent. A separate in-memory session: no cookies, credentials, cache or referrer; User-Agent `KeeStore`; https only, certificate errors refused, redirects refused, 10 seconds, 1 MB.
 - The answer must be JSON with a tag `vX.Y.Z` (a pre-release suffix is ignored when comparing) and a release page starting with `https://github.com/awaxis/keestore/releases/`. Anything else is a failure: silent for the automatic check, shown for the menu command.
 - KeeStore downloads and installs nothing. **Download…** opens the release page in the browser, and only an address with that prefix. The release notes are shown as text (headings, list items, bold, code); links, images and HTML stay as the text they were written with.
+
+### 3.10 Sharing
+
+Requests to the share service (23), `https://share.keestore.app`, made by the main process only, and only when the user signs in, creates, opens or revokes a share, opens Settings → Account, or unlocks a database that has shares (their state, once per session). The window's Content Security Policy does not change.
+
+- **A share is a small KDBX 4 database** (23.1) built by the vault engine, encrypted with a random **160-bit key** given to KeePass as a key file. Without a share password the KDF is light (Argon2, 1 MiB, 1 iteration): the key can't be guessed. With one, the password joins the composite key and Argon2id runs at the usual strength.
+- **The key never reaches the service.** In a link it follows `#`, which browsers don't send; sent separately (the default) it is not in the link at all. The upload carries a **key check**, HKDF-SHA256 of the key (info "KeeStore share key check v1"), 128 bits: the service keeps its SHA-256 and refuses an open with a wrong check before counting a view or sending the file. It says nothing about the key.
+- **Owner token:** each share's upload returns a token kept in the source database (5.3, `KeeStore.Shares`), encrypted with it. It revokes the share, revokes one recipient, and opens the share without using a view, from any computer that opens the database.
+- **Account and device keys:** signing in takes an email code (6 digits, 10 minutes), asked after a proof of work (SHA-256 with leading zero bits, at most 28, solved in a worker thread). Each computer then makes an **Ed25519** signing key and an **X25519** encryption key. Their private parts never leave it: encrypted by the system's secret store (Electron safeStorage: Keychain, DPAPI, libsecret) in `device-keys.json` (5.1), one record per service, never exported; the service keeps the public parts. Signed requests cover the method, the path, the time and a SHA-256 of the body; the service refuses a time more than 5 minutes off and a signature already seen. Signing out deletes the record. Where the secret store is weak (Linux without a keyring), signing in asks first.
+- **Recipients:** the share's key is encrypted to each public key the service returns for a recipient's address (X25519, HKDF-SHA256, AES-256-GCM). The service returns 8 keys for every address, stand-ins made from the address and a server secret for unknown ones, so the answer doesn't tell whether an account exists. The service emails each recipient their link without the key.
+- **Opening** a share decrypts it in the vault engine and shows it as a read-only tab (23.4). The window receives its views as for any database (3.3).
+- Answers are JSON of 64 KB at most, except a share's bytes (25 MB at most); 30 seconds per request; https only.
 
 ## 21. Limits
 
@@ -208,6 +223,7 @@ To check on each system: whether ⌘Backspace (macOS) and Delete (Windows, Linux
 - Launch at login: only an installed KeeStore registers itself. Not checked on Linux.
 - Imports: Twofish `.kdb` files, Proton Pass exports encrypted with PGP and Bitwarden exports encrypted with the account key are refused. `.opvault` attachments and Proton Pass passkeys are not imported. `.kdb` dates are read as local time, and two groups of the same name under the same parent become one. The `.kdb` reader is tested with files written from the published format, not by KeePass 1.x.
 - Exports: a ZIP file is protected by a password only (a key file: use **Group to a New Database…**). CSV holds no attachments.
+- Sharing: a share is a copy made when the link is created; later changes are not sent. Recipients see the sender's name and email address. A recipient's computer that signed in after a share was sent opens it with the key, until **Make Readable on My Other Devices** is used on a computer that can open it. The service has no account deletion yet: it is done on request. The Pro plan can't be bought yet.
 
 ## 22. Out of scope
 
@@ -215,4 +231,4 @@ Not included. The first two are on the roadmap:
 
 - a global auto-type shortcut that finds the entry by window title (the search panel, 14.6, finds it by search), and auto-type under Wayland;
 - signed and notarized releases, downloading and installing updates inside KeeStore (it only tells about them, 3.9);
-- opening KDB (KeePass 1) files (they can be imported, 16), a tray or menu bar icon keeping KeeStore running without its window, editing in the search panel, plugins, synchronization services, hardware keys, passkeys for desktop applications, Windows Hello and Linux fingerprint readers, sharing, importing formats other than those of 16 (LastPass, Dashlane, Enpass, NordPass: through CSV), the same database in two windows at once, ready-made templates, templates from another database, universal macOS builds, languages other than English and French.
+- opening KDB (KeePass 1) files (they can be imported, 16), a tray or menu bar icon keeping KeeStore running without its window, editing in the search panel, plugins, synchronization services, hardware keys, passkeys for desktop applications, Windows Hello and Linux fingerprint readers, shared databases that stay in sync and teams (sharing sends a copy, 23), importing formats other than those of 16 (LastPass, Dashlane, Enpass, NordPass: through CSV), the same database in two windows at once, ready-made templates, templates from another database, universal macOS builds, languages other than English and French.

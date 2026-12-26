@@ -67,13 +67,15 @@ As KeePassXC stores it:
 - new logins: group "KeePassXC-Browser Passwords" (icon 1), created in the root when needed;
 - additional URLs: fields `KP2A_URL`, `KP2A_URL_1`… (6.2), shown and edited in General; extra fields sent to the browser: names starting with `KPH: `;
 - passkeys: see 18.10;
-- entry custom data: `BrowserHideEntry` = `true` hides it, `BrowserSkipAutoSubmit` is passed on, `KeePassXC-Browser Settings` holds JSON with `Allow` and `Deny` host lists (read and merged, never written by access requests).
+- entry custom data: `BrowserHideEntry` = `true` hides it, `BrowserSkipAutoSubmit` is passed on, `BrowserOnlyHttpAuth` and `BrowserNotHttpAuth` limit it to, or keep it from, the browser's sign-in dialog (18.7); `KeePassXC-Browser Settings` holds JSON with `Allow` and `Deny` host lists (read and merged, never written by access requests; a site revoked in the inspector is taken out of them). These options are set in the inspector's Browser tab (12.1) with **Edit**.
 
 ### 18.6 Access decisions
 
 Answers are remembered **on this computer** and never modify the database. Key: SHA-256 hex of `<root UUID>|<entry UUID>|<host>`, with UUIDs in base64. Since UUIDs are random and inside the encrypted file, settings do not reveal sites or logins. Value: allowed or denied.
 
-A decision on this computer wins over the database's; in the database, Allow is read before Deny. An entry is sent without asking if every host concerned (the page's, and the form target's if given) is allowed. It is not sent if any is denied. Otherwise the user is asked. A decision made again counts as the newest.
+A decision on this computer wins over the database's; in the database, Allow is read before Deny. An entry is sent without asking if every host concerned (the page's, and the form target's if given) is allowed. It is not sent if any is denied. Otherwise the user is asked, unless **Allow access to logins without asking** is on (18.9). A decision made again counts as the newest.
+
+**Revoking** (the inspector's Browser tab, 12.1): the tab lists the sites allowed or denied for an entry, those in its `KeePassXC-Browser Settings` and those remembered on this computer for the hosts of its URL and additional URLs (the settings keep no host in clear, so other ones can only be forgotten all together). Revoke deletes the remembered answer, or takes the host out of the entry's lists, a change to the database that can be undone. The next request asks again.
 
 ### 18.7 URL matching
 
@@ -85,11 +87,11 @@ A decision on this computer wins over the database's; in the database, Allow is 
 | Page is on a subdomain of the entry's host | 60 |
 | Otherwise | 0 |
 
-A scheme written in the entry must be the page's; a port in the entry must match. An entry without a scheme is read as https but matches any scheme. The best of an entry's URLs counts. Excluded: the recycle bin, the templates group, hidden entries, and expired entries unless "Return expired logins too" is on (16, `browserExpired`); those are marked "Expired" in the access question. Results are sorted by score, then title.
+A scheme written in the entry must be the page's; a port in the entry must match. An entry without a scheme is read as https but matches any scheme. The best of an entry's URLs counts. When the extension asks for the browser's sign-in dialog (`httpAuth`), entries marked "Forms only" (`BrowserNotHttpAuth`) are left out; otherwise, entries marked "Sign-in dialog only" (`BrowserOnlyHttpAuth`) are. Excluded: the recycle bin, the templates group, hidden entries, and expired entries unless "Return expired logins too" is on (16, `browserExpired`); those are marked "Expired" in the access question. Results are sorted by score, then title.
 
 ### 18.8 Actions
 
-The active tab answers for "the" database. If it is locked, the first unlocked tab does.
+The active tab answers for "the" database. If it is locked, the first unlocked tab does. With "Search all unlocked databases" on, `get-databasehash` gives the hash of a database the extension is connected to (one the session proved, else one holding a connection), and `test-associate` succeeds against whichever database holds the connection: an active tab that isn't connected doesn't turn fills off. Database Settings → Browser can connect a database with a connection of another unlocked database, without showing its key. An unlock started for the browser finishes in its own tab when another comes to the front.
 
 | Action | Behavior |
 |---|---|
@@ -113,7 +115,12 @@ A change made by the browser is saved immediately, unless the user is editing in
 
 ### 18.9 Questions
 
-Questions queue up, bring KeeStore to the front, and appear above any dialog without replacing it. Only one shows at a time. Esc refuses.
+Questions appear in the **question window**, never in the main window: a small window without frame, above other windows, out of the taskbar, centred in the upper third of the screen with the mouse pointer. KeeStore doesn't become the active application for it, so the browser stays in front. It takes the keyboard (Enter, Esc) and stays until every question is answered. Its own sandboxed page and preload (2) get only what a question shows: site, entry titles and usernames, database names, never a password; the answer goes to the main process.
+
+- Questions queue up; only one shows at a time, with "*n* more questions waiting" when others wait. Identical questions waiting (same kind, site and entries) are shown once and the answer goes to all. Esc refuses.
+- A request that needs a locked database brings up the search panel (14.6) at the pointer, with its unlock view.
+- **Generate a Password for the Browser** still opens the generator in the main window, brought to the front.
+- **Allow access to logins without asking** (Settings → Browser, `browserAutoAllow`, off by default; "Any page of a site can then read that site's logins through the extension. Logins you denied and remembered stay denied. …"): access to logins is given without the question. Each time, a notification says "*site* got *n* logins without asking.", at most once a minute per site: KeeStore's own (a small window in the upper right corner, never focused, closing by itself), or the system's with **Use system notifications** (`systemNotifications`; macOS shows them for signed apps only). While it is on, the Dock menu (macOS) says "Browser: logins given without asking". Connecting a browser, saving or updating logins, creating groups and passkeys still ask.
 
 - **Connect a Browser?** Name this connection; **Deny**, **Connect**.
 - **Allow Access to Logins?** Site; entries with checkboxes (all checked), usernames, and the database name if several are open; "Remember this decision on this computer" (checked); **Deny**, **Allow Selected**. Unchecked entries are denied. Deny denies all. Esc decides nothing and remembers nothing.

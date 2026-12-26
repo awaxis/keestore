@@ -14,6 +14,7 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `language` | `system` \| `en` \| `fr` | `system` | see 9.4; an invalid value counts as `system` |
 | `toolbarPosition` | `top` \| `bottom` | `top` | |
 | `toolbarStyle` | `icons-text` \| `icons` \| `hidden` | `icons-text` | |
+| `toolbarItems` | item names | the default toolbar | the toolbar's items in order (9.1); unknown names left out, each item once except `spacer` and `separator`, 64 at most; not a list: the default |
 | `showInspector` | boolean | `true` | |
 | `alwaysShowTabBar` | boolean | `false` | the tab bar shows even with one tab (7.1) |
 | `inspectorPosition` | `right` \| `bottom` | `right` | the inspector right of the list or under it (9) |
@@ -29,6 +30,8 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `hideTotp` | boolean | `true` | one-time codes hidden until clicked (12.1) |
 | `browserExpired` | boolean | `false` | expired entries go to the browser too (18.7) |
 | `browserAllDatabases` | boolean | `true` | off: the browser gets logins from the active database only (18.7) |
+| `browserAutoAllow` | boolean | `false` | access to logins given without asking, with a notification (18.9) |
+| `systemNotifications` | boolean | `false` | notifications shown by the system instead of KeeStore's own (18.9) |
 | `autoSave` | `off` \| `change` | `off` | see 8.5; an invalid value counts as `off` |
 | `clipboardClearSeconds` | integer | 30 | 0–600; 0 = never |
 | `clipboardClearOnQuit` | boolean | `true` | see 3.3 |
@@ -50,13 +53,19 @@ JSON with two-space indentation in the user data folder. Read at startup over th
 | `session` | `[{ state, files }]` | `[]` | the windows open at the last quit (state as `windowState`) and their database paths, the active one last; 20 windows, 50 files each; managed by main, see 4 |
 | `panelShortcut` | accelerator, `''` or null | `null` | the search panel's global shortcut (14.6); null: the system's default, `''`: none. At least one modifier other than Shift, modifiers in the order Command, Control, Alt, Shift, Super; an invalid value counts as null |
 | `panelTotp` | boolean | `true` | one-time codes in the search panel (14.6) |
+| `panelKeepSearch` | boolean | `false` | the search panel opens with its last search (14.6) |
 | `confirmOpenFile` | boolean | `true` | ask before opening an attachment in another application (12.1, 3.8) |
 | `matchWindowTitles` | boolean | `false` | the search panel also matches window titles with entry titles and hosts (14.6) |
 | `updateCheck` | boolean \| `null` | `null` | check for updates once a day (3.9); `null` until the user answers the update stripe's question (9.6); any other value counts as `null` |
 | `updateCheckedAt` | number (ms) | `0` | when the last check succeeded; set by the main process only |
 | `updateSkipped` | string | `''` | the version the user skipped, 64 characters at most; set by the main process only |
+| `shareNoticeSeen` | boolean | `false` | the first-share notice was shown (23.2) |
+| `shareKeyInLink` | boolean | `false` | new shares carry their key in the link (23.2); set after the user confirms it once |
+| `goneSharesSeen` | share ids | `[]` | gone shares already told about at unlock (23.3); 500 newest, 64 characters each |
 
 Writes are serialized, one at a time. Each goes to `settings.json.tmp`, is flushed to disk, then renamed over the file, so the file is always complete. A change rebuilds the menu, applies the theme and language, registers the search panel's shortcut, and starts or stops the browser server. Changes made by the main process (menu, recent files) are sent to every window.
+
+**`device-keys.json`**, beside the settings: this computer's account on each share service (3.10, 23.5), one record per service origin: the address, the device id and name, the plan's limits as last given, the signing and encryption keys' private parts encrypted by the system's secret store, and the encryption key's public part. Written by the main process only; deleted with its last record at sign-out.
 
 Reading or writing a database puts its path first in the recent files and, on macOS and Windows, in the system's recent documents.
 
@@ -78,7 +87,7 @@ In `sessionStorage`: `keestore.prefTab`, the last Settings tab.
 
 ### 5.3 Stored in the database
 
-Database custom data: pinned searches with their optional names (`KeeStore.PinnedSearches`, 14.4), generator presets (`KeeStore.GeneratorPresets`, 15.2) and browser connections (18.5). Entry and group custom data: `KeeStore_NotesMonospace` = `true` when the notes are in monospace (12.1), removed when not; KDBX 4 only. Nothing else is specific to KeeStore.
+Database custom data: pinned searches with their optional names (`KeeStore.PinnedSearches`, 14.4), generator presets (`KeeStore.GeneratorPresets`, 15.2), browser connections (18.5), and the shares made from it (`KeeStore.Shares`, 23.3: a JSON array of id, service, owner token, dates, views, what was shared (entry or group, item UUIDs, title), the full link with its key, whether the key is sent separately, and the recipients' ids and addresses). A share database is marked `KeeStore.Share`. Entry and group custom data: `KeeStore_NotesMonospace` = `true` when the notes are in monospace (12.1), removed when not; `KeeStore_ShareExclude`, the fields (and, for an entry, attachments) kept out of every share (23.1). KDBX 4 only. KeePassXC's entry options are read and written under its own names: `BrowserHideEntry`, `BrowserSkipAutoSubmit`, `BrowserOnlyHttpAuth`, `BrowserNotHttpAuth` (`true` when on), beside `KeePassXC-Browser Settings` (18.6). Nothing else is specific to KeeStore.
 
 ## 6. Database format and operations
 
@@ -190,6 +199,7 @@ Every import makes a new group "Imported from *file name*" (16) under the chosen
 - **KeePass 2.x XML** (also KeePassXC's) and **KeePass `.kdbx`** (with its master key): the whole tree comes in, with custom fields, attachments, history, icons and custom icons, colors, tags, expiry and auto-type settings. The source's recycle bin is left out (counted).
 - **KeePass 1.x XML** (`<pwlist>`): groups from the group path, title, user name, URL, password, notes, icon, created, modified, accessed, expires (`2999-12-28` is never), one attachment.
 - **KeePass 1.x `.kdb`:** master password and/or key file (a 32-byte key, 64 hexadecimal digits, or the SHA-256 of any other file). AES only: a Twofish file is refused ("This KeePass 1.x database is encrypted with Twofish, which KeeStore can’t read. Open it in KeePass 1.x, choose AES in its settings, save it, and import it again."). The password is tried in UTF-8, then Windows-1252, as older KeePass versions stored it. Groups (empty ones and their icons too), entries, one attachment per entry; dates are local time, 2999 meaning never. Meta-stream entries (tree state, custom icons) are left out.
+- **`.passkey` files** (KeePassXC's): a JSON object with `relyingParty`, `url`, `username`, `credentialId`, `userHandle` and `privateKey` (PEM, PKCS #8), each required, 64 KB at most. The relying party must be a domain name (or localhost), and the key must sign (P-256 or Ed25519). One file goes onto the selected entry when it has no passkey (asked before replacing one), otherwise each file makes a new entry titled after the relying party, with its user name and URL (12.1). Read by the vault engine for the main process only.
 - **ZIP files** are read with the platform's `DecompressionStream('deflate-raw')`; a file over 1 GB unpacked in all, or with an entry over 100 times its packed size, is refused.
 
 ### 6.11 Exports
@@ -199,6 +209,7 @@ Every import makes a new group "Imported from *file name*" (16) under the chosen
 - **KeePass 2.x XML:** the tree as KeePass writes it, with custom fields, attachments, history, icons and tags; protected values in clear, as KeePass does. A group exported alone becomes the root.
 - **KeePass 1.x XML:** `<pwlist>` with groups and the standard fields.
 - **Encrypted ZIP:** one file, WinZip AE-2: method 99 with the extra field `0x9901` (AE-2, strength 3: AES-256, then deflate); a 16-byte salt; PBKDF2-HMAC-SHA1, 1000 rounds, giving the AES key, the HMAC key and a 2-byte check; AES-256-CTR with a little-endian counter from 1; HMAC-SHA1 cut to 10 bytes; CRC 0, as AE-2 requires.
+- **`.passkey` file:** one entry's passkey, in the same format, named `<relying party>-<user name>.passkey`, after a warning that the file holds the private key. Made by the vault engine for the main process only, never through a window.
 - `{REF:…}` references are written as they are.
 
 ## 8. Saving, watching and merging

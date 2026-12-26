@@ -17,7 +17,7 @@ Part of the [specifications](../SPECIFICATIONS.md).
 | `npm run dev` | run with hot reload; first installs Electron if it is missing or belongs to another system |
 | `npm run typecheck` | main and renderer type checks |
 | `npm test` | unit tests |
-| `npm run dist` | installers for the current system (`dist:mac`, `dist:win`, `dist:linux`) |
+| `npm run dist` | installers for the current system (`dist:mac`, `dist:win`, `dist:linux`; `dist:linux:deb`, `dist:linux:rpm` for one Linux package) |
 
 electron-builder: application id `io.github.keestore.app`, ASAR, output in `dist/`, association with `.kdbx` ("KeePass Database", editor).
 
@@ -87,6 +87,10 @@ The database layer and the vault engine are tested without the interface, using 
 - **Rectangle selection:** the rows hit, with and without ⌘/Ctrl and Shift.
 - **Imports:** the CSV parser (separators, qualifiers, both escapes, line breaks in values, byte order marks, Windows-1252), each known header, dates, the mapping (notes joined, additional URLs, one-time passwords, custom fields, group paths); `.1pux`, `.opvault` and protected Bitwarden exports (decryption made with Node's crypto), Proton Pass, wrong passwords and refusals; KeePass 1.x and 2.x XML, `.kdb` files with a password, a key file and both (written by the tests from the published format, AES; Twofish refused), `.kdbx`; new UUIDs, meta-streams left out, the source's bin left out; ZIP limits; one undo step.
 - **Exports:** CSV in the three styles (quoting, line breaks, extra columns, one-time passwords), KeePass 1.x and 2.x XML, scopes and the recycle bin, round trips through the imports; the encrypted ZIP opened by `bsdtar` (libarchive) and refused with a wrong password; a wrong master key refused; the kept password entry and its undo.
+- **Toolbar:** cleaning `toolbarItems` (unknown names, repeated items, too long, not a list), the default list, what each item can do for the selection.
+- **Browser questions and options:** the queue (identical questions answered together, order kept), the notification throttle, access without asking; an entry's sites from both places, revoking each, the HTTP Basic Auth filter, the options' round trip under KeePassXC's names, undo of an edit restoring them.
+- **.passkey files:** reading and writing KeePassXC's format, a file made by KeePassXC, the round trip with the passkey fields, refused files (shape, relying party, key), import onto an entry and as new entries.
+- **Sharing:** the share database (only the chosen items; no history, auto-type, browser data or passkeys; attachments only when asked; exclusions of entries and of groups above, and the dialog's for one link); encryption with the key, with and without a share password; links, keys (groups, forgiving input, older 256-bit keys) and the key check; the `KeeStore.Shares` record and Copy Share Link; the service's answers (sizes, errors, gone reasons, never-expiring dates); signed requests; device keys kept by the secret store (a fake one in tests), one per service, forgotten only when the service removed the device; the proof of work; keys encrypted to accounts and opened by the right key only; Shared with me and Make Readable.
 - **Update check:** versions (v prefix, pre-release ignored, older and equal), refused answers (bad JSON, missing tag, page elsewhere, too large), the skipped version, once a day including a clock moved back, no request while the setting is off or unanswered, silent automatic failures, release notes kept as text.
 
 End-to-end scripts drive the built app with playwright-core, each with its own `KEESTORE_USER_DATA` folder, and a fake extension that talks to the relay. They must never use the real profile or registrations.
@@ -103,14 +107,14 @@ A rebuild conforms when:
 4. the unmodified KeePassXC-Browser extension connects, fills, saves and updates logins;
 5. allowing a site leaves the database file unchanged;
 6. the window cannot read a file the user did not choose, and holds no database: a password reaches it only when the user shows or edits it;
-7. no network connection is made, except by Load from URL and the update check, which makes none while it is off;
+7. no network connection is made, except by Load from URL, the update check, which makes none while it is off, and sharing, which makes none until the user signs in, shares or opens a shared link;
 8. none of the bugs corrected so far is present.
 
 ## Appendix B: window API and IPC channels
 
 `window.keestore` also has `platform`, `systemLocale` (the system's first preferred language, passed by main as the window argument `--keestore-locale=`) and `version` (the app's, passed as `--keestore-version=`). *Invoke* calls return a promise; *send* calls return nothing; *event* subscriptions return an unsubscribe function.
 
-**Vault engine.** `window.keestore.engine.request(request)` sends a request on the window's port to the vault engine (2.1) and returns a promise of `{ ok: true, value }` or `{ ok: false, error, detail? }`. The port comes on `engine:port`, asked for with `engine:connect`; `engine:gone` (the engine stopped) fails what is pending until a new port comes. Requests are listed in `src/shared/engine.ts`, each checked by the engine. Those only the main process may make: `masterKey`, `newKeyFile`, `autoType`, `forClipboard`, `browser`, `browserAnswer`, `transfer`, `ownerOf`, `importLoad`, `exportData`, `checkKey`, `exportKept`.
+**Vault engine.** `window.keestore.engine.request(request)` sends a request on the window's port to the vault engine (2.1) and returns a promise of `{ ok: true, value }` or `{ ok: false, error, detail? }`. The port comes on `engine:port`, asked for with `engine:connect`; `engine:gone` (the engine stopped) fails what is pending until a new port comes. Requests are listed in `src/shared/engine.ts`, each checked by the engine. Those only the main process may make: `masterKey`, `newKeyFile`, `autoType`, `forClipboard`, `browser`, `browserAnswer`, `transfer`, `ownerOf`, `importLoad`, `exportData`, `checkKey`, `exportKept`, `passkeysLoad`, `passkeyFile`, `shareBuild`, `shareRecord`, `shareToken`, `shareForget`, `shareIds`, `shareStatus`.
 
 `window.keestore` also has `windowSerial`, the window's number in the session (`--keestore-window=`), used to name its databases for the engine.
 
@@ -179,6 +183,15 @@ A rebuild conforms when:
 | `onPanelRequest` / `replyToPanel(id, reply)` | `panel:request` / `panel:reply` | event / send | the search panel's requests that concern the window: show or edit an entry, unlock, Touch ID, open the last file |
 | `onPanelCopied` | `panel:copied` | event | a copy from the panel, for the toast and countdown |
 | `panelShortcutStatus()` / `showPanel()` | `panel:shortcut-status` / `panel:show` | invoke / send | `ok`, `off`, `taken` or `unsupported` |
+| `passkeysLoad(paths, several)` / `passkeyExport(doc, entry)` | `vault:passkey-load` / `vault:passkey-export` | invoke | `.passkey` files: main reads the files (chosen in its dialog when `paths` is null, or dropped) and hands them to the engine / main asks the engine for the file and writes it after its save dialog (6.10, 6.11) |
+| `pathsOfFiles(files)` | (none) | | the paths of dropped files, through `webUtils` |
+| `shareCreate(request)`, `shareRevoke(doc, id)`, `shareRevokeRecipient(doc, id, recipient)` | `share:create`, `share:revoke`, `share:revokeRecipient` | invoke | 23.2: main has the engine build and record the share, uploads it, names the recipients; the window gets the link and key to show |
+| `shareInfo(link, doc)`, `shareOpen(link, doc)`, `shareOpenShared(id, key)` | `share:info`, `share:open`, `share:openShared` | invoke | 23.4, 23.5: what a link is, without a view; opening it as a read-only tab |
+| `shareStatus(doc)`, `shareRefresh(doc, ids)` | `share:status`, `share:refresh` | invoke | 23.3 |
+| `shareMailKey(to, subject, body)` | `share:mailKey` | invoke | opens the user's mail app with the key (a `mailto:` address) |
+| `accountState()`, `accountCheck(email)`, `accountCancelCheck()`, `accountRequestCode(email, name, proof)`, `accountSignIn(email, code, name, allowWeakStore)`, `accountRetry()`, `accountInfo()`, `accountRename(id, name)`, `accountRemove(id)`, `accountEndSession(id)`, `accountSignOut()`, `accountSharedWithMe()`, `accountMakeReadable()` | `account:*` (same names) | invoke | 23.5; results `{ ok, value }` or `{ ok: false, problem }` |
+
+`window.keestoreQuestion`, in the question window and the notifications only (18.9), has `systemLocale`, `language()` (`question:language`), `onShow` (`question:show`: the question, its key and how many more wait), `answer(key, answer)` (`question:answer`), `resize(height)` (`question:resize`), and for the notifications `onNotices` (`notice:show`), `dismissNotice(id)` (`notice:dismiss`), `noticeResize(height)` (`notice:resize`). The main process checks each answer against the question it showed.
 
 `window.keestorePanel`, in the search panel only, has `platform` and `systemLocale`. The main process answers its channels only for the panel's page.
 
@@ -197,4 +210,4 @@ A rebuild conforms when:
 
 The main process answers the panel's state, searches, one-time codes and actions from the vault engine; it asks the window holding the database for `action` (show, edit), `unlock`, `touch-id` and `open-last`. It adds the window title to an empty search and to auto-type without a variant; the panel's page cannot set it, and gets back only `results`, `error` and `forWindow`.
 
-Menu commands: `undo`, `redo`, `about`, `check-updates`, `new-database`, `open-database`, `save`, `save-as`, `import-csv`, `import-browser`, `import-1pux`, `import-opvault`, `import-bitwarden`, `import-proton`, `import-keepass-xml`, `import-kdb`, `import-kdbx`, `export-csv`, `export-xml2`, `export-xml1`, `export-group`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `group-up`, `group-down`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-totp`, `copy-url`, `auto-type`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `tab-new-window`, `previous-tab`.
+Menu commands: `undo`, `redo`, `about`, `check-updates`, `new-database`, `open-database`, `save`, `save-as`, `import-csv`, `import-browser`, `import-1pux`, `import-opvault`, `import-bitwarden`, `import-proton`, `import-keepass-xml`, `import-kdb`, `import-kdbx`, `import-passkey-files`, `import-passkey`, `customize-toolbar`, `open-shared-link`, `share`, `export-csv`, `export-xml2`, `export-xml1`, `export-group`, `close-database`, `lock`, `add-entry`, `add-group`, `delete`, `edit`, `duplicate`, `group-up`, `group-down`, `copy-item`, `paste-item`, `find`, `copy-username`, `copy-password`, `copy-totp`, `copy-url`, `auto-type`, `toggle-inspector`, `password-generator`, `preferences`, `database-settings`, `next-tab`, `tab-new-window`, `previous-tab`.
