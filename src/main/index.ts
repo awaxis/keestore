@@ -1707,7 +1707,8 @@ function registerBrowserIpc(): void {
     },
     choosePasskeyFiles: async (e, several) => {
       const parent = parentOf(e)
-      const options: Electron.OpenDialogOptions = { title: t('main.passkeyImportTitle'), properties: several ? ['openFile', 'multiSelections'] : ['openFile'], filters: [{ name: t('main.passkeyFiles'), extensions: ['passkey'] }] }
+      // KeePassHelper's text is JSON, and may be saved under that name (CR-087).
+      const options: Electron.OpenDialogOptions = { title: t('main.passkeyImportTitle'), properties: several ? ['openFile', 'multiSelections'] : ['openFile'], filters: [{ name: t('main.passkeyFiles'), extensions: ['passkey', 'json'] }] }
       const r = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
       return r.canceled ? [] : r.filePaths
     },

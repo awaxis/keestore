@@ -1115,7 +1115,7 @@ export const en = {
   'menu.importKeePassXml': 'KeePass XML (1.x, 2.x)…',
   'menu.importKdb': 'KeePass 1.x Database (.kdb)…',
   'menu.importKdbx': 'KeePass Database (.kdbx)…',
-  'menu.importPasskeyFiles': 'Passkeys (.passkey)…',
+  'menu.importPasskeyFiles': 'Passkeys (.passkey, .json)…',
   'main.importKeePassXml': 'Import a KeePass XML Export',
   'main.importKdb': 'Import a KeePass 1.x Database',
   'main.importKdbx': 'Import a KeePass Database',

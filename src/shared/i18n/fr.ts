@@ -1116,7 +1116,7 @@ export const fr: Dictionary = {
   'menu.importKeePassXml': 'KeePass XML (1.x, 2.x)…',
   'menu.importKdb': 'Base KeePass 1.x (.kdb)…',
   'menu.importKdbx': 'Base KeePass (.kdbx)…',
-  'menu.importPasskeyFiles': 'Clés d’accès (.passkey)…',
+  'menu.importPasskeyFiles': 'Clés d’accès (.passkey, .json)…',
   'main.importKeePassXml': 'Importer un export XML de KeePass',
   'main.importKdb': 'Importer une base KeePass 1.x',
   'main.importKdbx': 'Importer une base KeePass',
