@@ -384,6 +384,8 @@ export function registerShare(host: ShareHost): void {
       try {
         const list = await listShares(service, deviceAuthorize(service))
         for (const s of list) if (asked.includes(s.id)) session.known.set(s.id, s)
+        // CR-084: one removed from the account's list (on the website) isn't in it any more: asked on its own.
+        for (const id of asked) if (!list.some((s) => s.id === id)) await lookUp(session, service, id).catch(() => undefined)
         listed = true
       } catch (err) {
         if (err instanceof DeviceRefusedError) refuseDevice(service, err.reason)

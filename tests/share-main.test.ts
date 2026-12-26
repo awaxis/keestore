@@ -19,7 +19,7 @@ const forgotten = vi.fn()
 const kept = vi.fn()
 /** CR-076: the service in use (a new one gives a new session), its account list and its answers by id. */
 let service = 'http://share.test'
-let listed: { id: string; gone: boolean; viewsLeft: number | null; reason?: 'revoked' | 'burned' | 'expired' | null }[] = []
+let listed: { id: string; gone: boolean; viewsLeft: number | null; reason?: 'revoked' | 'burned' | 'expired' | null; recipients?: { id: string; email: string; viewsLeft: number | null; revoked: boolean; mailed: boolean }[] }[] = []
 const infos = new Map<string, number | null | 'gone' | 'unknown' | 'failed'>()
 const calls = { list: 0, info: 0 }
 /** CR-078: the owner token each open was given, and the shares recorded in the database ('d1'). */
@@ -398,6 +398,22 @@ describe('share status from the service (CR-076)', () => {
     await refreshShares('d1', [id(0)])
     expect(calls.info).toBe(11)
     expect(await refreshShares('d1', 'not a list')).toEqual({ changed: false })
+  })
+  it('a share with recipients removed from the account\'s list (CR-084) is asked on its own, and told gone', async () => {
+    const svc = newSession()
+    const recipients = [{ id: 'RecipientIdNumber0', email: 'sam@example.org', viewsLeft: 2, revoked: false, mailed: true }]
+    listed = [{ id: id(0), gone: false, viewsLeft: 3, recipients }, { id: id(1), gone: false, viewsLeft: 3, recipients }]
+    docShares.set('d1', [{ id: id(0), service: svc }, { id: id(1), service: svc }])
+    await status('d1')
+    listed = [{ id: id(0), gone: false, viewsLeft: 2, recipients }]
+    infos.set(id(1), 'unknown')
+    calls.info = 0
+    expect(await refreshShares('d1', [id(0), id(1)])).toEqual({ changed: true })
+    expect(calls.info).toBe(1)
+    expect(applied.at(-1)).toEqual([
+      { id: id(0), gone: false, viewsLeft: 2, recipients },
+      { id: id(1), gone: true, viewsLeft: 0, reason: null }
+    ])
   })
 })
 
