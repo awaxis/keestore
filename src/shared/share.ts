@@ -356,6 +356,8 @@ export interface ShareInfo {
   owned?: boolean
   /** CR-082: the service tells a wrong key before it counts a view (shares made before it don't). */
   keyCheck?: boolean
+  /** CR-083: opened as one of its recipients (a recipient's link, or their account): the views are theirs. */
+  recipient?: boolean
 }
 
 /** Why a share can't be had: gone (expired, burned or revoked), unknown, a wrong key (CR-082), or the service failed or can't be reached. */

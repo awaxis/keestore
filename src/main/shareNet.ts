@@ -244,7 +244,7 @@ export async function shareInfo(service: string, id: string, recipient?: string)
   if (!isDate(v.expires) || !(views === null || (Number.isSafeInteger(views) && (views as number) >= 0)) || typeof v.passwordNeeded !== 'boolean' || !Number.isSafeInteger(v.size)) {
     throw new ShareNetError('failed', 'bad answer')
   }
-  return { expires: new Date(v.expires).toISOString(), viewsLeft: views as number | null, passwordNeeded: v.passwordNeeded, size: v.size as number, ...(v.keyCheck === true ? { keyCheck: true } : {}) }
+  return { expires: new Date(v.expires).toISOString(), viewsLeft: views as number | null, passwordNeeded: v.passwordNeeded, size: v.size as number, ...(v.keyCheck === true ? { keyCheck: true } : {}), ...(v.recipient === true ? { recipient: true } : {}) }
 }
 
 /**
