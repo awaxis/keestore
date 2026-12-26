@@ -1873,6 +1873,15 @@ button.custom-label.renamable:hover {
   gap: 8px;
   margin-top: 4px;
 }
+.browser-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
 .browser-note {
   margin: 2px 0 4px 24px;
 }

@@ -4,8 +4,9 @@
  * engine for the main process only, never in a window.
  */
 import { parse } from 'tldts'
+import { ProtectedValue } from 'kdbxweb'
 import { PASSKEY_FILE_MAX, type PasskeyFileProblem } from '../../../shared/engine'
-import { addEntry, StdField, type Entry, type Group, type Kdbx } from './database'
+import { addEntry, fieldText, StdField, type Entry, type Group, type Kdbx } from './database'
 import { pushHistory } from './itemData'
 import { keyAlgorithm, PASSKEY_ICON, setPasskeyFields, storedPasskey, unb64url, type StoredPasskey } from './passkey'
 
@@ -35,6 +36,8 @@ export class PasskeyFileError extends Error {
 /** A passkey read from a file, with the URL it names. */
 export interface PasskeyFile extends StoredPasskey {
   url: string
+  /** KeePassHelper's own text, kept in a field where that extension finds it. */
+  helperText?: string
 }
 
 /** A relying party is a domain name (or localhost), as browsers allow: no IP address, no scheme, no port. */
@@ -49,8 +52,10 @@ function isDomain(rp: string): boolean {
 export async function readPasskeyFile(data: ArrayBuffer): Promise<PasskeyFile> {
   if (data.byteLength > PASSKEY_FILE_MAX) throw new PasskeyFileError('not-json')
   let json: unknown
+  let text: string
   try {
-    json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data).replace(/^\uFEFF/, ''))
+    text = new TextDecoder('utf-8', { fatal: true }).decode(data).replace(/^\uFEFF/, '').trim()
+    json = JSON.parse(text)
   } catch {
     throw new PasskeyFileError('not-json')
   }
@@ -70,7 +75,7 @@ export async function readPasskeyFile(data: ArrayBuffer): Promise<PasskeyFile> {
   if (!privateKey.startsWith('-----BEGIN PRIVATE KEY-----') || !privateKey.endsWith('-----END PRIVATE KEY-----') || !(await keyAlgorithm(privateKey))) {
     throw new PasskeyFileError('key')
   }
-  return { relyingParty, url: get('url'), username: get('username'), credentialId, userHandle, privateKey, ...(helper && backup ? { backup } : {}) }
+  return { relyingParty, url: get('url'), username: get('username'), credentialId, userHandle, privateKey, ...(helper && backup ? { backup, helperText: text } : {}) }
 }
 
 /** An entry's passkey as a .passkey file, with the entry's URL; null if it has none. */
@@ -96,6 +101,21 @@ export function passkeyFileName(e: Entry): string {
   return `${base.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120)}.passkey`
 }
 
+/** The field in which KeePassHelper looks for its passkeys: KeeStore gives it the fields named "KPH: …". */
+export const HELPER_FIELD = 'KPH: PASSKEY_STORAGE'
+
+/**
+ * Keeps KeePassHelper's text in a protected field, so a passkey it made also works with it. The same passkey's
+ * is replaced; another one's stays, and this one takes the next name (the extension reads them all).
+ */
+function keepHelperText(entry: Entry, p: PasskeyFile): void {
+  if (!p.helperText) return
+  const free = (name: string): boolean => !entry.fields.has(name) || fieldText(entry, name).includes(`"${p.credentialId}"`)
+  let name = HELPER_FIELD
+  for (let n = 2; !free(name); n++) name = `${HELPER_FIELD} ${n}`
+  entry.fields.set(name, ProtectedValue.fromString(p.helperText))
+}
+
 /** A new entry for a passkey read from a file, in `group`: titled after the relying party, with its user name and URL. */
 export function addPasskeyEntry(db: Kdbx, group: Group, p: PasskeyFile): Entry {
   const entry = addEntry(db, group)
@@ -104,6 +124,7 @@ export function addPasskeyEntry(db: Kdbx, group: Group, p: PasskeyFile): Entry {
   entry.fields.set(StdField.UserName, p.username)
   entry.fields.set(StdField.URL, p.url || `https://${p.relyingParty}`)
   setPasskeyFields(entry, p)
+  keepHelperText(entry, p)
   return entry
 }
 
@@ -111,5 +132,6 @@ export function addPasskeyEntry(db: Kdbx, group: Group, p: PasskeyFile): Entry {
 export function putPasskey(entry: Entry, p: PasskeyFile): void {
   pushHistory(entry)
   setPasskeyFields(entry, p)
+  keepHelperText(entry, p)
   entry.times.update()
 }

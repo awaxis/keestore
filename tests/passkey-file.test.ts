@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
 import { addEntry, createDatabase, fieldText, StdField } from '../src/renderer/src/kdbx/database'
 import { b64url, hasPasskey, PASSKEY_TAG, passkeyInfo, PK } from '../src/renderer/src/kdbx/passkey'
-import { addPasskeyEntry, passkeyFileName, PasskeyFileError, putPasskey, readPasskeyFile, writePasskeyFile } from '../src/renderer/src/kdbx/passkeyFile'
+import { loginJson } from '../src/renderer/src/kdbx/browser'
+import { addPasskeyEntry, HELPER_FIELD, passkeyFileName, PasskeyFileError, putPasskey, readPasskeyFile, writePasskeyFile } from '../src/renderer/src/kdbx/passkeyFile'
 
 const fastKdf = { memoryMiB: 1, iterations: 2, parallelism: 1 }
 
@@ -61,10 +62,22 @@ describe('.passkey files (CR-067)', () => {
     const helper = (FLAGS: string[]): ArrayBuffer =>
       enc({ CREDENTIAL_ID: f.credentialId, RELYING_PARTY: f.relyingParty, USER_HANDLE: f.userHandle, USERNAME: f.username, FLAGS, CREATE_BY: 'KPH@1.0.7', PRIVATE_KEY_PEM: f.privateKey })
     const read = await readPasskeyFile(helper(['AT', 'UP', 'UV', 'BE']))
-    expect(read).toEqual({ ...f, url: '', backup: { eligible: true, state: false } })
+    expect(read).toMatchObject({ ...f, url: '', backup: { eligible: true, state: false } })
     const db = await createDatabase('Test', 'pw', null, fastKdf)
     const e = addPasskeyEntry(db, db.getDefaultGroup(), read)
     expect([fieldText(e, PK.FLAG_BE), fieldText(e, PK.FLAG_BS), fieldText(e, StdField.URL)]).toEqual(['1', '0', 'https://example.com'])
+    // Its own text too, protected, where the extension finds it.
+    expect(e.fields.get(HELPER_FIELD)).toBeInstanceOf(kdbxweb.ProtectedValue)
+    expect(JSON.parse(fieldText(e, HELPER_FIELD))).toMatchObject({ CREDENTIAL_ID: f.credentialId, PRIVATE_KEY_PEM: f.privateKey })
+    expect((await loginJson(e)).stringFields).toEqual([{ [HELPER_FIELD]: read.helperText }])
+    putPasskey(e, read)
+    expect(e.fields.has(`${HELPER_FIELD} 2`)).toBe(false)
+    putPasskey(e, { ...read, credentialId: 'AAAA', helperText: '{"CREDENTIAL_ID":"AAAA"}' })
+    expect(fieldText(e, HELPER_FIELD)).toBe(read.helperText)
+    expect(fieldText(e, `${HELPER_FIELD} 2`)).toContain('AAAA')
+    // KeePassXC's files add no such field.
+    const plain = addPasskeyEntry(db, db.getDefaultGroup(), await readPasskeyFile(enc(f)))
+    expect([...plain.fields.keys()].some((k) => k.startsWith('KPH'))).toBe(false)
     expect((await readPasskeyFile(helper(['UP', 'UV']))).backup).toEqual({ eligible: false, state: false })
     expect(await problem(enc({ PRIVATE_KEY_PEM: f.privateKey }))).toBe('missing')
     // KeePassXC's own files keep its flags, whatever else they hold.

@@ -899,6 +899,7 @@ function NotSavedRow({ p, canSave }: { p: RecentPassword; canSave: boolean }): R
 /** Which browsers KeeStore answers, for each extension: KeePassXC-Browser, and KeePassHelper (CR-087). */
 function BrowserHosts(): ReactNode {
   const [hosts, setHosts] = useState<BrowserHostStatus[] | null>(null)
+  const [chosen, setChosen] = useState<BrowserExtension | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     void window.keestore.getBrowserHosts().then(setHosts)
@@ -913,35 +914,40 @@ function BrowserHosts(): ReactNode {
   }
   if (!hosts) return null
   const shown = hosts.filter((h) => h.available || h.keepassxc.installed || h.helper.installed)
-  const list = (extension: BrowserExtension): ReactNode =>
-    shown.map((h) => {
-      const r = h[extension]
-      return (
-        <div key={h.id}>
-          <label className="checkbox">
-            <input type="checkbox" checked={r.installed} onChange={(e) => void toggle(h.id, e.target.checked, extension)} />
-            {h.name}
-          </label>
-          {r.otherHost && <p className="hint browser-note">{t('prefs.otherHost', { name: h.name })}</p>}
-          {r.otherKeeStore && <p className="hint browser-note">{t('prefs.otherKeeStore', { name: h.name })}</p>}
-        </div>
-      )
-    })
+  // Both may be registered: the list only chooses which one the card is about.
+  const mode = chosen ?? (hosts.some((h) => h.helper.installed) && !hosts.some((h) => h.keepassxc.installed) ? 'helper' : 'keepassxc')
   return (
     <>
+      <Choice<BrowserExtension>
+        label={t('prefs.extension')}
+        value={mode}
+        options={[
+          ['keepassxc', t('prefs.extensionKeepassxc')],
+          ['helper', t('prefs.extensionHelper')]
+        ]}
+        onChange={setChosen}
+      />
       <div className="field">
         <div className="field-label">{t('prefs.browsers')}</div>
-        {shown.length === 0 && <p className="hint">{t('prefs.noBrowser')}</p>}
-        {list('keepassxc')}
-      </div>
-      {shown.length > 0 && (
-        <div className="field">
-          <div className="field-label">{t('prefs.helperBrowsers')}</div>
-          {list('helper')}
-          <p className="hint">{t('prefs.helperText')}</p>
+        <div className="browser-card">
+          {shown.length === 0 && <p className="hint">{t('prefs.noBrowser')}</p>}
+          {shown.map((h) => {
+            const r = h[mode]
+            return (
+              <div key={h.id}>
+                <label className="checkbox">
+                  <input type="checkbox" checked={r.installed} onChange={(e) => void toggle(h.id, e.target.checked, mode)} />
+                  {h.name}
+                </label>
+                {r.otherHost && <p className="hint browser-note">{t('prefs.otherHost', { name: h.name })}</p>}
+                {r.otherKeeStore && <p className="hint browser-note">{t('prefs.otherKeeStore', { name: h.name })}</p>}
+              </div>
+            )
+          })}
         </div>
-      )}
-      {error && <div className="error">{error}</div>}
+        {mode === 'helper' && <p className="hint">{t('prefs.helperText')}</p>}
+        {error && <div className="error">{error}</div>}
+      </div>
     </>
   )
 }
