@@ -604,6 +604,8 @@ export const en = {
   'list.groupTip': 'Double-click to show in its group',
   'list.noMatch': 'No matching entries',
   'list.empty': 'No entries in this group',
+  'list.back': 'Back',
+  'list.group': 'Group',
   'list.matching': { one: '{n} entry matching “{query}”', other: '{n} entries matching “{query}”' },
   'list.expired': { one: '{n} expired entry', other: '{n} expired entries' },
   'list.expiredTip': 'Show the expired entries',

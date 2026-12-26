@@ -605,6 +605,8 @@ export const fr: Dictionary = {
   'list.groupTip': 'Double-cliquer pour afficher dans son groupe',
   'list.noMatch': 'Aucune entrée correspondante',
   'list.empty': 'Aucune entrée dans ce groupe',
+  'list.back': 'Retour',
+  'list.group': 'Groupe',
   'list.matching': { one: '{n} entrée correspondant à «\u00a0{query}\u00a0»', other: '{n} entrées correspondant à «\u00a0{query}\u00a0»' },
   'list.expired': { one: '{n} entrée expirée', other: '{n} entrées expirées' },
   'list.expiredTip': 'Afficher les entrées expirées',

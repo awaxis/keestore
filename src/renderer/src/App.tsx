@@ -4,6 +4,7 @@ import { t } from '@shared/i18n'
 import { EntryTable } from './components/EntryTable'
 import { GroupTree } from './components/GroupTree'
 import { Inspector } from './components/Inspector'
+import { NarrowMain } from './components/NarrowMain'
 import { BrowserPrompts } from './components/BrowserPrompts'
 import { TitleBar } from './components/TitleBar'
 import { TabBar } from './components/TabBar'
@@ -78,7 +79,7 @@ function usePaneWidth(key: string, initial: number): [number, (w: number) => voi
   return [w, save]
 }
 
-function useWindowWidth(): number {
+export function useWindowWidth(): number {
   const [width, setWidth] = useState(window.innerWidth)
   useEffect(() => {
     const onResize = (): void => setWidth(window.innerWidth)
@@ -176,7 +177,18 @@ const MIN_INSPECTOR_HEIGHT = 180
 const SHORTEST_INSPECTOR = 80
 
 /** The panes of an open database: group tree, entry list, inspector (also the share viewer's, CR-072). */
-export function MainView(): ReactNode {
+/** CR-085: `narrow` (the share viewer on a phone): one pane at a time, see NarrowMain. */
+export function MainView({ narrow = false }: { narrow?: boolean }): ReactNode {
+  if (narrow)
+    return (
+      <div className="main narrow-main">
+        <NarrowMain />
+      </div>
+    )
+  return <WideMain />
+}
+
+function WideMain(): ReactNode {
   const { settings, draft } = useStore()
   const [sidebarPref, setSidebar] = usePaneWidth('keestore.sidebar', 220)
   const [inspectorPref, setInspector] = usePaneWidth('keestore.inspector', 320)

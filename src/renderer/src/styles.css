@@ -3772,3 +3772,106 @@ button.custom-label.renamable:hover {
 .account-this {
   color: var(--text-dim);
 }
+
+/* CR-085: the main view on a phone (the share viewer under 700 px), one pane at a time. */
+.narrow {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.narrow-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-alt);
+}
+.narrow-groups {
+  font: inherit;
+  font-size: 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+.narrow-head input {
+  font-size: 16px;
+}
+.narrow-head .list-search {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.narrow-entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  flex: 1;
+}
+.narrow-entries li + li {
+  border-top: 1px solid var(--border);
+}
+.narrow-entry-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 14px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: 0;
+}
+.narrow-entry-row:active {
+  background: var(--hover);
+}
+.narrow-entry-row > svg {
+  color: var(--text-faint);
+  flex: none;
+}
+.narrow-entry-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.narrow-entry-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.narrow-entry-text .hint {
+  font-size: 13px;
+}
+.narrow-empty {
+  padding: 20px 14px;
+}
+.narrow-back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+}
+.narrow-back svg {
+  transform: rotate(180deg);
+}
+.narrow-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.narrow-body .inspector {
+  height: auto;
+  min-height: 100%;
+}
+/* No hover on a touch screen: the copy buttons always shown. */
+.narrow .field-actions {
+  opacity: 1;
+}
