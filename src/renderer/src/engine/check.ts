@@ -133,6 +133,8 @@ const isKind = (v: unknown): boolean => v === 'entry' || v === 'group'
 const isOptions = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v)
 
 const oneOf = (...values: unknown[]) => (v: unknown): boolean => values.includes(v)
+/** CR-083: a share's recipients, as recorded. */
+const isRecipients = (v: unknown): boolean => Array.isArray(v) && v.length <= 20 && v.every(record({ id: isId, email: text(254) }))
 /** How a CSV file is read (CR-063). */
 const isCsvOptions = record({
   encoding: oneOf('auto', 'utf-8', 'utf-16le', 'utf-16be', 'windows-1252', 'iso-8859-15', 'macintosh'),
@@ -283,13 +285,16 @@ const shapes: Record<EngineAction, Shape> = {
       kind: isKind,
       items: (v) => idList(v) && (v as unknown[]).length <= 10_000,
       title: text(LIMITS.name)
-    }, { link: text(512), keySeparate: bool })
+    }, { link: text(512), keySeparate: bool, recipients: isRecipients })
   },
   shareToken: { doc: isId, id: isId },
   shareForget: { doc: isId, id: isId },
   shareIds: { doc: isId },
   shareStatus: {
-    statuses: (v) => Array.isArray(v) && v.length <= 10_000 && v.every(record({ id: isId, gone: bool, viewsLeft: orNull(isIndex) }, { reason: orNull(oneOf('revoked', 'burned', 'expired')) }))
+    statuses: (v) =>
+      Array.isArray(v) &&
+      v.length <= 10_000 &&
+      v.every(record({ id: isId, gone: bool, viewsLeft: orNull(isIndex) }, { reason: orNull(oneOf('revoked', 'burned', 'expired')), recipients: (x) => Array.isArray(x) && x.length <= 20 && x.every(record({ id: isId, email: text(254), viewsLeft: orNull(isIndex), revoked: bool })) }))
   },
   shares: { doc: isId, kind: isKind, id: isId },
   shareLink: { doc: isId, kind: isKind, id: isId }

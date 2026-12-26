@@ -10,6 +10,9 @@
  *
  * The address, the device id and its name are kept beside the key in clear, so Settings shows the account without
  * asking the secret store; only signing a request decrypts the key.
+ *
+ * CR-083: beside it, the device's encryption key (X25519): the service keeps its public part, and the shares sent to
+ * the account come with their key encrypted to it. Its private part is kept the same way, and only opens those copies.
  */
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto'
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -18,6 +21,7 @@ import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
 import { signedText, type AccountLimits } from '../shared/account'
 import { t } from '../shared/i18n'
+import { importEncryptionKey, isEncryptionKey, newEncryptionKeyPair, unwrapShareKey, wrapShareKey } from '../shared/shareWrap'
 
 export interface DeviceRecord {
   /** The service the device belongs to (share.keestore.app, or KEESTORE_SHARE_URL in development). */
@@ -32,6 +36,8 @@ export interface DeviceRecord {
 interface Stored extends DeviceRecord {
   /** The private key (PKCS#8 DER, base64), encrypted by the secret store, base64. */
   key: string
+  /** CR-083: the encryption key: its private part (PKCS#8, base64) encrypted by the secret store, its public part. */
+  enc?: { key: string; publicKey: string; registered: boolean }
 }
 
 /** device-keys.json: the records by service origin. */
@@ -149,6 +155,12 @@ function readAll(): Record<string, Stored> {
 
 const recordOf = (service: string): Stored | null => readAll()[serviceKey(service)] ?? null
 
+/** CR-083: a record's encryption key, when it's one (anything else is made again). */
+function encOf(s: Stored | null): Stored['enc'] | undefined {
+  const e = s?.enc
+  return e && typeof e === 'object' && typeof e.key === 'string' && isEncryptionKey(e.publicKey) && typeof e.registered === 'boolean' ? e : undefined
+}
+
 /**
  * BUG-022: services that answered this session that they don't know this computer's device (`unknown-device`). Its
  * key is kept: another server on the same address, or a mistake on the service's side, must not make every app
@@ -249,6 +261,75 @@ export async function signRequest(service: string, method: string, path: string,
     return `KeeStore-Device ${s.deviceId}:${time}:${nonce}:${sig}`
   } finally {
     der.fill(0)
+  }
+}
+
+/**
+ * CR-083: this device's encryption key, made and kept on first use, and given to the service (`register`) until it
+ * took it. Answers its public part; null when not signed in.
+ */
+export async function ensureEncryptionKey(service: string, register: (publicKey: string) => Promise<void>): Promise<string | null> {
+  let s = recordOf(service)
+  if (!s) return null
+  if (!encOf(s)) {
+    const { publicKey, privateKey } = await newEncryptionKeyPair()
+    let sealed: string
+    try {
+      sealed = (await secretStore().encrypt(Buffer.from(privateKey).toString('base64'))).toString('base64')
+    } finally {
+      privateKey.fill(0)
+    }
+    const now = recordOf(service)
+    // Unless the record changed meanwhile (signed out, or signed in again).
+    if (!now || now.deviceId !== s.deviceId) return null
+    s = { ...now, enc: { key: sealed, publicKey, registered: false } }
+    writeAll({ ...readAll(), [serviceKey(service)]: s })
+  }
+  const enc = encOf(s) as NonNullable<Stored['enc']>
+  if (!enc.registered) {
+    await register(enc.publicKey)
+    const now = recordOf(service)
+    if (now?.enc?.publicKey === enc.publicKey) writeAll({ ...readAll(), [serviceKey(service)]: { ...now, enc: { ...now.enc, registered: true } } })
+  }
+  return enc.publicKey
+}
+
+/** CR-083: this device's encryption key, as the service has it (null: none yet, or not taken yet). */
+export function encryptionPublicKey(service: string): string | null {
+  const enc = encOf(recordOf(service))
+  return enc?.registered ? enc.publicKey : null
+}
+
+/** CR-083: runs `use` with this device's private encryption key; null when it has none. */
+async function withEncryptionKey<T>(service: string, use: (key: CryptoKey, publicKey: string) => Promise<T>): Promise<T | null> {
+  const enc = encOf(recordOf(service))
+  if (!enc) return null
+  const { text } = await secretStore().decrypt(Buffer.from(enc.key, 'base64'))
+  const der = Buffer.from(text, 'base64')
+  try {
+    return await use(await importEncryptionKey(der), enc.publicKey)
+  } finally {
+    der.fill(0)
+  }
+}
+
+/** CR-083: a share's key from its copy for this device; null when it isn't for this device's key. */
+export const openKeyCopy = async (service: string, wrapped: string): Promise<Uint8Array | null> =>
+  (await withEncryptionKey(service, (key, publicKey) => unwrapShareKey(wrapped, key, publicKey))) ?? null
+
+/** CR-083: re-encrypts a copy for this device to other keys of the account ("Make my shares readable"). */
+export async function reWrapKeyCopy(service: string, wrapped: string, to: string[]): Promise<{ key: string; wrapped: string }[]> {
+  const shareKey = await openKeyCopy(service, wrapped)
+  if (!shareKey) return []
+  try {
+    const out: { key: string; wrapped: string }[] = []
+    for (const key of to) {
+      const w = await wrapShareKey(shareKey, key)
+      if (w) out.push({ key, wrapped: w })
+    }
+    return out
+  } finally {
+    shareKey.fill(0)
   }
 }
 

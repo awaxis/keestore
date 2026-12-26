@@ -6,9 +6,10 @@
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { cleanDeviceName, isCode, isEmail, isPuzzleProof, type AccountInfo, type AccountProblem, type AccountResult, type AccountState, type PuzzleProof } from '../shared/account'
 import { t } from '../shared/i18n'
-import { AccountNetError, accountInfo, registerDevice, removeDevice, renameDevice, requestChallenge, requestCode, endSession } from './accountNet'
+import type { SharedWithMe } from '../shared/share'
+import { AccountNetError, accountInfo, accountKeys, addKeyCopies, endSession, registerDevice, registerEncryptionKey, removeDevice, renameDevice, requestChallenge, requestCode, sharedKeyCopy, sharedWithMe } from './accountNet'
 import { PuzzleCancelled, solvePuzzle, type Solving } from './pow'
-import { computerName, currentDevice, forgetDevice, keepLimits, newDeviceKey, refuseDevice, refusedDevice, renameCurrentDevice, retryDevice, saveDevice, secretStore, signRequest } from './deviceKey'
+import { computerName, currentDevice, encryptionPublicKey, ensureEncryptionKey, forgetDevice, keepLimits, newDeviceKey, reWrapKeyCopy, refuseDevice, refusedDevice, renameCurrentDevice, retryDevice, saveDevice, secretStore, signRequest } from './deviceKey'
 import { DeviceRefusedError, shareService, type Authorize } from './shareNet'
 
 export interface AccountHost {
@@ -17,6 +18,20 @@ export interface AccountHost {
 
 /** Signs requests to the service with this computer's device key; unsigned when not signed in. */
 export const deviceAuthorize = (service: string): Authorize => (method, path, body) => signRequest(service, method, path, body)
+
+/**
+ * CR-083: this device's encryption key, given to the service once. Not reached or refused: tried again next time
+ * (shares sent meanwhile are still readable with their key).
+ */
+export async function encryptionKeyReady(service: string): Promise<string | null> {
+  const device = currentDevice(service)
+  if (!device) return null
+  try {
+    return await ensureEncryptionKey(service, (publicKey) => registerEncryptionKey(service, device.deviceId, publicKey, deviceAuthorize(service)))
+  } catch {
+    return null
+  }
+}
 
 export async function accountState(): Promise<AccountState> {
   const device = currentDevice(shareService())
@@ -123,6 +138,8 @@ export function registerAccount(host: AccountHost): void {
     try {
       const r = await registerDevice(service, { email: email.trim().toLowerCase(), code, publicKey, name: deviceName })
       await saveDevice({ service, email: r.email, deviceId: r.deviceId, deviceName: r.deviceName, limits: r.limits }, privateKey)
+      // CR-083: its encryption key, so shares sent to the account from now on open here without their key.
+      await encryptionKeyReady(service)
       return { ok: true, value: await accountState() }
     } catch (err) {
       return fail(err)
@@ -151,6 +168,8 @@ export function registerAccount(host: AccountHost): void {
       const info = await accountInfo(service, deviceAuthorize(service))
       // A changed plan shows in Share… from now on.
       keepLimits(service, info.limits)
+      // CR-083: a device signed in before encryption keys gets one now.
+      await encryptionKeyReady(service)
       return { ok: true, value: info }
     } catch (err) {
       return fail(err)
@@ -194,6 +213,41 @@ export function registerAccount(host: AccountHost): void {
     try {
       await endSession(service, id, deviceAuthorize(service))
       return { ok: true, value: true }
+    } catch (err) {
+      return fail(err)
+    }
+  })
+
+  // CR-083: the shares sent to the account's address.
+  handle('account:sharedWithMe', async (): Promise<AccountResult<SharedWithMe[]>> => {
+    const service = shareService()
+    if (!currentDevice(service)) return { ok: false, problem: 'signed-out' }
+    try {
+      await encryptionKeyReady(service)
+      return { ok: true, value: await sharedWithMe(service, deviceAuthorize(service)) }
+    } catch (err) {
+      return fail(err)
+    }
+  })
+
+  // CR-083: the shares readable here, made readable on the account's other devices and browsers too. Answers how many.
+  handle('account:makeReadable', async (): Promise<AccountResult<number>> => {
+    const service = shareService()
+    if (!currentDevice(service)) return { ok: false, problem: 'signed-out' }
+    try {
+      const own = encryptionPublicKey(service)
+      const others = (await accountKeys(service, deviceAuthorize(service))).filter((k) => !k.current && k.key !== own).map((k) => k.key)
+      if (!others.length) return { ok: true, value: 0 }
+      let done = 0
+      for (const s of await sharedWithMe(service, deviceAuthorize(service))) {
+        if (!s.readableHere || s.goneAt) continue
+        const wrapped = await sharedKeyCopy(service, s.id, deviceAuthorize(service))
+        const copies = wrapped ? await reWrapKeyCopy(service, wrapped, others) : []
+        if (!copies.length) continue
+        await addKeyCopies(service, s.id, copies, deviceAuthorize(service))
+        done++
+      }
+      return { ok: true, value: done }
     } catch (err) {
       return fail(err)
     }

@@ -3518,6 +3518,41 @@ button.custom-label.renamable:hover {
 .share-row-text {
   color: var(--text-dim);
 }
+/* CR-083: a share's recipients: each with its views and its own Revoke. */
+.share-recipient-list {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+}
+.share-recipient {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0 3px 12px;
+}
+.share-recipient-email {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-recipient-views {
+  color: var(--text-dim);
+}
+.share-recipient.gone .share-recipient-email {
+  color: var(--text-dim);
+  text-decoration: line-through;
+}
+.share-made-recipients {
+  margin-top: 8px;
+}
+.share-made-recipients .share-recipient {
+  padding-left: 0;
+}
+.share-key-reminder {
+  margin: 8px 0 6px;
+}
 .share-info p {
   margin: 4px 0;
 }
@@ -3719,6 +3754,16 @@ button.custom-label.renamable:hover {
 }
 .account-device:last-child {
   border-bottom: none;
+}
+/* CR-083: Shared with me: one gone stays listed, dimmed. */
+.shared-item.gone .account-device-name strong {
+  color: var(--text-dim);
+}
+.shared-key {
+  margin-top: 6px;
+}
+.shared-key .share-key {
+  flex: 1;
 }
 .account-device-name {
   min-width: 0;

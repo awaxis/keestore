@@ -53,6 +53,49 @@ function splitLink(link: string): { address: string; key: string } | null {
   return out
 }
 
+/**
+ * CR-083: who the link was sent to, each with its own link (in its email: shown for one that couldn't be mailed), and
+ * a reminder to send them the key, by the sender's own mail app.
+ */
+function MadeRecipients({ made, subject }: { made: ShareMade; subject: string }): ReactNode {
+  const key = useMemo(() => splitLink(made.link)?.key ?? '', [made.link])
+  const [mailed, setMailed] = useState(false)
+  const list = made.recipients ?? []
+  const mailKey = async (): Promise<void> => {
+    const ok = await window.keestore.shareMailKey(
+      list.map((x) => x.email),
+      subject ? t('share.mailKeySubjectOf', { subject }) : t('share.mailKeySubject'),
+      t('share.mailKeyBody', { key })
+    )
+    setMailed(ok)
+  }
+  return (
+    <div className="share-made-recipients">
+      <div className="field-label">{t('share.sentTo')}</div>
+      <ul className="share-recipient-list">
+        {list.map((x) => (
+          <li key={x.id} className="share-recipient">
+            <span className="share-recipient-email">{x.email}</span>
+            <span className="share-recipient-views">{x.mailed ? t('share.recipientMailed') : t('share.recipientNotMailed')}</span>
+            {!x.mailed && (
+              <button type="button" className="button" onClick={() => void copyValue(x.link, false, t('share.copied'))}>
+                {t('share.copyTheirLink')}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="hint share-key-reminder">{t('share.keyReminder')}</p>
+      <div className="input-row">
+        <button type="button" className="button" onClick={() => void mailKey()}>
+          {t('share.mailKey')}
+        </button>
+        {mailed && <span className="hint">{t('share.mailKeyOpened')}</span>}
+      </div>
+    </div>
+  )
+}
+
 /** CR-082: the link, and the key on its own, each with Copy; the QR code shows one at a time. */
 function SeparateKey({ link }: { link: string }): ReactNode {
   const parts = useMemo(() => splitLink(link), [link])
@@ -238,6 +281,35 @@ function ShareExcludeEdit({ v, value, attachments, onChange }: { v: EntryView; v
   )
 }
 
+/** CR-083: why recipients couldn't be named, in words. */
+function recipientsWhy(code: string): string {
+  switch (code) {
+    case 'plan':
+      return t('share.recipientsWhy.plan')
+    case 'too-many':
+      return t('share.recipientsWhy.tooMany')
+    case 'too-many-recipients':
+      return t('share.recipientsWhy.tooManyRecipients')
+    case 'bad-address':
+      return t('share.recipientsWhy.badAddress')
+    case 'too-late':
+      return t('share.recipientsWhy.tooLate')
+    default:
+      return t('share.recipientsWhy.failed')
+  }
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** CR-083: the addresses typed in Recipients (commas, semicolons or spaces between): distinct, or null when one isn't. */
+export function parseRecipients(text: string): string[] | null {
+  const list = text.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean)
+  if (list.some((x) => x.length > 254 || !EMAIL.test(x))) return null
+  return [...new Set(list)]
+}
+
+/** CR-083: whether the plan's limits were asked once this session for recipients (limits kept before CR-083). */
+let recipientsAsked = false
+
 export function problemText(problem: ShareProblem, detail?: string): string {
   switch (problem) {
     case 'gone':
@@ -250,7 +322,11 @@ export function problemText(problem: ShareProblem, detail?: string): string {
       return t('share.signInNeeded')
     case 'bad-key':
       return t('share.problem.badKey')
+    case 'no-copy':
+      return t('share.problem.noCopy')
     default:
+      // CR-083: the recipients' keys couldn't be had: nothing was shared.
+      if (detail?.startsWith('recipients: ')) return t('share.problem.recipients', { why: recipientsWhy(detail.slice(12)) })
       return t('share.problem.failed', { detail: detail ?? '' })
   }
 }
@@ -297,6 +373,8 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   // A group shared: its own rules, changed for this link only; the groups above's stay (locked).
   if (group && !exclude) setExclude({ fields: group.shareExclude, files: [] })
   const [subject, setSubject] = useState<string | null>(null)
+  /** CR-083: the addresses the service sends the link to, as typed. */
+  const [recipientsText, setRecipientsText] = useState('')
   if (subject === null) {
     const title = single ? (entry ? entry.title.value || t('new.entry') : null) : kind === 'group' ? (group ? group.name : null) : t('share.entriesTitle', { n: ids.length })
     if (title !== null) setSubject([...title].slice(0, SHARE_SUBJECT_MAX).join(''))
@@ -311,7 +389,9 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
         setSignedIn(s.signedIn)
         setLimits(s.signedIn ? s.limits : undefined)
         // Limits kept before CR-077 don't say whether Never is allowed: asked once.
-        if (s.signedIn && s.limits && (s.limits.allowNever === undefined || s.limits.maxReopenMinutes === undefined)) {
+        // CR-083: nor whether recipients are: asked once a session.
+        if (s.signedIn && s.limits && (s.limits.allowNever === undefined || s.limits.maxReopenMinutes === undefined || (s.limits.maxRecipients === undefined && !recipientsAsked))) {
+          recipientsAsked = true
           const info = await window.keestore.accountInfo()
           if (info.ok) setLimits(info.value.limits)
         }
@@ -319,6 +399,9 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
     []
   )
   const choices = choicesFor(limits)
+  const maxRecipients = limits?.maxRecipients ?? 0
+  const recipients = maxRecipients > 0 ? parseRecipients(recipientsText) : []
+  const recipientsWrong = recipients === null || recipients.length > maxRecipients
   // CR-078: a re-open delay counts for shares that count their views; one that opens once, 10 minutes at most.
   const maxReopen = limits?.maxReopenMinutes ?? 0
   const counted = expires !== SHARE_NEVER && views !== SHARE_UNLIMITED
@@ -369,12 +452,12 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
 
   const create = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
-    if (busy || !count?.entries || !signedIn) return
+    if (busy || !count?.entries || !signedIn || recipientsWrong) return
     const seconds = expires === ON_DATE ? dateSeconds() : expires
     if (seconds === null) return
     setBusy(true)
     setError(null)
-    const r = await window.keestore.shareCreate({ doc, kind, ids, attachments, expires: seconds, views: seconds === SHARE_NEVER ? SHARE_UNLIMITED : views, password, reopen: seconds === SHARE_NEVER ? 0 : reopenMinutes, ...((single || kind === 'group') && exclude ? { exclude } : {}), subject: (subject ?? '').trim(), keySeparate: !keyInLink })
+    const r = await window.keestore.shareCreate({ doc, kind, ids, attachments, expires: seconds, views: seconds === SHARE_NEVER ? SHARE_UNLIMITED : views, password, reopen: seconds === SHARE_NEVER ? 0 : reopenMinutes, ...((single || kind === 'group') && exclude ? { exclude } : {}), subject: (subject ?? '').trim(), keySeparate: !keyInLink, ...(recipients?.length ? { recipients } : {}) })
     setBusy(false)
     if (!r.ok) {
       if (r.problem === 'signed-out') setSignedIn(false)
@@ -393,6 +476,13 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
     const r = await window.keestore.shareRevoke(doc, id)
     if (!r.ok) return setError(problemText(r.problem, r.cause))
     changedBy(doc)
+    setRefresh((n) => n + 1)
+  }
+
+  const revokeRecipient = async (id: string, recipient: string): Promise<void> => {
+    setError(null)
+    const r = await window.keestore.shareRevokeRecipient(doc, id, recipient)
+    if (!r.ok) return setError(problemText(r.problem, r.cause))
     setRefresh((n) => n + 1)
   }
 
@@ -420,6 +510,8 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
           )}
           {password && <p className="hint share-password-hint">{t('share.sendPassword')}</p>}
           <p className="hint">{keyInLink ? t('share.anyone') : t('share.anyoneKey')}</p>
+          {made.recipients && <MadeRecipients made={made} subject={(subject ?? '').trim()} />}
+          {made.recipientsProblem && <p className="error share-recipients-problem">{t('share.recipientsNotSent', { why: recipientsWhy(made.recipientsProblem) })}</p>}
         </div>
         <div className="modal-buttons">
           <span className="spacer" />
@@ -467,6 +559,15 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
           <input className="share-subject" value={subject ?? ''} maxLength={SHARE_SUBJECT_MAX} onChange={(e) => setSubject(e.target.value)} />
           <div className="hint">{t('share.subjectHint')}</div>
         </label>
+        {maxRecipients > 0 && (
+          <label className="field">
+            <div className="field-label">{t('share.recipients')}</div>
+            <input className="share-recipients" value={recipientsText} spellCheck={false} autoComplete="off" placeholder={t('share.recipientsPlaceholder')} aria-invalid={!!recipientsText && recipientsWrong} onChange={(e) => setRecipientsText(e.target.value)} />
+            <div className="hint">
+              {recipients === null ? t('share.recipientsWrong') : recipients.length > maxRecipients ? t('share.recipientsTooMany', { n: maxRecipients }) : t('share.recipientsHint')}
+            </div>
+          </label>
+        )}
         <div className="share-limits">
           <label className="field">
             <div className="field-label">{t('share.expiresLabel')}</div>
@@ -635,6 +736,27 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
                     {t('share.revoke')}
                   </button>
                 </div>
+                {!!s.recipients?.length && (
+                  <ul className="share-recipient-list">
+                    {s.recipients.map((x) => {
+                      const st = s.recipientStatus?.find((y) => y.id === x.id)
+                      const gone = st?.revoked || st?.viewsLeft === 0
+                      return (
+                        <li key={x.id} className={`share-recipient${gone ? ' gone' : ''}`}>
+                          <span className="share-recipient-email">{x.email}</span>
+                          <span className="share-recipient-views">
+                            {st?.revoked ? t('share.recipientRevoked') : st ? (st.viewsLeft === null ? t('share.views.unlimited') : t('share.viewsLeft', { n: st.viewsLeft })) : ''}
+                          </span>
+                          {!st?.revoked && (
+                            <button type="button" className="button" onClick={() => void revokeRecipient(s.id, x.id)}>
+                              {t('share.revoke')}
+                            </button>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
               </div>
             ))}
           </div>
@@ -653,7 +775,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
             <button type="button" className="button" onClick={close}>
               {t('cancel')}
             </button>
-            <button type="submit" form={formId} className="button primary" disabled={busy || !count?.entries || !signedIn || dateWrong || (counted && reopenWrong)}>
+            <button type="submit" form={formId} className="button primary" disabled={busy || !count?.entries || !signedIn || dateWrong || (counted && reopenWrong) || recipientsWrong}>
               {busy ? t('share.creating') : t('share.create')}
             </button>
           </>

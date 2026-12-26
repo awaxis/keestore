@@ -10,8 +10,14 @@
  * - GET /api/account (signed): the account, its plan and limits, its devices.
  * - PATCH /api/devices/{id} (signed) { name }; DELETE /api/devices/{id} (signed).
  * - DELETE /api/sessions/{id} (signed): ends a browser session on the website (CR-079; listed by GET /api/account).
+ * - CR-083: PUT /api/devices/{id}/encryption-key (signed) { publicKey }; POST /api/keys (signed) { emails }: KEYS
+ *   keys per address, the same shape whether it has an account or not; GET /api/shared-with-me (signed);
+ *   GET /api/shared-with-me/{id}/key (signed): this device's copy of a share's key; GET /api/account/keys and
+ *   POST /api/shared-with-me/{id}/copies (signed): copies for the account's other keys.
  */
 import type { AccountDevice, AccountInfo, AccountLimits, PuzzleProof, AccountSession } from '../shared/account'
+import { isShareId, type SharedWithMe } from '../shared/share'
+import { isEncryptionKey } from '../shared/shareWrap'
 import { DeviceRefusedError, ShareNetError, errorOf, json, send, type Authorize } from './shareNet'
 
 const MAX_JSON = 64 * 1024
@@ -30,7 +36,7 @@ const api = (service: string, path: string): string => `${service.replace(/\/+$/
 
 const body = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v))
 
-async function call(service: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, payload: unknown, authorize?: Authorize) {
+async function call(service: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, payload: unknown, authorize?: Authorize) {
   const data = payload === undefined ? null : body(payload)
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (data) headers['Content-Type'] = 'application/json'
@@ -43,7 +49,7 @@ async function call(service: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE'
 function limitsOf(v: unknown): AccountLimits {
   const l = (v ?? {}) as Record<string, unknown>
   const n = (x: unknown): number => (Number.isSafeInteger(x) && (x as number) >= 0 ? (x as number) : 0)
-  return { maxBytes: n(l.maxBytes), maxExpires: n(l.maxExpires), maxViews: l.maxViews === null ? null : n(l.maxViews), allowNever: l.allowNever === true, ...(Number.isSafeInteger(l.maxReopenMinutes) && (l.maxReopenMinutes as number) >= 0 ? { maxReopenMinutes: l.maxReopenMinutes as number } : {}), maxDevices: n(l.maxDevices) }
+  return { maxBytes: n(l.maxBytes), maxExpires: n(l.maxExpires), maxViews: l.maxViews === null ? null : n(l.maxViews), allowNever: l.allowNever === true, ...(Number.isSafeInteger(l.maxReopenMinutes) && (l.maxReopenMinutes as number) >= 0 ? { maxReopenMinutes: l.maxReopenMinutes as number } : {}), maxDevices: n(l.maxDevices), ...(Number.isSafeInteger(l.maxRecipients) && (l.maxRecipients as number) > 0 ? { maxRecipients: Math.min(l.maxRecipients as number, 10) } : {}) }
 }
 
 const text = (v: unknown, max = 256): string => (typeof v === 'string' ? v.slice(0, max) : '')
@@ -99,4 +105,75 @@ export async function renameDevice(service: string, id: string, name: string, au
 
 export async function removeDevice(service: string, id: string, authorize: Authorize): Promise<void> {
   await call(service, 'DELETE', `/devices/${encodeURIComponent(id)}`, undefined, authorize)
+}
+
+/** CR-083: gives the service this device's encryption key (public part). */
+export async function registerEncryptionKey(service: string, deviceId: string, publicKey: string, authorize: Authorize): Promise<void> {
+  await call(service, 'PUT', `/devices/${encodeURIComponent(deviceId)}/encryption-key`, { publicKey }, authorize)
+}
+
+/** CR-083: the keys of each address (KEYS each, real or stand-in: the answer doesn't tell). */
+export async function lookupKeys(service: string, emails: string[], authorize: Authorize): Promise<Record<string, string[]>> {
+  const v = json(await call(service, 'POST', '/keys', { emails }, authorize))
+  const keys = (v.keys ?? {}) as Record<string, unknown>
+  const out: Record<string, string[]> = {}
+  for (const email of emails) {
+    const list = keys[email]
+    out[email] = Array.isArray(list) ? list.slice(0, 20).filter(isEncryptionKey) : []
+  }
+  return out
+}
+
+const isoOrNull = (v: unknown): string | null => (typeof v === 'string' && v.length <= 64 && !Number.isNaN(Date.parse(v)) ? v : null)
+
+/** CR-083: the shares sent to the account's address. */
+export async function sharedWithMe(service: string, authorize: Authorize): Promise<SharedWithMe[]> {
+  const v = json(await call(service, 'GET', '/shared-with-me', undefined, authorize))
+  const list = Array.isArray(v.shares) ? (v.shares as Record<string, unknown>[]) : []
+  return list.slice(0, 500).flatMap((s): SharedWithMe[] => {
+    const views = s?.viewsLeft
+    const created = isoOrNull(s?.created)
+    const expires = isoOrNull(s?.expires)
+    if (!isShareId(s?.id) || !created || !expires || !(views === null || (Number.isSafeInteger(views) && (views as number) >= 0))) return []
+    const sender = s.sender && typeof s.sender === 'object' ? (s.sender as Record<string, unknown>) : null
+    const reason = s.goneReason === 'revoked' || s.goneReason === 'burned' || s.goneReason === 'expired' ? s.goneReason : null
+    const clean = (x: unknown, max: number): string | null => (typeof x === 'string' && x.trim() ? [...x.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim()].slice(0, max).join('') : null)
+    return [
+      {
+        id: s.id,
+        subject: clean(s.subject, 200),
+        sender: sender && typeof sender.email === 'string' ? { name: clean(sender.name, 100), email: sender.email.slice(0, 254) } : null,
+        created,
+        expires,
+        viewsLeft: views as number | null,
+        goneAt: isoOrNull(s.goneAt),
+        goneReason: reason,
+        passwordNeeded: s.passwordNeeded === true,
+        readableHere: s.readableHere === true
+      }
+    ]
+  })
+}
+
+/** CR-083: this device's copy of a share's key, or null when there is none for it. */
+export async function sharedKeyCopy(service: string, id: string, authorize: Authorize): Promise<string | null> {
+  try {
+    const v = json(await call(service, 'GET', `/shared-with-me/${encodeURIComponent(id)}/key`, undefined, authorize))
+    return typeof v.wrapped === 'string' && /^[A-Za-z0-9_-]{60,200}$/.test(v.wrapped) ? v.wrapped : null
+  } catch (err) {
+    if (err instanceof AccountNetError && err.code === 'no-copy') return null
+    throw err
+  }
+}
+
+/** CR-083: the account's encryption keys in use (its devices' and browsers'). */
+export async function accountKeys(service: string, authorize: Authorize): Promise<{ key: string; current: boolean }[]> {
+  const v = json(await call(service, 'GET', '/account/keys', undefined, authorize))
+  const list = Array.isArray(v.keys) ? (v.keys as Record<string, unknown>[]) : []
+  return list.slice(0, 50).flatMap((k) => (isEncryptionKey(k?.key) ? [{ key: k.key, current: k.current === true }] : []))
+}
+
+/** CR-083: copies of a share's key for the account's other keys. */
+export async function addKeyCopies(service: string, id: string, copies: { key: string; wrapped: string }[], authorize: Authorize): Promise<void> {
+  await call(service, 'POST', `/shared-with-me/${encodeURIComponent(id)}/copies`, { copies }, authorize)
 }

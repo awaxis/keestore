@@ -41,13 +41,25 @@ export function fromBase64url(text: string): Uint8Array {
   return Uint8Array.from(s, (c) => c.charCodeAt(0))
 }
 
-export function shareLink(service: string, id: string, key: Uint8Array): string {
-  return `${service.replace(/\/+$/, '')}/s/${id}#${base64url(key)}`
+/** CR-083: a recipient's token, in its link as ?r= (32 bytes, base64url). */
+const RECIPIENT_TOKEN = /^[A-Za-z0-9_-]{43}$/
+export const isRecipientToken = (v: unknown): v is string => typeof v === 'string' && RECIPIENT_TOKEN.test(v)
+
+/** CR-083: a link's query: none, or exactly a recipient's token. Undefined: not acceptable. */
+function recipientOfQuery(url: URL): string | null | undefined {
+  if (!url.search) return null
+  const keys = [...url.searchParams.keys()]
+  const r = url.searchParams.get('r')
+  return keys.length === 1 && keys[0] === 'r' && isRecipientToken(r) ? r : undefined
 }
 
-/** CR-082: the link without its key, for a key sent separately. */
-export function shareAddress(service: string, id: string): string {
-  return `${service.replace(/\/+$/, '')}/s/${id}`
+export function shareLink(service: string, id: string, key: Uint8Array, recipient?: string | null): string {
+  return `${shareAddress(service, id, recipient)}#${base64url(key)}`
+}
+
+/** CR-082: the link without its key, for a key sent separately. CR-083: with a recipient's token. */
+export function shareAddress(service: string, id: string, recipient?: string | null): string {
+  return `${service.replace(/\/+$/, '')}/s/${id}${recipient ? `?r=${recipient}` : ''}`
 }
 
 /** CR-082: a share's address, with its key when the link carries one. */
@@ -55,6 +67,8 @@ export interface ParsedAddress {
   service: string
   id: string
   key: Uint8Array | null
+  /** CR-083: a recipient's link: its token. */
+  recipient?: string
 }
 
 /**
@@ -71,12 +85,14 @@ export function parseShareAddress(text: string): ParsedAddress | null {
   }
   const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]'
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null
-  if (url.username || url.password || url.search) return null
+  const recipient = recipientOfQuery(url)
+  if (url.username || url.password || recipient === undefined) return null
   const m = /^\/s\/([^/]+)\/?$/.exec(url.pathname)
   if (!m || !isShareId(m[1])) return null
   const key = url.hash.slice(1)
-  if (!key) return { service: url.origin, id: m[1], key: null }
-  return LINK_KEY.test(key) ? { service: url.origin, id: m[1], key: fromBase64url(key) } : null
+  const r = recipient ? { recipient } : {}
+  if (!key) return { service: url.origin, id: m[1], key: null, ...r }
+  return LINK_KEY.test(key) ? { service: url.origin, id: m[1], key: fromBase64url(key), ...r } : null
 }
 
 /** CR-082: the link with a key given separately. */
@@ -146,6 +162,8 @@ export interface ParsedLink {
   service: string
   id: string
   key: Uint8Array
+  /** CR-083: a recipient's link: its token (its own views are used). */
+  recipient?: string
 }
 
 /**
@@ -162,11 +180,12 @@ export function parseShareLink(text: string): ParsedLink | null {
   }
   const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]'
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null
-  if (url.username || url.password || url.search) return null
+  const recipient = recipientOfQuery(url)
+  if (url.username || url.password || recipient === undefined) return null
   const m = /^\/s\/([^/]+)\/?$/.exec(url.pathname)
   const key = url.hash.slice(1)
   if (!m || !isShareId(m[1]) || !LINK_KEY.test(key)) return null
-  return { service: url.origin, id: m[1], key: fromBase64url(key) }
+  return { service: url.origin, id: m[1], key: fromBase64url(key), ...(recipient ? { recipient } : {}) }
 }
 
 /** What the Share… dialog offers (CR-072): the free limits. Longer ones come with Pro (the service decides). */
@@ -223,6 +242,19 @@ export interface ShareRequest {
   subject?: string
   /** CR-082: the key is sent separately (shown on its own, the link without it); otherwise in the link. */
   keySeparate?: boolean
+  /** CR-083: addresses the service sends it to (plans with recipients), at most SHARE_RECIPIENTS_MAX. */
+  recipients?: string[]
+}
+
+/** CR-083: the most recipients a share has. */
+export const SHARE_RECIPIENTS_MAX = 10
+
+/** CR-083: a recipient of a share just made: its own link (with its token, without the key), and whether it was mailed. */
+export interface ShareRecipientMade {
+  id: string
+  email: string
+  link: string
+  mailed: boolean
 }
 
 /** A share made, as the window shows it: the link holds the key, shown and copied, never stored by the window. */
@@ -232,6 +264,18 @@ export interface ShareMade {
   expires: string
   views: number
   entries: number
+  /** CR-083: the recipients it was sent to. */
+  recipients?: ShareRecipientMade[]
+  /** CR-083: the link was made but the recipients weren't sent (the plan, a limit, an address): why. */
+  recipientsProblem?: string
+}
+
+/** CR-083: a recipient as the sender's lists show it: its views as the service last said this session. */
+export interface ShareRecipientStatus {
+  id: string
+  email: string
+  viewsLeft: number | null
+  revoked: boolean
 }
 
 /**
@@ -252,10 +296,12 @@ export interface ShareRecord {
   link?: string
   /** CR-082: made with the key sent separately: the link is shown without it, and the key on its own. */
   keySeparate?: boolean
+  /** CR-083: its recipients (their tokens are only in their emails). */
+  recipients?: { id: string; email: string }[]
 }
 
 /** A share as the window lists it: no owner token. `viewsLeft`: as the service last said this session (CR-076). */
-export type ShareListed = Omit<ShareRecord, 'token'> & { viewsLeft?: number | null }
+export type ShareListed = Omit<ShareRecord, 'token'> & { viewsLeft?: number | null; recipientStatus?: ShareRecipientStatus[] }
 
 /** CR-076: what the service says of a share this session: gone (revoked, burned, expired), or its views left. */
 export interface ShareStatus {
@@ -265,6 +311,24 @@ export interface ShareStatus {
   viewsLeft: number | null
   /** Why it is gone, when the service says (its account's list); null: not said. */
   reason?: ShareGoneReason | null
+  /** CR-083: its recipients and their views (its account's list). */
+  recipients?: ShareRecipientStatus[]
+}
+
+/** CR-083: a share sent to this account (Shared with me). */
+export interface SharedWithMe {
+  id: string
+  subject: string | null
+  sender: { name: string | null; email: string } | null
+  /** When it was sent. */
+  created: string
+  expires: string
+  viewsLeft: number | null
+  goneAt: string | null
+  goneReason: ShareGoneReason | null
+  passwordNeeded: boolean
+  /** Its key was encrypted to this computer's key: it opens without the key. */
+  readableHere: boolean
 }
 
 export type ShareGoneReason = 'revoked' | 'burned' | 'expired'
@@ -295,7 +359,7 @@ export interface ShareInfo {
 }
 
 /** Why a share can't be had: gone (expired, burned or revoked), unknown, a wrong key (CR-082), or the service failed or can't be reached. */
-export type ShareProblem = 'gone' | 'unknown' | 'too-big' | 'signed-out' | 'bad-key' | 'failed'
+export type ShareProblem = 'gone' | 'unknown' | 'too-big' | 'signed-out' | 'bad-key' | 'no-copy' | 'failed'
 
 /** The Share… and Open Shared Link… results the window gets. */
 export type ShareResult<T> = { ok: true; value: T } | { ok: false; problem: ShareProblem; cause?: string }

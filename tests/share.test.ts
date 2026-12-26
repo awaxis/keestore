@@ -486,6 +486,22 @@ describe('vault engine: shares', () => {
     expect(checkRequest({ action: 'shareStatus', statuses: [{ id: 'abcdefghijklmnop', gone: true, viewsLeft: 0 }] })).not.toBeNull()
     expect(checkRequest({ action: 'shareStatus', statuses: [{ id: 'abcdefghijklmnop', gone: 'yes', viewsLeft: 0 }] })).toBeNull()
     expect(checkRequest({ action: 'shareStatus', statuses: [{ id: 'abcdefghijklmnop', gone: false, viewsLeft: -1 }] })).toBeNull()
+    // CR-083: a share's recipients, recorded and with their views.
+    const recipients = [{ id: 'RecipientIdNumber0', email: 'sam@example.org' }]
+    expect(checkRequest({ action: 'shareRecord', doc: 'd', record: { ...record('abcdefghijklmnop'), recipients } })).not.toBeNull()
+    expect(checkRequest({ action: 'shareRecord', doc: 'd', record: { ...record('abcdefghijklmnop'), recipients: [{ id: 'x', email: 'a', token: 't' }] } })).toBeNull()
+    expect(checkRequest({ action: 'shareStatus', statuses: [{ id: 'abcdefghijklmnop', gone: false, viewsLeft: 2, recipients: [{ ...recipients[0], viewsLeft: 1, revoked: false }] }] })).not.toBeNull()
+    expect(checkRequest({ action: 'shareStatus', statuses: [{ id: 'abcdefghijklmnop', gone: false, viewsLeft: 2, recipients: [{ ...recipients[0], viewsLeft: 1 }] }] })).toBeNull()
+  })
+
+  it('lists a share’s recipients with their views (CR-083)', async () => {
+    const db = createDatabase('x', 'pw', null, fastKdf)
+    const entry = addEntry(db, db.getDefaultGroup())
+    const id = entry.uuid.id
+    addShare(db, { ...record('RecipientsShare00001'), items: [id], recipients: [{ id: 'RecipientIdNumber0', email: 'sam@example.org' }] })
+    expect(readShares(db)[0].recipients).toEqual([{ id: 'RecipientIdNumber0', email: 'sam@example.org' }])
+    setShareStatuses([{ id: 'RecipientsShare00001', gone: false, viewsLeft: 3, recipients: [{ id: 'RecipientIdNumber0', email: 'sam@example.org', viewsLeft: 2, revoked: false }] }])
+    expect(sharesOf(db, 'entry', id)[0]).toMatchObject({ viewsLeft: 3, recipientStatus: [{ id: 'RecipientIdNumber0', viewsLeft: 2, revoked: false }] })
   })
 
   it('gives share ids and takes share statuses from the main process only (CR-076)', async () => {

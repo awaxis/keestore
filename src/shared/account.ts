@@ -16,6 +16,8 @@ export interface AccountLimits {
   /** CR-078: the longest re-open delay, in minutes (absent from services before it: none offered). */
   maxReopenMinutes?: number
   maxDevices: number
+  /** CR-083: the most recipients a share may be sent to (absent or 0: none; Free only receives). */
+  maxRecipients?: number
 }
 
 export interface AccountDevice {

@@ -17,9 +17,13 @@
  *
  * Signed in to an account (accountNet.ts), uploads are signed by this computer's device key and get the account's
  * plan limits; the service answers 401 when it no longer knows the device.
+ *
+ * CR-083: POST /api/shares/{id}/recipients (signed): the recipients, each with the share's key encrypted to its
+ * account's keys; the service mails each its link with a token. DELETE /api/shares/{id}/recipients/{rid} (owner
+ * token): revokes one. A recipient opens with X-Share-Recipient (its link's token), or signed by its own account.
  */
 import { net, session, type Session } from 'electron'
-import { SHARE_MAX_BYTES, SHARE_NEVER, SHARE_SERVICE, SHARE_UNLIMITED, isShareId, type ShareInfo, type ShareProblem, type ShareStatus } from '../shared/share'
+import { SHARE_MAX_BYTES, SHARE_NEVER, SHARE_SERVICE, SHARE_UNLIMITED, isRecipientToken, isShareId, type ShareInfo, type ShareProblem, type ShareRecipientStatus, type ShareStatus } from '../shared/share'
 
 const TIMEOUT = 30_000
 /** Answers other than a share's bytes are small JSON. */
@@ -71,7 +75,7 @@ export interface Answer {
 }
 
 /** A request to the service, in its own session. With `authorize`, signed for the device (the path as sent). */
-export async function send(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, headers: Record<string, string>, body: Uint8Array | null, max: number, authorize?: Authorize): Promise<Answer> {
+export async function send(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, headers: Record<string, string>, body: Uint8Array | null, max: number, authorize?: Authorize): Promise<Answer> {
   if (authorize) {
     const u = new URL(url)
     const auth = await authorize(method, u.pathname + u.search, body)
@@ -180,14 +184,60 @@ export async function listShares(service: string, authorize: Authorize): Promise
     const views = v?.viewsLeft
     if (!isShareId(v?.id) || !(views === null || (Number.isSafeInteger(views) && (views as number) >= 0))) continue
     const reason = v.goneReason === 'revoked' || v.goneReason === 'burned' || v.goneReason === 'expired' ? v.goneReason : null
-    out.push({ id: v.id, gone: v.goneAt !== null && v.goneAt !== undefined, viewsLeft: views as number | null, reason })
+    const recipients = recipientsOf(v.recipients)
+    out.push({ id: v.id, gone: v.goneAt !== null && v.goneAt !== undefined, viewsLeft: views as number | null, reason, ...(recipients.length ? { recipients } : {}) })
   }
   return out
 }
 
-/** What a share is, without using a view. */
-export async function shareInfo(service: string, id: string): Promise<ShareInfo> {
-  const a = await send('GET', url(service, `/${id}`), { Accept: 'application/json' }, null, MAX_JSON)
+/** CR-083: a share's recipients as the account's list gives them. */
+function recipientsOf(v: unknown): ShareRecipientStatus[] {
+  if (!Array.isArray(v)) return []
+  return v.slice(0, 20).flatMap((r: Record<string, unknown>) => {
+    const views = r?.viewsLeft
+    if (!isShareId(r?.id) || typeof r.email !== 'string' || r.email.length > 254 || !(views === null || (Number.isSafeInteger(views) && (views as number) >= 0))) return []
+    return [{ id: r.id, email: r.email, viewsLeft: views as number | null, revoked: r.revoked === true }]
+  })
+}
+
+/** CR-083: a recipient named for a share just made. */
+export interface RecipientSent {
+  id: string
+  email: string
+  token: string
+  mailed: boolean
+}
+
+/** CR-083: names the recipients of a share just made (signed): each with the key's copies for its keys. */
+export async function postRecipients(service: string, id: string, recipients: { email: string; copies: { key: string; wrapped: string }[] }[], authorize: Authorize): Promise<RecipientSent[]> {
+  const body = new TextEncoder().encode(JSON.stringify({ recipients }))
+  const a = await send('POST', url(service, `/${id}/recipients`), { 'Content-Type': 'application/json', Accept: 'application/json' }, body, MAX_JSON, authorize)
+  if (a.status === 401) throw new DeviceRefusedError(errorOf(a))
+  if (a.status !== 201) throw new ShareNetError('failed', errorOf(a) || `HTTP ${a.status}`)
+  const list = json(a).recipients
+  if (!Array.isArray(list)) throw new ShareNetError('failed', 'bad answer')
+  return list.slice(0, 20).flatMap((r: Record<string, unknown>) =>
+    isShareId(r?.id) && typeof r.email === 'string' && isRecipientToken(r.token) ? [{ id: r.id, email: r.email.slice(0, 254), token: r.token, mailed: r.mailed === true }] : []
+  )
+}
+
+/** CR-083: revokes one recipient of a share (its owner token). One already revoked is revoked. */
+export async function revokeRecipient(service: string, id: string, recipientId: string, token: string): Promise<void> {
+  const a = await send('DELETE', url(service, `/${id}/recipients/${recipientId}`), { Authorization: `Owner ${token}` }, null, MAX_JSON)
+  if (a.status === 204 || a.status === 200 || a.status === 410) return
+  throw problemOf(a.status)
+}
+
+/** CR-083: how a share is opened: by its sender's app (owner token), a recipient's link (token), or a recipient's account. */
+export interface OpenAs {
+  ownerToken?: string
+  recipient?: string
+  authorize?: Authorize
+}
+
+/** What a share is, without using a view. CR-083: as a recipient, its own views. */
+export async function shareInfo(service: string, id: string, recipient?: string): Promise<ShareInfo> {
+  const a = await send('GET', url(service, `/${id}`), { Accept: 'application/json', ...(recipient ? { 'X-Share-Recipient': recipient } : {}) }, null, MAX_JSON)
   if (a.status !== 200) throw problemOf(a.status)
   const v = json(a)
   const views = v.viewsLeft
@@ -197,9 +247,14 @@ export async function shareInfo(service: string, id: string): Promise<ShareInfo>
   return { expires: new Date(v.expires).toISOString(), viewsLeft: views as number | null, passwordNeeded: v.passwordNeeded, size: v.size as number, ...(v.keyCheck === true ? { keyCheck: true } : {}) }
 }
 
-/** The encrypted share: uses a view, unless the sender's owner token is given (CR-078). CR-082: `check` proves the key. */
-export async function openShare(service: string, id: string, check: string, ownerToken?: string): Promise<Uint8Array> {
-  const a = await send('POST', url(service, `/${id}/open`), { Accept: 'application/octet-stream', 'X-Share-Check': check, ...(ownerToken ? { Authorization: `Owner ${ownerToken}` } : {}) }, null, SHARE_MAX_BYTES)
+/**
+ * The encrypted share: uses a view, unless the sender's owner token is given (CR-078). CR-082: `check` proves the key.
+ * CR-083: a recipient's link (its token) or account (signed) uses the recipient's own views.
+ */
+export async function openShare(service: string, id: string, check: string, as: OpenAs = {}): Promise<Uint8Array> {
+  const headers = { Accept: 'application/octet-stream', 'X-Share-Check': check, ...(as.ownerToken ? { Authorization: `Owner ${as.ownerToken}` } : as.recipient ? { 'X-Share-Recipient': as.recipient } : {}) }
+  const a = await send('POST', url(service, `/${id}/open`), headers, null, SHARE_MAX_BYTES, as.ownerToken || as.recipient ? undefined : as.authorize)
+  if (a.status === 401 && as.authorize) throw new DeviceRefusedError(errorOf(a))
   if (a.status === 403 && errorOf(a) === 'bad-key') throw new ShareNetError('bad-key')
   if (a.status !== 200) throw problemOf(a.status)
   return new Uint8Array(a.body)

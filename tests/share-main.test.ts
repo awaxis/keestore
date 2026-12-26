@@ -44,9 +44,9 @@ vi.mock('../src/main/shareNet', async (original) => {
       if (v === 'gone' || v === 'unknown' || v === 'failed' || v === undefined) throw new real.ShareNetError(v === undefined ? 'unknown' : v)
       return { expires: '2026-12-30T10:00:00.000Z', viewsLeft: v, passwordNeeded: false, size: 10 }
     },
-    openShare: async (_service: string, _id: string, check: string, ownerToken?: string) => {
+    openShare: async (_service: string, _id: string, check: string, as: { ownerToken?: string; recipient?: string } = {}) => {
       checks.open.push(check)
-      opens.push(ownerToken)
+      opens.push(as.ownerToken ?? (as.recipient ? `r:${as.recipient}` : undefined))
       return new Uint8Array([0x03, 0xd9, 0xa2, 0x9a, 0x67, 0xfb, 0x4b, 0xb5, 0, 0, 0, 0, 0])
     },
     uploadShare: async (_service: string, _data: Uint8Array, _o: unknown, authorize?: (m: string, p: string, b: Uint8Array | null) => string | null) => {
@@ -59,14 +59,37 @@ vi.mock('../src/main/shareNet', async (original) => {
       if (auth && refuseSigned) throw new real.DeviceRefusedError(refuseSigned)
       if (tooBig) throw new real.ShareNetError('too-big')
       return { id: 'AbCdEfGhIjKlMnOpQrStUv', token: 'T'.repeat(43), expires: '2026-12-24T10:00:00.000Z' }
+    },
+    postRecipients: async (_service: string, _id: string, list: { email: string; copies: { key: string; wrapped: string }[] }[]) => {
+      posted.push(list)
+      if (postFails) throw new real.ShareNetError('failed', postFails)
+      return list.map((r, i) => ({ id: `RecipientIdNumber${i}`, email: r.email, token: String(i).repeat(43), mailed: i === 0 }))
+    }
+  }
+})
+/** CR-083: the recipients posted, the keys looked up, and what fails. */
+const posted: { email: string; copies: { key: string; wrapped: string }[] }[][] = []
+const lookups: string[][] = []
+let lookupFails: string | null = null
+let postFails: string | null = null
+const recipientKeys = new Map<string, string[]>()
+vi.mock('../src/main/accountNet', async (original) => {
+  const real = await original<typeof import('../src/main/accountNet')>()
+  return {
+    ...real,
+    lookupKeys: async (_service: string, emails: string[]) => {
+      lookups.push(emails)
+      if (lookupFails) throw new real.AccountNetError(403, lookupFails)
+      return Object.fromEntries(emails.map((e) => [e, recipientKeys.get(e) ?? []]))
     }
   }
 })
 let signedIn = true
-vi.mock('../src/main/account', () => ({ deviceAuthorize: () => () => (signedIn ? 'KeeStore-Device test' : null) }))
+vi.mock('../src/main/account', () => ({ deviceAuthorize: () => () => (signedIn ? 'KeeStore-Device test' : null), encryptionKeyReady: async () => null }))
 vi.mock('../src/main/deviceKey', () => ({
   refuseDevice: (_s: string, reason: string) => (reason === 'device-removed' ? (forgotten(), true) : reason === 'unknown-device' ? (kept(), true) : false),
-  currentDevice: () => (signedIn ? { deviceId: 'd' } : null), serviceKey: (s: string) => new URL(s).origin }))
+  currentDevice: () => (signedIn ? { deviceId: 'd' } : null), serviceKey: (s: string) => new URL(s).origin,
+  encryptionPublicKey: () => null, openKeyCopy: async () => null }))
 
 const { registerShare } = await import('../src/main/share')
 const { parseShareLink, shareAddress, shareKeyCheck, shareLink } = await import('../src/shared/share')
@@ -124,6 +147,11 @@ beforeEach(() => {
   signedIn = true
   forgotten.mockClear()
   kept.mockClear()
+  posted.length = 0
+  lookups.length = 0
+  lookupFails = null
+  postFails = null
+  recipientKeys.clear()
 })
 
 describe('Share options (CR-077)', () => {
@@ -400,5 +428,62 @@ describe('the key sent separately (CR-082)', () => {
     expect(await handlers.get('share:open')!({}, shareAddress(service, id), null)).toMatchObject({ ok: false, problem: 'unknown' })
     expect(await handlers.get('share:open')!({}, shareLink(service, id, key), null)).toMatchObject({ ok: true })
     expect(checks.open).toEqual([await shareKeyCheck(new Uint8Array(32).fill(9))])
+  })
+})
+
+describe('Recipients (CR-083)', () => {
+  const make = (o: Record<string, unknown>) =>
+    handlers.get('share:create')!({}, { doc: 'd1', kind: 'entry', ids: ['e1'], attachments: false, expires: 86_400, views: 5, password: '', ...o }) as Promise<{ ok: boolean; problem?: string; cause?: string; value?: { link: string; recipients?: { id: string; email: string; link: string; mailed: boolean }[]; recipientsProblem?: string } }>
+
+  it('looks the keys up first, then sends each recipient copies of the key only its keys open', async () => {
+    const { importEncryptionKey, newEncryptionKeyPair, unwrapShareKey } = await import('../src/shared/shareWrap')
+    const pair = await newEncryptionKeyPair()
+    const other = await newEncryptionKeyPair()
+    recipientKeys.set('sam@example.org', [pair.publicKey, other.publicKey])
+    const r = await make({ recipients: [' Sam@Example.org ', 'kim@example.org', 'sam@example.org'] })
+    expect(r).toMatchObject({ ok: true })
+    // Trimmed, lower case, once each.
+    expect(lookups).toEqual([['sam@example.org', 'kim@example.org']])
+    expect(posted).toHaveLength(1)
+    const [sam, kim] = posted[0]
+    expect(sam.copies.map((c) => c.key)).toEqual([pair.publicKey, other.publicKey])
+    expect(kim.copies).toEqual([])
+    expect(await unwrapShareKey(sam.copies[0].wrapped, await importEncryptionKey(pair.privateKey), pair.publicKey)).toEqual(new Uint8Array(32))
+    // Each recipient's link: its token, never the key.
+    expect(r.value!.recipients).toEqual([
+      { id: 'RecipientIdNumber0', email: 'sam@example.org', mailed: true, link: `${service}/s/AbCdEfGhIjKlMnOpQrStUv?r=${'0'.repeat(43)}` },
+      { id: 'RecipientIdNumber1', email: 'kim@example.org', mailed: false, link: `${service}/s/AbCdEfGhIjKlMnOpQrStUv?r=${'1'.repeat(43)}` }
+    ])
+    expect((recorded[0] as { record: { recipients: unknown } }).record.recipients).toEqual([
+      { id: 'RecipientIdNumber0', email: 'sam@example.org' },
+      { id: 'RecipientIdNumber1', email: 'kim@example.org' }
+    ])
+  })
+
+  it('shares nothing when the keys can’t be had, and keeps the link when the recipients can’t be named', async () => {
+    lookupFails = 'plan'
+    expect(await make({ recipients: ['sam@example.org'] })).toMatchObject({ ok: false, cause: 'recipients: plan' })
+    expect(uploads).toHaveLength(0)
+    lookupFails = null
+    postFails = 'too-late'
+    const r = await make({ recipients: ['sam@example.org'] })
+    expect(r).toMatchObject({ ok: true, value: { recipientsProblem: 'too-late' } })
+    expect(r.value!.recipients).toBeUndefined()
+    expect((recorded[0] as { record: { recipients?: unknown } }).record.recipients).toBeUndefined()
+  })
+
+  it('refuses addresses that aren’t, and more than ten', async () => {
+    expect(await make({ recipients: ['nope'] })).toMatchObject({ ok: false, cause: 'bad request' })
+    expect(await make({ recipients: Array.from({ length: 11 }, (_, i) => `a${i}@example.org`) })).toMatchObject({ ok: false, cause: 'bad request' })
+    expect(await make({ recipients: 'a@example.org' })).toMatchObject({ ok: false, cause: 'bad request' })
+    expect(lookups).toHaveLength(0)
+  })
+
+  it('opens a recipient’s link with its token (its own views)', async () => {
+    service = 'https://share.example'
+    const id = 'RecipientShareIdNumber1'
+    const token = 'R'.repeat(43)
+    expect(await handlers.get('share:open')!({}, shareLink(service, id, new Uint8Array(20).fill(1), token), null)).toMatchObject({ ok: true })
+    expect(opens).toEqual([`r:${token}`])
   })
 })

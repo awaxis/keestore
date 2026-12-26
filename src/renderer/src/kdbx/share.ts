@@ -123,7 +123,8 @@ function validRecord(v: unknown): v is ShareRecord {
     r.items.every((i) => isText(i, 64)) &&
     isText(r.title) &&
     (r.link === undefined || isText(r.link, 512)) &&
-    (r.keySeparate === undefined || typeof r.keySeparate === 'boolean')
+    (r.keySeparate === undefined || typeof r.keySeparate === 'boolean') &&
+    (r.recipients === undefined || (Array.isArray(r.recipients) && r.recipients.length <= 20 && r.recipients.every((x) => !!x && typeof x === 'object' && isText((x as { id?: unknown }).id, 64) && isText((x as { email?: unknown }).email, 254))))
   )
 }
 
@@ -192,7 +193,7 @@ export function sharesOf(db: Kdbx, kind: 'entry' | 'group', id: string, now = ne
     .sort((a, b) => b.created.localeCompare(a.created))
     .map(({ token: _token, ...listed }) => {
       const status = statuses.get(listed.id)
-      return status ? { ...listed, viewsLeft: status.viewsLeft } : listed
+      return status ? { ...listed, viewsLeft: status.viewsLeft, ...(status.recipients ? { recipientStatus: status.recipients } : {}) } : listed
     })
 }
 

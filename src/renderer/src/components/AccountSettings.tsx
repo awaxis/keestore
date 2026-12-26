@@ -4,10 +4,15 @@
  * (rename, remove), its browser sessions on share.keestore.app (remove, CR-079), its name (read only, changed on the
  * website's Profile page, CR-081), and Sign Out. The device key itself never reaches the window. Signed out because the service
  * said it doesn't know the device (BUG-022, its key kept): Try Again, or Sign In Again.
+ * CR-083: Shared with me: the shares sent to the account's address, opened from here (without the key when it was
+ * encrypted to this computer's key, otherwise with it).
  */
 import { formatDate, t } from '@shared/i18n'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { AccountDevice, AccountInfo, AccountLimits, AccountProblem, AccountState } from '@shared/account'
+import { neverExpires, parseShareKey, type SharedWithMe } from '@shared/share'
+import { openSharedTab, useStore } from '../store'
+import { problemText as shareProblemText } from './ShareDialogs'
 import { formatSize } from './Inspector'
 import { Glyph } from './Icons'
 
@@ -377,6 +382,7 @@ function SignedIn({ state, onSignedOut }: { state: AccountState; onSignedOut: (w
               <p className="hint">{t('account.sessionsNone')}</p>
             )}
           </div>
+          <SharedWithMeList others={info.devices.length > 1 || info.sessions.length > 0} onSignedOut={() => onSignedOut(null)} />
         </>
       ) : (
         !error && <p className="hint">{t('account.loading')}</p>
@@ -451,5 +457,122 @@ function DeviceRow(props: { device: AccountDevice; busy: boolean; onRename: (nam
         </div>
       )}
     </li>
+  )
+}
+
+/** CR-083: why a share sent to the account is gone, in words. */
+function goneText(s: SharedWithMe): string {
+  if (s.goneReason === 'revoked') return t('account.sharedRevoked')
+  if (s.goneReason === 'burned') return t('account.sharedBurned')
+  if (s.goneReason === 'expired') return t('account.sharedExpired')
+  return t('account.sharedGone')
+}
+
+/** CR-083: the shares sent to the account's address, each opened from here. */
+function SharedWithMeList({ others, onSignedOut }: { others: boolean; onSignedOut: () => void }): ReactNode {
+  const [list, setList] = useState<SharedWithMe[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  /** The share asking its key (not readable here), and the key typed. */
+  const [asking, setAsking] = useState<string | null>(null)
+  const [key, setKey] = useState('')
+  const [readable, setReadable] = useState<string | null>(null)
+
+  async function load(): Promise<void> {
+    const r = await window.keestore.accountSharedWithMe()
+    if (r.ok) setList(r.value)
+    else if (r.problem === 'signed-out') onSignedOut()
+    else setError(t('account.sharedFailed'))
+  }
+  useEffect(() => void load(), [])
+
+  async function open(s: SharedWithMe, typed: string | null): Promise<void> {
+    setBusy(s.id)
+    setError(null)
+    const r = await window.keestore.shareOpenShared(s.id, typed)
+    setBusy(null)
+    if (!r.ok) {
+      if (r.problem === 'no-copy') return void (setAsking(s.id), setKey(''))
+      if (r.problem === 'signed-out') return onSignedOut()
+      setError(shareProblemText(r.problem, r.cause))
+      if (r.problem === 'gone') void load()
+      return
+    }
+    setAsking(null)
+    useStore.setState({ modal: null })
+    await openSharedTab(r.value, s.passwordNeeded)
+  }
+
+  async function makeReadable(): Promise<void> {
+    setBusy('readable')
+    const r = await window.keestore.accountMakeReadable()
+    setBusy(null)
+    setReadable(r.ok ? t('account.sharedReadableDone', { n: r.value }) : t('account.sharedFailed'))
+  }
+
+  const live = list?.filter((s) => !s.goneAt) ?? []
+  return (
+    <div className="field shared-with-me">
+      <div className="field-label">{t('account.sharedWithMe')}</div>
+      {list === null && !error && <p className="hint">{t('account.loading')}</p>}
+      {list && !list.length && <p className="hint">{t('account.sharedNone')}</p>}
+      {!!list?.length && (
+        <ul className="account-devices shared-list">
+          {list.map((s) => {
+            const views = s.viewsLeft === null ? t('share.views.unlimited') : t('share.viewsLeft', { n: s.viewsLeft })
+            const keyBytes = asking === s.id && key ? parseShareKey(key) : null
+            return (
+              <li key={s.id} className={`account-device shared-item${s.goneAt ? ' gone' : ''}`}>
+                <div className="input-row">
+                  <div className="account-device-name">
+                    <strong>{s.subject || t('account.sharedNoSubject')}</strong>
+                    <div className="hint">
+                      {s.sender ? (s.sender.name ? `${s.sender.name} <${s.sender.email}>` : s.sender.email) : t('account.sharedNoSender')} · {t('account.sharedSent', { date: formatDate(new Date(s.created)) })}
+                    </div>
+                    <div className="hint">
+                      {s.goneAt ? goneText(s) : neverExpires(s.expires) ? views : `${t('account.sharedExpires', { date: formatDate(new Date(s.expires)) })} · ${views}`}
+                      {!s.goneAt && (s.readableHere ? ` · ${t('account.sharedReadable')}` : ` · ${t('account.sharedNeedsKey')}`)}
+                    </div>
+                  </div>
+                  <span className="spacer" />
+                  {!s.goneAt && asking !== s.id && (
+                    <button className="button" disabled={!!busy} onClick={() => void open(s, null)}>
+                      {t('share.open')}
+                    </button>
+                  )}
+                </div>
+                {asking === s.id && (
+                  <form
+                    className="input-row shared-key"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      if (keyBytes) void open(s, key)
+                    }}
+                  >
+                    <input className="share-key" autoFocus value={key} spellCheck={false} autoComplete="off" placeholder={t('share.keyPlaceholder')} aria-label={t('share.key')} aria-invalid={!!key && !keyBytes} onChange={(e) => setKey(e.target.value)} />
+                    <button type="submit" className="button primary" disabled={!keyBytes || !!busy}>
+                      {t('share.open')}
+                    </button>
+                    <button type="button" className="button" onClick={() => setAsking(null)}>
+                      {t('cancel')}
+                    </button>
+                  </form>
+                )}
+                {asking === s.id && <p className="hint">{key && !keyBytes ? t('share.keyWrongShape') : t('account.sharedAskKey')}</p>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {others && live.some((s) => s.readableHere) && (
+        <div className="input-row">
+          <button className="button" disabled={!!busy} onClick={() => void makeReadable()}>
+            {t('account.sharedMakeReadable')}
+          </button>
+          {readable && <span className="hint">{readable}</span>}
+        </div>
+      )}
+      {error && <div className="error">{error}</div>}
+    </div>
   )
 }

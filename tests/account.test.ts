@@ -44,7 +44,13 @@ const service = {
   /** Answers puzzle-expired this many times. */
   expire: 0,
   /** CR-079: browser sessions of the website, by account address. */
-  sessions: new Map<string, { email: string; name: string }>()
+  sessions: new Map<string, { email: string; name: string }>(),
+  /** CR-083: devices' encryption keys, shares sent to addresses with their key copies (by key), other keys. */
+  encKeys: new Map<string, string>(),
+  received: [] as { id: string; email: string; copies: Map<string, string> }[],
+  otherKeys: [] as string[],
+  added: [] as { id: string; copies: { key: string; wrapped: string }[] }[],
+  encFails: 0
 }
 
 /** Checks a solution the way the service does, rebuilt here rather than with the app's own helper. */
@@ -125,6 +131,37 @@ async function fakeSend(method: string, url: string, headers: Record<string, str
       sessions: [...service.sessions.entries()].filter(([, s]) => s.email === me.email).map(([id, s]) => ({ id, name: s.name, created: '2026-12-20T10:00:00.000Z', lastUsed: '2026-12-24T10:00:00.000Z' }))
     })
   }
+  const em = /^\/api\/devices\/([^/]+)\/encryption-key$/.exec(path)
+  if (em && method === 'PUT') {
+    if (em[1] !== who) return answer(403, { error: 'not-this-device' })
+    if (service.encFails > 0) {
+      service.encFails--
+      return answer(503, { error: 'off' })
+    }
+    service.encKeys.set(who, json.publicKey)
+    return answer(204)
+  }
+  const mine = service.encKeys.get(who)
+  if (method === 'GET' && path === '/api/shared-with-me') {
+    return answer(200, {
+      shares: service.received
+        .filter((r) => r.email === me.email)
+        .map((r) => ({ id: r.id, subject: 'Wifi', sender: { name: 'Sam', email: 'sam@example.org' }, created: '2026-12-24T10:00:00.000Z', expires: '2026-12-30T10:00:00.000Z', viewsLeft: 3, goneAt: null, goneReason: null, passwordNeeded: false, keyCheck: true, readableHere: !!mine && r.copies.has(mine) }))
+    })
+  }
+  const km = /^\/api\/shared-with-me\/([^/]+)\/(key|copies)$/.exec(path)
+  if (km) {
+    const r = service.received.find((x) => x.id === km[1] && x.email === me.email)
+    if (!r) return answer(404, { error: 'unknown' })
+    if (km[2] === 'key' && method === 'GET') return mine && r.copies.has(mine) ? answer(200, { wrapped: r.copies.get(mine) }) : answer(404, { error: 'no-copy' })
+    if (km[2] === 'copies' && method === 'POST') {
+      service.added.push({ id: r.id, copies: json.copies })
+      return answer(204)
+    }
+  }
+  if (method === 'GET' && path === '/api/account/keys') {
+    return answer(200, { keys: [...(mine ? [{ key: mine, kind: 'device', name: me.name, current: true }] : []), ...service.otherKeys.map((key) => ({ key, kind: 'browser', name: 'Firefox', current: false }))] })
+  }
   const sm = /^\/api\/sessions\/([^/]+)$/.exec(path)
   if (sm && method === 'DELETE') {
     const s = service.sessions.get(sm[1])
@@ -176,6 +213,11 @@ beforeEach(async () => {
   service.challenges.clear()
   service.bits = 8
   service.expire = 0
+  service.encKeys.clear()
+  service.received.length = 0
+  service.otherKeys.length = 0
+  service.added.length = 0
+  service.encFails = 0
   process.env.KEESTORE_FAKE_SECRET_STORE = '1'
   process.env.KEESTORE_SHARE_URL = 'http://share.test'
 })
@@ -410,6 +452,52 @@ describe('account', () => {
     // The last record gone, the file goes too.
     await call('account:signOut')
     expect(existsSync(keyFile)).toBe(false)
+  })
+
+  it('gives the service an encryption key at sign-in, once, its private part kept by the secret store (CR-083)', async () => {
+    const state = await signIn()
+    const publicKey = service.encKeys.get(state.deviceId!)
+    expect(publicKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    const enc = recordIn('http://share.test')!.enc as { key: string; publicKey: string; registered: boolean }
+    expect(enc).toMatchObject({ publicKey, registered: true })
+    expect(Buffer.from(enc.key, 'base64').toString()).toMatch(/^fake:/)
+    await call('account:info')
+    expect(service.requests.filter((r) => r.method === 'PUT')).toHaveLength(1)
+  })
+
+  it('an encryption key the service didn’t take is given again with the account (CR-083)', async () => {
+    service.encFails = 1
+    const state = await signIn()
+    expect(service.encKeys.get(state.deviceId!)).toBeUndefined()
+    expect((recordIn('http://share.test')!.enc as { registered: boolean }).registered).toBe(false)
+    await call('account:info')
+    expect(service.encKeys.get(state.deviceId!)).toBe((recordIn('http://share.test')!.enc as { publicKey: string }).publicKey)
+  })
+
+  it('lists the shares sent to the account, opens their key copy, and makes them readable elsewhere (CR-083)', async () => {
+    const state = await signIn()
+    const { wrapShareKey, newEncryptionKeyPair, importEncryptionKey, unwrapShareKey } = await import('../src/shared/shareWrap')
+    const { openKeyCopy } = await import('../src/main/deviceKey')
+    const shareKey = Uint8Array.from({ length: 20 }, (_, i) => 100 + i)
+    const mine = service.encKeys.get(state.deviceId!)!
+    service.received.push({ id: 'SharedToAdaNumber001', email: 'ada@example.org', copies: new Map([[mine, (await wrapShareKey(shareKey, mine))!]]) })
+    service.received.push({ id: 'SharedToAdaNumber002', email: 'ada@example.org', copies: new Map() })
+    service.received.push({ id: 'SharedToBoNumber0001', email: 'bo@example.org', copies: new Map() })
+    const list = await call<AccountResult<{ id: string; readableHere: boolean; sender: unknown }[]>>('account:sharedWithMe')
+    expect(list.ok && list.value.map((s) => [s.id, s.readableHere])).toEqual([
+      ['SharedToAdaNumber001', true],
+      ['SharedToAdaNumber002', false]
+    ])
+    expect(list.ok && list.value[0].sender).toEqual({ name: 'Sam', email: 'sam@example.org' })
+    expect(await openKeyCopy('http://share.test', service.received[0].copies.get(mine)!)).toEqual(shareKey)
+    // Another key's copy isn't for this device.
+    const other = await newEncryptionKeyPair()
+    expect(await openKeyCopy('http://share.test', (await wrapShareKey(shareKey, other.publicKey))!)).toBeNull()
+    // Made readable for the account's other keys: only the shares readable here.
+    service.otherKeys.push(other.publicKey)
+    expect(await call('account:makeReadable')).toEqual({ ok: true, value: 1 })
+    expect(service.added.map((a) => [a.id, a.copies.map((c) => c.key)])).toEqual([['SharedToAdaNumber001', [other.publicKey]]])
+    expect(await unwrapShareKey(service.added[0].copies[0].wrapped, await importEncryptionKey(other.privateKey), other.publicKey)).toEqual(shareKey)
   })
 
   it('needs a window to answer', async () => {

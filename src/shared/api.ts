@@ -683,6 +683,12 @@ export interface KeeStoreApi {
   shareRefresh(doc: string, ids: string[]): Promise<{ changed: boolean }>
   /** Fetches a share (uses a view) and keeps it for the session. Answers its location, to open in a read-only tab. */
   shareOpen(link: string, doc?: string | null): Promise<import('./share').ShareResult<string>>
+  /** CR-083: revokes one recipient of a share made from this database. */
+  shareRevokeRecipient(doc: string, id: string, recipient: string): Promise<import('./share').ShareResult<true>>
+  /** CR-083: opens a share sent to the account: with this computer's copy of its key, or the key typed. */
+  shareOpenShared(id: string, key?: string | null): Promise<import('./share').ShareResult<string>>
+  /** CR-083: an email to recipients in the user's own mail app, with the key (never through the service). */
+  shareMailKey(to: string[], subject: string, body: string): Promise<boolean>
   /** Settings → Account (CR-072 addition): this computer's sign-in state, without asking the service. */
   accountState(): Promise<import('./account').AccountState>
   /** Asks the service to email a sign-in code to the address. */
@@ -703,6 +709,10 @@ export interface KeeStoreApi {
   accountSignOut(): Promise<import('./account').AccountResult<true>>
   /** BUG-022: Try Again with the device the service said it didn't know (its key kept). */
   accountRetry(): Promise<import('./account').AccountResult<import('./account').AccountState>>
+  /** CR-083: the shares sent to the account's address. */
+  accountSharedWithMe(): Promise<import('./account').AccountResult<import('./share').SharedWithMe[]>>
+  /** CR-083: the shares readable here made readable on the account's other devices; answers how many. */
+  accountMakeReadable(): Promise<import('./account').AccountResult<number>>
   /** The paths on disk of dropped files (empty for those that have none). */
   pathsOfFiles(files: File[]): string[]
   /** Touch ID was turned on: the main process keeps the master keys of these open databases. */
