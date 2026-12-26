@@ -20,6 +20,12 @@ import { frame, frameReader, socketPath } from './transport'
 const PROTOCOL_VERSION = '2.7.10'
 /** Connection keys kept per session. */
 const MAX_CONNECTIONS = 100
+/**
+ * KeePassHelper opens a connection for each message (CR-087): the channels of its key exchanges are kept a while,
+ * and a message on a new connection continues the one whose keys open it.
+ */
+export const KEPT_CHANNELS = 20
+export const KEPT_FOR_MS = 5 * 60 * 1000
 /** How long the renderer may take, including the time the user takes to answer a prompt. */
 const REQUEST_TIMEOUT_MS = 5 * 60 * 1000
 
@@ -89,13 +95,20 @@ const RENDERER_ACTIONS = new Set([
   'passkeys-get'
 ])
 
-interface Session {
-  socket: Socket
-  clientKey: Uint8Array | null
-  keyPair: nacl.BoxKeyPair | null
+/** What a key exchange sets up. */
+interface Channel {
+  clientID: string
+  clientKey: Uint8Array
+  keyPair: nacl.BoxKeyPair
   associated: boolean
   /** Connection keys the extension presented. The renderer compares them with the database it is asked about. */
   connections: Map<string, BrowserConnectionKey>
+  usedAt: number
+}
+
+interface Session {
+  socket: Socket
+  channel: Channel | null
   /** One password generator at a time per connection, as in KeePassXC. */
   generating: boolean
 }
@@ -138,9 +151,13 @@ function errorReply(action: string, code: number, requestID?: string): Record<st
 export class BrowserServer {
   private server: Server | null = null
   private sessions = new Set<Session>()
+  private kept: Channel[] = []
   private nextId = 1
 
-  constructor(private hooks: BrowserServerHooks) {}
+  constructor(
+    private hooks: BrowserServerHooks,
+    private readonly now: () => number = Date.now
+  ) {}
 
   get running(): boolean {
     return this.server !== null
@@ -178,23 +195,41 @@ export class BrowserServer {
   stop(): void {
     for (const s of this.sessions) s.socket.destroy()
     this.sessions.clear()
+    this.kept = []
     this.server?.close()
     this.server = null
   }
 
   /** Tells every connected extension that the database was locked or unlocked. */
   broadcastLockState(open: boolean): void {
+    if (!open) {
+      for (const c of this.kept) this.disassociate(c)
+      this.kept = []
+    }
     for (const s of this.sessions) {
-      if (!open) {
-        s.associated = false
-        s.connections.clear()
-      }
-      if (s.keyPair) this.write(s, { action: open ? 'database-unlocked' : 'database-locked' })
+      if (!open && s.channel) this.disassociate(s.channel)
+      if (s.channel) this.write(s, { action: open ? 'database-unlocked' : 'database-locked' })
     }
   }
 
+  private disassociate(channel: Channel): void {
+    channel.associated = false
+    channel.connections.clear()
+  }
+
+  /** The kept channel of this client whose keys open the message: only the extension that made it has them. */
+  private resume(clientID: unknown, box: Uint8Array, nonce: Uint8Array): Channel | null {
+    const now = this.now()
+    this.kept = this.kept.filter((c) => now - c.usedAt < KEPT_FOR_MS)
+    if (typeof clientID !== 'string' || !clientID) return null
+    // The newest first: usually the one.
+    const channel = this.kept.findLast((c) => c.clientID === clientID && nacl.box.open(box, nonce, c.clientKey, c.keyPair.secretKey))
+    if (channel) channel.usedAt = now
+    return channel ?? null
+  }
+
   private accept(socket: Socket): void {
-    const session: Session = { socket, clientKey: null, keyPair: null, associated: false, connections: new Map(), generating: false }
+    const session: Session = { socket, channel: null, generating: false }
     this.sessions.add(session)
     socket.on(
       'data',
@@ -229,13 +264,18 @@ export class BrowserServer {
     if (!action) return errorReply('', ERR.INCORRECT_ACTION)
     if (action === 'change-public-keys') return this.changePublicKeys(session, json)
 
-    if (!session.clientKey || !session.keyPair) return errorReply(action, ERR.CLIENT_PUBLIC_KEY_NOT_RECEIVED)
+    if (!session.channel && !this.kept.length) return errorReply(action, ERR.CLIENT_PUBLIC_KEY_NOT_RECEIVED)
     if (!RENDERER_ACTIONS.has(action)) return errorReply(action, ERR.INCORRECT_ACTION)
 
     const nonce = unb64(json.nonce, nacl.box.nonceLength)
     const box = unb64(json.message)
     if (!nonce || !box) return errorReply(action, ERR.CANNOT_DECRYPT_MESSAGE)
-    const opened = nacl.box.open(box, nonce, session.clientKey, session.keyPair.secretKey)
+    // A connection that made its own key exchange never continues another one. A continued channel isn't kept on the
+    // session: it gets no lock and unlock messages, which its extension would take for the reply.
+    const channel = session.channel ?? this.resume(json.clientID, box, nonce)
+    if (!channel) return errorReply(action, ERR.CLIENT_PUBLIC_KEY_NOT_RECEIVED)
+    const resumed = !session.channel
+    const opened = nacl.box.open(box, nonce, channel.clientKey, channel.keyPair.secretKey)
     if (!opened) return errorReply(action, ERR.CANNOT_DECRYPT_MESSAGE)
     let message: Record<string, unknown>
     try {
@@ -257,9 +297,9 @@ export class BrowserServer {
 
     if (action === 'associate') {
       // The extension proves it holds the session key it is asking us to remember.
-      if (typeof message.key !== 'string' || message.key !== b64(session.clientKey)) return errorReply(action, ERR.ASSOCIATION_FAILED)
+      if (typeof message.key !== 'string' || message.key !== b64(channel.clientKey)) return errorReply(action, ERR.ASSOCIATION_FAILED)
     }
-    if (NEEDS_ASSOCIATION.has(action) && !session.associated) return errorReply(action, ERR.ASSOCIATION_FAILED)
+    if (NEEDS_ASSOCIATION.has(action) && !channel.associated) return errorReply(action, ERR.ASSOCIATION_FAILED)
 
     if (action === 'generate-password') {
       if (session.generating) {
@@ -269,14 +309,14 @@ export class BrowserServer {
       session.generating = true
     }
 
-    if (action === 'test-associate') this.present(session, message)
-    if (LISTS_KEYS.has(action) && Array.isArray(message.keys)) message.keys.forEach((k) => this.present(session, k))
+    if (action === 'test-associate') this.present(channel, message)
+    if (LISTS_KEYS.has(action) && Array.isArray(message.keys)) message.keys.forEach((k) => this.present(channel, k))
 
     const id = this.nextId++
     let reply: BrowserReply
     try {
       reply = await Promise.race([
-        this.hooks.handle({ id, action, message, connections: [...session.connections.values()] }),
+        this.hooks.handle({ id, action, message, connections: [...channel.connections.values()] }),
         new Promise<BrowserReply>((resolve) => setTimeout(() => resolve({ error: ERR.TIMEOUT_OR_NOT_CONNECTED }), REQUEST_TIMEOUT_MS))
       ])
     } catch {
@@ -286,24 +326,24 @@ export class BrowserServer {
     }
 
     // The session may have changed keys (or closed) while the user was answering a prompt.
-    if (session.socket.destroyed || !session.clientKey || !session.keyPair) return null
+    if (session.socket.destroyed || (!resumed && session.channel !== channel)) return null
     if ('error' in reply) return errorReply(action, reply.error, requestID)
-    if (action === 'associate' || action === 'test-associate') session.associated = true
-    if (action === 'associate') this.present(session, { id: reply.params.id, key: message.idKey || message.key })
+    if (action === 'associate' || action === 'test-associate') channel.associated = true
+    if (action === 'associate') this.present(channel, { id: reply.params.id, key: message.idKey || message.key })
 
     const replyNonce = incrementNonce(nonce)
     const inner = { ...reply.params, version: PROTOCOL_VERSION, success: 'true', nonce: b64(replyNonce) }
-    const sealed = nacl.box(Buffer.from(JSON.stringify(inner), 'utf8'), replyNonce, session.clientKey, session.keyPair.secretKey)
+    const sealed = nacl.box(Buffer.from(JSON.stringify(inner), 'utf8'), replyNonce, channel.clientKey, channel.keyPair.secretKey)
     const outer: Record<string, unknown> = { action, message: b64(sealed), nonce: b64(replyNonce) }
     if (requestID) outer.requestID = requestID
     return outer
   }
 
   /** Notes a connection key the extension says it holds. It grants nothing unless a database has the same one. */
-  private present(session: Session, value: unknown): void {
+  private present(channel: Channel, value: unknown): void {
     const { id, key } = (value ?? {}) as { id?: unknown; key?: unknown }
     if (typeof id !== 'string' || typeof key !== 'string' || !id || !key) return
-    if (session.connections.size < MAX_CONNECTIONS) session.connections.set(JSON.stringify([id, key]), { id, key })
+    if (channel.connections.size < MAX_CONNECTIONS) channel.connections.set(JSON.stringify([id, key]), { id, key })
   }
 
   private changePublicKeys(session: Session, json: Record<string, unknown>): Record<string, unknown> {
@@ -311,14 +351,14 @@ export class BrowserServer {
     const clientKey = unb64(json.publicKey, nacl.box.publicKeyLength)
     const nonce = unb64(json.nonce, nacl.box.nonceLength)
     if (!clientKey || !nonce) return errorReply(action, ERR.CLIENT_PUBLIC_KEY_NOT_RECEIVED)
-    session.clientKey = clientKey
-    session.keyPair = nacl.box.keyPair()
-    session.associated = false
-    session.connections.clear()
+    const clientID = typeof json.clientID === 'string' ? json.clientID : ''
+    const channel: Channel = { clientID, clientKey, keyPair: nacl.box.keyPair(), associated: false, connections: new Map(), usedAt: this.now() }
+    session.channel = channel
+    if (clientID) this.kept = [...this.kept, channel].slice(-KEPT_CHANNELS)
     return {
       action,
       version: PROTOCOL_VERSION,
-      publicKey: b64(session.keyPair.publicKey),
+      publicKey: b64(channel.keyPair.publicKey),
       success: 'true',
       nonce: b64(incrementNonce(nonce))
     }

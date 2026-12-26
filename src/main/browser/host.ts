@@ -12,10 +12,13 @@ import { handOverLaunches } from './relayLaunch'
 import { frameReader, socketPath } from './transport'
 
 const EXTENSION_ID_FIREFOX = 'keepassxc-browser@keepassxc.org'
+/** KeePassHelper in Chrome and Firefox (CR-087). It starts the relay for each message. */
+const KEEPASSHELPER = ['chrome-extension://jgnfghanfbjmimbdmnjfofnbcgpkbegj/', '{69ef9498-0139-43e4-97b8-942982ac9158}']
+const oneMessage = (argv: string[]): boolean => argv.some((a) => KEEPASSHELPER.includes(a))
 
 /** Whether this process was started by a browser as a native messaging host. */
 export function isNativeMessagingHost(argv: string[]): boolean {
-  return argv.some((a) => a === '--native-messaging-host' || a.startsWith('chrome-extension://') || a === EXTENSION_ID_FIREFOX)
+  return argv.some((a) => a === '--native-messaging-host' || a.startsWith('chrome-extension://') || a === EXTENSION_ID_FIREFOX || KEEPASSHELPER.includes(a))
 }
 
 function withLength(body: Buffer): Buffer {
@@ -47,6 +50,8 @@ export function runNativeMessagingHost(): void {
   const path = socketPath()
   let socket: Socket | null = null
   let stopped = false
+  // What arrives during the first attempt to connect. If it fails, KeeStore isn't running and it is dropped.
+  let early: Buffer[] | null = []
 
   const quit = (): void => {
     stopped = true
@@ -57,7 +62,11 @@ export function runNativeMessagingHost(): void {
   const open = (): void => {
     if (stopped) return
     const s = connect(path)
-    s.on('connect', () => (socket = s))
+    s.on('connect', () => {
+      socket = s
+      for (const m of early ?? []) s.write(m)
+      early = null
+    })
     // Only whole messages go to the browser, even if KeeStore quits halfway through one.
     s.on(
       'data',
@@ -72,6 +81,9 @@ export function runNativeMessagingHost(): void {
       // Exit, like keepassxc-proxy, so the browser reports the disconnection and the
       // extension starts a new session (new keys, new association test) on its own.
       if (socket === s) return quit()
+      early = null
+      // The next message starts another relay: end now, so the extension hears at once that KeeStore isn't running.
+      if (oneMessage(process.argv)) return quit()
       // KeeStore isn't running yet: keep trying, so the extension connects once it starts.
       if (!stopped) setTimeout(open, 1000)
     })
@@ -79,7 +91,13 @@ export function runNativeMessagingHost(): void {
   open()
 
   // While KeeStore isn't running, messages are dropped and the extension reports it as not connected.
-  process.stdin.on('data', frameReader((body) => socket?.write(withLength(body)), quit))
+  process.stdin.on(
+    'data',
+    frameReader((body) => {
+      if (socket) socket.write(withLength(body))
+      else early?.push(withLength(body))
+    }, quit)
+  )
   process.stdin.on('end', quit)
   process.stdin.on('error', quit)
   process.stdout.on('error', quit)
