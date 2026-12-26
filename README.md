@@ -153,6 +153,8 @@ To save without thinking about it, choose **Settings > General > Save automatica
 
 KeeStore works with the official KeePassXC-Browser extension for Chrome, Chromium, Edge, Brave, Vivaldi and Firefox. It speaks the same protocol as KeePassXC, so the extension needs no changes.
 
+KeeStore is an independent project, not affiliated with or endorsed by KeePassXC. If the extension has a problem with KeeStore, please report it to us, in [KeeStore's issues](https://github.com/awaxis/keestore/issues) or at contact@keestore.app, not to the KeePassXC team.
+
 1. In KeeStore, open Settings, turn on **Browser integration** and check your browsers.
 2. Install KeePassXC-Browser in the browser, open a database in KeeStore, and click **Connect** in the extension. Give the connection a name when KeeStore asks.
 3. The first time a site asks for a login, KeeStore asks you which entries it may use, in a small window in front of the browser, on the screen where your mouse pointer is. With **Remember this decision on this computer** checked (the default), it doesn't ask again for those logins on that site. The entry's **Browser** tab in the inspector lists those sites, with **Revoke**. To skip the question altogether, turn on **Allow access to logins without asking** in Settings → Browser: a notification then tells you each time a site gets logins.
