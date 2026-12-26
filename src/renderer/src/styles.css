@@ -154,6 +154,7 @@ textarea {
   border-radius: 5px;
   background: transparent;
   color: var(--text-dim);
+  padding-inline: 4px;
 }
 .icon-button:hover {
   background: var(--bg-alt);
@@ -1086,6 +1087,7 @@ body.resizing-rows * {
 .field-label {
   font-size: 11px;
   color: var(--text-dim);
+  font-weight: 600;
 }
 .field-value {
   display: flex;
@@ -2383,6 +2385,40 @@ button.custom-label.renamable:hover {
 .settings-dialog .modal-body:has(+ .modal-foot),
 .tabbed-dialog .modal-body:has(+ .modal-foot) {
   padding-bottom: 0;
+}
+/* Tabs on one line, as the inspector's under the list (the Share dialog): icon, name to the right, a count badge after. */
+.dialog-tabs-inline {
+  justify-content: flex-start;
+  padding-bottom: 6px;
+}
+.inline-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.inline-tab:hover:not(.on) {
+  background: var(--hover);
+}
+.inline-tab.on {
+  background: var(--pressed);
+  color: var(--accent);
+}
+.inline-tab .tab-label {
+  display: inline;
+  font-size: 12px;
+  line-height: 12px;
+  white-space: nowrap;
+}
+.inline-tab .tab-badge {
+  position: static;
 }
 /* A narrow window: icons only, the names in tooltips. */
 @media (max-width: 640px) {

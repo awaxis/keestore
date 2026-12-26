@@ -441,10 +441,10 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   const [error, setError] = useState<string | null>(null)
   const [made, setMade] = useState<ShareMade | null>(null)
   const [tab, setTab] = useState<'new' | 'security' | 'active'>('new')
-  const shareTabs: ['new' | 'security' | 'active', string, GlyphName][] = [
+  const shareTabs: ['new' | 'security' | 'active', string, GlyphName, number?][] = [
     ['new', t('share.tabNew'), 'share'],
     ['security', t('security'), 'lock'],
-    ...(ids.length === 1 ? [['active', shares?.length ? t('share.tabActiveCount', { n: shares.length }) : t('share.tabActive'), 'link'] as ['active', string, GlyphName]] : [])
+    ...(ids.length === 1 ? [['active', t('share.tabActive'), 'link', shares?.length] as ['active', string, GlyphName, number?]] : [])
   ]
   /** The listed link whose QR code is shown, in its own dialog: the list stays as tall as it is. */
   const [qrShown, setQrShown] = useState<{ link: string; separate: boolean } | null>(null)
@@ -525,12 +525,14 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
 
   return (
     <Dialog title={t('share.title')} icon="share" className="share-dialog tabbed-dialog" onClose={close}>
-      {/* The settings of a new link, how it's protected, the links already made: a tab each. */}
-      <div className="dialog-tabs" role="tablist">
-        {shareTabs.map(([id, label, icon]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={`pref-tab${tab === id ? ' on' : ''}`} onClick={() => setTab(id)}>
-            <Glyph name={icon} size={20} />
-            <span>{label}</span>
+      {/* The settings of a new link, how it's protected, the links already made: a tab each, drawn like the inspector's
+          tabs under the list (icon, name, the count of active links as a badge). */}
+      <div className="dialog-tabs dialog-tabs-inline" role="tablist">
+        {shareTabs.map(([id, label, icon, count]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={`inline-tab${tab === id ? ' on' : ''}`} onClick={() => setTab(id)}>
+            <Glyph name={icon} size={16} />
+            <span className="tab-label">{label}</span>
+            {!!count && <span className="tab-badge">{count}</span>}
           </button>
         ))}
       </div>

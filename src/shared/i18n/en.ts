@@ -1293,7 +1293,6 @@ export const en = {
   'share.generateTitle': 'Share Password',
   'share.tabNew': 'New Share',
   'share.tabActive': 'Active Links',
-  'share.tabActiveCount': 'Active Links ({n})',
   'share.noActive': 'No active link for this item. The links you make show here, to copy or revoke them.',
   'share.activeRow': 'Created {created}, expires {expires}, {views}',
   'share.revoke': 'Revoke',

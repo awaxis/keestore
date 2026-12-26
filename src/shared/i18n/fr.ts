@@ -1294,7 +1294,6 @@ export const fr: Dictionary = {
   'share.generateTitle': 'Mot de passe du partage',
   'share.tabNew': 'Nouveau partage',
   'share.tabActive': 'Liens actifs',
-  'share.tabActiveCount': 'Liens actifs ({n})',
   'share.noActive': 'Aucun lien actif pour cet élément. Les liens que vous créez s’affichent ici, pour les copier ou les révoquer.',
   'share.activeRow': 'Créé le {created}, expire le {expires}, {views}',
   'share.revoke': 'Révoquer',
