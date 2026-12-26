@@ -2,11 +2,12 @@
  * Secure sharing (CR-072). Share…: what is shared, for how long and how many views, an optional share password, then
  * the link to send. The share is made by the vault engine and uploaded by the main process: the window only gets the
  * link, shows it and copies it. Open Shared Link…: what the link is (without using a view), then the share opens in a
- * read-only tab.
+ * read-only tab. CR-082: the key is sent separately by default: the link goes without it, and the key is shown on
+ * its own (Crockford's base32 in groups of 4); Open Shared Link… then asks for it. In the link: after a warning.
  */
 import { formatDate, t } from '@shared/i18n'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode } from 'react'
-import type { EntryView, ExportCount, GroupView } from '@shared/engine'
+import type { EntryView, ExportCount, GroupDetails } from '@shared/engine'
 import {
   SHARE_EXCLUDE_TOTP,
   SHARE_EXPIRIES,
@@ -17,8 +18,13 @@ import {
   SHARE_SUBJECT_MAX,
   SHARE_UNLIMITED,
   SHARE_VIEWS,
+  formatShareKey,
   neverExpires,
+  parseShareAddress,
+  parseShareKey,
   parseShareLink,
+  shareAddress,
+  withKey,
   type ShareExclude,
   type ShareInfo,
   type ShareListed,
@@ -32,11 +38,50 @@ import { entryRequest, groupRequest, refreshViews, useVault } from '../vaultLink
 import { isPasskeyField } from '../kdbx/passkey'
 import { isTotpField } from '../kdbx/totp'
 import { isUrlField } from '../kdbx/urls'
-import { Glyph } from './Icons'
-import { InheritedChip, fieldLabel } from './ShareExclude'
+import { Glyph, type GlyphName } from './Icons'
+import { GROUP_STANDARD, InheritedChip, fieldLabel } from './ShareExclude'
 import { Dialog, Generator } from './Modals'
 
 const close = (): void => useStore.setState({ modal: null })
+
+/** CR-082: a full link as sent with the key apart: the link without it, and the key as shown. */
+function splitLink(link: string): { address: string; key: string } | null {
+  const parsed = parseShareLink(link)
+  if (!parsed) return null
+  const out = { address: shareAddress(parsed.service, parsed.id), key: formatShareKey(parsed.key) }
+  parsed.key.fill(0)
+  return out
+}
+
+/** CR-082: the link, and the key on its own, each with Copy; the QR code shows one at a time. */
+function SeparateKey({ link }: { link: string }): ReactNode {
+  const parts = useMemo(() => splitLink(link), [link])
+  if (!parts) return null
+  return (
+    <>
+      <div className="field">
+        <div className="field-label">{t('share.link')}</div>
+        <div className="input-row share-link">
+          <input readOnly value={parts.address} aria-label={t('share.link')} onFocus={(e) => e.currentTarget.select()} spellCheck={false} />
+          <button type="button" className="button" onClick={() => void copyValue(parts.address, false, t('share.copied'))}>
+            {t('copy')}
+          </button>
+        </div>
+      </div>
+      <div className="field">
+        <div className="field-label">{t('share.key')}</div>
+        <div className="input-row share-link">
+          <input readOnly className="share-key" value={parts.key} aria-label={t('share.key')} onFocus={(e) => e.currentTarget.select()} spellCheck={false} />
+          <button type="button" className="button primary" onClick={() => void copyValue(parts.key, true, t('share.keyCopied'))}>
+            {t('copy')}
+          </button>
+        </div>
+      </div>
+      <SeparateQr link={link} />
+      <p className="hint share-password-hint">{t('share.sendKey')}</p>
+    </>
+  )
+}
 
 const when = (iso: string): string => formatDate(new Date(iso))
 
@@ -91,6 +136,48 @@ function excludable(v: EntryView): ShareExclude {
   if (v.notes.filled) fields.push('Notes')
   for (const f of v.custom) if (!isUrlField(f.key) && !isTotpField(f.key) && !isPasskeyField(f.key)) fields.push(f.key)
   return { fields, files: v.attachments.map((a) => a.name) }
+}
+
+/**
+ * A group shared: its own "Exclude from share" rules, a chip each with × and Exclude… to add one, for this link only;
+ * what the groups above keep out as locked chips. Never saved to the group.
+ */
+function ShareGroupExcludeEdit({ g, value, onChange }: { g: GroupDetails; value: string[]; onChange: (fields: string[]) => void }): ReactNode {
+  const inherited = g.shareInherited.filter((i) => !value.includes(i.name))
+  const taken = new Set([...value, ...inherited.map((i) => i.name)])
+  const offered = [...GROUP_STANDARD, ...g.fieldsBelow.filter((n) => !GROUP_STANDARD.includes(n))].filter((n) => !taken.has(n))
+  return (
+    <div className="field share-exclude">
+      <div className="field-label">{t('share.excludedLabel')}</div>
+      <div className="share-exclude-chips">
+        {!value.length && !inherited.length && <span className="hint">{t('share.excludeNone')}</span>}
+        {value.map((name) => (
+          <span key={name} className="tag tag-chip">
+            <span className="tag-chip-text">{fieldLabel(name)}</span>
+            <button type="button" className="tag-chip-remove" title={t('share.excludeRemove', { name: fieldLabel(name) })} aria-label={t('share.excludeRemove', { name: fieldLabel(name) })} onClick={() => onChange(value.filter((n) => n !== name))}>
+              <Glyph name="close" size={10} />
+            </button>
+          </span>
+        ))}
+        {inherited.map((i) => (
+          <InheritedChip key={`inherited:${i.name}`} {...i} />
+        ))}
+        {offered.length > 0 && (
+          <select className="share-exclude-add" aria-label={t('share.excludeAdd')} value="" onChange={(e) => e.target.value && onChange([...value, e.target.value])}>
+            <option value="" disabled>
+              {t('share.excludeAdd')}
+            </option>
+            {offered.map((n) => (
+              <option key={n} value={n}>
+                {fieldLabel(n)}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <p className="hint">{t('share.excludeGroupLink')}</p>
+    </div>
+  )
 }
 
 /**
@@ -161,6 +248,8 @@ export function problemText(problem: ShareProblem, detail?: string): string {
       return t('share.problem.tooBig')
     case 'signed-out':
       return t('share.signInNeeded')
+    case 'bad-key':
+      return t('share.problem.badKey')
     default:
       return t('share.problem.failed', { detail: detail ?? '' })
   }
@@ -168,6 +257,10 @@ export function problemText(problem: ShareProblem, detail?: string): string {
 
 export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | 'group'; ids: string[] }): ReactNode {
   const noticeSeen = useStore((s) => s.settings.shareNoticeSeen)
+  // CR-082: the key sent separately unless the user chose the link (remembered, after a warning).
+  const keyInLinkSaved = useStore((s) => s.settings.shareKeyInLink)
+  const [keyInLink, setKeyInLink] = useState(keyInLinkSaved)
+  const [confirmKeyInLink, setConfirmKeyInLink] = useState(false)
   const count = useVault<ExportCount>({
     action: 'exportCount',
     doc,
@@ -200,7 +293,9 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   const [exclude, setExclude] = useState<ShareExclude | null>(null)
   if (entry && !exclude) setExclude(entry.shareExclude)
   // CR-079: the subject the service keeps for the account's history: the title, as the sender leaves it.
-  const group = useVault<GroupView>(kind === 'group' ? groupRequest(doc, ids[0]) : null)
+  const group = useVault<GroupDetails>(kind === 'group' ? groupRequest(doc, ids[0]) : null)
+  // A group shared: its own rules, changed for this link only; the groups above's stay (locked).
+  if (group && !exclude) setExclude({ fields: group.shareExclude, files: [] })
   const [subject, setSubject] = useState<string | null>(null)
   if (subject === null) {
     const title = single ? (entry ? entry.title.value || t('new.entry') : null) : kind === 'group' ? (group ? group.name : null) : t('share.entriesTitle', { n: ids.length })
@@ -262,8 +357,14 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [made, setMade] = useState<ShareMade | null>(null)
+  const [tab, setTab] = useState<'new' | 'security' | 'active'>('new')
+  const shareTabs: ['new' | 'security' | 'active', string, GlyphName][] = [
+    ['new', t('share.tabNew'), 'share'],
+    ['security', t('security'), 'lock'],
+    ...(ids.length === 1 ? [['active', shares?.length ? t('share.tabActiveCount', { n: shares.length }) : t('share.tabActive'), 'link'] as ['active', string, GlyphName]] : [])
+  ]
   /** The listed link whose QR code is shown, in its own dialog: the list stays as tall as it is. */
-  const [qrShown, setQrShown] = useState<string | null>(null)
+  const [qrShown, setQrShown] = useState<{ link: string; separate: boolean } | null>(null)
   const formId = useId()
 
   const create = async (e: FormEvent): Promise<void> => {
@@ -273,7 +374,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
     if (seconds === null) return
     setBusy(true)
     setError(null)
-    const r = await window.keestore.shareCreate({ doc, kind, ids, attachments, expires: seconds, views: seconds === SHARE_NEVER ? SHARE_UNLIMITED : views, password, reopen: seconds === SHARE_NEVER ? 0 : reopenMinutes, ...(single && exclude ? { exclude } : {}), subject: (subject ?? '').trim() })
+    const r = await window.keestore.shareCreate({ doc, kind, ids, attachments, expires: seconds, views: seconds === SHARE_NEVER ? SHARE_UNLIMITED : views, password, reopen: seconds === SHARE_NEVER ? 0 : reopenMinutes, ...((single || kind === 'group') && exclude ? { exclude } : {}), subject: (subject ?? '').trim(), keySeparate: !keyInLink })
     setBusy(false)
     if (!r.ok) {
       if (r.problem === 'signed-out') setSignedIn(false)
@@ -284,6 +385,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
     setRefresh((n) => n + 1)
     setMade(r.value)
     if (!noticeSeen) void updateSettings({ shareNoticeSeen: true })
+    if (keyInLink !== keyInLinkSaved) void updateSettings({ shareKeyInLink: keyInLink })
   }
 
   const revoke = async (id: string): Promise<void> => {
@@ -303,15 +405,21 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
               ? t('share.madeNever', { entries: t('count.entries', { n: made.entries }), views: viewsLabel(made.views) })
               : t('share.made', { entries: t('count.entries', { n: made.entries }), date: when(made.expires), views: viewsLabel(made.views) })}
           </p>
-          <div className="input-row share-link">
-            <input readOnly value={made.link} aria-label={t('share.link')} onFocus={(e) => e.currentTarget.select()} spellCheck={false} />
-            <button type="button" className="button primary" onClick={() => void copyValue(made.link, true, t('share.copied'))}>
-              {t('copy')}
-            </button>
-          </div>
-          <ShareQr link={made.link} />
+          {keyInLink ? (
+            <>
+              <div className="input-row share-link">
+                <input readOnly value={made.link} aria-label={t('share.link')} onFocus={(e) => e.currentTarget.select()} spellCheck={false} />
+                <button type="button" className="button primary" onClick={() => void copyValue(made.link, true, t('share.copied'))}>
+                  {t('copy')}
+                </button>
+              </div>
+              <ShareQr link={made.link} />
+            </>
+          ) : (
+            <SeparateKey link={made.link} />
+          )}
           {password && <p className="hint share-password-hint">{t('share.sendPassword')}</p>}
-          <p className="hint">{t('share.anyone')}</p>
+          <p className="hint">{keyInLink ? t('share.anyone') : t('share.anyoneKey')}</p>
         </div>
         <div className="modal-buttons">
           <span className="spacer" />
@@ -324,8 +432,20 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
   }
 
   return (
-    <Dialog title={t('share.title')} icon="share" className="share-dialog" onClose={close}>
+    <Dialog title={t('share.title')} icon="share" className="share-dialog tabbed-dialog" onClose={close}>
+      {/* The settings of a new link, how it's protected, the links already made: a tab each. */}
+      <div className="dialog-tabs" role="tablist">
+        {shareTabs.map(([id, label, icon]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={`pref-tab${tab === id ? ' on' : ''}`} onClick={() => setTab(id)}>
+            <Glyph name={icon} size={20} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+      <div className="dialog-page" role="tabpanel">
       <form id={formId} className="form" onSubmit={(e) => void create(e)}>
+        {tab === 'new' && (
+        <>
         {!noticeSeen && <p className="share-notice">{t('share.notice')}</p>}
         {signedIn === false && (
           <div className="share-sign-in">
@@ -342,10 +462,6 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
               : t('share.whatEntries', { entries: t('count.entries', { n: count.entries }) })}
           </p>
         )}
-        <label className="check">
-          <input type="checkbox" checked={attachments} onChange={(e) => setAttachments(e.target.checked)} />
-          {t('share.attachments')}
-        </label>
         <label className="field">
           <div className="field-label">{t('share.subject')}</div>
           <input className="share-subject" value={subject ?? ''} maxLength={SHARE_SUBJECT_MAX} onChange={(e) => setSubject(e.target.value)} />
@@ -422,7 +538,43 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
         )}
         {counted && reopenMinutes > 0 && <p className={`hint${once ? ' share-reopen-warning' : ''}`}>{once ? t('share.reopenOnce') : t('share.reopenHint')}</p>}
         {single && entry && exclude && <ShareExcludeEdit v={entry} value={exclude} attachments={attachments} onChange={setExclude} />}
-        {!single && <p className="hint">{t('share.excludeGroup')}</p>}
+        {kind === 'group' && group && exclude && <ShareGroupExcludeEdit g={group} value={exclude.fields} onChange={(fields) => setExclude({ fields, files: [] })} />}
+        {!single && kind !== 'group' && <p className="hint">{t('share.excludeGroup')}</p>}
+        <label className="check">
+          <input type="checkbox" checked={attachments} onChange={(e) => setAttachments(e.target.checked)} />
+          {t('share.attachments')}
+        </label>
+        </>
+        )}
+        {tab === 'security' && (
+        <>
+        <div className="field share-key-choice">
+          <div className="field-label">{t('share.keyLabel')}</div>
+          <div className="share-key-options">
+            <label className="check">
+              <input type="radio" name="share-key" checked={!keyInLink} onChange={() => (setKeyInLink(false), setConfirmKeyInLink(false))} />
+              {t('share.keySeparate')}
+            </label>
+            <label className="check">
+              <input type="radio" name="share-key" checked={keyInLink} onChange={() => (keyInLinkSaved ? setKeyInLink(true) : setConfirmKeyInLink(true))} />
+              {t('share.keyInLink')}
+            </label>
+          </div>
+          {confirmKeyInLink && !keyInLink ? (
+            <div className="input-row share-key-confirm">
+              <p className="hint warning">{t('share.keyInLinkWarning')}</p>
+              <span className="spacer" />
+              <button type="button" className="button" onClick={() => setConfirmKeyInLink(false)}>
+                {t('cancel')}
+              </button>
+              <button type="button" className="button" onClick={() => (setKeyInLink(true), setConfirmKeyInLink(false))}>
+                {t('share.keyInLinkConfirm')}
+              </button>
+            </div>
+          ) : (
+            <div className="hint">{keyInLink ? t('share.keyInLinkHint') : t('share.keySeparateHint')}</div>
+          )}
+        </div>
         <label className="check">
           <input
             type="checkbox"
@@ -449,9 +601,11 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
             </div>
           </label>
         )}
-        {!!shares?.length && (
+        </>
+        )}
+        {tab === 'active' && !shares?.length && <p className="hint">{t('share.noActive')}</p>}
+        {tab === 'active' && !!shares?.length && (
           <div className="share-list">
-            <div className="field-label">{t('share.active')}</div>
             {shares.map((s) => (
               <div key={s.id} className="share-row">
                 <span className="share-row-text">
@@ -461,14 +615,19 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
                   })()}
                 </span>
                 <div className="input-row share-link">
-                  {s.link && <input readOnly value={s.link} aria-label={t('share.link')} onFocus={(e) => e.currentTarget.select()} spellCheck={false} />}
+                  {s.link && <input readOnly value={s.keySeparate ? (splitLink(s.link)?.address ?? '') : s.link} aria-label={t('share.link')} onFocus={(e) => e.currentTarget.select()} spellCheck={false} />}
                   {s.link && (
-                    <button type="button" className="button" onClick={() => void copyValue(s.link as string, true, t('share.copied'))}>
+                    <button type="button" className="button" onClick={() => void copyValue(s.keySeparate ? (splitLink(s.link as string)?.address ?? '') : (s.link as string), !s.keySeparate, t('share.copied'))}>
                       {t('copy')}
                     </button>
                   )}
+                  {s.link && s.keySeparate && (
+                    <button type="button" className="button" onClick={() => void copyValue(splitLink(s.link as string)?.key ?? '', true, t('share.keyCopied'))}>
+                      {t('share.copyKey')}
+                    </button>
+                  )}
                   {s.link && (
-                    <button type="button" className="button" onClick={() => setQrShown(s.link as string)}>
+                    <button type="button" className="button" onClick={() => setQrShown({ link: s.link as string, separate: !!s.keySeparate })}>
                       {t('share.showQr')}
                     </button>
                   )}
@@ -482,18 +641,27 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
         )}
         {error && <div className="error">{error}</div>}
       </form>
+      </div>
       <div className="modal-buttons">
         <span className="spacer" />
-        <button type="button" className="button" onClick={close}>
-          {t('cancel')}
-        </button>
-        <button type="submit" form={formId} className="button primary" disabled={busy || !count?.entries || !signedIn || dateWrong || (counted && reopenWrong)}>
-          {busy ? t('share.creating') : t('share.create')}
-        </button>
+        {tab === 'active' ? (
+          <button type="button" className="button primary" onClick={close}>
+            {t('close')}
+          </button>
+        ) : (
+          <>
+            <button type="button" className="button" onClick={close}>
+              {t('cancel')}
+            </button>
+            <button type="submit" form={formId} className="button primary" disabled={busy || !count?.entries || !signedIn || dateWrong || (counted && reopenWrong)}>
+              {busy ? t('share.creating') : t('share.create')}
+            </button>
+          </>
+        )}
       </div>
       {qrShown && (
         <Dialog title={t('share.showQr')} icon="qrcode" className="share-qr-dialog" onClose={() => setQrShown(null)}>
-          <ShareQr link={qrShown} />
+          {qrShown.separate ? <SeparateQr link={qrShown.link} /> : <ShareQr link={qrShown.link} />}
           <div className="modal-buttons">
             <span className="spacer" />
             <button type="button" className="button primary" autoFocus onClick={() => setQrShown(null)}>
@@ -522,15 +690,20 @@ export function OpenShareDialog({ link: given }: { link: string | null }): React
   // CR-078: the unlocked database of this window: a share made from it opens without a view.
   const docId = useStore((s) => (s.db ? s.docId : null))
   const [info, setInfo] = useState<ShareInfo | null>(null)
+  /** CR-082: the key, for a link given without it. */
+  const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const formId = useId()
-  const valid = !!parseShareLink(link)
+  const address = useMemo(() => parseShareAddress(link), [link])
+  const needsKey = !!address && !address.key
+  const keyBytes = useMemo(() => (needsKey ? parseShareKey(key) : null), [needsKey, key])
+  const valid = !!address && (!needsKey || !info || !!keyBytes)
 
   const look = async (text: string): Promise<void> => {
     setInfo(null)
     setError(null)
-    if (!parseShareLink(text)) return
+    if (!parseShareAddress(text)) return
     setBusy(true)
     const r = await window.keestore.shareInfo(text.trim(), docId)
     setBusy(false)
@@ -549,8 +722,10 @@ export function OpenShareDialog({ link: given }: { link: string | null }): React
     if (!info) return void look(link)
     setBusy(true)
     setError(null)
-    const r = await window.keestore.shareOpen(link.trim(), docId)
+    const full = needsKey && keyBytes ? withKey(link, keyBytes) : link.trim()
+    const r = await window.keestore.shareOpen(full, docId)
     setBusy(false)
+    // CR-082: a wrong key uses no view: the key may be typed again.
     if (!r.ok) return setError(problemText(r.problem, r.cause))
     close()
     await openSharedTab(r.value, info.passwordNeeded)
@@ -573,7 +748,7 @@ export function OpenShareDialog({ link: given }: { link: string | null }): React
             }}
             onPaste={(e) => {
               const text = e.clipboardData.getData('text')
-              if (parseShareLink(text)) {
+              if (parseShareAddress(text)) {
                 e.preventDefault()
                 setLink(text.trim())
                 void look(text)
@@ -581,7 +756,7 @@ export function OpenShareDialog({ link: given }: { link: string | null }): React
             }}
           />
         </label>
-        {link && !valid && <div className="hint">{t('share.problem.link')}</div>}
+        {link && !address && <div className="hint">{t('share.problem.link')}</div>}
         {info && (
           <div className="share-info">
             <p>
@@ -593,6 +768,22 @@ export function OpenShareDialog({ link: given }: { link: string | null }): React
             {info.passwordNeeded && <p className="hint">{t('share.needsPassword')}</p>}
             <p className="hint">{info.owned ? t('share.ownOpen') : t('share.useView')}</p>
           </div>
+        )}
+        {info && needsKey && (
+          <label className="field">
+            <div className="field-label">{t('share.key')}</div>
+            <input
+              className="share-key"
+              autoFocus
+              value={key}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder={t('share.keyPlaceholder')}
+              onChange={(e) => (setKey(e.target.value), setError(null))}
+              aria-invalid={!!key && !keyBytes}
+            />
+            <div className="hint">{key && !keyBytes ? t('share.keyWrongShape') : info.keyCheck ? t('share.keyAsked') : t('share.keyAskedOld')}</div>
+          </label>
         )}
         {error && <div className="error">{error}</div>}
       </form>
@@ -606,6 +797,25 @@ export function OpenShareDialog({ link: given }: { link: string | null }): React
         </button>
       </div>
     </Dialog>
+  )
+}
+
+/** CR-082: the QR code of the link without its key, or of the key, one at a time. */
+function SeparateQr({ link }: { link: string }): ReactNode {
+  const parts = useMemo(() => splitLink(link), [link])
+  const [qrOf, setQrOf] = useState<'link' | 'key'>('link')
+  if (!parts) return null
+  return (
+    <div className="share-qr-block">
+      <div className="segmented share-qr-choice" role="tablist">
+        {(['link', 'key'] as const).map((k) => (
+          <button key={k} type="button" role="tab" aria-selected={qrOf === k} className={qrOf === k ? 'on' : ''} onClick={() => setQrOf(k)}>
+            {k === 'link' ? t('share.link') : t('share.key')}
+          </button>
+        ))}
+      </div>
+      <ShareQr link={qrOf === 'link' ? parts.address : parts.key} />
+    </div>
   )
 }
 

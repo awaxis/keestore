@@ -8,6 +8,8 @@
  *   Answers 201 { id, ownerToken, expires }.
  * - GET /api/shares/{id}: what it is, without using a view. Answers { expires, viewsLeft, passwordNeeded, size }.
  * - POST /api/shares/{id}/open: the encrypted share; uses a view (none with `Authorization: Owner <token>`, CR-078).
+ *   CR-082: X-Share-Check, the key check (shareKeyCheck), sent with the upload and with each open: a wrong key is
+ *   refused (403 bad-key) before a view is counted or the share sent.
  *   CR-079: X-Share-Subject, what the sender calls the share (percent-encoded), kept for the account's history.
  *   A share may have a re-open delay (X-Share-Reopen, minutes): the viewer's browser then opens it again for free.
  * - DELETE /api/shares/{id}, with `Authorization: Owner <token>`: revokes it.
@@ -154,11 +156,11 @@ const isDate = (v: unknown): v is string => typeof v === 'string' && v.length <=
 export async function uploadShare(
   service: string,
   data: Uint8Array,
-  o: { expires: number; views: number; password: boolean; reopen?: number; subject?: string },
+  o: { expires: number; views: number; password: boolean; reopen?: number; subject?: string; check?: string },
   authorize?: Authorize
 ): Promise<{ id: string; token: string; expires: string }> {
   if (data.byteLength > SHARE_MAX_BYTES) throw new ShareNetError('too-big')
-  const a = await send('POST', url(service, ''), { 'Content-Type': 'application/octet-stream', 'X-Share-Expires': o.expires === SHARE_NEVER ? 'never' : String(o.expires), 'X-Share-Views': o.views === SHARE_UNLIMITED ? 'unlimited' : String(o.views), 'X-Share-Password': o.password ? '1' : '0', ...(o.reopen ? { 'X-Share-Reopen': String(o.reopen) } : {}), ...(o.subject ? { 'X-Share-Subject': encodeURIComponent(o.subject) } : {}) }, data, MAX_JSON, authorize)
+  const a = await send('POST', url(service, ''), { 'Content-Type': 'application/octet-stream', 'X-Share-Expires': o.expires === SHARE_NEVER ? 'never' : String(o.expires), 'X-Share-Views': o.views === SHARE_UNLIMITED ? 'unlimited' : String(o.views), 'X-Share-Password': o.password ? '1' : '0', ...(o.reopen ? { 'X-Share-Reopen': String(o.reopen) } : {}), ...(o.subject ? { 'X-Share-Subject': encodeURIComponent(o.subject) } : {}), ...(o.check ? { 'X-Share-Check': o.check } : {}) }, data, MAX_JSON, authorize)
   if (a.status === 401) throw new DeviceRefusedError(errorOf(a))
   if (a.status !== 201 && a.status !== 200) throw problemOf(a.status)
   const v = json(a)
@@ -192,12 +194,13 @@ export async function shareInfo(service: string, id: string): Promise<ShareInfo>
   if (!isDate(v.expires) || !(views === null || (Number.isSafeInteger(views) && (views as number) >= 0)) || typeof v.passwordNeeded !== 'boolean' || !Number.isSafeInteger(v.size)) {
     throw new ShareNetError('failed', 'bad answer')
   }
-  return { expires: new Date(v.expires).toISOString(), viewsLeft: views as number | null, passwordNeeded: v.passwordNeeded, size: v.size as number }
+  return { expires: new Date(v.expires).toISOString(), viewsLeft: views as number | null, passwordNeeded: v.passwordNeeded, size: v.size as number, ...(v.keyCheck === true ? { keyCheck: true } : {}) }
 }
 
-/** The encrypted share: uses a view, unless the sender's owner token is given (CR-078). */
-export async function openShare(service: string, id: string, ownerToken?: string): Promise<Uint8Array> {
-  const a = await send('POST', url(service, `/${id}/open`), { Accept: 'application/octet-stream', ...(ownerToken ? { Authorization: `Owner ${ownerToken}` } : {}) }, null, SHARE_MAX_BYTES)
+/** The encrypted share: uses a view, unless the sender's owner token is given (CR-078). CR-082: `check` proves the key. */
+export async function openShare(service: string, id: string, check: string, ownerToken?: string): Promise<Uint8Array> {
+  const a = await send('POST', url(service, `/${id}/open`), { Accept: 'application/octet-stream', 'X-Share-Check': check, ...(ownerToken ? { Authorization: `Owner ${ownerToken}` } : {}) }, null, SHARE_MAX_BYTES)
+  if (a.status === 403 && errorOf(a) === 'bad-key') throw new ShareNetError('bad-key')
   if (a.status !== 200) throw problemOf(a.status)
   return new Uint8Array(a.body)
 }

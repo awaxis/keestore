@@ -3472,7 +3472,7 @@ button.custom-label.renamable:hover {
 
 /* Secure sharing (CR-072). */
 .modal.share-dialog {
-  width: min(520px, calc(100vw - 40px));
+  width: min(640px, calc(100vw - 40px));
 }
 .share-notice {
   padding: 8px 10px;
@@ -3612,6 +3612,10 @@ button.custom-label.renamable:hover {
 .modal.share-dialog > .modal-foot {
   border-top: 1px solid var(--border);
 }
+/* Tabbed: the page above already ends with a line. */
+.modal.share-dialog.tabbed-dialog > .modal-foot {
+  border-top: none;
+}
 .header-actions {
   align-items: center;
 }
@@ -3625,6 +3629,37 @@ button.custom-label.renamable:hover {
   height: 168px;
   margin: 4px auto;
   border-radius: 6px;
+}
+/* The Link | Key toggle centred above its QR code, in the dialog's form or in a dialog of its own. */
+.share-qr-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: stretch;
+}
+.share-qr-choice {
+  margin: 6px 0 0;
+}
+.share-qr-choice button {
+  min-width: 64px;
+  justify-content: center;
+  text-align: center;
+}
+.share-key {
+  font-family: var(--mono);
+  letter-spacing: 0.02em;
+}
+.share-key-options {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.share-key-confirm {
+  gap: 8px;
+  align-items: center;
+}
+.share-key-confirm .hint {
+  margin: 0;
 }
 .modal.share-qr-dialog {
   width: 280px;

@@ -24,6 +24,8 @@ const infos = new Map<string, number | null | 'gone' | 'unknown' | 'failed'>()
 const calls = { list: 0, info: 0 }
 /** CR-078: the owner token each open was given, and the shares recorded in the database ('d1'). */
 const opens: (string | undefined)[] = []
+/** CR-082: the key checks sent with the uploads and the opens. */
+const checks: { upload: string[]; open: string[] } = { upload: [], open: [] }
 const tokens = new Map<string, { service: string; token: string }>()
 
 vi.mock('../src/main/shareNet', async (original) => {
@@ -42,14 +44,18 @@ vi.mock('../src/main/shareNet', async (original) => {
       if (v === 'gone' || v === 'unknown' || v === 'failed' || v === undefined) throw new real.ShareNetError(v === undefined ? 'unknown' : v)
       return { expires: '2026-12-30T10:00:00.000Z', viewsLeft: v, passwordNeeded: false, size: 10 }
     },
-    openShare: async (_service: string, _id: string, ownerToken?: string) => {
+    openShare: async (_service: string, _id: string, check: string, ownerToken?: string) => {
+      checks.open.push(check)
       opens.push(ownerToken)
       return new Uint8Array([0x03, 0xd9, 0xa2, 0x9a, 0x67, 0xfb, 0x4b, 0xb5, 0, 0, 0, 0, 0])
     },
     uploadShare: async (_service: string, _data: Uint8Array, _o: unknown, authorize?: (m: string, p: string, b: Uint8Array | null) => string | null) => {
       const auth = authorize?.('POST', '/api/shares', _data) ?? null
       uploads.push({ signed: !!auth })
-      uploadSettings.push(_o)
+      // CR-082: the key check, apart: the settings as before.
+      const { check, ...rest } = _o as { check?: string }
+      if (check) checks.upload.push(check)
+      uploadSettings.push(rest)
       if (auth && refuseSigned) throw new real.DeviceRefusedError(refuseSigned)
       if (tooBig) throw new real.ShareNetError('too-big')
       return { id: 'AbCdEfGhIjKlMnOpQrStUv', token: 'T'.repeat(43), expires: '2026-12-24T10:00:00.000Z' }
@@ -63,7 +69,7 @@ vi.mock('../src/main/deviceKey', () => ({
   currentDevice: () => (signedIn ? { deviceId: 'd' } : null), serviceKey: (s: string) => new URL(s).origin }))
 
 const { registerShare } = await import('../src/main/share')
-const { shareLink } = await import('../src/shared/share')
+const { parseShareLink, shareAddress, shareKeyCheck, shareLink } = await import('../src/shared/share')
 const recorded: unknown[] = []
 /** CR-076: the live shares the engine gives per database, and the statuses given back to it. */
 const docShares = new Map<string, { id: string; service: string; title?: string; kind?: string; item?: string }[]>()
@@ -108,6 +114,8 @@ beforeEach(() => {
   uploads.length = 0
   uploadSettings.length = 0
   opens.length = 0
+  checks.upload.length = 0
+  checks.open.length = 0
   tokens.clear()
   builds.length = 0
   recorded.length = 0
@@ -137,15 +145,17 @@ describe('Share options (CR-077)', () => {
     expect(uploadSettings).toEqual([{ expires: 5 * 86_400 + 1234, views: 5, password: false }])
   })
 
-  it('gives the engine the exclusions chosen for one entry, none otherwise', async () => {
+  it('gives the engine the exclusions chosen for one entry or one group, none otherwise', async () => {
     await make({ exclude: { fields: ['Password'], files: ['a.txt'] } })
     await make({})
-    expect(builds.map((b) => (b as { exclude: unknown }).exclude)).toEqual([{ fields: ['Password'], files: ['a.txt'] }, null])
-    expect(await make({ kind: 'group', exclude: { fields: [], files: [] } })).toMatchObject({ ok: false })
+    await make({ kind: 'group', exclude: { fields: ['PIN'], files: [] } })
+    expect(builds.map((b) => (b as { exclude: unknown }).exclude)).toEqual([{ fields: ['Password'], files: ['a.txt'] }, null, { fields: ['PIN'], files: [] }])
+    // A group's rules are field names only.
+    expect(await make({ kind: 'group', exclude: { fields: [], files: ['a.txt'] } })).toMatchObject({ ok: false })
     expect(await make({ ids: ['e1', 'e2'], exclude: { fields: [], files: [] } })).toMatchObject({ ok: false })
     expect(await make({ exclude: { fields: [3], files: [] } })).toMatchObject({ ok: false })
     expect(await make({ exclude: { fields: [], files: [], more: [] } })).toMatchObject({ ok: false })
-    expect(builds).toHaveLength(2)
+    expect(builds).toHaveLength(3)
   })
 })
 
@@ -360,5 +370,35 @@ describe('share status from the service (CR-076)', () => {
     await refreshShares('d1', [id(0)])
     expect(calls.info).toBe(11)
     expect(await refreshShares('d1', 'not a list')).toEqual({ changed: false })
+  })
+})
+
+describe('the key sent separately (CR-082)', () => {
+  const make = (o: Record<string, unknown> = {}) =>
+    handlers.get('share:create')!({}, { doc: 'd1', kind: 'entry', ids: ['e1'], attachments: false, expires: 86_400, views: 5, password: '', ...o }) as Promise<{ ok: boolean; value?: { link: string } }>
+
+  beforeEach(() => {
+    service = 'https://share.example'
+  })
+
+  it('uploads the check of the link key, and records whether the key goes apart', async () => {
+    const r = await make({ keySeparate: true })
+    expect(r.ok).toBe(true)
+    const key = parseShareLink(r.value!.link)!.key
+    expect(checks.upload).toEqual([await shareKeyCheck(key)])
+    expect((recorded[0] as { record: { keySeparate?: boolean } }).record.keySeparate).toBe(true)
+    await make({ keySeparate: false })
+    expect((recorded[1] as { record: { keySeparate?: boolean } }).record).not.toHaveProperty('keySeparate')
+    expect(await make({ keySeparate: 'yes' })).toMatchObject({ ok: false, cause: 'bad request' })
+  })
+
+  it('says what a share is from its link without the key; opening needs the key, and sends its check', async () => {
+    const id = 'KeYlEsSsHaReIdEnTiFiEr'
+    infos.set(id, 2)
+    const key = new Uint8Array(32).fill(9)
+    expect(await handlers.get('share:info')!({}, shareAddress(service, id), null)).toMatchObject({ ok: true, value: { viewsLeft: 2 } })
+    expect(await handlers.get('share:open')!({}, shareAddress(service, id), null)).toMatchObject({ ok: false, problem: 'unknown' })
+    expect(await handlers.get('share:open')!({}, shareLink(service, id, key), null)).toMatchObject({ ok: true })
+    expect(checks.open).toEqual([await shareKeyCheck(new Uint8Array(32).fill(9))])
   })
 })

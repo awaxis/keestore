@@ -283,7 +283,7 @@ const shapes: Record<EngineAction, Shape> = {
       kind: isKind,
       items: (v) => idList(v) && (v as unknown[]).length <= 10_000,
       title: text(LIMITS.name)
-    }, { link: text(512) })
+    }, { link: text(512), keySeparate: bool })
   },
   shareToken: { doc: isId, id: isId },
   shareForget: { doc: isId, id: isId },

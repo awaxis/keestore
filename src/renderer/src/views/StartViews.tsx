@@ -2,7 +2,7 @@ import { t } from '@shared/i18n'
 import icon from '../assets/icon.png'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { chooseAndOpen, closeDatabase, errorMessage, fileName, openShareDialog, showOpenFile, unlock, unlockBusy, unlockWithTouchId, useStore } from '../store'
-import { isShareLocation, parseShareLink } from '@shared/share'
+import { isShareLocation, parseShareAddress } from '@shared/share'
 import { Glyph } from '../components/Icons'
 
 /** The app icon: build/icon.png, reduced to 256 px. */
@@ -16,7 +16,8 @@ export function WelcomeView(): ReactNode {
   useEffect(() => {
     const onPaste = (e: ClipboardEvent): void => {
       const text = e.clipboardData?.getData('text') ?? ''
-      if (!parseShareLink(text)) return
+      // CR-082: with or without its key.
+      if (!parseShareAddress(text)) return
       e.preventDefault()
       openShareDialog(text.trim())
     }

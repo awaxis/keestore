@@ -18,13 +18,15 @@ export const shareLocation = (id: string): string => `${SHARE_SCHEME}${id}`
 
 export const shareIdOf = (location: string): string => location.slice(SHARE_SCHEME.length)
 
-/** Bytes of the link key. */
-export const LINK_KEY_BYTES = 32
+/** Bytes of the link key: 160 bits (CR-082; 32 characters to type). Links made before with 32 bytes still open. */
+export const LINK_KEY_BYTES = 20
+/** The key sizes a link may carry: today's, and the 32 bytes of the links made before CR-082. */
+const KEY_SIZES: readonly number[] = [LINK_KEY_BYTES, 32]
 
 /** Ids are 128-bit random, base64url (22 characters); the service may use up to 64. */
 const SHARE_ID = /^[A-Za-z0-9_-]{16,64}$/
-/** 32 bytes in base64url without padding. */
-const LINK_KEY = /^[A-Za-z0-9_-]{43}$/
+/** 20 bytes (or 32, older links) in base64url without padding. */
+const LINK_KEY = /^(?:[A-Za-z0-9_-]{27}|[A-Za-z0-9_-]{43})$/
 
 export const isShareId = (v: unknown): v is string => typeof v === 'string' && SHARE_ID.test(v)
 
@@ -41,6 +43,102 @@ export function fromBase64url(text: string): Uint8Array {
 
 export function shareLink(service: string, id: string, key: Uint8Array): string {
   return `${service.replace(/\/+$/, '')}/s/${id}#${base64url(key)}`
+}
+
+/** CR-082: the link without its key, for a key sent separately. */
+export function shareAddress(service: string, id: string): string {
+  return `${service.replace(/\/+$/, '')}/s/${id}`
+}
+
+/** CR-082: a share's address, with its key when the link carries one. */
+export interface ParsedAddress {
+  service: string
+  id: string
+  key: Uint8Array | null
+}
+
+/**
+ * CR-082: a share link with or without its key, as pasted. Null when it isn't one, or when it carries a key that
+ * isn't one (of the wrong size).
+ */
+export function parseShareAddress(text: string): ParsedAddress | null {
+  const trimmed = text.trim().replace(/^[<"']+|[>"']+$/g, '')
+  let url: URL
+  try {
+    url = new URL(trimmed)
+  } catch {
+    return null
+  }
+  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]'
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null
+  if (url.username || url.password || url.search) return null
+  const m = /^\/s\/([^/]+)\/?$/.exec(url.pathname)
+  if (!m || !isShareId(m[1])) return null
+  const key = url.hash.slice(1)
+  if (!key) return { service: url.origin, id: m[1], key: null }
+  return LINK_KEY.test(key) ? { service: url.origin, id: m[1], key: fromBase64url(key) } : null
+}
+
+/** CR-082: the link with a key given separately. */
+export const withKey = (address: string, key: Uint8Array): string => `${address.trim().replace(/#.*$/, '')}#${base64url(key)}`
+
+/** Crockford's base32: no I, L, O or U, so a key read out loud or typed isn't mistaken. */
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+/** CR-082: a link key as shown on its own: Crockford's base32 in groups of 4 (32 characters for 160 bits). */
+export function formatShareKey(key: Uint8Array): string {
+  let bits = 0
+  let value = 0
+  let out = ''
+  for (const b of key) {
+    value = (value << 8) | b
+    bits += 8
+    while (bits >= 5) {
+      out += CROCKFORD[(value >>> (bits - 5)) & 31]
+      bits -= 5
+    }
+  }
+  if (bits > 0) out += CROCKFORD[(value << (5 - bits)) & 31]
+  return out.match(/.{1,4}/g)!.join('-')
+}
+
+/**
+ * CR-082: a link key as typed or pasted: the grouped form (case, spaces and dashes ignored; O read as 0, I and L as
+ * 1), the key as a link carries it, or a whole link with its key. Null when it isn't a key.
+ */
+export function parseShareKey(text: string): Uint8Array | null {
+  const raw = text.trim()
+  if (LINK_KEY.test(raw)) return fromBase64url(raw)
+  const linked = parseShareAddress(raw)
+  if (linked) return linked.key
+  const clean = raw.toUpperCase().replace(/[\s-]+/g, '').replace(/O/g, '0').replace(/[IL]/g, '1')
+  // 32 characters for a 20-byte key, 52 for the 32 bytes of older links.
+  const size = Math.floor((clean.length * 5) / 8)
+  if (!KEY_SIZES.includes(size) || Math.ceil((size * 8) / 5) !== clean.length || ![...clean].every((c) => CROCKFORD.includes(c))) return null
+  const out = new Uint8Array(size)
+  let bits = 0
+  let value = 0
+  let n = 0
+  for (const c of clean) {
+    value = ((value << 5) | CROCKFORD.indexOf(c)) & 0xffff
+    bits += 5
+    if (bits >= 8) {
+      out[n++] = (value >>> (bits - 8)) & 255
+      bits -= 8
+    }
+  }
+  // 52 characters hold 260 bits: the last 4 are zero in a real key (32 characters hold 160 exactly).
+  return n === size && (value & ((1 << bits) - 1)) === 0 ? out : null
+}
+
+/**
+ * CR-082: what the service keeps to tell a right key from a wrong one before it counts a view or sends the share:
+ * HKDF-SHA256 of the link key, which says nothing about the key itself. 128 bits: 22 characters, base64url.
+ */
+export async function shareKeyCheck(key: Uint8Array): Promise<string> {
+  const ikm = await crypto.subtle.importKey('raw', key.slice(), 'HKDF', false, ['deriveBits'])
+  const bits = await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode('KeeStore share key check v1') }, ikm, 128)
+  return base64url(new Uint8Array(bits))
 }
 
 export interface ParsedLink {
@@ -123,6 +221,8 @@ export interface ShareRequest {
   reopen?: number
   /** CR-079: what the service keeps as the share's subject, seen only by the account; '' or none: no subject. */
   subject?: string
+  /** CR-082: the key is sent separately (shown on its own, the link without it); otherwise in the link. */
+  keySeparate?: boolean
 }
 
 /** A share made, as the window shows it: the link holds the key, shown and copied, never stored by the window. */
@@ -150,6 +250,8 @@ export interface ShareRecord {
   title: string
   /** The full link, key included, to show it again (records made before 1.16 don't have it). */
   link?: string
+  /** CR-082: made with the key sent separately: the link is shown without it, and the key on its own. */
+  keySeparate?: boolean
 }
 
 /** A share as the window lists it: no owner token. `viewsLeft`: as the service last said this session (CR-076). */
@@ -188,10 +290,12 @@ export interface ShareInfo {
   reopenUntil?: string | null
   /** CR-078: made from the database open in the app: opening it uses no view. */
   owned?: boolean
+  /** CR-082: the service tells a wrong key before it counts a view (shares made before it don't). */
+  keyCheck?: boolean
 }
 
-/** Why a share can't be had: gone (expired, burned or revoked), unknown, or the service failed or can't be reached. */
-export type ShareProblem = 'gone' | 'unknown' | 'too-big' | 'signed-out' | 'failed'
+/** Why a share can't be had: gone (expired, burned or revoked), unknown, a wrong key (CR-082), or the service failed or can't be reached. */
+export type ShareProblem = 'gone' | 'unknown' | 'too-big' | 'signed-out' | 'bad-key' | 'failed'
 
 /** The Share… and Open Shared Link… results the window gets. */
 export type ShareResult<T> = { ok: true; value: T } | { ok: false; problem: ShareProblem; cause?: string }

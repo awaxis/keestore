@@ -25,7 +25,7 @@ export interface ShareOptions {
   /** The share's name, shown as its root group and tab. */
   title: string
   attachments: boolean
-  /** CR-077: one entry shared: what it keeps out, instead of its own exclusions. */
+  /** CR-077: one entry shared: what it keeps out, instead of its own exclusions. A group: its own rules (fields). */
   exclude?: ShareExclude
 }
 
@@ -70,9 +70,11 @@ export function buildShare(src: Kdbx, items: (Entry | Group)[], options: ShareOp
   const kept = items.filter((i) => !isInside(i, bin))
   const group = kept.length === 1 && 'groups' in kept[0] ? (kept[0] as Group) : null
   let db: Kdbx
-  // CR-080: each copy with what its source entry inherits, read in the source database.
+  // CR-080: each copy with what its source entry inherits, read in the source database. A group share changed in the
+  // Share dialog: the group's own rules as chosen there (the groups above's still apply).
   const inherited: Inherited = new Map()
-  const copied = (from: Entry, copy: Entry): void => void inherited.set(copy, inheritedExclude(from))
+  const replaced = group && options.exclude ? { group, fields: options.exclude.fields } : undefined
+  const copied = (from: Entry, copy: Entry): void => void inherited.set(copy, inheritedExclude(from, replaced))
   if (group) {
     // The recycle bin, inside the shared group, isn't part of what is shared.
     db = exportGroup(src, group, password, linkKey, kdf, bin, copied)
@@ -88,7 +90,7 @@ export function buildShare(src: Kdbx, items: (Entry | Group)[], options: ShareOp
   db.meta.recycleBinUuid = undefined
   root.name = options.title
   db.meta.name = options.title
-  // Exclusions chosen in the Share dialog are for a share of one entry: each entry of a group keeps its own.
+  // Exclusions chosen in the Share dialog for one entry replace its own; each entry of a group keeps its own.
   stripGroup(root, options.attachments, inherited, !group && kept.length === 1 ? options.exclude : undefined)
   db.cleanup({ customIcons: true, binaries: true })
   db.meta.customData.set(SHARE_MARK, { value: JSON.stringify({ v: 1 }), lastModified: new Date() })
@@ -120,7 +122,8 @@ function validRecord(v: unknown): v is ShareRecord {
     Array.isArray(r.items) &&
     r.items.every((i) => isText(i, 64)) &&
     isText(r.title) &&
-    (r.link === undefined || isText(r.link, 512))
+    (r.link === undefined || isText(r.link, 512)) &&
+    (r.keySeparate === undefined || typeof r.keySeparate === 'boolean')
   )
 }
 

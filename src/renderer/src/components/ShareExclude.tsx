@@ -101,7 +101,7 @@ export function useShareExclude(v: { shareExclude: ShareExclude; shareInherited:
 }
 
 /** The standard fields a group can keep out (the title can't be). */
-const GROUP_STANDARD = ['UserName', 'Password', 'URL', 'Notes', SHARE_EXCLUDE_TOTP]
+export const GROUP_STANDARD = ['UserName', 'Password', 'URL', 'Notes', SHARE_EXCLUDE_TOTP]
 
 /** A chip kept out by a group above: locked, dimmed, says which group. */
 export function InheritedChip({ name, group }: ShareInherited): ReactNode {

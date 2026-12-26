@@ -219,6 +219,7 @@ async function loadSettings(): Promise<void> {
     settings.confirmOpenFile = settings.confirmOpenFile !== false
     settings.matchWindowTitles = settings.matchWindowTitles === true
     settings.shareNoticeSeen = settings.shareNoticeSeen === true
+    settings.shareKeyInLink = settings.shareKeyInLink === true
     settings.goneSharesSeen = sanitizeIdList(settings.goneSharesSeen)
     if (typeof settings.updateCheck !== 'boolean') settings.updateCheck = null
     if (!Number.isFinite(settings.updateCheckedAt) || settings.updateCheckedAt < 0) settings.updateCheckedAt = 0
@@ -295,6 +296,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.matchWindowTitles === 'boolean') out.matchWindowTitles = patch.matchWindowTitles
   if (typeof patch.updateCheck === 'boolean') out.updateCheck = patch.updateCheck
   if (typeof patch.shareNoticeSeen === 'boolean') out.shareNoticeSeen = patch.shareNoticeSeen
+  if (typeof patch.shareKeyInLink === 'boolean') out.shareKeyInLink = patch.shareKeyInLink
   if (Array.isArray(patch.goneSharesSeen)) out.goneSharesSeen = sanitizeIdList(patch.goneSharesSeen)
   if (patch.autoSave === 'off' || patch.autoSave === 'change') out.autoSave = patch.autoSave
   if (typeof patch.lockOnSleep === 'boolean') out.lockOnSleep = patch.lockOnSleep

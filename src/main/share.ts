@@ -8,7 +8,7 @@ import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { EngineResult } from '../shared/api'
 import type { EngineRequest, ShareBuilt } from '../shared/engine'
 import { t } from '../shared/i18n'
-import { SHARE_MAX_EXPIRES, SHARE_NEVER, SHARE_REOPEN_MAX, SHARE_REOPEN_ONCE_MAX, SHARE_SUBJECT_MAX, SHARE_UNLIMITED, SHARE_VIEW_CHOICES, isShareLocation, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareInfo, type ShareMade, type ShareExclude, type ShareRecord, type ShareGone, type ShareResult, type ShareStatus } from '../shared/share'
+import { SHARE_MAX_EXPIRES, SHARE_NEVER, SHARE_REOPEN_MAX, SHARE_REOPEN_ONCE_MAX, SHARE_SUBJECT_MAX, SHARE_UNLIMITED, SHARE_VIEW_CHOICES, isShareLocation, parseShareAddress, parseShareLink, shareIdOf, shareKeyCheck, shareLink, shareLocation, type ShareInfo, type ShareMade, type ShareExclude, type ShareRecord, type ShareGone, type ShareResult, type ShareStatus } from '../shared/share'
 import type { StorageProvider } from './storage'
 import { DeviceRefusedError, ShareNetError, listShares, openShare, revokeShare, shareInfo, shareService, uploadShare } from './shareNet'
 import { deviceAuthorize } from './account'
@@ -141,6 +141,14 @@ function linkOf(raw: unknown): ReturnType<typeof parseShareLink> {
   return parsed && parsed.service === shareService() ? parsed : null
 }
 
+/** CR-082: a share address the app may look up, with or without its key: of the share service it uses. */
+function addressOf(raw: unknown): ReturnType<typeof parseShareAddress> {
+  const parsed = typeof raw === 'string' && raw.length <= 2048 ? parseShareAddress(raw) : null
+  if (parsed && parsed.service === shareService()) return parsed
+  parsed?.key?.fill(0)
+  return null
+}
+
 /** A database's live shares of the service in use: ids and titles. */
 async function liveShares(ask: (r: EngineRequest) => Promise<EngineResult>, doc: string): Promise<Omit<ShareGone, 'reason'>[]> {
   const r = await ask({ action: 'shareIds', doc })
@@ -178,8 +186,9 @@ export function registerShare(host: ShareHost): void {
       excludeOf(r.exclude) === null ||
       !isReopen(r.reopen, r.views) ||
       !isSubject(r.subject) ||
-      // Exclusions chosen in the dialog are for one entry.
-      (r.exclude !== undefined && (r.kind !== 'entry' || ids.length !== 1))
+      // Exclusions chosen in the dialog are for one entry, or one group (its own rules: fields only).
+      (r.exclude !== undefined && (ids.length !== 1 || (r.kind === 'group' && (excludeOf(r.exclude)?.files.length ?? 0) > 0))) ||
+      (r.keySeparate !== undefined && typeof r.keySeparate !== 'boolean')
     ) {
       return { ok: false, problem: 'failed', cause: 'bad request' }
     }
@@ -197,7 +206,9 @@ export function registerShare(host: ShareHost): void {
       const data = new Uint8Array(share.data)
       // A share without view limit counts no opens: no re-open delay.
       const reopen = r.views === SHARE_UNLIMITED ? 0 : ((r.reopen as number | undefined) ?? 0)
-      const settings = { expires: r.expires as number, views: r.views as number, password: !!r.password, ...(reopen ? { reopen } : {}), ...(typeof r.subject === 'string' && r.subject.trim() ? { subject: r.subject.trim() } : {}) }
+      // CR-082: the key check, so the service refuses a wrong key before it counts a view.
+      const check = await shareKeyCheck(key)
+      const settings = { expires: r.expires as number, views: r.views as number, password: !!r.password, check, ...(reopen ? { reopen } : {}), ...(typeof r.subject === 'string' && r.subject.trim() ? { subject: r.subject.trim() } : {}) }
       let up: Awaited<ReturnType<typeof uploadShare>>
       try {
         // Signed by this computer's device key: the account's plan limits apply.
@@ -209,7 +220,7 @@ export function registerShare(host: ShareHost): void {
         return { ok: false, problem: 'signed-out' }
       }
       const link = shareLink(service, up.id, key)
-      const record: ShareRecord = { id: up.id, service, token: up.token, created: new Date().toISOString(), expires: up.expires, views: r.views as number, kind, items: ids as string[], title: share.title, link }
+      const record: ShareRecord = { id: up.id, service, token: up.token, created: new Date().toISOString(), expires: up.expires, views: r.views as number, kind, items: ids as string[], title: share.title, link, ...(r.keySeparate === true ? { keySeparate: true } : {}) }
       // Shared even if the database went meanwhile; it just can't be revoked from it.
       await ask({ action: 'shareRecord', doc, record })
       sessionOf(service).known.set(up.id, { id: up.id, gone: false, viewsLeft: r.views === SHARE_UNLIMITED ? null : (r.views as number) })
@@ -277,8 +288,9 @@ export function registerShare(host: ShareHost): void {
     return record && serviceKey(record.service) === serviceKey(service) ? record.token : null
   }
 
+  // CR-082: a link without its key says what the share is too: the key is asked for afterwards.
   handle('share:info', async (ask, link: unknown, doc: unknown): Promise<ShareResult<ShareInfo>> => {
-    const parsed = linkOf(link)
+    const parsed = addressOf(link)
     if (!parsed) return { ok: false, problem: 'unknown', cause: 'link' }
     try {
       const owned = !!(await ownerToken(ask, doc, parsed.service, parsed.id))
@@ -286,7 +298,7 @@ export function registerShare(host: ShareHost): void {
     } catch (err) {
       return fail(err)
     } finally {
-      parsed.key.fill(0)
+      parsed.key?.fill(0)
     }
   })
 
@@ -302,7 +314,8 @@ export function registerShare(host: ShareHost): void {
     }
     try {
       // CR-078: a share made from this database opens with its owner token: no view used.
-      const data = await openShare(parsed.service, parsed.id, (await ownerToken(ask, doc, parsed.service, parsed.id)) ?? undefined)
+      // CR-082: the key check proves the key: a wrong one is refused before a view is counted.
+      const data = await openShare(parsed.service, parsed.id, await shareKeyCheck(parsed.key), (await ownerToken(ask, doc, parsed.service, parsed.id)) ?? undefined)
       if (!isKdbx(data)) return { ok: false, problem: 'failed', cause: 'not a share' }
       opened.set(location, { data, key: parsed.key })
       host.allow(location)

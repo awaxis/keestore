@@ -65,12 +65,15 @@ export interface InheritedExclude {
   group: string
 }
 
-/** CR-080: what the groups above an item (an entry, or a group: from its parent up) keep out, nearest group first. */
-export function inheritedExclude(item: Entry | Group): InheritedExclude[] {
+/**
+ * CR-080: what the groups above an item (an entry, or a group: from its parent up) keep out, nearest group first.
+ * `replaced`: a group whose own rules are read as these instead (a group share changed in the Share dialog).
+ */
+export function inheritedExclude(item: Entry | Group, replaced?: { group: Group; fields: readonly string[] }): InheritedExclude[] {
   const out: InheritedExclude[] = []
   const seen = new Set<string>()
   for (let g = item.parentGroup; g; g = g.parentGroup) {
-    for (const name of groupShareExcludeOf(g)) {
+    for (const name of replaced?.group === g ? replaced.fields.filter((n) => n !== 'Title') : groupShareExcludeOf(g)) {
       if (seen.has(name)) continue
       seen.add(name)
       out.push({ name, group: g.name ?? '' })

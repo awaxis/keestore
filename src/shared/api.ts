@@ -176,6 +176,8 @@ export interface Settings {
   rememberKeyFiles: boolean
   /** The Share… dialog explained once what is sent (CR-072). */
   shareNoticeSeen: boolean
+  /** CR-082: the Share… dialog puts the key in the link (chosen, after a warning), instead of sending it separately. */
+  shareKeyInLink: boolean
   /** CR-076: shares already said to be gone (the stripe dismissed), newest last, at most 500: not said again. */
   goneSharesSeen: string[]
   /** Database path → key file path. Managed by the main process; read-only for the window. */
@@ -271,6 +273,7 @@ export const defaultSettings: Settings = {
   recentFiles: [],
   rememberKeyFiles: false,
   shareNoticeSeen: false,
+  shareKeyInLink: false,
   goneSharesSeen: [],
   keyFiles: {},
   recentSearches: {},

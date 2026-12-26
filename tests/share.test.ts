@@ -11,7 +11,7 @@ import { ENTRY_SETTINGS } from '../src/renderer/src/kdbx/browserAccess'
 import { SHARE_EXCLUDE, applyShareExclude, effectiveExclude, groupShareExcludeOf, inheritedExclude, prunedExclude, setGroupShareExclude, setShareExclude, shareExcludeOf } from '../src/renderer/src/kdbx/shareExclude'
 import { SHARES_KEY, addShare, buildShare, isShare, mergeShares, readShares, removeShare, setShareStatuses, shareIdsToCheck, shareLinkOf, shareRecord, sharesOf } from '../src/renderer/src/kdbx/share'
 import { entryRow, groupViews } from '../src/renderer/src/engine/views'
-import { SHARE_EXCLUDE_TOTP, SHARE_NEVER_EXPIRES, base64url, fromBase64url, isShareLocation, neverExpires, parseShareLink, shareIdOf, shareLink, shareLocation, type ShareRecord } from '../src/shared/share'
+import { LINK_KEY_BYTES, SHARE_EXCLUDE_TOTP, SHARE_NEVER_EXPIRES, base64url, formatShareKey, fromBase64url, isShareLocation, neverExpires, parseShareAddress, parseShareKey, parseShareLink, shareAddress, shareIdOf, shareKeyCheck, shareLink, shareLocation, withKey, type ShareRecord } from '../src/shared/share'
 
 const fastKdf = { memoryMiB: 1, iterations: 1, parallelism: 1 }
 const p = (s: string): kdbxweb.ProtectedValue => kdbxweb.ProtectedValue.fromString(s)
@@ -99,6 +99,62 @@ describe('share links', () => {
     expect(isShareLocation('/Users/x/db.kdbx')).toBe(false)
     expect(isShareLocation(null)).toBe(false)
     expect(shareIdOf(l)).toBe('abcdefghijklmnopqrstuv')
+  })
+})
+
+describe('the key sent separately (CR-082)', () => {
+  const ID = 'abcdefghijklmnopqrstuv'
+  it('gives the link without its key, and reads it back with or without one', () => {
+    const address = shareAddress('https://share.keestore.app/', ID)
+    expect(address).toBe(`https://share.keestore.app/s/${ID}`)
+    expect(parseShareAddress(address)).toEqual({ service: 'https://share.keestore.app', id: ID, key: null })
+    expect([...parseShareAddress(shareLink('https://share.keestore.app', ID, KEY))!.key!]).toEqual([...KEY])
+    // A key of the wrong size is no address either; a link with the key keeps parsing as before.
+    expect(parseShareAddress(`${address}#short`)).toBeNull()
+    expect(parseShareLink(address)).toBeNull()
+    expect(withKey(` ${address} `, KEY)).toBe(shareLink('https://share.keestore.app', ID, KEY))
+    expect(withKey(`${address}#old`, KEY)).toBe(shareLink('https://share.keestore.app', ID, KEY))
+  })
+
+  const KEY20 = KEY.slice(0, LINK_KEY_BYTES)
+
+  it('makes keys of 160 bits, shown in 8 groups of 4 that read back, forgiving case, spaces, dashes and look-alikes', () => {
+    expect(LINK_KEY_BYTES).toBe(20)
+    const shown = formatShareKey(KEY20)
+    expect(shown).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){7}[0-9A-HJKMNP-TV-Z]{4}$/)
+    for (const typed of [shown, shown.toLowerCase(), shown.replaceAll('-', ' '), shown.replaceAll('-', ''), ` ${shown.replaceAll('0', 'O').replaceAll('1', 'l')} `]) expect([...parseShareKey(typed)!]).toEqual([...KEY20])
+    // The key as a link carries it (27 characters), or the whole link, works too.
+    expect(base64url(KEY20)).toHaveLength(27)
+    expect([...parseShareKey(base64url(KEY20))!]).toEqual([...KEY20])
+    expect([...parseShareKey(shareLink('https://share.keestore.app', ID, KEY20))!]).toEqual([...KEY20])
+    expect([...parseShareAddress(shareLink('https://share.keestore.app', ID, KEY20))!.key!]).toEqual([...KEY20])
+    const random = crypto.getRandomValues(new Uint8Array(LINK_KEY_BYTES))
+    expect([...parseShareKey(formatShareKey(random))!]).toEqual([...random])
+  })
+
+  it('still reads the 256-bit keys of the links made before: 13 groups of 4, 43 characters in a link', () => {
+    const shown = formatShareKey(KEY)
+    expect(shown).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){12}[0-9A-HJKMNP-TV-Z]{4}$/)
+    expect([...parseShareKey(shown.toLowerCase())!]).toEqual([...KEY])
+    expect([...parseShareKey(base64url(KEY))!]).toEqual([...KEY])
+    expect([...parseShareLink(shareLink('https://share.keestore.app', ID, KEY))!.key]).toEqual([...KEY])
+  })
+
+  it('refuses what isn’t a key: another size, a letter not in the alphabet, stray last bits', () => {
+    const shown = formatShareKey(KEY20).replaceAll('-', '')
+    const old = formatShareKey(KEY).replaceAll('-', '')
+    for (const bad of ['', shown.slice(1), shown + '0', shown.slice(0, -1) + 'U', old.slice(0, -1) + '1', 'not a key', shareAddress('https://share.keestore.app', ID), base64url(KEY.slice(0, 16)), formatShareKey(KEY.slice(0, 16))]) expect(parseShareKey(bad)).toBeNull()
+    expect(parseShareAddress(`https://share.keestore.app/s/${ID}#${base64url(KEY.slice(0, 24))}`)).toBeNull()
+  })
+
+  it('makes a key check that is stable, differs per key, and isn’t the key', async () => {
+    const check = await shareKeyCheck(KEY)
+    expect(check).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(await shareKeyCheck(KEY.slice())).toBe(check)
+    const other = KEY.slice()
+    other[0] ^= 1
+    expect(await shareKeyCheck(other)).not.toBe(check)
+    expect(check).not.toBe(base64url(KEY))
   })
 })
 
@@ -422,6 +478,9 @@ describe('vault engine: shares', () => {
     expect(checkRequest({ action: 'shareBuild', doc: 'd', kind: 'entry', ids: ['a'], attachments: false, password: '', exclude: { fields: [1], files: [] } })).toBeNull()
     expect(checkRequest({ action: 'shareRecord', doc: 'd', record: { ...record('abcdefghijklmnop'), extra: 1 } })).toBeNull()
     expect(checkRequest({ action: 'shareRecord', doc: 'd', record: record('abcdefghijklmnop') })).not.toBeNull()
+    // CR-082: a share whose key went apart says so, to list it the same way.
+    expect(checkRequest({ action: 'shareRecord', doc: 'd', record: { ...record('abcdefghijklmnop'), keySeparate: true } })).not.toBeNull()
+    expect(checkRequest({ action: 'shareRecord', doc: 'd', record: { ...record('abcdefghijklmnop'), keySeparate: 'yes' } })).toBeNull()
     expect(checkRequest({ action: 'shares', doc: 'd', kind: 'group', id: 'g' })).not.toBeNull()
     expect(checkRequest({ action: 'shareIds', doc: 'd' })).not.toBeNull()
     expect(checkRequest({ action: 'shareStatus', statuses: [{ id: 'abcdefghijklmnop', gone: true, viewsLeft: 0 }] })).not.toBeNull()
@@ -446,7 +505,7 @@ describe('vault engine: shares', () => {
     expect(one.ok && two.ok).toBe(true)
     expect(one.value!.title).toBe('Team')
     expect(one.value!.entries).toBe(2)
-    expect(new Uint8Array(one.value!.key)).toHaveLength(32)
+    expect(new Uint8Array(one.value!.key)).toHaveLength(LINK_KEY_BYTES)
     expect(base64url(new Uint8Array(one.value!.key))).not.toBe(base64url(new Uint8Array(two.value!.key)))
     const out = await openDatabase(one.value!.data, '', one.value!.key)
     expect(out.getDefaultGroup().name).toBe('Team')
@@ -569,6 +628,26 @@ describe('exclusions at group level (CR-080)', () => {
     expect([e.fields.has('PIN'), e.fields.has('Recovery'), fieldText(e, 'Notes'), fieldText(e, 'Password')]).toEqual([false, false, '', 'router-pw'])
     // The rules stay home.
     expect(out.getDefaultGroup().customData?.has(SHARE_EXCLUDE) ?? false).toBe(false)
+  })
+
+  it('takes the shared group’s own rules from the Share dialog, for this link only; the groups above’s stay', async () => {
+    const { db, root, team, sub, a, b } = await grouped()
+    setGroupShareExclude(root, ['Recovery'])
+    setGroupShareExclude(team, ['PIN'])
+    setGroupShareExclude(sub, ['Notes'])
+    // Team shared: PIN let in, the password kept out; root's Recovery can't be let in, Servers' Notes stay out.
+    const out = await reopen(buildShare(db, [team], { title: 'Team', attachments: false, exclude: { fields: ['Password', 'Recovery'], files: [] } }, KEY.slice().buffer, '').db)
+    const ea = byTitle(out, 'Mailbox')!
+    const eb = byTitle(out, 'Router')!
+    expect([fieldText(ea, 'PIN'), fieldText(ea, 'Password')]).toEqual(['1234', ''])
+    expect([fieldText(eb, 'PIN'), eb.fields.has('Recovery'), fieldText(eb, 'Notes'), fieldText(eb, 'Password')]).toEqual(['9999', false, '', ''])
+    // Without the dialog's say: the group's own rules.
+    const plain = await reopen(buildShare(db, [team], { title: 'Team', attachments: false }, KEY.slice().buffer, '').db)
+    expect(byTitle(plain, 'Mailbox')!.fields.has('PIN')).toBe(false)
+    // The group isn't changed.
+    expect(groupShareExcludeOf(team)).toEqual(['PIN'])
+    expect(inheritedExclude(a, { group: team, fields: ['Title', 'URL'] }).map((i) => i.name)).toEqual(['URL', 'Recovery'])
+    void b
   })
 
   it('come with the group draft, are checked by the engine, saved, and shown in the views', async () => {
