@@ -86,7 +86,8 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
   const active = docs[0]
   if (!active) return fail(DATABASE_NOT_OPENED)
   const m = request.message
-  const keys = keyList(m)
+  // KeePassHelper lists no key just after connecting: the one it connected with counts (CR-087).
+  const keys = Array.isArray(m.keys) ? keyList(m) : request.connections
   const connected = docs.filter((d) => B.isConnected(d.db, keys))
   // The session may be connected to another database than the one concerned (tab switch, removed connection).
   const proven = (d: Doc): boolean => B.isConnected(d.db, request.connections)

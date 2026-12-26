@@ -14,6 +14,16 @@ const ACTION_CANCELLED_OR_DENIED = 6
 export const MAX_GENERATED = 10
 export const GENERATED_FOR_MS = 24 * 60 * 60 * 1000
 
+/** Connections accepted once the extension had stopped waiting: how long they are kept for it to ask again. */
+export const ACCEPTED_FOR_MS = 2 * 60 * 1000
+
+/** An extension that doesn't wait for the user: KeePassHelper (CR-087). Its panel closes, or it gives up. */
+export interface WaitingClient {
+  id: string
+  /** It no longer waits for the reply. */
+  gone(): boolean
+}
+
 export interface RelayHost {
   /** The databases the main window has unlocked, the one shown first. */
   docs(): { doc: string; name: string; readOnly: boolean }[]
@@ -35,6 +45,8 @@ export interface RelayHost {
   changed(docs: string[]): void
   /** Generated passwords the extension saved a login with: the window stops keeping them. */
   saved(ids: string[]): void
+  /** The user's answer came once the extension had stopped waiting. It is kept: the user is told to ask again. */
+  late(): void
   /** The extension asked to lock this database, once it has its reply. */
   lock(doc: string): void
 }
@@ -55,14 +67,17 @@ export class BrowserRelay {
   /** Generated passwords, by the name the window keeps them under. */
   private readonly generated = new Map<string, { value: string; at: number }>()
 
+  /** Connections the user accepted too late, by client, for one use each. */
+  private readonly accepted = new Map<string, { name: string; doc: string; at: number }>()
+
   constructor(
     private readonly host: RelayHost,
     private readonly now: () => number = Date.now
   ) {}
 
-  async handle(request: BrowserRequest): Promise<BrowserReply> {
+  async handle(request: BrowserRequest, client?: WaitingClient): Promise<BrowserReply> {
     try {
-      return sanitizeBrowserReply(await this.run(request))
+      return sanitizeBrowserReply(await this.run(request, client))
     } catch (err) {
       console.error('Browser request failed:', err)
       return { error: ACTION_CANCELLED_OR_DENIED }
@@ -72,9 +87,10 @@ export class BrowserRelay {
   /** The window's page is gone: what it was keeping is gone with it. */
   forget(): void {
     this.generated.clear()
+    this.accepted.clear()
   }
 
-  private async run(request: BrowserRequest): Promise<BrowserReply> {
+  private async run(request: BrowserRequest, client?: WaitingClient): Promise<BrowserReply> {
     const docs = this.host.docs()
     if (!docs.length) return { error: DATABASE_NOT_OPENED }
     let step = await this.step({ action: 'browser', request, docs, decisions: this.host.decisions(), expired: this.host.expired(), autoAllow: this.host.autoAllow() })
@@ -82,7 +98,7 @@ export class BrowserRelay {
     while ('ask' in step) {
       const id = this.nextQuestion++
       if (step.ask.type === 'generate') generateQuestion = id
-      const answer = await this.host.ask(id, step.ask)
+      const answer = client ? await this.askWaiting(id, step.ask, client, docs[0].doc) : await this.host.ask(id, step.ask)
       step = await this.step({ action: 'browserAnswer', token: step.token, answer: answer ?? null })
     }
     const { reply, effects } = step
@@ -99,6 +115,30 @@ export class BrowserRelay {
     const lock = effects.lock
     if (lock !== null) setTimeout(() => this.host.lock(lock), 0)
     return reply
+  }
+
+  /**
+   * Asks for a client that may stop waiting. A connection accepted too late isn't made: its key is lost with the
+   * reply. It is made when the same client asks again, for the same database, without asking the user twice.
+   */
+  private async askWaiting(id: number, question: BrowserQuestion, client: WaitingClient, doc: string): Promise<unknown> {
+    if (question.type !== 'associate') {
+      const answer = await this.host.ask(id, question)
+      if (question.type === 'access' && client.gone() && (answer as { remember?: unknown } | null)?.remember === true) this.host.late()
+      return answer
+    }
+    const kept = this.accepted.get(client.id)
+    this.accepted.delete(client.id)
+    if (kept && kept.doc === doc && this.now() - kept.at < ACCEPTED_FOR_MS) return kept.name
+    const name = await this.host.ask(id, { ...question, suggested: 'KeePassHelper' })
+    if (typeof name !== 'string' || !client.gone()) {
+      // Another request of this client may have waited for the same answer, and been too late.
+      this.accepted.delete(client.id)
+      return name
+    }
+    this.accepted.set(client.id, { name, doc, at: this.now() })
+    this.host.late()
+    return null
   }
 
   private async step(request: EngineRequest): Promise<BrowserStep> {

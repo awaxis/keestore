@@ -1003,6 +1003,8 @@ export const en = {
   'ext.passkeyUseText': { one: '{site} asks to sign in with this passkey:', other: '{site} asks to sign in with a passkey. Choose one:' },
   'ext.passkeyUse': 'Sign In',
   'ext.moreWaiting': { one: '{n} more question waiting', other: '{n} more questions waiting' },
+  'ext.lateTitle': 'Open KeePassHelper Again',
+  'ext.lateText': 'It was no longer waiting for your answer. KeeStore kept it: open the extension again to continue.',
   'ext.allowedTitle': 'Logins Given to the Browser',
   'ext.allowedText': { one: '{site} got {n} login without asking.', other: '{site} got {n} logins without asking.' },
   'menu.autoAllowOn': 'Browser: logins given without asking',

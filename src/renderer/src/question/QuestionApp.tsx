@@ -45,7 +45,7 @@ function Frame(props: { title: string; icon?: GlyphName; more: number; onClose: 
 }
 
 function Associate({ q, more, answer }: { q: Of<'associate'>; more: number; answer: Answer }): ReactNode {
-  const [name, setName] = useState('')
+  const [name, setName] = useState(q.suggested ?? '')
   const formId = useId()
   const taken = q.taken.includes(name.trim())
   const submit = (e: FormEvent): void => {

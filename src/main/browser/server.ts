@@ -14,6 +14,8 @@ import { createServer, type Server, type Socket } from 'node:net'
 import { chmodSync, existsSync, unlinkSync } from 'node:fs'
 import nacl from 'tweetnacl'
 import type { BrowserConnectionKey, BrowserReply, BrowserRequest } from '../../shared/api'
+import { HELPER_WAITS_MS, isHelperClient } from './helperHost'
+import type { WaitingClient } from './relay'
 import { frame, frameReader, socketPath } from './transport'
 
 /** The KeePassXC version we speak for. The extension checks it for feature support. */
@@ -117,7 +119,7 @@ export interface BrowserServerHooks {
   /** Whether a database is open and unlocked. */
   isOpen(): boolean
   /** Hands a decrypted request to the renderer. */
-  handle(request: BrowserRequest): Promise<BrowserReply>
+  handle(request: BrowserRequest, client?: WaitingClient): Promise<BrowserReply>
   /** Brings KeeStore to the front. */
   focus(): void
   /** Shows where to unlock a database, at the mouse pointer (CR-069). */
@@ -313,10 +315,14 @@ export class BrowserServer {
     if (LISTS_KEYS.has(action) && Array.isArray(message.keys)) message.keys.forEach((k) => this.present(channel, k))
 
     const id = this.nextId++
+    const from = this.now()
+    const client = isHelperClient(channel.clientID)
+      ? { id: channel.clientID, gone: () => session.socket.destroyed || this.now() - from >= HELPER_WAITS_MS }
+      : undefined
     let reply: BrowserReply
     try {
       reply = await Promise.race([
-        this.hooks.handle({ id, action, message, connections: [...channel.connections.values()] }),
+        this.hooks.handle({ id, action, message, connections: [...channel.connections.values()] }, client),
         new Promise<BrowserReply>((resolve) => setTimeout(() => resolve({ error: ERR.TIMEOUT_OR_NOT_CONNECTED }), REQUEST_TIMEOUT_MS))
       ])
     } catch {

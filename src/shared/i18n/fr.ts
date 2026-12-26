@@ -1004,6 +1004,8 @@ export const fr: Dictionary = {
   'ext.passkeyUseText': { one: '{site} demande à se connecter avec cette clé d’accès\u00a0:', other: '{site} demande à se connecter avec une clé d’accès. Choisissez-en une\u00a0:' },
   'ext.passkeyUse': 'Se connecter',
   'ext.moreWaiting': { one: 'encore {n} question en attente', other: 'encore {n} questions en attente' },
+  'ext.lateTitle': 'Rouvrez KeePassHelper',
+  'ext.lateText': 'L’extension n’attendait plus votre réponse. KeeStore l’a gardée : rouvrez l’extension pour continuer.',
   'ext.allowedTitle': 'Identifiants donnés au navigateur',
   'ext.allowedText': { one: '{site} a reçu {n} identifiant sans demande.', other: '{site} a reçu {n} identifiants sans demande.' },
   'menu.autoAllowOn': 'Navigateur\u00a0: identifiants donnés sans demander',

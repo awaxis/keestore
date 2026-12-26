@@ -8,12 +8,13 @@
 import { app } from 'electron'
 import { spawn } from 'node:child_process'
 import { connect, type Socket } from 'node:net'
+import { HELPER_CHROME, HELPER_FIREFOX } from './helperHost'
 import { handOverLaunches } from './relayLaunch'
 import { frameReader, socketPath } from './transport'
 
 const EXTENSION_ID_FIREFOX = 'keepassxc-browser@keepassxc.org'
-/** KeePassHelper in Chrome and Firefox (CR-087). It starts the relay for each message. */
-const KEEPASSHELPER = ['chrome-extension://jgnfghanfbjmimbdmnjfofnbcgpkbegj/', '{69ef9498-0139-43e4-97b8-942982ac9158}']
+/** KeePassHelper (CR-087) starts the relay for each message. */
+const KEEPASSHELPER = [HELPER_CHROME, HELPER_FIREFOX]
 const oneMessage = (argv: string[]): boolean => argv.some((a) => KEEPASSHELPER.includes(a))
 
 /** Whether this process was started by a browser as a native messaging host. */

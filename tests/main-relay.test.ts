@@ -11,7 +11,7 @@ vi.mock('electron', () => ({
   screen: {}
 }))
 
-const { BrowserRelay, MAX_GENERATED, GENERATED_FOR_MS, generatedId, sanitizeBrowserReply } = await import('../src/main/browser/relay')
+const { BrowserRelay, ACCEPTED_FOR_MS, MAX_GENERATED, GENERATED_FOR_MS, generatedId, sanitizeBrowserReply } = await import('../src/main/browser/relay')
 const { SearchPanel } = await import('../src/main/panel')
 
 const ok = (value: unknown): EngineResult => ({ ok: true, value })
@@ -84,6 +84,7 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
   let autoAllow = false
   let allowedSites: { site: string; logins: number }[] = []
 
+  let late = 0
   beforeEach(() => {
     asked = []
     steps = []
@@ -94,6 +95,7 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
     saved = []
     locked = []
     autoAllow = false
+    late = 0
     allowedSites = []
     docs = [{ doc: 'd1', name: 'Work.kdbx', readOnly: false }]
     now = 1_000_000
@@ -116,6 +118,7 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
         remember: async (d) => void remembered.push(d),
         changed: (d) => void changed.push(d),
         saved: (ids) => void saved.push(ids),
+        late: () => void late++,
         lock: (doc) => void locked.push(doc)
       },
       () => now
@@ -123,6 +126,54 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
   })
 
   const request = { id: 1, action: 'get-logins', message: { url: 'https://example.com' } } as never
+
+  describe('with an extension that may stop waiting (CR-087)', () => {
+    const associate = { id: 2, action: 'associate', message: {} } as never
+    const ask: BrowserStep = { ask: { type: 'associate', database: 'Work', taken: [] }, token: 't' } as never
+    const done: BrowserStep = { reply: { params: { id: 'Laptop' } }, effects: effects() }
+    const client = (gone: boolean, id = 'keepass-helper-a'): { id: string; gone(): boolean } => ({ id, gone: () => gone })
+    const given = (): unknown[] => asked.filter((a) => a.action === 'browserAnswer').map((a) => (a as { answer: unknown }).answer)
+    const connect = (c: { id: string; gone(): boolean }): Promise<unknown> => {
+      steps = [ask, done]
+      return relay.handle(associate, c)
+    }
+
+    it('connects in time as the others do, with a name proposed', async () => {
+      answers = ['Laptop']
+      await connect(client(false))
+      expect(given()).toEqual(['Laptop'])
+      expect(questions[0].question).toMatchObject({ suggested: 'KeePassHelper' })
+      expect(late).toBe(0)
+    })
+    it('makes no connection too late, but does when the same extension asks again, once', async () => {
+      answers = ['Laptop']
+      await connect(client(true))
+      expect(given()).toEqual([null])
+      expect(late).toBe(1)
+      await connect(client(false, 'keepass-helper-b'))
+      expect(given()).toEqual([null, null])
+      await connect(client(false))
+      expect(given()).toEqual([null, null, 'Laptop'])
+      expect(questions).toHaveLength(2)
+      await connect(client(false))
+      expect(questions).toHaveLength(3)
+    })
+    it('forgets it after two minutes, for another database, and when refused', async () => {
+      answers = ['Laptop']
+      await connect(client(true))
+      now += ACCEPTED_FOR_MS
+      await connect(client(false))
+      expect(questions).toHaveLength(2)
+      answers = ['Laptop']
+      await connect(client(true))
+      docs = [{ doc: 'd2', name: 'Home.kdbx', readOnly: false }]
+      await connect(client(false))
+      expect(questions).toHaveLength(4)
+      await connect(client(true))
+      expect(late).toBe(2)
+      expect(given().at(-1)).toBe(null)
+    })
+  })
 
   it('says no database is open when none is unlocked, without asking the vault', async () => {
     docs = []

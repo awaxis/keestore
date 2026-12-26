@@ -867,7 +867,7 @@ export interface SshKeyView {
 /** A question the browser bridge asks the user, as the window shows it. */
 export type BrowserQuestion =
   /** `database`: its name; `taken`: names of its connections already. */
-  | { type: 'associate'; database: string; taken: string[] }
+  | { type: 'associate'; database: string; taken: string[]; /** The name proposed. */ suggested?: string }
   | { type: 'access'; site: string; entries: { id: string; title: string; username: string; database?: string; expired?: boolean }[] }
   | { type: 'update-login'; title: string; oldLogin: string; login: string }
   | { type: 'create-group'; path: string }

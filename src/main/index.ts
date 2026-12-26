@@ -1591,6 +1591,7 @@ const browserRelay = new BrowserRelay({
   // Asked in the window in front (CR-059): the extension's questions are about the site, any database may answer.
   autoAllow: () => settings.browserAutoAllow,
   allowed: (site, logins) => notifyAllowed(site, logins),
+  late: () => notices.show(t('ext.lateTitle'), t('ext.lateText')),
   // CR-069: in the question window at the pointer. A password to generate: in the window in front, as before.
   ask: (id, question) =>
     question.type !== 'generate'
@@ -1626,7 +1627,7 @@ const browserServer = new BrowserServer({
   focus: () => focusWindow(),
   // CR-069: the search panel unlocks at the pointer, wherever the main window is.
   unlock: () => panel.show(true),
-  handle: (request) => browserRelay.handle(request)
+  handle: (request, client) => browserRelay.handle(request, client)
 })
 
 /** The questions shown will not be answered: a window's page is gone (all windows' for none), or the integration was turned off. */
