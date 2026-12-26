@@ -1665,7 +1665,9 @@ function registerBrowserIpc(): void {
     q.resolve(answer)
   })
   ipcMain.handle('browser:hosts', () => browserHosts())
-  ipcMain.handle('browser:set-host', (_e, id: unknown, enabled: unknown) => setBrowserHost(String(id), !!enabled))
+  ipcMain.handle('browser:set-host', (_e, id: unknown, enabled: unknown, extension: unknown) =>
+    setBrowserHost(String(id), !!enabled, extension === 'helper' ? 'helper' : 'keepassxc')
+  )
   ipcMain.on('window:focus', (e) => focusWindow(senderWindow(e)))
 
 

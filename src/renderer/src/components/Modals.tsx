@@ -55,6 +55,7 @@ import {
   TEXT_SIZE_MAX,
   TEXT_SIZE_MIN,
   TEXT_SIZES,
+  type BrowserExtension,
   type BrowserHostStatus,
   type GeneratorPreset,
   type SshStatus,
@@ -895,39 +896,53 @@ function NotSavedRow({ p, canSave }: { p: RecentPassword; canSave: boolean }): R
   )
 }
 
-/** Which browsers KeeStore answers, as the KeePassXC-Browser extension's host. */
+/** Which browsers KeeStore answers, for each extension: KeePassXC-Browser, and KeePassHelper (CR-087). */
 function BrowserHosts(): ReactNode {
   const [hosts, setHosts] = useState<BrowserHostStatus[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     void window.keestore.getBrowserHosts().then(setHosts)
   }, [])
-  const toggle = async (id: string, on: boolean): Promise<void> => {
+  const toggle = async (id: string, on: boolean, extension: BrowserExtension): Promise<void> => {
     setError(null)
     try {
-      setHosts(await window.keestore.setBrowserHost(id, on))
+      setHosts(await window.keestore.setBrowserHost(id, on, extension))
     } catch (err) {
       setError(errorMessage(err))
     }
   }
   if (!hosts) return null
-  const shown = hosts.filter((h) => h.available || h.installed)
-  return (
-    <div className="field">
-      <div className="field-label">{t('prefs.browsers')}</div>
-      {shown.length === 0 && <p className="hint">{t('prefs.noBrowser')}</p>}
-      {shown.map((h) => (
+  const shown = hosts.filter((h) => h.available || h.keepassxc.installed || h.helper.installed)
+  const list = (extension: BrowserExtension): ReactNode =>
+    shown.map((h) => {
+      const r = h[extension]
+      return (
         <div key={h.id}>
           <label className="checkbox">
-            <input type="checkbox" checked={h.installed} onChange={(e) => void toggle(h.id, e.target.checked)} />
+            <input type="checkbox" checked={r.installed} onChange={(e) => void toggle(h.id, e.target.checked, extension)} />
             {h.name}
           </label>
-          {h.otherHost && <p className="hint browser-note">{t('prefs.otherHost', { name: h.name })}</p>}
-          {h.otherKeeStore && <p className="hint browser-note">{t('prefs.otherKeeStore', { name: h.name })}</p>}
+          {r.otherHost && <p className="hint browser-note">{t('prefs.otherHost', { name: h.name })}</p>}
+          {r.otherKeeStore && <p className="hint browser-note">{t('prefs.otherKeeStore', { name: h.name })}</p>}
         </div>
-      ))}
+      )
+    })
+  return (
+    <>
+      <div className="field">
+        <div className="field-label">{t('prefs.browsers')}</div>
+        {shown.length === 0 && <p className="hint">{t('prefs.noBrowser')}</p>}
+        {list('keepassxc')}
+      </div>
+      {shown.length > 0 && (
+        <div className="field">
+          <div className="field-label">{t('prefs.helperBrowsers')}</div>
+          {list('helper')}
+          <p className="hint">{t('prefs.helperText')}</p>
+        </div>
+      )}
       {error && <div className="error">{error}</div>}
-    </div>
+    </>
   )
 }
 

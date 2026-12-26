@@ -56,6 +56,21 @@ describe('.passkey files (CR-067)', () => {
     expect(read.userHandle).toBe('')
   })
 
+  it('reads what KeePassHelper asks to keep, with its backup flags (CR-087)', async () => {
+    const f = await file()
+    const helper = (FLAGS: string[]): ArrayBuffer =>
+      enc({ CREDENTIAL_ID: f.credentialId, RELYING_PARTY: f.relyingParty, USER_HANDLE: f.userHandle, USERNAME: f.username, FLAGS, CREATE_BY: 'KPH@1.0.7', PRIVATE_KEY_PEM: f.privateKey })
+    const read = await readPasskeyFile(helper(['AT', 'UP', 'UV', 'BE']))
+    expect(read).toEqual({ ...f, url: '', backup: { eligible: true, state: false } })
+    const db = await createDatabase('Test', 'pw', null, fastKdf)
+    const e = addPasskeyEntry(db, db.getDefaultGroup(), read)
+    expect([fieldText(e, PK.FLAG_BE), fieldText(e, PK.FLAG_BS), fieldText(e, StdField.URL)]).toEqual(['1', '0', 'https://example.com'])
+    expect((await readPasskeyFile(helper(['UP', 'UV']))).backup).toEqual({ eligible: false, state: false })
+    expect(await problem(enc({ PRIVATE_KEY_PEM: f.privateKey }))).toBe('missing')
+    // KeePassXC's own files keep its flags, whatever else they hold.
+    expect((await readPasskeyFile(enc({ ...f, backup: { eligible: false, state: false } }))).backup).toBeUndefined()
+  })
+
   it('refuses files that are not passkeys, and says why', async () => {
     expect(await problem(enc('not json'))).toBe('not-json')
     expect(await problem(enc('[1]'))).toBe('not-json')

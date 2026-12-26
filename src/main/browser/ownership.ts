@@ -2,6 +2,8 @@
 
 /** Marks the manifests of every copy of KeeStore, so we never mistake KeePassXC's for ours. */
 export const DESCRIPTION = 'KeeStore browser integration (KeePassXC-Browser compatible)'
+/** The same, for the KeePassHelper extension (CR-087). */
+export const HELPER_DESCRIPTION = 'KeeStore browser integration (KeePassHelper)'
 
 /**
  * self: this copy's own, or a copy's whose program is gone (for example after the app moved),
@@ -16,7 +18,7 @@ export function ownerOf(
   exists: (path: string) => boolean
 ): Owner | null {
   if (!manifest) return null
-  if (manifest.description !== DESCRIPTION) return 'other'
+  if (manifest.description !== DESCRIPTION && manifest.description !== HELPER_DESCRIPTION) return 'other'
   if (manifest.path === ownProgram) return 'self'
   return typeof manifest.path === 'string' && manifest.path !== '' && exists(manifest.path) ? 'keestore' : 'self'
 }

@@ -1,6 +1,6 @@
 /**
  * Registers KeeStore with the browsers as the native messaging host of the
- * KeePassXC-Browser extension (host name org.keepassxc.keepassxc_browser).
+ * KeePassXC-Browser extension (host name org.keepassxc.keepassxc_browser), and of KeePassHelper (CR-087).
  *
  * macOS and Linux: a manifest file in each browser's NativeMessagingHosts folder.
  * Windows: a manifest file in KeeStore's own folder, pointed to by a registry key.
@@ -16,9 +16,10 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import type { BrowserHostStatus } from '../../shared/api'
+import type { BrowserExtension, BrowserHostStatus } from '../../shared/api'
 import { t } from '../../shared/i18n'
-import { DESCRIPTION, ownerOf, type Owner } from './ownership'
+import { HELPER_CHROME, HELPER_FIREFOX, HELPER_HOST, linuxRelay, ncRelay } from './helperHost'
+import { DESCRIPTION, HELPER_DESCRIPTION, ownerOf, type Owner } from './ownership'
 import { registryDefault } from './registry'
 import { MAX_MESSAGE_BYTES, socketPath } from './transport'
 import { RELAY_CMD, relayScript } from './windowsRelay'
@@ -28,8 +29,36 @@ const run = promisify(execFile)
 export const HOST_NAME = 'org.keepassxc.keepassxc_browser'
 const BACKUP_SUFFIX = '.keestore-backup'
 
-const CHROMIUM_ORIGINS = ['chrome-extension://oboonakemofpalcgghocfoadofidjkkk/', 'chrome-extension://pdffhmdngciaglkoonimfcmckehcpafo/']
-const FIREFOX_EXTENSIONS = ['keepassxc-browser@keepassxc.org']
+interface ExtensionDef {
+  id: BrowserExtension
+  host: string
+  description: string
+  chromium: string[]
+  firefox: string[]
+  /** Keeps the previous registry value on Windows, beside the manifest. */
+  registryBackup: string
+}
+
+/** The extensions KeeStore answers. Each has its own native messaging host, registered apart. */
+const EXTENSIONS: Record<BrowserExtension, ExtensionDef> = {
+  keepassxc: {
+    id: 'keepassxc',
+    host: HOST_NAME,
+    description: DESCRIPTION,
+    chromium: ['chrome-extension://oboonakemofpalcgghocfoadofidjkkk/', 'chrome-extension://pdffhmdngciaglkoonimfcmckehcpafo/'],
+    firefox: ['keepassxc-browser@keepassxc.org'],
+    registryBackup: `registry${BACKUP_SUFFIX}`
+  },
+  // CR-087: only where the user chooses it.
+  helper: {
+    id: 'helper',
+    host: HELPER_HOST,
+    description: HELPER_DESCRIPTION,
+    chromium: [HELPER_CHROME],
+    firefox: [HELPER_FIREFOX],
+    registryBackup: `registry-helper${BACKUP_SUFFIX}`
+  }
+}
 
 interface BrowserDef {
   id: string
@@ -64,13 +93,13 @@ function browserFolder(b: BrowserDef): string {
 }
 
 /** Where the manifest goes. On Windows it is our own copy, pointed to from the registry. */
-function manifestPath(b: BrowserDef): string {
-  if (process.platform === 'win32') return join(app.getPath('userData'), 'NativeMessagingHosts', b.id, `${HOST_NAME}.json`)
+function manifestPath(b: BrowserDef, x: ExtensionDef): string {
+  if (process.platform === 'win32') return join(app.getPath('userData'), 'NativeMessagingHosts', b.id, `${x.host}.json`)
   const sub = b.firefox && process.platform === 'linux' ? 'native-messaging-hosts' : 'NativeMessagingHosts'
-  return join(browserFolder(b), sub, `${HOST_NAME}.json`)
+  return join(browserFolder(b), sub, `${x.host}.json`)
 }
 
-const registryKey = (b: BrowserDef): string => `HKCU\\${b.win}\\NativeMessagingHosts\\${HOST_NAME}`
+const registryKey = (b: BrowserDef, x: ExtensionDef): string => `HKCU\\${b.win}\\NativeMessagingHosts\\${x.host}`
 
 async function registryExists(key: string): Promise<boolean> {
   try {
@@ -88,24 +117,32 @@ const shellQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
  * The program the browser starts. On Windows it is a script (see windowsRelay.ts). Elsewhere a
  * packaged KeeStore is started directly; it notices the extension's origin among its arguments,
  * and a development copy needs a small script that runs Electron with the project and the same
- * profile folder.
+ * profile folder. KeePassHelper's is a script on every system (see helperHost.ts).
  */
-function programPath(): string {
+function programPath(x: ExtensionDef): string {
   const dir = join(app.getPath('userData'), 'browser-host')
   if (process.platform === 'win32') return join(dir, 'keestore-host.cmd')
+  if (x.id === 'helper') return join(dir, 'keepasshelper.sh')
   if (app.isPackaged) return (process.platform === 'linux' && process.env.APPIMAGE) || process.execPath
   return join(dir, 'keestore-host.sh')
 }
 
 /** Writes the program of programPath() when it is a script, and returns its path. */
-async function hostProgram(): Promise<string> {
-  const path = programPath()
+async function hostProgram(x: ExtensionDef): Promise<string> {
+  const path = programPath(x)
   const profile = app.getPath('userData')
   const dir = dirname(path)
   if (process.platform === 'win32') {
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, 'keestore-host.ps1'), relayScript(socketPath(), MAX_MESSAGE_BYTES))
     await writeFile(path, RELAY_CMD)
+    return path
+  }
+  if (x.id === 'helper') {
+    const own = process.platform === 'linux' ? await hostProgram(EXTENSIONS.keepassxc) : ''
+    await mkdir(dir, { recursive: true })
+    await writeFile(path, process.platform === 'linux' ? linuxRelay(socketPath(), own) : ncRelay(socketPath()))
+    await chmod(path, 0o755)
     return path
   }
   if (app.isPackaged) return path
@@ -127,45 +164,48 @@ async function readManifest(path: string): Promise<{ description?: string; path?
 }
 
 /** Whose manifest is at a path. */
-async function ownerAt(path: string | null): Promise<Owner | null> {
-  return ownerOf(path ? await readManifest(path) : null, programPath(), existsSync)
+async function ownerAt(path: string | null, x: ExtensionDef): Promise<Owner | null> {
+  return ownerOf(path ? await readManifest(path) : null, programPath(x), existsSync)
 }
 
 /** Whose registration the browser uses now. */
-async function registered(b: BrowserDef): Promise<Owner | null> {
-  if (process.platform !== 'win32') return ownerAt(manifestPath(b))
-  const target = await registryDefault(registryKey(b))
-  return target === manifestPath(b) ? 'self' : ownerAt(target)
+async function registered(b: BrowserDef, x: ExtensionDef): Promise<Owner | null> {
+  if (process.platform !== 'win32') return ownerAt(manifestPath(b, x), x)
+  const target = await registryDefault(registryKey(b, x))
+  return target === manifestPath(b, x) ? 'self' : ownerAt(target, x)
 }
 
 async function status(b: BrowserDef): Promise<BrowserHostStatus> {
   const available = process.platform === 'win32' ? await registryExists(`HKCU\\${b.win}`) : existsSync(browserFolder(b))
-  const owner = await registered(b)
-  return { id: b.id, name: b.name, available, installed: owner === 'self', otherHost: owner === 'other', otherKeeStore: owner === 'keestore' }
+  const state = async (x: ExtensionDef): Promise<BrowserHostStatus['keepassxc']> => {
+    const owner = await registered(b, x)
+    return { installed: owner === 'self', otherHost: owner === 'other', otherKeeStore: owner === 'keestore' }
+  }
+  return { id: b.id, name: b.name, available, keepassxc: await state(EXTENSIONS.keepassxc), helper: await state(EXTENSIONS.helper) }
 }
 
 export async function browserHosts(): Promise<BrowserHostStatus[]> {
   return Promise.all(BROWSERS.map(status))
 }
 
-async function install(b: BrowserDef): Promise<void> {
-  const path = manifestPath(b)
+async function install(b: BrowserDef, x: ExtensionDef): Promise<void> {
+  const path = manifestPath(b, x)
   const manifest: Record<string, unknown> = {
-    name: HOST_NAME,
-    description: DESCRIPTION,
-    path: await hostProgram(),
+    name: x.host,
+    description: x.description,
+    path: await hostProgram(x),
     type: 'stdio'
   }
-  if (b.firefox) manifest.allowed_extensions = FIREFOX_EXTENSIONS
-  else manifest.allowed_origins = CHROMIUM_ORIGINS
+  if (b.firefox) manifest.allowed_extensions = x.firefox
+  else manifest.allowed_origins = x.chromium
   await mkdir(dirname(path), { recursive: true })
 
   if (process.platform === 'win32') {
-    const key = registryKey(b)
+    const key = registryKey(b, x)
     const previous = await registryDefault(key)
-    const backup = join(dirname(path), `registry${BACKUP_SUFFIX}`)
+    const backup = join(dirname(path), x.registryBackup)
     if (previous && previous !== path) {
-      const owner = await ownerAt(previous)
+      const owner = await ownerAt(previous, x)
       // Another app's is always kept. Another copy's never replaces a backup of another app.
       if (owner === 'other' || (owner === 'keestore' && !existsSync(backup))) await writeFile(backup, previous)
     }
@@ -174,23 +214,23 @@ async function install(b: BrowserDef): Promise<void> {
     return
   }
   // Every copy uses the same file here, so there is one backup for all of them.
-  const owner = await ownerAt(path)
+  const owner = await ownerAt(path, x)
   if (owner === 'other' || (owner === 'keestore' && !existsSync(path + BACKUP_SUFFIX))) await rename(path, path + BACKUP_SUFFIX)
   await writeFile(path, JSON.stringify(manifest, null, 2))
 }
 
-async function uninstall(b: BrowserDef): Promise<void> {
-  const path = manifestPath(b)
+async function uninstall(b: BrowserDef, x: ExtensionDef): Promise<void> {
+  const path = manifestPath(b, x)
   if (process.platform === 'win32') {
-    const key = registryKey(b)
-    const backup = join(dirname(path), `registry${BACKUP_SUFFIX}`)
+    const key = registryKey(b, x)
+    const backup = join(dirname(path), x.registryBackup)
     let previous: string | null = null
     try {
       previous = (await readFile(backup, 'utf8')).trim()
     } catch {
       /* nothing to restore */
     }
-    if ((await registered(b)) === 'self') {
+    if ((await registered(b, x)) === 'self') {
       // Another app's manifest that is gone (or a path that was garbled before 1.5.1) is not put back.
       if (previous && existsSync(previous)) await run('reg', ['add', key, '/ve', '/t', 'REG_SZ', '/d', previous, '/f'], { windowsHide: true })
       else await run('reg', ['delete', key, '/f'], { windowsHide: true }).catch(() => undefined)
@@ -200,14 +240,14 @@ async function uninstall(b: BrowserDef): Promise<void> {
     return
   }
   // Only ever remove our own manifest.
-  if ((await ownerAt(path)) === 'self') await rm(path, { force: true })
+  if ((await ownerAt(path, x)) === 'self') await rm(path, { force: true })
   if (existsSync(path + BACKUP_SUFFIX) && !existsSync(path)) await rename(path + BACKUP_SUFFIX, path)
 }
 
-export async function setBrowserHost(id: string, enabled: boolean): Promise<BrowserHostStatus[]> {
+export async function setBrowserHost(id: string, enabled: boolean, extension: BrowserExtension = 'keepassxc'): Promise<BrowserHostStatus[]> {
   const b = BROWSERS.find((x) => x.id === id)
   if (!b) throw new Error(t('main.unknownBrowser'))
-  await (enabled ? install(b) : uninstall(b))
+  await (enabled ? install : uninstall)(b, EXTENSIONS[extension])
   return browserHosts()
 }
 
@@ -215,6 +255,7 @@ export async function setBrowserHost(id: string, enabled: boolean): Promise<Brow
 export async function refreshBrowserHosts(): Promise<void> {
   for (const s of await browserHosts()) {
     const b = BROWSERS.find((x) => x.id === s.id)
-    if (b && s.installed) await install(b).catch(() => undefined)
+    if (!b) continue
+    for (const x of Object.values(EXTENSIONS)) if (s[x.id].installed) await install(b, x).catch(() => undefined)
   }
 }

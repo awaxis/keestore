@@ -12,6 +12,19 @@ import { keyAlgorithm, PASSKEY_ICON, setPasskeyFields, storedPasskey, unb64url, 
 /** The keys of the file, in KeePassXC's order. Each one must be there, even empty. */
 const KEYS = ['relyingParty', 'url', 'username', 'credentialId', 'userHandle', 'privateKey'] as const
 
+/** The names KeePassHelper gives the same values, in the text it asks the user to keep (CR-087). It has no URL. */
+const HELPER_KEYS = { relyingParty: 'RELYING_PARTY', username: 'USERNAME', credentialId: 'CREDENTIAL_ID', userHandle: 'USER_HANDLE', privateKey: 'PRIVATE_KEY_PEM' } as const
+
+/** KeePassHelper's passkey with KeePassXC's names; anything else as it is. */
+function fromHelper(o: Record<string, unknown>): Record<string, unknown> {
+  if (!(HELPER_KEYS.privateKey in o) || KEYS.some((k) => k in o)) return o
+  const flags = Array.isArray(o.FLAGS) ? o.FLAGS : []
+  return {
+    url: '',
+    ...Object.fromEntries(Object.entries(HELPER_KEYS).map(([to, from]) => [to, o[from]])),
+    backup: { eligible: flags.includes('BE'), state: flags.includes('BE') && flags.includes('BS') }
+  }
+}
 
 export class PasskeyFileError extends Error {
   constructor(readonly problem: Exclude<PasskeyFileProblem, 'too-big' | 'unreadable'>) {
@@ -42,7 +55,9 @@ export async function readPasskeyFile(data: ArrayBuffer): Promise<PasskeyFile> {
     throw new PasskeyFileError('not-json')
   }
   if (!json || typeof json !== 'object' || Array.isArray(json)) throw new PasskeyFileError('not-json')
-  const o = json as Record<string, unknown>
+  const o = fromHelper(json as Record<string, unknown>)
+  const backup = o.backup as PasskeyFile['backup']
+  const helper = HELPER_KEYS.privateKey in json
   if (KEYS.some((k) => typeof o[k] !== 'string')) throw new PasskeyFileError('missing')
   const get = (k: (typeof KEYS)[number]): string => (o[k] as string).trim()
   const relyingParty = get('relyingParty').toLowerCase()
@@ -55,7 +70,7 @@ export async function readPasskeyFile(data: ArrayBuffer): Promise<PasskeyFile> {
   if (!privateKey.startsWith('-----BEGIN PRIVATE KEY-----') || !privateKey.endsWith('-----END PRIVATE KEY-----') || !(await keyAlgorithm(privateKey))) {
     throw new PasskeyFileError('key')
   }
-  return { relyingParty, url: get('url'), username: get('username'), credentialId, userHandle, privateKey }
+  return { relyingParty, url: get('url'), username: get('username'), credentialId, userHandle, privateKey, ...(helper && backup ? { backup } : {}) }
 }
 
 /** An entry's passkey as a .passkey file, with the entry's URL; null if it has none. */

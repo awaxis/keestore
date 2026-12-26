@@ -381,7 +381,16 @@ export interface BrowserHostStatus {
   name: string
   /** The browser seems to be installed for this user. */
   available: boolean
-  /** KeeStore is registered as this browser's KeePassXC-Browser host. */
+  /** The registration for the KeePassXC-Browser extension, and for KeePassHelper (CR-087). */
+  keepassxc: BrowserRegistration
+  helper: BrowserRegistration
+}
+
+/** An extension KeeStore can be registered for. */
+export type BrowserExtension = 'keepassxc' | 'helper'
+
+export interface BrowserRegistration {
+  /** KeeStore is registered as this browser's host for the extension. */
   installed: boolean
   /** Another app (KeePassXC) is registered instead. */
   otherHost: boolean
@@ -840,7 +849,7 @@ export interface KeeStoreApi {
   /** A browser request asked to lock this database. */
   onBrowserLock(cb: (doc: string) => void): () => void
   getBrowserHosts(): Promise<BrowserHostStatus[]>
-  setBrowserHost(id: string, enabled: boolean): Promise<BrowserHostStatus[]>
+  setBrowserHost(id: string, enabled: boolean, extension: BrowserExtension): Promise<BrowserHostStatus[]>
   /** macOS: asks for the permission to type, and shows where it is given. */
   autoTypePermission(): Promise<void>
   /** Brings the KeeStore window to the front. */

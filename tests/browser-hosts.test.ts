@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -31,16 +31,17 @@ describe.skipIf(process.platform === 'win32')('two copies of KeeStore', () => {
   const manifest = join(folder, 'NativeMessagingHosts', 'org.keepassxc.keepassxc_browser.json')
   const keepassxc = JSON.stringify({ name: 'org.keepassxc.keepassxc_browser', description: 'KeePassXC integration with native messaging support', path: '/keepassxc-proxy' })
 
-  const hosts = async (copy: string) => {
+  const hosts = async (copy: string, extension: 'keepassxc' | 'helper' = 'keepassxc') => {
     env.profile = copy
     const { browserHosts } = await import('../src/main/browser/install')
     const s = (await browserHosts()).find((h) => h.id === 'chrome')!
-    return { installed: s.installed, otherKeeStore: s.otherKeeStore, otherHost: s.otherHost }
+    const r = s[extension]
+    return { installed: r.installed, otherKeeStore: r.otherKeeStore, otherHost: r.otherHost }
   }
-  const set = async (copy: string, on: boolean): Promise<void> => {
+  const set = async (copy: string, on: boolean, extension: 'keepassxc' | 'helper' = 'keepassxc'): Promise<void> => {
     env.profile = copy
     const { setBrowserHost } = await import('../src/main/browser/install')
-    await setBrowserHost('chrome', on)
+    await setBrowserHost('chrome', on, extension)
   }
   const program = (): string => JSON.parse(readFileSync(manifest, 'utf8')).path
   const mine = { installed: true, otherKeeStore: false, otherHost: false }
@@ -90,6 +91,28 @@ describe.skipIf(process.platform === 'win32')('two copies of KeeStore', () => {
     await set(copyB, false)
     expect(readFileSync(manifest, 'utf8')).toBe(keepassxc)
     expect(await hosts(copyA)).toEqual({ installed: false, otherKeeStore: false, otherHost: true })
+  })
+
+  it('registers KeePassHelper apart, and puts back what was there (CR-087)', async () => {
+    const none = { installed: false, otherKeeStore: false, otherHost: false }
+    const helper = join(dirname(manifest), 'org.keepasshelper.extension.json')
+    mkdirSync(dirname(manifest), { recursive: true })
+    writeFileSync(manifest, keepassxc)
+    writeFileSync(helper, JSON.stringify({ name: 'org.keepasshelper.extension', description: 'KeePassHelper integration', path: '/keepassxc-proxy' }))
+    const before = readFileSync(helper, 'utf8')
+    expect(await hosts(copyA, 'helper')).toEqual({ ...none, otherHost: true })
+    await set(copyA, true, 'helper')
+    expect(await hosts(copyA, 'helper')).toEqual(mine)
+    expect(await hosts(copyB, 'helper')).toEqual(theirs)
+    expect(readFileSync(manifest, 'utf8')).toBe(keepassxc)
+    const m = JSON.parse(readFileSync(helper, 'utf8'))
+    expect(m).toMatchObject({ name: 'org.keepasshelper.extension', path: join(copyA, 'browser-host', 'keepasshelper.sh'), allowed_origins: ['chrome-extension://jgnfghanfbjmimbdmnjfofnbcgpkbegj/'] })
+    expect(statSync(m.path).mode & 0o111).toBeTruthy()
+    await set(copyA, true)
+    await set(copyA, false)
+    expect(await hosts(copyA, 'helper')).toEqual(mine)
+    await set(copyA, false, 'helper')
+    expect(readFileSync(helper, 'utf8')).toBe(before)
   })
 
   it('takes over a copy whose program is gone', async () => {

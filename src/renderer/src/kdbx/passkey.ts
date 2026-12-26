@@ -99,6 +99,8 @@ export function draftPasskey(fields: { key: string; value: string }[]): PasskeyI
 export interface StoredPasskey extends PasskeyInfo {
   /** PKCS#8, PEM. */
   privateKey: string
+  /** Made with other backup flags than KeePassXC's (both set): sites refuse a passkey whose flags change. */
+  backup?: { eligible: boolean; state: boolean }
 }
 
 /** Puts a passkey's fields on an entry, with KeePassXC's names, in place of any passkey it had, and tags it. */
@@ -110,8 +112,8 @@ export function setPasskeyFields(entry: Entry, p: StoredPasskey): void {
   entry.fields.set(PK.PRIVATE_KEY, protect(p.privateKey))
   entry.fields.set(PK.RELYING_PARTY, p.relyingParty)
   entry.fields.set(PK.USER_HANDLE, protect(p.userHandle))
-  entry.fields.set(PK.FLAG_BE, '1')
-  entry.fields.set(PK.FLAG_BS, '1')
+  entry.fields.set(PK.FLAG_BE, (p.backup?.eligible ?? true) ? '1' : '0')
+  entry.fields.set(PK.FLAG_BS, (p.backup?.state ?? true) ? '1' : '0')
   if (!entry.tags.includes(PASSKEY_TAG)) entry.tags = [...entry.tags, PASSKEY_TAG]
 }
 
