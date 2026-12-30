@@ -50,13 +50,15 @@ export const defaultGeneratorPreset: GeneratorPreset = {
 
 export const GENERATOR_MIN_LENGTH = 4
 export const GENERATOR_MAX_LENGTH = 64
+/** The most presets a list holds. */
+export const GENERATOR_MAX_PRESETS = 50
 
 /** Cleans presets read from disk or sent by the window: Default always comes first. */
 export function sanitizePresets(list: unknown): GeneratorPreset[] {
   const out: GeneratorPreset[] = []
   const seen = new Set<string>()
   const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback)
-  for (const raw of Array.isArray(list) ? list.slice(0, 50) : []) {
+  for (const raw of Array.isArray(list) ? list.slice(0, GENERATOR_MAX_PRESETS) : []) {
     if (!raw || typeof raw !== 'object') continue
     const p = raw as Record<string, unknown>
     const id = typeof p.id === 'string' ? p.id.slice(0, 64) : ''

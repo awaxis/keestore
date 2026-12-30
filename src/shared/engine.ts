@@ -420,7 +420,8 @@ export type EngineRequest =
   | { action: 'templateMenu'; doc: string; group: string | null }
   | { action: 'binContents'; doc: string }
   /** Files (part 2, area 8): a new database, or a group exported into one, held as `doc` / `into` until written. */
-  | { action: 'create'; doc: string; name: string; password: string; keyFile: ArrayBuffer | null; keep: boolean }
+  /** `presets`: the password generator's presets to start with (CR-090), null for none. */
+  | { action: 'create'; doc: string; name: string; password: string; keyFile: ArrayBuffer | null; keep: boolean; presets: { start: string; presets: GeneratorPreset[] } | null }
   | { action: 'exportGroup'; doc: string; group: string; into: string; password: string; keyFile: ArrayBuffer | null; keep: boolean }
   /** The database encrypted, to write; `expanded`: the groups shown open, stored in it. */
   | { action: 'save'; doc: string; expanded: string[] }

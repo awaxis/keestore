@@ -1,4 +1,5 @@
 import { LANGUAGES, t } from '@shared/i18n'
+import { missingPresets, uniqueName } from '@shared/suggestedPresets'
 import { ImportDialog, ImportDone } from './ImportDialog'
 import { CustomizeToolbar } from './CustomizeToolbar'
 import { AccountSettings } from './AccountSettings'
@@ -560,6 +561,7 @@ function NewDatabase(): ReactNode {
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
   const [keyFile, setKeyFile] = useState<KeyFileChoice | null>(null)
+  const [suggest, setSuggest] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const busy = useStore((s) => s.busy)
   const formId = useId()
@@ -570,7 +572,7 @@ function NewDatabase(): ReactNode {
     if (password !== repeat) return setError(t('key.mismatch'))
     setError(null)
     try {
-      if (await createNewDatabase(name.trim() || t('new.database'), password, keyFile && { path: keyFile.path, db: null })) close()
+      if (await createNewDatabase(name.trim() || t('new.database'), password, keyFile && { path: keyFile.path, db: null }, suggest)) close()
     } catch (err) {
       setError(errorMessage(err))
     }
@@ -617,6 +619,10 @@ function NewDatabase(): ReactNode {
             )}
           </div>
         </div>
+        <label className="checkbox" title={t('newdb.suggestTip')}>
+          <input type="checkbox" checked={suggest} onChange={(e) => setSuggest(e.target.checked)} />
+          {t('newdb.suggest')}
+        </label>
         <p className="hint">{t('newdb.text')}</p>
         {error && <div className="error">{error}</div>}
       </form>
@@ -635,13 +641,6 @@ function NewDatabase(): ReactNode {
 
 /** The Default preset's name is the interface's, not the user's. */
 const presetName = (p: GeneratorPreset): string => (p.id === DEFAULT_PRESET_ID ? t('gen.default') : p.name)
-
-/** A name not used by another preset: "New Preset", "New Preset 2"… */
-function uniqueName(base: string, list: GeneratorPreset[]): string {
-  const taken = new Set(list.map((p) => p.name))
-  if (!taken.has(base)) return base
-  for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`)) return `${base} ${n}`
-}
 
 /**
  * The password generator: presets on the left (Default first, always there), the
@@ -719,6 +718,7 @@ function GeneratorDialog({
   }
 
   const isDefault = preset.id === DEFAULT_PRESET_ID
+  const missing = missingPresets(presets)
   const sets = [
     ['upper', 'A–Z'],
     ['lower', 'a–z'],
@@ -762,6 +762,17 @@ function GeneratorDialog({
             >
               <Glyph name="minus" size={13} />
             </button>
+            {missing.length > 0 && (
+              <button
+                className="list-control list-control-end"
+                title={initial.owner.readOnly ? t('db.readOnly') : t('gen.suggestTip', { names: missing.map((p) => p.name).join(', ') })}
+                aria-label={t('gen.suggest')}
+                disabled={initial.owner.readOnly}
+                onClick={() => store([...presets, ...missing])}
+              >
+                <Glyph name="rocket" size={13} />
+              </button>
+            )}
           </div>
           <div className="preset-owner" title={initial.owner.name ?? undefined}>
             {initial.owner.name ? t('gen.ownerDatabase', { name: initial.owner.name }) : t('gen.ownerComputer')}

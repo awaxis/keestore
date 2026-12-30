@@ -262,6 +262,14 @@ const paths: Record<string, ReactNode> = {
       <path d="M18.2 3.8a1.7 1.7 0 0 1 2.4 2.4L12.8 14l-3.3.9.9-3.3z" />
     </>
   ),
+  /** The suggested generator presets (CR-090). */
+  rocket: (
+    <>
+      <path d="M9 14.5c.6-5.2 4-9.4 10.8-10.3.6 6.3-3.6 9.7-9.3 11.3z" />
+      <circle cx="14.7" cy="9.3" r="1.5" />
+      <path d="M10 10.5H6.5L4.5 13.5 9 14.5M13.5 14v3.5l-3 2-.5-4.5M7 16.5c-1.5.6-2.3 1.9-2.5 3.5 1.7-.2 2.9-1 3.5-2.5" />
+    </>
+  ),
   copy: (
     <>
       <rect x="8" y="8" width="12" height="12" rx="1.5" />

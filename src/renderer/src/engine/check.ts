@@ -132,6 +132,9 @@ const isSettings = record({
 const isKind = (v: unknown): boolean => v === 'entry' || v === 'group'
 const isOptions = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v)
 
+/** The generator's presets: their content is cleaned where it is written. */
+const isPresets = (v: unknown): boolean => Array.isArray(v) && v.length <= 100 && v.every(isOptions)
+
 const oneOf = (...values: unknown[]) => (v: unknown): boolean => values.includes(v)
 /** CR-083: a share's recipients, as recorded. */
 const isRecipients = (v: unknown): boolean => Array.isArray(v) && v.length <= 20 && v.every(record({ id: isId, email: text(254) }))
@@ -228,7 +231,7 @@ const shapes: Record<EngineAction, Shape> = {
   groupMenu: { doc: isId, id: isId },
   templateMenu: { doc: isId, group: orNull(isId) },
   binContents: { doc: isId },
-  create: { doc: isId, name: text(LIMITS.name), password: text(LIMITS.password), keyFile: orNull(bytes(LIMITS.keyFile)), keep: bool },
+  create: { doc: isId, name: text(LIMITS.name), password: text(LIMITS.password), keyFile: orNull(bytes(LIMITS.keyFile)), keep: bool, presets: orNull(record({ start: text(LIMITS.name), presets: isPresets })) },
   exportGroup: { doc: isId, group: isId, into: isId, password: text(LIMITS.password), keyFile: orNull(bytes(LIMITS.keyFile)), keep: bool },
   save: { doc: isId, expanded: idList },
   saved: { doc: isId },
@@ -238,7 +241,7 @@ const shapes: Record<EngineAction, Shape> = {
   settings: { doc: isId },
   applySettings: { doc: isId, settings: isSettings, upgrade: bool, disconnect: list(text(LIMITS.name)), connect: list(text(LIMITS.name)), key: orNull(record({ password: text(LIMITS.password), keyFile: (v) => v === 'keep' || v === null || bytes(LIMITS.keyFile)(v) })) },
   presets: { doc: isId },
-  setPresets: { doc: isId, start: text(LIMITS.name), presets: (v) => Array.isArray(v) && v.length <= 100 && v.every(isOptions) },
+  setPresets: { doc: isId, start: text(LIMITS.name), presets: isPresets },
   panelChips: { docs: idList, hidePredefined: bool, hidden: list(text(LIMITS.name)) },
   panelSearch: { docs: list(record({ doc: isId, name: text(LIMITS.name) })), query: text(LIMITS.query), options: isOptions, window: orNull(text(LIMITS.name)), byTitle: bool },
   panelTotp: { doc: isId, entry: isId },

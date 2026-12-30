@@ -2547,6 +2547,12 @@ button.custom-label.renamable:hover {
 .list-control:disabled {
   color: var(--text-faint);
 }
+.list-control-end {
+  margin-left: auto;
+  border-right: 0;
+  border-left: 1px solid var(--border);
+  border-bottom-right-radius: 5px;
+}
 .list-control:first-child {
   border-bottom-left-radius: 5px;
 }

@@ -370,6 +370,7 @@ export class Vault {
         let into: string
         if (r.action === 'create') {
           db = createDatabase(r.name, r.password, r.keyFile)
+          if (r.presets) writePresets(db, r.presets)
           into = r.doc
         } else {
           const from = this.doc(r.doc).db

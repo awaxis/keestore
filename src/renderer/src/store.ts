@@ -9,6 +9,7 @@ import * as Q from './kdbx/search'
 import * as Tpl from './kdbx/templates'
 import * as T from './kdbx/treeState'
 import type { PresetList } from './kdbx/generatorPresets'
+import { withSuggested } from '@shared/suggestedPresets'
 import { totpCode, type Totp } from './kdbx/totp'
 import { inspected, prune, type Rows, type Selection } from './selection'
 import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsaved'
@@ -816,6 +817,7 @@ export async function updateSettings(patch: Partial<Settings>): Promise<void> {
 export interface PresetOwner {
   doc: string | null
   name: string | null
+  readOnly: boolean
 }
 
 /**
@@ -831,7 +833,7 @@ export async function generatorPresets(): Promise<{ owner: PresetOwner; presets:
   const stored = r?.ok ? (r.value as PresetList | null) : null
   const list = stored ?? local
   return {
-    owner: doc ? { doc: doc.id, name: fileName(doc.filePath) } : { doc: null, name: null },
+    owner: doc ? { doc: doc.id, name: fileName(doc.filePath), readOnly: doc.readOnly } : { doc: null, name: null, readOnly: false },
     presets: list.presets,
     start: list.presets.some((p) => p.id === list.start) ? list.start : DEFAULT_PRESET_ID
   }
@@ -1104,8 +1106,11 @@ async function createAndOpen(make: (doc: string) => KeyedRequest, suggestedName:
   }
 }
 
-export async function createNewDatabase(name: string, password: string, keyFile: KeyFileRef | null): Promise<boolean> {
-  return createAndOpen((doc) => ({ action: 'create', doc, name, password, keyFile, keep: get().settings.touchId }), name, true)
+/** `suggest`: starts with this computer's generator presets and the suggested ones (CR-090). */
+export async function createNewDatabase(name: string, password: string, keyFile: KeyFileRef | null, suggest: boolean): Promise<boolean> {
+  const { generatorPresets: own, generatorStartPreset: start, touchId: keep } = get().settings
+  const presets = suggest ? { start, presets: withSuggested(own) } : null
+  return createAndOpen((doc) => ({ action: 'create', doc, name, password, keyFile, keep, presets }), name, true)
 }
 
 /** Copies a group into a new database file, protected by its own master key. */

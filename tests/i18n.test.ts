@@ -91,7 +91,7 @@ const SAME = /^(KeeStore|AES-256|ChaCha20|Argon2d|Argon2id|AES-KDF|SHA-\d+|Steam
 const ATTRIBUTES = new Set(['title', 'label', 'placeholder', 'aria-label', 'alt', 'suffix', 'subtitle', 'action', 'children'])
 const CALLS = new Set(['showToast', 'setError', 'setBenchmark', 'Error'])
 
-const sources = import.meta.glob<string>(['../src/renderer/src/**/*.{ts,tsx}', '../src/main/**/*.ts'], { query: '?raw', import: 'default', eager: true })
+const sources = import.meta.glob<string>(['../src/renderer/src/**/*.{ts,tsx}', '../src/main/**/*.ts', '../src/shared/suggestedPresets.ts'], { query: '?raw', import: 'default', eager: true })
 
 interface Node {
   type: string
