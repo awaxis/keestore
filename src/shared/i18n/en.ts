@@ -728,8 +728,8 @@ export const en = {
   'export.open': 'Open the new database in a tab',
   'export.button': 'Export…',
   'newdb.title': 'New Database',
-  'newdb.suggest': 'Add suggested presets and icons',
-  'newdb.suggestTip': 'More presets for the password generator (PIN, letters only, long passwords…), and coloured icons for entries and groups',
+  'newdb.suggest': 'Add suggested presets',
+  'newdb.suggestTip': 'More presets for the password generator: PIN, letters only, long passwords…',
   'newdb.text': 'The database uses KDBX 4 with Argon2id. If you forget the master password, nobody can recover your data.',
 
   // Password generator
@@ -868,8 +868,7 @@ export const en = {
   'icons.timeout': '{host} did not answer in time.',
   'icons.local': '{host} leads to an address of the local network. The icon was not loaded.',
   'icons.failed': 'The icon could not be loaded from {host}: {error}',
-  'icons.suggest': 'Add the suggested icons',
-  'icons.suggestTip': 'Add the suggested icons: {names}',
+  'icons.suggested': 'Suggested Icons',
   'icons.suggest.customer': 'Customer',
   'icons.suggest.work': 'Work',
   'icons.suggest.users': 'User group',

@@ -1702,14 +1702,14 @@ button.custom-label.renamable:hover {
   font-weight: 600;
   color: var(--text-dim);
 }
-.icon-picker .icon-section .icon-button {
-  margin-left: auto;
-}
 .icon-picker .hint {
   margin-top: 6px;
 }
 .icon-grid {
   margin-top: 10px;
+}
+.icon-grid.suggested {
+  margin-top: 6px;
 }
 .icon-grid.custom {
   margin-top: 6px;

@@ -14,7 +14,6 @@ import {
   generatorPresets,
   storeGeneratorPresets,
   addCustomIcon,
-  addSuggestedIcons,
   addTagToEntries,
   attachFiles,
   namePinnedSearch,
@@ -1411,8 +1410,8 @@ function iconHost(url: string): string | null {
 function IconPicker(props: { current: number; currentCustom: string | null; url?: string; onPick: (n: number, customIcon: string | null) => void }): ReactNode {
   const docId = useStore((s) => s.docId)
   const list = useVault<CustomIconView[]>(docId ? { action: 'icons', doc: docId } : null)
-  const missing = useVault<string[]>(docId ? { action: 'missingIcons', doc: docId } : null) ?? []
-  const readOnly = useStore((s) => s.readOnly)
+  // Always offered; one is copied into the database when the entry or group is saved with it (CR-091).
+  const suggested = useVault<CustomIconView[]>({ action: 'suggestedIcons' }) ?? []
   const [confirming, setConfirming] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -1428,7 +1427,10 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
   const [chosen, setChosen] = useState<{ n: number; custom: string | null }>({ n: props.current, custom: props.currentCustom })
   const usage = useVault<number>(docId && confirming ? { action: 'iconUsage', doc: docId, id: confirming } : null) ?? 0
   if (!docId) return null
-  const custom = list ?? []
+  const inDatabase = new Set(list?.map((i) => i.id))
+  const isSuggested = new Set(suggested.map((i) => i.id))
+  /** The database's icons, without the suggested ones it uses: those show once, in their own section. */
+  const own = (list ?? []).filter((i) => !isSuggested.has(i.id))
   const host = iconHost(props.url ?? '')
   const apply = (n: number, customIcon: string | null): void => {
     props.onPick(n, customIcon)
@@ -1467,9 +1469,29 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
     }
   }
 
+  const customCell = (icon: CustomIconView): ReactNode => (
+    <button
+      key={icon.id}
+      className={`icon-cell${icon.id === chosen.custom ? ' on' : ''}${icon.id === confirming ? ' marked' : ''}`}
+      aria-pressed={icon.id === chosen.custom}
+      title={inDatabase.has(icon.id) ? t('icons.tip', { name: icon.name || t('icons.unnamed') }) : icon.name}
+      onClick={() => setChosen({ n: chosen.n, custom: icon.id })}
+      onDoubleClick={() => apply(chosen.n, icon.id)}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        if (!inDatabase.has(icon.id)) return
+        void window.keestore
+          .showContextMenu([{ id: 'delete', label: t('icons.delete') }])
+          .then((choice) => choice === 'delete' && setConfirming(icon.id))
+      }}
+    >
+      <img src={customIconUrl(icon.data)} width={24} height={24} alt={icon.name} draggable={false} className="custom-icon" />
+    </button>
+  )
+
   return (
     <Dialog title={t('icons.title')} className="icon-picker">
-      {/* One page (CR-049): the standard icons, then the database's own under them. */}
+      {/* One page (CR-049): the standard icons, the suggested ones (CR-091), then the database's own under them. */}
       <div className="icon-grid standard">
         {Array.from({ length: KP_ICON_COUNT }, (_, n) => (
           <button
@@ -1484,44 +1506,16 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
         ))}
       </div>
 
+      <h3 className="icon-section">{t('icons.suggested')}</h3>
+      <div className="icon-grid suggested">{suggested.map(customCell)}</div>
+
       <h3 className="icon-section">
-        {t('icons.custom')} {custom.length > 0 && <span className="tab-count">{custom.length}</span>}
-        {missing.length > 0 && (
-          <button
-            type="button"
-            className="icon-button"
-            title={readOnly ? t('db.readOnly') : t('icons.suggestTip', { names: missing.join(', ') })}
-            aria-label={t('icons.suggest')}
-            disabled={readOnly}
-            onClick={() => void addSuggestedIcons()}
-          >
-            <Glyph name="rocket" size={13} />
-          </button>
-        )}
+        {t('icons.custom')} {own.length > 0 && <span className="tab-count">{own.length}</span>}
       </h3>
-      {custom.length === 0 ? (
+      {own.length === 0 ? (
         <p className="hint">{t('icons.empty')}</p>
       ) : (
-        <div className="icon-grid custom">
-          {custom.map((icon) => (
-            <button
-              key={icon.id}
-              className={`icon-cell${icon.id === chosen.custom ? ' on' : ''}${icon.id === confirming ? ' marked' : ''}`}
-              aria-pressed={icon.id === chosen.custom}
-              title={t('icons.tip', { name: icon.name || t('icons.unnamed') })}
-              onClick={() => setChosen({ n: chosen.n, custom: icon.id })}
-              onDoubleClick={() => apply(chosen.n, icon.id)}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                void window.keestore
-                  .showContextMenu([{ id: 'delete', label: t('icons.delete') }])
-                  .then((choice) => choice === 'delete' && setConfirming(icon.id))
-              }}
-            >
-              <img src={customIconUrl(icon.data)} width={24} height={24} alt={icon.name} draggable={false} className="custom-icon" />
-            </button>
-          ))}
-        </div>
+        <div className="icon-grid custom">{own.map(customCell)}</div>
       )}
       {confirming && (
         <div className="confirm-bar">

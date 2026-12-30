@@ -3,36 +3,30 @@ import { describe, expect, it } from 'vitest'
 import { mergeWithCustomData } from '../src/renderer/src/kdbx/customData'
 import * as K from '../src/renderer/src/kdbx/database'
 import { buildShare } from '../src/renderer/src/kdbx/share'
-import { addSuggestedIcons, missingIcons } from '../src/renderer/src/kdbx/suggestedIcons'
+import { keepSuggestedIcon, suggestedIconList } from '../src/renderer/src/kdbx/suggestedIcons'
 
 const kdf = { memoryMiB: 1, iterations: 1, parallelism: 1 }
 const names = (db: kdbxweb.Kdbx): string[] => K.customIconList(db).map((i) => i.name)
 const make = (): kdbxweb.Kdbx => K.createDatabase('Icons', 'pw', null, kdf)
 const reopen = async (db: kdbxweb.Kdbx): Promise<kdbxweb.Kdbx> => K.openDatabase(await K.saveDatabase(db), 'pw')
+/** Every suggested icon, as if each had been chosen once. */
+const addSuggestedIcons = (db: kdbxweb.Kdbx): void => suggestedIconList().forEach((i) => keepSuggestedIcon(db, i.id))
 const customer = 'v38tQ+BPkGfFE+iThV8RCg=='
 /** Dates are kept to the second in the file. */
 const later = (db: kdbxweb.Kdbx, id: string, s: number): void => void (db.meta.customIcons.get(id)!.lastModified = new Date(Date.now() + s * 1000))
 
 describe('suggested custom icons (CR-091)', () => {
-  it('adds 24 small PNG images once, with fixed IDs and names', async () => {
+  it('offers 24 small PNG images, named, and copies one only when it is used', async () => {
+    const list = suggestedIconList()
+    expect(new Set(list.map((i) => i.id)).size).toBe(24)
+    expect(list.slice(0, 3).map((i) => i.name)).toEqual(['Customer', 'Work', 'User group'])
+    for (const i of list) expect([...new Uint8Array(i.data).subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47])
+    expect(Math.max(...list.map((i) => i.data.byteLength))).toBeLessThan(1500)
     const db = make()
-    const before = (await K.saveDatabase(db)).byteLength
-    expect(addSuggestedIcons(db)).toBe(24)
-    expect(addSuggestedIcons(db)).toBe(0)
-    expect(names(db).slice(0, 3)).toEqual(['Customer', 'Work', 'User group'])
-    for (const i of K.customIconList(db)) expect([...new Uint8Array(i.data).subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47])
-    expect((await K.saveDatabase(db)).byteLength - before).toBeLessThan(25_000)
-    expect(K.customIconList(await reopen(db)).map((i) => i.id)).toEqual(K.customIconList(db).map((i) => i.id))
-  })
-
-  it('offers only what is missing: known by its ID, or by its image', () => {
-    const db = make()
-    addSuggestedIcons(db)
-    const image = db.meta.customIcons.get(customer)!.data
-    K.removeCustomIcon(db, customer)
-    expect(missingIcons(db).map((i) => i.name)).toEqual(['Customer'])
-    K.addCustomIcon(db, image, 'My own')
-    expect(missingIcons(db)).toEqual([])
+    expect(db.meta.customIcons.size).toBe(0)
+    for (const id of [null, 'AAAAAAAAAAAAAAAAAAAAAA==', customer, customer]) keepSuggestedIcon(db, id)
+    expect(names(db)).toEqual(['Customer'])
+    expect(K.customIconList(await reopen(db))[0].id).toBe(customer)
   })
 
   it('keeps unused icons through a merge, and doubles none', async () => {

@@ -22,7 +22,7 @@ import { autoTypeEnabled, autoTypeSteps } from '../kdbx/autotype'
 import { entryTotpCode, panelChips, searchAll, windowResults, type PanelDoc } from '../kdbx/panel'
 import { directRegexTest, sequenceForWindow, type RegexTest } from '../kdbx/windowMatch'
 import { customIconUrl } from '../kdbx/iconUrl'
-import { addSuggestedIcons, missingIcons } from '../kdbx/suggestedIcons'
+import { keepSuggestedIcon, suggestedIconList } from '../kdbx/suggestedIcons'
 import * as S from '../kdbx/ssh'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
 import { runBrowser, type BrowserDoc } from './browser'
@@ -372,7 +372,6 @@ export class Vault {
         if (r.action === 'create') {
           db = createDatabase(r.name, r.password, r.keyFile)
           if (r.presets) writePresets(db, r.presets)
-          if (r.icons) addSuggestedIcons(db)
           into = r.doc
         } else {
           const from = this.doc(r.doc).db
@@ -597,6 +596,7 @@ export class Vault {
         if (!entry) return false
         if (entry === fresh) {
           // A new entry goes in with its values, without an empty first version in its history.
+          keepSuggestedIcon(db, r.draft.customIcon)
           await applyEntryDraft(db, entry, r.draft)
           entry.history = []
           insertNew(db, entry)
@@ -605,6 +605,7 @@ export class Vault {
           return true
         }
         const before = entrySnapshot(entry)
+        keepSuggestedIcon(db, r.draft.customIcon)
         await applyEntryDraft(db, entry, r.draft)
         U.record(r.doc, U.entryEdited(db, t('undo.edit'), entry, before))
         return true
@@ -615,6 +616,7 @@ export class Vault {
         const group = fresh instanceof kdbxweb.KdbxGroup ? fresh : findGroup(db, r.id)
         if (!group) return false
         if (group === fresh) {
+          keepSuggestedIcon(db, r.draft.customIcon)
           applyGroupDraft(group, r.draft)
           insertNew(db, group)
           this.pending.delete(r.id)
@@ -622,6 +624,7 @@ export class Vault {
           return true
         }
         const before = groupDraft(group)
+        keepSuggestedIcon(db, r.draft.customIcon)
         applyGroupDraft(group, r.draft)
         U.record(r.doc, U.groupEdited(t('undo.edit'), group, before))
         return true
@@ -803,10 +806,8 @@ export class Vault {
       case 'deleteIcon':
         removeCustomIcon(this.doc(r.doc).db, r.id)
         return true
-      case 'missingIcons':
-        return missingIcons(this.doc(r.doc).db).map((i) => i.name)
-      case 'addSuggestedIcons':
-        return addSuggestedIcons(this.doc(r.doc).db)
+      case 'suggestedIcons':
+        return suggestedIconList()
       case 'iconUsage':
         return customIconUsage(this.doc(r.doc).db, r.id)
       case 'restoreVersion': {

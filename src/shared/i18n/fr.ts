@@ -729,8 +729,8 @@ export const fr: Dictionary = {
   'export.open': 'Ouvrir la nouvelle base de données dans un onglet',
   'export.button': 'Exporter…',
   'newdb.title': 'Nouvelle base de données',
-  'newdb.suggest': 'Ajouter les préréglages et icônes suggérés',
-  'newdb.suggestTip': 'Plus de préréglages pour le générateur de mots de passe (code PIN, lettres seules, mots de passe longs…), et des icônes en couleur pour les entrées et les groupes',
+  'newdb.suggest': 'Ajouter les préréglages suggérés',
+  'newdb.suggestTip': 'Plus de préréglages pour le générateur de mots de passe : code PIN, lettres seules, mots de passe longs…',
   'newdb.text': 'La base de données utilise KDBX 4 avec Argon2id. Si vous oubliez le mot de passe maître, personne ne pourra récupérer vos données.',
 
   // Password generator
@@ -869,8 +869,7 @@ export const fr: Dictionary = {
   'icons.timeout': '{host} n’a pas répondu à temps.',
   'icons.local': '{host} mène à une adresse du réseau local. L’icône n’a pas été chargée.',
   'icons.failed': 'L’icône n’a pas pu être chargée depuis {host}\u00a0: {error}',
-  'icons.suggest': 'Ajouter les icônes suggérées',
-  'icons.suggestTip': 'Ajouter les icônes suggérées\u00a0: {names}',
+  'icons.suggested': 'Icônes suggérées',
   'icons.suggest.customer': 'Client',
   'icons.suggest.work': 'Travail',
   'icons.suggest.users': 'Groupe d’utilisateurs',

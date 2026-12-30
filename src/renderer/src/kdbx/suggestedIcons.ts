@@ -1,20 +1,15 @@
 /**
- * The suggested custom icons (CR-091): written into new databases, and offered for the others. Only the vault engine
- * holds their images. Their IDs are fixed, so merging two databases doesn't double them.
+ * The suggested custom icons (CR-091): always offered by Choose Icon, and copied into a database with the first entry
+ * or group saved with one. Only the vault engine holds their images. Their IDs are fixed, so an icon chosen in two
+ * copies of a database is the same one once they are merged.
  */
 import type * as kdbxweb from 'kdbxweb'
 import { t } from '../../../shared/i18n'
-import { addCustomIcon, findCustomIcon } from './database'
+import { addCustomIcon, type CustomIconInfo } from './database'
 import { suggestedIconImages } from './suggestedIconImages'
 
-interface SuggestedIcon {
-  id: string
-  name: string
-  image: keyof typeof suggestedIconImages
-}
-
-/** In the order added, named in the interface's language. */
-const suggestedIcons = (): SuggestedIcon[] => [
+/** In the order shown, named in the interface's language. */
+const suggestedIcons = (): { id: string; name: string; image: keyof typeof suggestedIconImages }[] => [
   { id: 'v38tQ+BPkGfFE+iThV8RCg==', name: t('icons.suggest.customer'), image: 'customer' },
   { id: 'gBThDWIkLMCQ91sYF0YfMA==', name: t('icons.suggest.work'), image: 'work' },
   { id: 'LTgJOe6js5tnqvuHFAkrKQ==', name: t('icons.suggest.users'), image: 'users' },
@@ -43,14 +38,12 @@ const suggestedIcons = (): SuggestedIcon[] => [
 
 const bytes = (base64: string): ArrayBuffer => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer
 
-/** The suggested icons a database lacks: it has none with the same ID, nor the same image. */
-export function missingIcons(db: kdbxweb.Kdbx): SuggestedIcon[] {
-  return suggestedIcons().filter((s) => !db.meta.customIcons.has(s.id) && !findCustomIcon(db, bytes(suggestedIconImages[s.image])))
-}
+/** The whole set, for the picker. */
+export const suggestedIconList = (): CustomIconInfo[] => suggestedIcons().map((s) => ({ id: s.id, name: s.name, data: bytes(suggestedIconImages[s.image]) }))
 
-/** Adds the missing ones; answers how many. */
-export function addSuggestedIcons(db: kdbxweb.Kdbx): number {
-  const missing = missingIcons(db)
-  for (const s of missing) addCustomIcon(db, bytes(suggestedIconImages[s.image]), s.name, s.id)
-  return missing.length
+/** Copies the icon an entry or a group is about to get into the database, when it's a suggested one it lacks. */
+export function keepSuggestedIcon(db: kdbxweb.Kdbx, id: string | null): void {
+  if (!id || db.meta.customIcons.has(id)) return
+  const s = suggestedIcons().find((i) => i.id === id)
+  if (s) addCustomIcon(db, bytes(suggestedIconImages[s.image]), s.name, s.id)
 }

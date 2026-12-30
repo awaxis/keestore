@@ -1,6 +1,6 @@
 import { isExecutable } from '@shared/attachments'
 import { formatDate, formatDecimal, t } from '@shared/i18n'
-import type { BrowserSite, ChangedPart, CustomFieldView, EntryView, GroupDetails, PathItem, TextView } from '@shared/engine'
+import type { BrowserSite, ChangedPart, CustomFieldView, CustomIconView, EntryView, GroupDetails, PathItem, TextView } from '@shared/engine'
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { DEFAULT_SEQUENCE } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
@@ -331,7 +331,10 @@ function Header(props: {
   /** Share… (CR-072): absent where it can't be shared (the recycle bin). */
   onShare?: () => void
 }): ReactNode {
-  const icons = useCustomIcons()
+  const saved = useCustomIcons()
+  // A suggested icon just chosen: the database gets it when the edit ends (CR-091).
+  const suggested = useVault<CustomIconView[]>(props.editing && props.customIcon && saved && !saved.has(props.customIcon) ? { action: 'suggestedIcons' } : null)
+  const icons = suggested ? new Map(suggested.map((i) => [i.id, i.data])) : saved
   const readOnly = useStore((s) => s.readOnly)
   const pickIcon = (): void => {
     if (props.editing && props.onIcon) {
