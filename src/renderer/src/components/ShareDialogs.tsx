@@ -7,7 +7,7 @@
  */
 import { formatDate, t } from '@shared/i18n'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode } from 'react'
-import type { EntryView, ExportCount, GroupDetails } from '@shared/engine'
+import type { EntryView, ExportCount, GroupDetails, ShareInherited } from '@shared/engine'
 import {
   SHARE_EXCLUDE_TOTP,
   SHARE_EXPIRIES,
@@ -181,23 +181,26 @@ function excludable(v: EntryView): ShareExclude {
   return { fields, files: v.attachments.map((a) => a.name) }
 }
 
-/**
- * A group shared: its own "Exclude from share" rules, a chip each with × and Exclude… to add one, for this link only;
- * what the groups above keep out as locked chips. Never saved to the group.
- */
-function ShareGroupExcludeEdit({ g, value, onChange }: { g: GroupDetails; value: string[]; onChange: (fields: string[]) => void }): ReactNode {
-  const inherited = g.shareInherited.filter((i) => !value.includes(i.name))
-  const taken = new Set([...value, ...inherited.map((i) => i.name)])
-  const offered = [...GROUP_STANDARD, ...g.fieldsBelow.filter((n) => !GROUP_STANDARD.includes(n))].filter((n) => !taken.has(n))
+interface ExcludeItem {
+  key: string
+  label: string
+  file?: boolean
+  onPick: () => void
+}
+
+/** What a link leaves out: a chip each, with × to include it, those the groups above keep out (locked), and Exclude… to add one. */
+function ExcludeField({ chips, inherited = [], offered, hint }: { chips: ExcludeItem[]; inherited?: ShareInherited[]; offered: ExcludeItem[]; hint: string }): ReactNode {
   return (
     <div className="field share-exclude">
       <div className="field-label">{t('share.excludedLabel')}</div>
       <div className="share-exclude-chips">
-        {!value.length && !inherited.length && <span className="hint">{t('share.excludeNone')}</span>}
-        {value.map((name) => (
-          <span key={name} className="tag tag-chip">
-            <span className="tag-chip-text">{fieldLabel(name)}</span>
-            <button type="button" className="tag-chip-remove" title={t('share.excludeRemove', { name: fieldLabel(name) })} aria-label={t('share.excludeRemove', { name: fieldLabel(name) })} onClick={() => onChange(value.filter((n) => n !== name))}>
+        {!chips.length && !inherited.length && <span className="hint">{t('share.excludeNone')}</span>}
+        {chips.map((c) => (
+          <span key={c.key} className="tag tag-chip">
+            <span className="tag-chip-text">
+              {c.file && <Glyph name="paperclip" size={11} />} {c.label}
+            </span>
+            <button type="button" className="tag-chip-remove" title={t('share.excludeRemove', { name: c.label })} aria-label={t('share.excludeRemove', { name: c.label })} onClick={c.onPick}>
               <Glyph name="close" size={10} />
             </button>
           </span>
@@ -206,78 +209,80 @@ function ShareGroupExcludeEdit({ g, value, onChange }: { g: GroupDetails; value:
           <InheritedChip key={`inherited:${i.name}`} {...i} />
         ))}
         {offered.length > 0 && (
-          <select className="share-exclude-add" aria-label={t('share.excludeAdd')} value="" onChange={(e) => e.target.value && onChange([...value, e.target.value])}>
+          <select className="share-exclude-add" aria-label={t('share.excludeAdd')} value="" onChange={(e) => offered.find((c) => c.key === e.target.value)?.onPick()}>
             <option value="" disabled>
               {t('share.excludeAdd')}
             </option>
-            {offered.map((n) => (
-              <option key={n} value={n}>
-                {fieldLabel(n)}
+            {offered.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.label}
               </option>
             ))}
           </select>
         )}
       </div>
-      <p className="hint">{t('share.excludeGroupLink')}</p>
+      <p className="hint">{hint}</p>
     </div>
   )
 }
 
+/** Attachments as a whole: out of a link unless the user lets them in. A chip when out, else in the Exclude… menu. */
+const allAttachments = (included: boolean, set: (included: boolean) => void): ExcludeItem => ({ key: 'attachments', label: t('share.attachments'), file: true, onPick: () => set(!included) })
+
+interface AttachmentsChoice {
+  attachments: boolean
+  onAttachments: (included: boolean) => void
+}
+
 /**
- * CR-077: what this share of one entry leaves out, starting from the entry's own exclusions: a chip each, with × to
- * include it again, and Exclude… to add one. Never saved to the entry.
+ * A group shared: its own "Exclude from share" rules, changed for this link only; what the groups above keep out as
+ * locked chips. Never saved to the group.
  */
-function ShareExcludeEdit({ v, value, attachments, onChange }: { v: EntryView; value: ShareExclude; attachments: boolean; onChange: (x: ShareExclude) => void }): ReactNode {
-  const all = excludable(v)
+function ShareGroupExcludeEdit({ g, value, onChange, attachments, onAttachments }: { g: GroupDetails; value: string[]; onChange: (fields: string[]) => void } & AttachmentsChoice): ReactNode {
+  const inherited = g.shareInherited.filter((i) => !value.includes(i.name))
+  const taken = new Set([...value, ...inherited.map((i) => i.name)])
+  const offered = [...GROUP_STANDARD, ...g.fieldsBelow.filter((n) => !GROUP_STANDARD.includes(n))].filter((n) => !taken.has(n))
+  const all = allAttachments(attachments, onAttachments)
+  return (
+    <ExcludeField
+      chips={[...value.map((name) => ({ key: `fields:${name}`, label: fieldLabel(name), onPick: () => onChange(value.filter((n) => n !== name)) })), ...(attachments ? [] : [all])]}
+      inherited={inherited}
+      offered={[...offered.map((name) => ({ key: `fields:${name}`, label: fieldLabel(name), onPick: () => onChange([...value, name]) })), ...(attachments ? [all] : [])]}
+      hint={t('share.excludeGroupLink')}
+    />
+  )
+}
+
+/**
+ * CR-077: what this share of one entry leaves out, starting from the entry's own exclusions. Never saved to the entry.
+ * Once its attachments are let in, each of them can be left out.
+ */
+function ShareExcludeEdit({ v, value, onChange, attachments, onAttachments }: { v: EntryView; value: ShareExclude; onChange: (x: ShareExclude) => void } & AttachmentsChoice): ReactNode {
+  const can = excludable(v)
   // CR-080: what the entry's groups keep out stays out: locked chips, not offered again.
   const inherited = new Set(v.shareInherited.map((i) => i.name))
-  const chips = [...value.fields.filter((n) => !inherited.has(n)).map((name) => ({ kind: 'fields' as const, name })), ...(attachments ? value.files.map((name) => ({ kind: 'files' as const, name })) : [])]
-  const left = [...all.fields.filter((n) => !value.fields.includes(n) && !inherited.has(n)).map((name) => ({ kind: 'fields' as const, name })), ...(attachments ? all.files.filter((n) => !value.files.includes(n)).map((name) => ({ kind: 'files' as const, name })) : [])]
+  const item = (kind: 'fields' | 'files', name: string, out: boolean): ExcludeItem => ({
+    key: `${kind}:${name}`,
+    label: kind === 'files' ? name : fieldLabel(name),
+    file: kind === 'files',
+    onPick: () => onChange({ ...value, [kind]: out ? value[kind].filter((n) => n !== name) : [...value[kind], name] })
+  })
+  const all = can.files.length ? [allAttachments(attachments, onAttachments)] : []
+  const files = attachments ? can.files : []
   return (
-    <div className="field share-exclude">
-      <div className="field-label">{t('share.excludedLabel')}</div>
-      <div className="share-exclude-chips">
-        {!chips.length && !inherited.size && <span className="hint">{t('share.excludeNone')}</span>}
-        {chips.map((c) => {
-          const label = c.kind === 'files' ? c.name : fieldLabel(c.name)
-          return (
-            <span key={`${c.kind}:${c.name}`} className="tag tag-chip">
-              <span className="tag-chip-text">
-                {c.kind === 'files' && <Glyph name="paperclip" size={11} />} {label}
-              </span>
-              <button type="button" className="tag-chip-remove" title={t('share.excludeRemove', { name: label })} aria-label={t('share.excludeRemove', { name: label })} onClick={() => onChange({ ...value, [c.kind]: value[c.kind].filter((n) => n !== c.name) })}>
-                <Glyph name="close" size={10} />
-              </button>
-            </span>
-          )
-        })}
-        {v.shareInherited.map((i) => (
-          <InheritedChip key={`inherited:${i.name}`} {...i} />
-        ))}
-        {left.length > 0 && (
-          <select
-            className="share-exclude-add"
-            aria-label={t('share.excludeAdd')}
-            value=""
-            onChange={(e) => {
-              const [kind, ...rest] = e.target.value.split(':')
-              const name = rest.join(':')
-              if (kind === 'fields' || kind === 'files') onChange({ ...value, [kind]: [...value[kind], name] })
-            }}
-          >
-            <option value="" disabled>
-              {t('share.excludeAdd')}
-            </option>
-            {left.map((c) => (
-              <option key={`${c.kind}:${c.name}`} value={`${c.kind}:${c.name}`}>
-                {c.kind === 'files' ? c.name : fieldLabel(c.name)}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
-      <p className="hint">{t('share.excludeHint')}</p>
-    </div>
+    <ExcludeField
+      chips={[
+        ...value.fields.filter((n) => !inherited.has(n)).map((n) => item('fields', n, true)),
+        ...(attachments ? value.files.map((n) => item('files', n, true)) : all)
+      ]}
+      inherited={v.shareInherited}
+      offered={[
+        ...can.fields.filter((n) => !value.fields.includes(n) && !inherited.has(n)).map((n) => item('fields', n, false)),
+        ...(attachments ? all : []),
+        ...files.filter((n) => !value.files.includes(n)).map((n) => item('files', n, false))
+      ]}
+      hint={t('share.excludeHint')}
+    />
   )
 }
 
@@ -640,13 +645,15 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
           </div>
         )}
         {counted && reopenMinutes > 0 && <p className={`hint${once ? ' share-reopen-warning' : ''}`}>{once ? t('share.reopenOnce') : t('share.reopenHint')}</p>}
-        {single && entry && exclude && <ShareExcludeEdit v={entry} value={exclude} attachments={attachments} onChange={setExclude} />}
-        {kind === 'group' && group && exclude && <ShareGroupExcludeEdit g={group} value={exclude.fields} onChange={(fields) => setExclude({ fields, files: [] })} />}
-        {!single && kind !== 'group' && <p className="hint">{t('share.excludeGroup')}</p>}
-        <label className="check">
-          <input type="checkbox" checked={attachments} onChange={(e) => setAttachments(e.target.checked)} />
-          {t('share.attachments')}
-        </label>
+        {single && entry && exclude && <ShareExcludeEdit v={entry} value={exclude} onChange={setExclude} attachments={attachments} onAttachments={setAttachments} />}
+        {kind === 'group' && group && exclude && <ShareGroupExcludeEdit g={group} value={exclude.fields} onChange={(fields) => setExclude({ fields, files: [] })} attachments={attachments} onAttachments={setAttachments} />}
+        {!single && kind !== 'group' && (
+          <ExcludeField
+            chips={attachments ? [] : [allAttachments(attachments, setAttachments)]}
+            offered={attachments ? [allAttachments(attachments, setAttachments)] : []}
+            hint={t('share.excludeGroup')}
+          />
+        )}
         </>
         )}
         {tab === 'security' && (
@@ -654,11 +661,11 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
         <div className="field share-key-choice">
           <div className="field-label">{t('share.keyLabel')}</div>
           <div className="share-key-options">
-            <label className="check">
+            <label className="checkbox">
               <input type="radio" name="share-key" checked={!keyInLink} onChange={() => (setKeyInLink(false), setConfirmKeyInLink(false))} />
               {t('share.keySeparate')}
             </label>
-            <label className="check">
+            <label className="checkbox">
               <input type="radio" name="share-key" checked={keyInLink} onChange={() => (keyInLinkSaved ? setKeyInLink(true) : setConfirmKeyInLink(true))} />
               {t('share.keyInLink')}
             </label>
@@ -678,7 +685,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
             <div className="hint">{keyInLink ? t('share.keyInLinkHint') : t('share.keySeparateHint')}</div>
           )}
         </div>
-        <label className="check">
+        <label className="checkbox">
           <input
             type="checkbox"
             checked={protect}

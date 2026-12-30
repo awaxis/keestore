@@ -1276,7 +1276,7 @@ export const en = {
   'share.notice': 'KeeStore encrypts a copy on this computer and sends only that encrypted copy to share.keestore.app. Its key is in the link and is never sent: the service can’t read what you share.',
   'share.whatGroup': 'Shares a copy of this group, its subgroups and {entries}, without their history, auto-type settings, browser decisions or passkeys.',
   'share.whatEntries': 'Shares a copy of {entries}, without history, auto-type settings, browser decisions or passkeys.',
-  'share.attachments': 'Include attachments',
+  'share.attachments': 'Attachments',
   'share.expiresLabel': 'Expires after',
   'share.expires.hour': '1 hour',
   'share.expires.day': '1 day',

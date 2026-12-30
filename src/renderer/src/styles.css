@@ -202,6 +202,10 @@ textarea:focus {
   align-items: center;
   gap: 6px;
 }
+/* A radio button has no margin below by default, so it sits lower than its label. */
+.checkbox input[type='radio'] {
+  margin: 3px 3px 3px 4px;
+}
 .checkbox.small {
   font-size: 11px;
   color: var(--text-dim);

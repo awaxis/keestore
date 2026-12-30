@@ -107,7 +107,7 @@ export function ExportDialog({ format }: { format: ExportFormat }): ReactNode {
           </select>
         </label>
         {scope !== 'entries' && (
-          <label className="check">
+          <label className="checkbox">
             <input type="checkbox" checked={recycleBin} onChange={(e) => setRecycleBin(e.target.checked)} />
             {t('export.recycleBin')}
           </label>
@@ -134,7 +134,7 @@ export function ExportDialog({ format }: { format: ExportFormat }): ReactNode {
                     ['urls', () => t('export.more.urls')]
                   ] as const
                 ).map(([key, label]) => (
-                  <label key={key} className="check">
+                  <label key={key} className="checkbox">
                     <input type="checkbox" checked={more[key]} onChange={(e) => setMore({ ...more, [key]: e.target.checked })} />
                     {label()}
                   </label>
@@ -145,7 +145,7 @@ export function ExportDialog({ format }: { format: ExportFormat }): ReactNode {
         )}
         {count && <p className="hint">{t('export.count', { entries: t('count.entries', { n: count.entries }) })}</p>}
 
-        <label className="check export-encrypt">
+        <label className="checkbox export-encrypt">
           <input type="checkbox" checked={encrypt} onChange={(e) => setEncrypt(e.target.checked)} />
           {t('export.encrypt')}
         </label>
@@ -176,7 +176,7 @@ export function ExportDialog({ format }: { format: ExportFormat }): ReactNode {
               </label>
             )}
             {!typedOk && !!repeat && <div className="error">{t('key.mismatch')}</div>}
-            <label className="check">
+            <label className="checkbox">
               <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
               {t('export.keep')}
             </label>

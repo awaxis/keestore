@@ -126,7 +126,7 @@ export function PasskeyTarget({ entries }: { entries: ItemInfo[] }): ReactNode {
       <p>{t('passkey.chooseText')}</p>
       <div className="passkey-choices" role="radiogroup">
         {entries.map((e) => (
-          <label key={e.id} className="check">
+          <label key={e.id} className="checkbox">
             <input type="radio" name="passkey-target" checked={chosen === e.id} onChange={() => setChosen(e.id)} />
             {e.name || t('untitled')}
           </label>

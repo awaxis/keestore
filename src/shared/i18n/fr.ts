@@ -1277,7 +1277,7 @@ export const fr: Dictionary = {
   'share.notice': 'KeeStore chiffre une copie sur cet ordinateur et n’envoie que cette copie chiffrée à share.keestore.app. Sa clé est dans le lien et n’est jamais envoyée\u00a0: le service ne peut pas lire ce que vous partagez.',
   'share.whatGroup': 'Partage une copie de ce groupe, de ses sous-groupes et de {entries}, sans leur historique, leurs réglages de saisie automatique, leurs décisions du navigateur ni leurs clés d’accès.',
   'share.whatEntries': 'Partage une copie de {entries}, sans historique, réglages de saisie automatique, décisions du navigateur ni clés d’accès.',
-  'share.attachments': 'Inclure les pièces jointes',
+  'share.attachments': 'Pièces jointes',
   'share.expiresLabel': 'Expire après',
   'share.expires.hour': '1 heure',
   'share.expires.day': '1 jour',
