@@ -536,6 +536,7 @@ export const fr: Dictionary = {
   'toast.itemsCopied': 'Copie\u00a0: {items}',
   'toast.itemsPasted': 'Collage\u00a0: {items}',
   'toast.singleEntry': 'Sélectionnez une seule entrée',
+  'toast.shareBin': 'Un groupe de la corbeille ne peut pas être partagé',
   'toast.singleGroup': 'Sélectionnez un seul groupe',
   'list.manyGroups': 'Plusieurs groupes sont sélectionnés',
   'ask.moveMany': 'Mettre {items} à la corbeille\u00a0?',

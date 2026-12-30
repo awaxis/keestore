@@ -338,7 +338,7 @@ describe('vault engine: the inspector (part 2, area 4)', () => {
     const { vault, db, e } = await inspected()
     const work = e.parentGroup!
     const g = (await ask<GroupDetails>(vault, { action: 'group', doc: 'd', group: work.uuid.id })).value!
-    expect(g).toMatchObject({ name: 'Work', entries: 1, groups: 0, allEntries: 1, recycleBin: false, defaultAutoTypeSeq: '{USERNAME}{ENTER}' })
+    expect(g).toMatchObject({ name: 'Work', entries: 1, groups: 0, allEntries: 1, recycleBin: false, inRecycleBin: false, defaultAutoTypeSeq: '{USERNAME}{ENTER}' })
     expect(g.path?.map((p) => p.name)).toEqual(['Insp'])
     const root = (await ask<GroupDetails>(vault, { action: 'group', doc: 'd', group: db.getDefaultGroup().uuid.id })).value!
     expect(root.path).toBeNull()

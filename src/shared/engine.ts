@@ -934,6 +934,8 @@ export interface GroupDetails {
   defaultAutoTypeSeq: string
   enableSearching: boolean | null
   recycleBin: boolean
+  /** The recycle bin or a group inside it. */
+  inRecycleBin: boolean
   /** Entries directly in it, groups directly in it, entries in it and below. */
   entries: number
   groups: number

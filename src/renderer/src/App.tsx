@@ -397,7 +397,7 @@ export default function App(): ReactNode {
     api.pageReady()
 
     const onKey = (e: KeyboardEvent): void => {
-      const { db, draft, modal, focus, browserPrompts } = useStore.getState()
+      const { db, draft, modal, focus, selectedEntryId, browserPrompts } = useStore.getState()
       if (!db || modal || browserPrompts.length) return
       const mod = api.platform === 'darwin' ? e.metaKey : e.ctrlKey
       const plainMod = mod && !e.shiftKey && !e.altKey
@@ -420,7 +420,8 @@ export default function App(): ReactNode {
       }
       if (e.key === 'Enter' && !draft && !isTextInput(document.activeElement) && document.activeElement?.closest('.table-body, .tree')) {
         e.preventDefault()
-        void beginEdit()
+        // With no entry selected in the list, there is nothing to open.
+        if (focus === 'group' || selectedEntryId) void beginEdit()
       }
     }
     window.addEventListener('keydown', onKey)

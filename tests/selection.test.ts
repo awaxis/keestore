@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as K from '../src/renderer/src/kdbx/database'
-import { byRectangle, extendBy, extendTo, prune, rowsHit, selectAll, toggle, type Rows, type Selection } from '../src/renderer/src/selection'
+import { byRectangle, extendBy, extendTo, inspected, prune, rowsHit, selectAll, toggle, type Rows, type Selection } from '../src/renderer/src/selection'
 
 const list: Rows = { all: [...'abcdef'], allowed: () => true }
 // As in the tree: r is the root, b the bin and x a group inside it.
@@ -87,5 +87,24 @@ describe('selection rectangle (CR-062)', () => {
 
   it('with Shift, adds them', () => {
     expect(byRectangle(base, ['c', 'd'], 'add', true, rows)).toEqual({ ids: ['b', 'c', 'd', 'e'], lead: 'd', anchor: 'b' })
+  })
+})
+
+describe('what the inspector shows, and the buttons act on', () => {
+  const at = { focus: 'entry' as const, multi: null, selectedEntryId: null, selectedGroupId: 'g', search: '' }
+  it('is the entry, and the group once no entry is selected', () => {
+    expect(inspected({ ...at, selectedEntryId: 'e' })).toEqual({ kind: 'entry', ids: ['e'] })
+    expect(inspected(at)).toEqual({ kind: 'group', ids: ['g'] })
+    expect(inspected({ ...at, focus: 'group', selectedEntryId: 'e' })).toEqual({ kind: 'group', ids: ['g'] })
+  })
+  it('is nothing in a search without a selected entry', () => {
+    expect(inspected({ ...at, search: 'x' })).toBeNull()
+    expect(inspected({ ...at, search: 'x', selectedEntryId: 'e' })).toEqual({ kind: 'entry', ids: ['e'] })
+  })
+  it('is the multiple selection, the entries only when the list has the focus', () => {
+    const entries = { kind: 'entry' as const, ids: ['a', 'b'] }
+    expect(inspected({ ...at, multi: entries })).toEqual(entries)
+    expect(inspected({ ...at, focus: 'group', multi: entries })).toEqual({ kind: 'group', ids: ['g'] })
+    expect(inspected({ ...at, multi: { kind: 'group', ids: ['g', 'h'] } })).toEqual({ kind: 'group', ids: ['g', 'h'] })
   })
 })

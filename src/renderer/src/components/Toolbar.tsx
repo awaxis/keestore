@@ -1,6 +1,6 @@
 import { t } from '@shared/i18n'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import type { EntryMenuFacts } from '@shared/engine'
+import type { EntryMenuFacts, GroupView } from '@shared/engine'
 import type { MenuAt } from '@shared/api'
 import type { ToolbarItem } from '@shared/toolbar'
 import {
@@ -24,6 +24,7 @@ import {
   useStore
 } from '../store'
 import { useVault } from '../vaultLink'
+import { inspected } from '../selection'
 import { SAVING_MIN_SHOWN, saveButtonState, type SaveButton } from '../unsaved'
 import { Glyph, type GlyphName } from './Icons'
 import { SearchBox } from './SearchBox'
@@ -169,22 +170,27 @@ const stays = (item: ToolbarItem): boolean => item === 'spacer' || item === 'sep
 
 /** What each button does and whether it can, for the active database and selection. */
 function useItemStates(items: readonly ToolbarItem[]): Record<Button, ItemState> {
-  const { focus, multi, selectedEntryId, selectedGroupId, db, docId, draft, readOnly, dirty } = useStore()
+  const state = useStore()
+  const { multi, selectedEntryId, db, docId, draft, readOnly, dirty } = state
   const notSaved = useRecent((s) => s.list.length)
   useStore((s) => s.rev) // the facts below change with the database
   const asksFacts = items.some((i) => i.startsWith('copy-') || i === 'auto-type')
   const single = !!db && !!docId && !!selectedEntryId && !multi
   const facts = useVault<EntryMenuFacts>(asksFacts && single ? { action: 'entryMenu', doc: docId!, ids: [selectedEntryId!], tag: null } : null)
   const one = single ? facts?.one : null
-  const isRoot = db && selectedGroupId === db.root
-  const canDelete = multi?.kind === focus || (focus === 'entry' ? !!selectedEntryId : !!selectedGroupId && !isRoot)
+  // Edit, Delete and Share act on what the inspector shows.
+  const target = db ? inspected(state) : null
+  const several = !!target && target.ids.length > 1
+  const groupId = target?.kind === 'group' && !several ? target.ids[0] : null
+  const groups = useVault<GroupView[]>(docId && groupId ? { action: 'groups', doc: docId } : null)
+  const inBin = !!groupId && !!groups?.find((g) => g.id === groupId)?.inRecycleBin
   const cantAdd = readOnly || !db
   return {
     add: { title: t('toolbar.addTip'), disabled: cantAdd, menu: true, run: (at) => addMenu(at) },
     'add-entry': { title: `${t('menu.addEntry')} (${mod}N)`, disabled: cantAdd, run: addEntry },
     'add-group': { title: `${t('menu.addGroup')} (${altMod}N)`, disabled: cantAdd, run: addGroup },
-    edit: { title: `${t('edit')} (${mod}E)`, disabled: !db || !!draft || readOnly || multi?.kind === focus || !(focus === 'entry' ? selectedEntryId : selectedGroupId), run: () => void beginEdit() },
-    delete: { title: t('delete'), disabled: !canDelete || !!draft || readOnly, run: requestDelete },
+    edit: { title: `${t('edit')} (${mod}E)`, disabled: !target || several || !!draft || readOnly, run: () => void beginEdit() },
+    delete: { title: t('delete'), disabled: !target || (!!groupId && groupId === db?.root) || !!draft || readOnly, run: () => requestDelete(true) },
     save: { title: `${t('save')} (${mod}S)`, disabled: !dirty && !draft, run: () => void save() },
     actions: { title: t('toolbar.actionsTip'), disabled: !db, menu: true, run: (at) => actionsMenu(at) },
     copy: { title: t('toolbar.copyTip'), disabled: !single, menu: true, run: (at) => copyMenu(at) },
@@ -192,7 +198,7 @@ function useItemStates(items: readonly ToolbarItem[]): Record<Button, ItemState>
     'copy-password': { title: `${t('menu.copyPassword')} (${shiftMod}C)`, disabled: !one?.password, run: () => void copyField('Password') },
     'copy-url': { title: `${t('menu.copyUrl')} (${mod}U)`, disabled: !one?.url, run: () => void copyField('URL') },
     'auto-type': { title: `${t('menu.autoType')} (${shiftMod}V)`, disabled: !one?.autoType, run: () => autoType() },
-    share: { title: t('menu.share'), disabled: !db || readOnly || (!selectedEntryId && !selectedGroupId && !multi), run: () => shareItems() },
+    share: { title: t('menu.share'), disabled: !target || readOnly || inBin || (several && target.kind === 'group'), run: () => shareItems() },
     search: { title: `${t('menu.find')} (${mod}F)`, disabled: !db, run: showSearch },
     generator: {
       title: notSaved ? t('toolbar.generatorNotSaved', { n: notSaved }) : `${t('toolbar.generatorTip')} (${mod}G)`,

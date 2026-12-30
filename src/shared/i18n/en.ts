@@ -535,6 +535,7 @@ export const en = {
   'toast.itemsCopied': '{items} copied',
   'toast.itemsPasted': '{items} pasted',
   'toast.singleEntry': 'Select a single entry',
+  'toast.shareBin': 'A group in the Recycle Bin can’t be shared',
   'toast.singleGroup': 'Select a single group',
   'list.manyGroups': 'Several groups are selected',
   'ask.moveMany': 'Move {items} to the Recycle Bin?',

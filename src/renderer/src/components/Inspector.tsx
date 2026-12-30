@@ -935,7 +935,7 @@ function GroupInspector({ g, draft }: { g: GroupDetails; draft: K.GroupDraft | n
         subtitle={g.path ?? t('group.root')}
         editing={editing}
         onIcon={(icon, customIcon) => set({ icon, customIcon })}
-        onShare={g.recycleBin ? undefined : () => shareItems('group', [g.id])}
+        onShare={g.inRecycleBin ? undefined : () => shareItems('group', [g.id])}
       />
       <div className="inspector-body">
         {draft ? (
@@ -1015,7 +1015,7 @@ function MultiInspector({ doc, multi }: { doc: string; multi: Multi }): ReactNod
             {t('many.copy')}
           </button>
         )}
-        <button className="button" onClick={run(requestDelete)}>
+        <button className="button" onClick={run(() => requestDelete())}>
           {permanent ? t('deleteMore') : t('menu.moveToBin')}
         </button>
       </div>

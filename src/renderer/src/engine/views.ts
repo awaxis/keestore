@@ -182,6 +182,7 @@ export function groupDetails(db: Kdbx, g: Group): GroupDetails {
     defaultAutoTypeSeq: g.defaultAutoTypeSeq ?? '',
     enableSearching: g.enableSearching ?? null,
     recycleBin: g === recycleBin(db),
+    inRecycleBin: isInside(g, recycleBin(db)),
     entries: g.entries.length,
     groups: g.groups.length,
     allEntries: [...g.allEntries()].length,

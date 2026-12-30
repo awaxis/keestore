@@ -10,7 +10,7 @@ import * as Tpl from './kdbx/templates'
 import * as T from './kdbx/treeState'
 import type { PresetList } from './kdbx/generatorPresets'
 import { totpCode, type Totp } from './kdbx/totp'
-import { prune, type Rows, type Selection } from './selection'
+import { inspected, prune, type Rows, type Selection } from './selection'
 import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsaved'
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
@@ -1747,16 +1747,16 @@ function revealInspector(): void {
 /** Opens the selected entry or group for editing: the vault gives its values, secrets included (CR-057). */
 export async function beginEdit(): Promise<void> {
   if (refusedReadOnly()) return
-  const { docId, focus, selectedEntryId, selectedGroupId, draft } = get()
-  if (!docId || draft || needsSingle(focus)) return
-  const kind = focus === 'entry' ? 'entry' : 'group'
-  const id = kind === 'entry' ? selectedEntryId : selectedGroupId
-  if (!id) return
+  const { docId, draft } = get()
+  const shown = inspected(get())
+  if (!docId || draft || !shown || needsSingle(shown.kind)) return
+  const { kind, ids: [id] } = shown
   const r = await vaultRequest({ action: 'edit', doc: docId, kind, id })
   // Asked twice, or the selection changed meanwhile: only the edit of what is still selected opens.
   const now = get()
-  if (!r.ok || now.draft || now.docId !== docId || (kind === 'entry' ? now.selectedEntryId : now.selectedGroupId) !== id || (now.focus === 'entry') !== (kind === 'entry')) return
-  set({ draft: kind === 'entry' ? { kind, id, data: r.value as K.EntryDraft } : { kind, id, data: r.value as K.GroupDraft }, draftChanged: false })
+  const still = inspected(now)
+  if (!r.ok || now.draft || now.docId !== docId || still?.kind !== kind || still.ids.length > 1 || still.ids[0] !== id) return
+  set({ focus: kind, draft: kind === 'entry' ? { kind, id, data: r.value as K.EntryDraft } : { kind, id, data: r.value as K.GroupDraft }, draftChanged: false })
   revealInspector()
 }
 
@@ -1979,12 +1979,12 @@ async function newGroup(): Promise<void> {
 
 /**
  * Asks before deleting, or, when the user doesn't want to be asked about the Recycle Bin (CR-060), moves the items
- * there at once: Undo brings them back. Deleting for good is always asked.
+ * there at once: Undo brings them back. Deleting for good is always asked, and so is with `always`.
  */
-async function askDelete(kind: 'entry' | 'group', ids: string[]): Promise<void> {
+async function askDelete(kind: 'entry' | 'group', ids: string[], always = false): Promise<void> {
   const { docId, settings } = get()
   if (!docId) return
-  if (!settings.confirmTrash) {
+  if (!settings.confirmTrash && !always) {
     const r = await vaultRequest({ action: 'itemsInfo', doc: docId, kind, ids })
     const items = r.ok ? (r.value as ItemInfo[]) : []
     if (get().docId !== docId || get().modal) return
@@ -1996,23 +1996,28 @@ async function askDelete(kind: 'entry' | 'group', ids: string[]): Promise<void> 
   set({ modal: { type: 'confirm-delete', ids: { kind, ids } } })
 }
 
-export function requestDelete(): void {
+/**
+ * Deletes what is selected in the pane that has the focus. `shown`, the toolbar's button: what the inspector shows,
+ * so the group when no entry is selected in the list. The keyboard doesn't go that far: a second press after deleting
+ * an entry would delete its group. For the same reason a second click always asks.
+ */
+export function requestDelete(shown = false): void {
   if (refusedReadOnly()) return
   guard(async () => {
-    const { docId, focus, selectedEntryId, selectedGroupId } = get()
-    if (!docId) return
-    const multi = activeMulti()
-    if (multi) {
-      await askDelete(multi.kind, multi.ids)
-    } else if (focus === 'entry' && selectedEntryId) {
-      await askDelete('entry', [selectedEntryId])
-    } else if (focus === 'group' && selectedGroupId) {
-      const r = await vaultRequest({ action: 'groupMenu', doc: docId, id: selectedGroupId })
+    const { docId, focus } = get()
+    const target = inspected(get())
+    if (!docId || !target || (!shown && target.kind !== focus)) return
+    const { kind, ids } = target
+    const always = kind !== focus
+    if (kind === 'entry' || ids.length > 1) {
+      await askDelete(kind, ids, always)
+    } else {
+      const r = await vaultRequest({ action: 'groupMenu', doc: docId, id: ids[0] })
       const facts = r.ok ? (r.value as GroupMenuFacts) : null
       if (!facts || get().docId !== docId || get().modal) return
       // Deleting the recycle bin itself means emptying it.
       if (facts.bin) requestEmptyBin()
-      else if (!facts.root) await askDelete('group', [selectedGroupId])
+      else if (!facts.root) await askDelete('group', ids, always)
     }
   })
 }
@@ -2492,7 +2497,7 @@ export function entryContextMenu(id: string | null): void {
           sep,
           remove
         ],
-        { copy: copyItem, paste: pasteItem, delete: requestDelete, share: () => shareItems('entry', ids), 'import-passkey': () => importPasskeyToSelection(ids), ...removeTag.actions, ...tags.actions },
+        { copy: copyItem, paste: pasteItem, delete: () => requestDelete(), share: () => shareItems('entry', ids), 'import-passkey': () => importPasskeyToSelection(ids), ...removeTag.actions, ...tags.actions },
         at
       )
       return
@@ -2550,7 +2555,7 @@ export function entryContextMenu(id: string | null): void {
         share: () => shareItems('entry', [entryId]),
         copy: copyItem,
         paste: pasteItem,
-        delete: requestDelete,
+        delete: () => requestDelete(),
         ...removeTag.actions,
         ...tags.actions
       },
@@ -2608,7 +2613,7 @@ export function groupContextMenu(id: string): void {
       if (!items.length || get().docId !== docId || get().modal) return
       set({ focus: 'group' })
       const permanent = items.every((g) => g.permanent)
-      void popup([{ id: 'delete', label: permanent ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete }], { delete: requestDelete }, at)
+      void popup([{ id: 'delete', label: permanent ? t('deleteMore') : t('menu.moveToBin'), accelerator: accel.delete }], { delete: () => requestDelete() }, at)
       return
     }
     const r = await vaultRequest({ action: 'groupMenu', doc: docId, id })
@@ -2658,7 +2663,7 @@ export function groupContextMenu(id: string): void {
         share: () => shareItems('group', [id]),
         'copy-share': () => void copyShareLink('group', id),
         'empty-bin': requestEmptyBin,
-        delete: requestDelete
+        delete: () => requestDelete()
       },
       at
     )
@@ -2667,18 +2672,21 @@ export function groupContextMenu(id: string): void {
 
 // ---------------------------------------------------------------- secure sharing (CR-072)
 
-/** Share… for these items, or what is selected: the entries in the list, or the group in the sidebar. */
+/** Share… for these items, or what the inspector shows. Not a group in the Recycle Bin: a share leaves out what is there. */
 export function shareItems(kind?: 'entry' | 'group', ids?: string[]): void {
-  guard(() => {
-    const { docId, db, focus, selectedGroupId, selectedEntryId, multi } = get()
+  guard(async () => {
+    const { docId, db } = get()
     if (!docId || !db || refusedReadOnly()) return
-    if (!kind || !ids) {
-      if (multi?.kind === 'entry' && multi.ids.length) [kind, ids] = ['entry', multi.ids]
-      else if (focus === 'entry' && selectedEntryId) [kind, ids] = ['entry', [selectedEntryId]]
-      else if (selectedGroupId) [kind, ids] = ['group', [selectedGroupId]]
-      else return
+    const target = kind && ids ? { kind, ids } : inspected(get())
+    if (!target) return
+    if (target.kind === 'group') {
+      if (target.ids.length > 1) return showToast(t('toast.singleGroup'))
+      const r = await vaultRequest({ action: 'groupMenu', doc: docId, id: target.ids[0] })
+      const facts = r.ok ? (r.value as GroupMenuFacts) : null
+      if (!facts || get().docId !== docId || get().modal) return
+      if (facts.bin || facts.inBin) return showToast(t('toast.shareBin'))
     }
-    set({ modal: { type: 'share', doc: docId, kind, ids } })
+    set({ modal: { type: 'share', doc: docId, ...target } })
   })
 }
 
