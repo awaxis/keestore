@@ -1732,11 +1732,19 @@ function removeTagItems(tag: string | null, facts: EntryMenuFacts, ids: string[]
 
 // ---------------------------------------------------------------- editing
 
+/** An edit opens in the inspector: one that is hidden is shown, and stays shown after the edit (BUG-023). */
+function revealInspector(): void {
+  if (!get().settings.showInspector) void updateSettings({ showInspector: true })
+}
+
 /** Opens the selected entry or group for editing: the vault gives its values, secrets included (CR-057). */
 export async function beginEdit(): Promise<void> {
   if (refusedReadOnly()) return
   const { docId, focus, selectedEntryId, selectedGroupId, draft } = get()
-  if (!docId || draft || needsSingle(focus)) return
+  if (!docId) return
+  // Hidden since the edit began: Edit shows it again.
+  if (draft) return revealInspector()
+  if (needsSingle(focus)) return
   const kind = focus === 'entry' ? 'entry' : 'group'
   const id = kind === 'entry' ? selectedEntryId : selectedGroupId
   if (!id) return
@@ -1745,6 +1753,7 @@ export async function beginEdit(): Promise<void> {
   const now = get()
   if (!r.ok || now.draft || now.docId !== docId || (kind === 'entry' ? now.selectedEntryId : now.selectedGroupId) !== id || (now.focus === 'entry') !== (kind === 'entry')) return
   set({ draft: kind === 'entry' ? { kind, id, data: r.value as K.EntryDraft } : { kind, id, data: r.value as K.GroupDraft }, draftChanged: false })
+  revealInspector()
 }
 
 export function updateDraft<T extends Draft['data']>(patch: Partial<T>): void {
@@ -1837,6 +1846,7 @@ async function newEntry(template: string | null, generated: { id: string; passwo
     // A browser password is worth keeping: leaving the edit asks first.
     draftChanged: !!generated
   })
+  revealInspector()
 }
 
 /**
@@ -1960,6 +1970,7 @@ async function newGroup(): Promise<void> {
     draft: { kind: 'group', id: added.id, data: added.draft, fresh: { group: added.group } },
     draftChanged: false
   })
+  revealInspector()
 }
 
 /**
