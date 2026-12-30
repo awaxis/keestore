@@ -35,6 +35,8 @@ export type Modal =
   | { type: 'generator'; onUse?: (pw: string) => void }
   /** `tab`: the one to show (Share… sends to Account). */
   | { type: 'preferences'; tab?: 'account' }
+  /** Sign Out in the avatar's menu (CR-092). */
+  | { type: 'confirm-sign-out'; email: string }
   | { type: 'customize-toolbar' }
   | { type: 'about' }
   /** Update check (CR-022): the notes of a newer release, and the answer to Check for Updates…. */

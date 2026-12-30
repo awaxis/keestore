@@ -56,6 +56,10 @@ export interface AccountInfo {
 export interface AccountState {
   signedIn: boolean
   email?: string
+  /** CR-092: the account's name, once the service gave it (Settings → Account). */
+  name?: string
+  /** CR-092: the account's page on the website. */
+  webUrl: string
   deviceId?: string
   deviceName?: string
   /** The secret store can keep the device key safely; false on Linux without one (asks before signing in). */
@@ -65,7 +69,7 @@ export interface AccountState {
   /** The plan's limits as last given by the service (sign-in, Settings → Account): for Share… without a request. */
   limits?: AccountLimits
   /** BUG-022: signed out because the service said this session it doesn't know the device; its key is kept. */
-  refused?: { email: string; deviceName: string }
+  refused?: { email: string; deviceName: string; name?: string }
 }
 
 /**

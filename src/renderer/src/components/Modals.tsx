@@ -418,6 +418,31 @@ function ConfirmRemoveTag({ tag, ids }: { tag: string; ids: string[] }): ReactNo
   )
 }
 
+/** Sign Out in the avatar's menu (CR-092). */
+function ConfirmSignOut({ email }: { email: string }): ReactNode {
+  const [busy, setBusy] = useState(false)
+  const signOut = async (): Promise<void> => {
+    setBusy(true)
+    await window.keestore.accountSignOut()
+    close()
+  }
+  return (
+    <Dialog title={t('account.signOutAsk')}>
+      <p>{email}</p>
+      <p className="hint">{t('account.signOutText')}</p>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button className="button" onClick={close} autoFocus>
+          {t('cancel')}
+        </button>
+        <button className="button danger" disabled={busy} onClick={() => void signOut()}>
+          {t('account.signOut')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
 /** Rename… on a pinned search (CR-053): a name shown instead of its query. */
 function NameSearch({ query }: { query: string }): ReactNode {
   const docId = useStore((s) => s.docId)
@@ -1641,6 +1666,8 @@ export function Modals(): ReactNode {
       return <NewTag ids={modal.ids} />
     case 'confirm-remove-tag':
       return <ConfirmRemoveTag tag={modal.tag} ids={modal.ids} />
+    case 'confirm-sign-out':
+      return <ConfirmSignOut email={modal.email} />
     case 'name-search':
       return <NameSearch query={modal.query} />
     case 'export-group':

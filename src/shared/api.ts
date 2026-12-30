@@ -840,6 +840,8 @@ export interface KeeStoreApi {
   onAdoptTab(cb: (moved: { tab: TabHandoff; index: number | null }) => void): () => void
   /** Settings changed from the main process (for example from the View menu). */
   onSettingsChanged(cb: (settings: Settings) => void): () => void
+  /** CR-092: signed in or out, refused, or another name: ask accountState() again. */
+  onAccountChanged(cb: () => void): () => void
   onUpdateNotice(cb: (notice: UpdateNotice) => void): () => void
   /** Questions a browser extension's request asks (CR-057 part 4). Answer each with answerBrowser; null cancels. */
   onBrowserQuestion(cb: (asked: { id: number; question: BrowserQuestion }) => void): () => void

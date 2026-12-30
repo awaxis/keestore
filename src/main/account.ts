@@ -9,11 +9,13 @@ import { t } from '../shared/i18n'
 import type { SharedWithMe } from '../shared/share'
 import { AccountNetError, accountInfo, accountKeys, addKeyCopies, endSession, registerDevice, registerEncryptionKey, removeDevice, renameDevice, requestChallenge, requestCode, sharedKeyCopy, sharedWithMe } from './accountNet'
 import { PuzzleCancelled, solvePuzzle, type Solving } from './pow'
-import { computerName, currentDevice, encryptionPublicKey, ensureEncryptionKey, forgetDevice, keepLimits, newDeviceKey, reWrapKeyCopy, refuseDevice, refusedDevice, renameCurrentDevice, retryDevice, saveDevice, secretStore, signRequest } from './deviceKey'
+import { computerName, currentDevice, encryptionPublicKey, ensureEncryptionKey, forgetDevice, keepAccount, newDeviceKey, onDeviceChange, reWrapKeyCopy, refuseDevice, refusedDevice, renameCurrentDevice, retryDevice, saveDevice, secretStore, signRequest } from './deviceKey'
 import { DeviceRefusedError, shareService, type Authorize } from './shareNet'
 
 export interface AccountHost {
   windowOf(e: IpcMainInvokeEvent): { key: string } | null
+  /** CR-092: another account is shown now, or none: every window is told. */
+  changed(): void
 }
 
 /** Signs requests to the service with this computer's device key; unsigned when not signed in. */
@@ -44,10 +46,11 @@ export async function accountState(): Promise<AccountState> {
   }
   return {
     signedIn: !!device,
-    ...(device ? { email: device.email, deviceId: device.deviceId, deviceName: device.deviceName, ...(device.limits ? { limits: device.limits } : {}) } : {}),
+    ...(device ? { email: device.email, ...(device.name ? { name: device.name } : {}), deviceId: device.deviceId, deviceName: device.deviceName, ...(device.limits ? { limits: device.limits } : {}) } : {}),
+    webUrl: `${shareService()}/account`,
     secureStore: secure,
     computerName: computerName(),
-    ...(kept ? { refused: { email: kept.email, deviceName: kept.deviceName } } : {})
+    ...(kept ? { refused: { email: kept.email, deviceName: kept.deviceName, ...(kept.name ? { name: kept.name } : {}) } } : {})
   }
 }
 
@@ -93,6 +96,20 @@ export function registerAccount(host: AccountHost): void {
       return handler(...(args as A))
     })
   }
+
+  /** What the avatar shows: the windows are only told when that changes. */
+  const shown = (): string => {
+    const device = currentDevice(shareService())
+    const who = device ?? refusedDevice(shareService())
+    return JSON.stringify([!!device, who?.email, who?.name])
+  }
+  let told: string | null = null
+  onDeviceChange(() => {
+    const now = shown()
+    if (now === told) return
+    told = now
+    host.changed()
+  })
 
   handle('account:state', (): Promise<AccountState> => accountState())
 
@@ -151,7 +168,7 @@ export function registerAccount(host: AccountHost): void {
     const service = shareService()
     if (!retryDevice(service)) return { ok: true, value: await accountState() }
     try {
-      keepLimits(service, (await accountInfo(service, deviceAuthorize(service))).limits)
+      keepAccount(service, await accountInfo(service, deviceAuthorize(service)))
       return { ok: true, value: await accountState() }
     } catch (err) {
       const r = fail<AccountState>(err)
@@ -166,8 +183,8 @@ export function registerAccount(host: AccountHost): void {
     if (!currentDevice(service)) return { ok: false, problem: 'signed-out' }
     try {
       const info = await accountInfo(service, deviceAuthorize(service))
-      // A changed plan shows in Share… from now on.
-      keepLimits(service, info.limits)
+      // A changed plan shows in Share… from now on, a changed name in the title bar.
+      keepAccount(service, info)
       // CR-083: a device signed in before encryption keys gets one now.
       await encryptionKeyReady(service)
       return { ok: true, value: info }

@@ -50,7 +50,9 @@ const service = {
   received: [] as { id: string; email: string; copies: Map<string, string> }[],
   otherKeys: [] as string[],
   added: [] as { id: string; copies: { key: string; wrapped: string }[] }[],
-  encFails: 0
+  encFails: 0,
+  /** CR-081: the account's name. */
+  name: null as string | null
 }
 
 /** Checks a solution the way the service does, rebuilt here rather than with the app's own helper. */
@@ -125,6 +127,7 @@ async function fakeSend(method: string, url: string, headers: Record<string, str
     const devices = [...service.devices.entries()].filter(([, d]) => d.email === me.email && !d.removed)
     return answer(200, {
       email: me.email,
+      name: service.name,
       plan: 'pro',
       limits: { maxBytes: 25 * 1024 * 1024, maxExpires: 90 * 86_400, maxViews: null, maxDevices: 10 },
       devices: devices.map(([id, d]) => ({ id, name: d.name, created: new Date().toISOString(), lastUsed: null, current: id === who })),
@@ -189,7 +192,8 @@ vi.mock('../src/main/shareNet', async (original) => ({ ...(await original<typeof
 
 const { registerAccount } = await import('../src/main/account')
 const { signRequest } = await import('../src/main/deviceKey')
-registerAccount({ windowOf: () => ({ key: 'w' }) })
+const told = vi.fn()
+registerAccount({ windowOf: () => ({ key: 'w' }), changed: told })
 
 const call = <T>(channel: string, ...args: unknown[]): Promise<T> => Promise.resolve(handlers.get(channel)!({}, ...args) as T)
 const keyFile = join(userData, 'device-keys.json')
@@ -218,6 +222,7 @@ beforeEach(async () => {
   service.otherKeys.length = 0
   service.added.length = 0
   service.encFails = 0
+  service.name = null
   process.env.KEESTORE_FAKE_SECRET_STORE = '1'
   process.env.KEESTORE_SHARE_URL = 'http://share.test'
 })
@@ -262,6 +267,38 @@ describe('account', () => {
     expect(await call('account:endSession', '../devices/x')).toMatchObject({ ok: false, cause: 'bad request' })
     await call('account:signOut')
     expect(await call('account:endSession', 'sessionOfAdaFirefox01')).toEqual({ ok: false, problem: 'signed-out' })
+  })
+
+  it('keeps the account’s name for the avatar, and tells the windows when who is shown changes (CR-092)', async () => {
+    told.mockClear()
+    const state = await signIn()
+    expect(told).toHaveBeenCalledTimes(1)
+    expect(state).toMatchObject({ webUrl: 'http://share.test/account' })
+    expect(state.name).toBeUndefined()
+    service.name = 'Ada Lovelace'
+    await call('account:info')
+    expect((await call<AccountState>('account:state')).name).toBe('Ada Lovelace')
+    expect(told).toHaveBeenCalledTimes(2)
+    // Nothing new: nobody is told.
+    await call('account:info')
+    await call('account:rename', state.deviceId, 'Other desk')
+    expect(told).toHaveBeenCalledTimes(2)
+    // Unknown to the service: still shown, as refused.
+    const known = service.devices.get(state.deviceId!)!
+    service.devices.delete(state.deviceId!)
+    await call('account:info')
+    expect((await call<AccountState>('account:state')).refused).toMatchObject({ email: 'ada@example.org', name: 'Ada Lovelace' })
+    expect(told).toHaveBeenCalledTimes(3)
+    service.devices.set(state.deviceId!, known)
+    await call('account:retry')
+    expect(told).toHaveBeenCalledTimes(4)
+    // The name removed on the website, then signed out: forgotten.
+    service.name = null
+    await call('account:info')
+    expect((await call<AccountState>('account:state')).name).toBeUndefined()
+    await call('account:signOut')
+    expect(await call<AccountState>('account:state')).not.toHaveProperty('email')
+    expect(told).toHaveBeenCalledTimes(6)
   })
 
   it('signs each request once: the same signature is never sent twice', async () => {
@@ -502,9 +539,9 @@ describe('account', () => {
 
   it('needs a window to answer', async () => {
     handlers.clear()
-    registerAccount({ windowOf: () => null })
+    registerAccount({ windowOf: () => null, changed: told })
     await expect(Promise.resolve().then(() => handlers.get('account:state')!({}))).rejects.toThrow()
     handlers.clear()
-    registerAccount({ windowOf: () => ({ key: 'w' }) })
+    registerAccount({ windowOf: () => ({ key: 'w' }), changed: told })
   })
 })

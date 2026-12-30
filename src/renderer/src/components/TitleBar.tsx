@@ -1,5 +1,7 @@
 import { t } from '@shared/i18n'
+import type { AccountState } from '@shared/account'
 import { TITLE_BAR_HEIGHT } from '@shared/api'
+import { avatarHue, initialsOf } from '@shared/avatar'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { fileName, inspectorShown, showInspector, updateSettings, useStore } from '../store'
 import { saveButtonState, type SaveButton } from '../unsaved'
@@ -64,7 +66,68 @@ export function TitleBar(): ReactNode {
       <SaveStatus />
       <AutoSaveSwitch />
       <InspectorButton />
+      <AccountButton />
     </div>
+  )
+}
+
+/**
+ * The account this computer is signed in to (CR-092), last in the bar: nothing when signed out, nor while the database
+ * shown is locked. With a dot when the service said it doesn't know this computer: Settings → Account offers Try Again.
+ */
+function AccountButton(): ReactNode {
+  const open = useStore((s) => s.view === 'main')
+  const [state, setState] = useState<AccountState | null>(null)
+  useEffect(() => {
+    let asked = 0
+    const refresh = (): void => {
+      const mine = ++asked
+      void api.accountState().then((s) => mine === asked && setState(s))
+    }
+    refresh()
+    const off = api.onAccountChanged(refresh)
+    return () => {
+      asked = -1
+      off()
+    }
+  }, [])
+  const refused = !state?.signedIn && !!state?.refused
+  const who = state?.signedIn ? { email: state.email ?? '', name: state.name } : state?.refused
+  if (!open || !state || !who) return null
+  const label = who.name ? `${who.name} <${who.email}>` : who.email
+
+  const settings = (): void => useStore.setState({ modal: { type: 'preferences', tab: 'account' } })
+  const menu = async (el: HTMLElement): Promise<void> => {
+    const r = el.getBoundingClientRect()
+    const choice = await api.showContextMenu(
+      [
+        { id: 'who', label, enabled: false },
+        { type: 'separator' },
+        { id: 'settings', label: t('account.menuSettings') },
+        { id: 'web', label: t('account.menuWeb') },
+        { type: 'separator' },
+        { id: 'sign-out', label: t('account.signOut') }
+      ],
+      { x: r.left, y: r.bottom + 2 }
+    )
+    if (choice === 'settings') settings()
+    else if (choice === 'web') window.open(state.webUrl)
+    else if (choice === 'sign-out') useStore.setState({ modal: { type: 'confirm-sign-out', email: who.email } })
+  }
+  return (
+    <button
+      className="title-bar-button title-bar-account"
+      title={refused ? t('account.avatarRefused', { who: label }) : label}
+      aria-label={t('account.avatar', { who: label })}
+      aria-haspopup={refused ? 'dialog' : 'menu'}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => (refused ? settings() : void menu(e.currentTarget))}
+    >
+      <span className="account-avatar" aria-hidden style={{ background: `hsl(${avatarHue(who.email)} 45% 42%)` }}>
+        {initialsOf(who.name, who.email)}
+      </span>
+      {refused && <span className="account-avatar-dot" aria-hidden />}
+    </button>
   )
 }
 

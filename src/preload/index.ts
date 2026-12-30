@@ -173,6 +173,7 @@ const api: KeeStoreApi = {
     return () => void ipcRenderer.removeListener('tab:adopt', listener)
   },
   onSettingsChanged: (cb) => subscribe<Settings>('settings:changed', cb),
+  onAccountChanged: (cb) => subscribe<null>('account:changed', () => cb()),
   onUpdateNotice: (cb) => subscribe<UpdateNotice>('update:notice', cb),
   onBrowserQuestion: (cb) => {
     const listener = (_e: IpcRendererEvent, id: number, question: BrowserQuestion): void => cb({ id, question })

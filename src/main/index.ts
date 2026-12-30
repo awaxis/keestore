@@ -1679,7 +1679,7 @@ function registerBrowserIpc(): void {
     windowOf: (e) => senderWindow(e),
     allow: (location) => allowedPaths.add(location)
   })
-  registerAccount({ windowOf: (e) => senderWindow(e) })
+  registerAccount({ windowOf: (e) => senderWindow(e), changed: () => broadcast('account:changed', null) })
   registerVaultSecrets({
     ask: (request, as) => engine.request(request, as),
     shareKey: (db) => (typeof db === 'string' && allowedPaths.has(db) ? shareKeyFor(db) : null),

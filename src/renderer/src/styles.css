@@ -3110,7 +3110,7 @@ button.custom-label.renamable:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 160px;
+  padding: 0 180px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -3154,6 +3154,30 @@ button.custom-label.renamable:hover {
 .title-bar-button:hover {
   background: var(--hover, rgba(127, 127, 127, 0.18));
   color: var(--text);
+}
+/* The signed-in account (CR-092). */
+.title-bar-account .account-avatar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+}
+.account-avatar-dot {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--toolbar);
+  border-radius: 50%;
+  background: #f0a020;
 }
 /* Auto-save in the title bar: where saving stands, and a switch to turn it on or off. */
 .title-bar-status {

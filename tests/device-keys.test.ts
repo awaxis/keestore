@@ -61,7 +61,7 @@ describe('device keys', () => {
     const { privateKey } = generateKeyPairSync('ed25519')
     await keys.saveDevice({ service: 'http://localhost:5180', email: 'dev@example.org', deviceId: 'LocalDeviceId_012345678', deviceName: 'Dev' }, privateKey)
     keys.renameCurrentDevice('http://localhost:5180', 'Dev box')
-    keys.keepLimits('http://localhost:5180', { maxBytes: 1, maxExpires: 2, maxViews: 3, maxDevices: 4 })
+    keys.keepAccount('http://localhost:5180', { limits: { maxBytes: 1, maxExpires: 2, maxViews: 3, maxDevices: 4 }, name: 'Ada' })
     expect(keys.currentDevice('http://localhost:5180')).toMatchObject({ deviceName: 'Dev box', limits: { maxViews: 3 } })
     expect(keys.currentDevice('https://share.keestore.app')).toMatchObject({ deviceName: 'Desk' })
     expect(keys.currentDevice('https://share.keestore.app')?.limits).toBeUndefined()
