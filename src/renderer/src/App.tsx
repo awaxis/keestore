@@ -20,6 +20,7 @@ import {
   addFromTemplate,
   addGroup,
   customizeToolbar,
+  showInspector,
   showSearch,
   autoLock,
   beginEdit,
@@ -36,6 +37,7 @@ import {
   moveGroupStep,
   fileChanged,
   guard,
+  inspectorShown,
   loadSettings,
   lock,
   pasteItem,
@@ -51,7 +53,6 @@ import {
   adoptTab,
   tabCount,
   undoOrRedo,
-  updateSettings,
   useStore
 } from './store'
 import { UnlockView, WelcomeView } from './views/StartViews'
@@ -190,6 +191,7 @@ export function MainView({ narrow = false }: { narrow?: boolean }): ReactNode {
 
 function WideMain(): ReactNode {
   const { settings, draft } = useStore()
+  const inspectorOn = useStore(inspectorShown)
   const [sidebarPref, setSidebar] = usePaneWidth('keestore.sidebar', 220)
   const [inspectorPref, setInspector] = usePaneWidth('keestore.inspector', 320)
   const [inspectorHeightPref, setInspectorHeight] = usePaneWidth('keestore.inspectorHeight', 300)
@@ -199,7 +201,7 @@ function WideMain(): ReactNode {
   const atBottom = settings.inspectorPosition === 'bottom'
 
   // The panes may take any width as long as the entry list keeps MIN_LIST pixels.
-  const inspectorSpace = settings.showInspector && !atBottom ? Math.min(inspectorPref, windowWidth - MIN_SIDEBAR - MIN_LIST) : 0
+  const inspectorSpace = inspectorOn && !atBottom ? Math.min(inspectorPref, windowWidth - MIN_SIDEBAR - MIN_LIST) : 0
   const sidebar = clamp(sidebarPref, MIN_SIDEBAR, windowWidth - MIN_LIST - inspectorSpace)
   const inspector = clamp(inspectorPref, MIN_INSPECTOR, windowWidth - sidebar - MIN_LIST)
   // Under the list: the list keeps its minimum; the inspector shrinks below its own before the list does.
@@ -220,7 +222,7 @@ function WideMain(): ReactNode {
         <Splitter width={sidebar} side="left" onResize={(w) => setSidebar(clamp(w, MIN_SIDEBAR, windowWidth - MIN_LIST - inspectorSpace))} />
         <div className={`pane-flex${atBottom ? ' pane-column' : ''}`} ref={columnRef}>
           <EntryTable />
-          {atBottom && settings.showInspector && (
+          {atBottom && inspectorOn && (
             <>
               <RowSplitter height={inspectorHeight} onResize={(h) => setInspectorHeight(clamp(h, MIN_INSPECTOR_HEIGHT, roomBelow))} />
               <div style={{ height: inspectorHeight }} className="pane-bottom">
@@ -229,7 +231,7 @@ function WideMain(): ReactNode {
             </>
           )}
         </div>
-        {settings.showInspector && !atBottom && (
+        {inspectorOn && !atBottom && (
           <>
             <Splitter width={inspector} side="right" onResize={(w) => setInspector(clamp(w, MIN_INSPECTOR, windowWidth - sidebar - MIN_LIST))} />
             <div style={{ width: inspector }} className="pane-fixed">
@@ -354,7 +356,7 @@ function runMenuCommand(cmd: MenuCommand): void {
       return guard(() => groupId && useStore.setState({ modal: { type: 'export-group', groupId } }))
     }
     case 'toggle-inspector':
-      return void updateSettings({ showInspector: !useStore.getState().settings.showInspector })
+      return showInspector(!inspectorShown(useStore.getState()))
   }
 }
 

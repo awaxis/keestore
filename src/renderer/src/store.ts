@@ -1732,19 +1732,28 @@ function removeTagItems(tag: string | null, facts: EntryMenuFacts, ids: string[]
 
 // ---------------------------------------------------------------- editing
 
+/**
+ * Whether the inspector shows (BUG-023): as the settings say, and always during an edit, which would otherwise go on
+ * unseen (hidden meanwhile from another window or another tab).
+ */
+export const inspectorShown = (s: State): boolean => s.settings.showInspector || !!s.draft
+
+/** Shows or hides the inspector. Hiding it leaves an edit in progress as Cancel does, asking first if it has changes. */
+export function showInspector(show: boolean): void {
+  if (show) void updateSettings({ showInspector: true })
+  else guard(() => void updateSettings({ showInspector: false }))
+}
+
 /** An edit opens in the inspector: one that is hidden is shown, and stays shown after the edit (BUG-023). */
 function revealInspector(): void {
-  if (!get().settings.showInspector) void updateSettings({ showInspector: true })
+  if (!get().settings.showInspector) showInspector(true)
 }
 
 /** Opens the selected entry or group for editing: the vault gives its values, secrets included (CR-057). */
 export async function beginEdit(): Promise<void> {
   if (refusedReadOnly()) return
   const { docId, focus, selectedEntryId, selectedGroupId, draft } = get()
-  if (!docId) return
-  // Hidden since the edit began: Edit shows it again.
-  if (draft) return revealInspector()
-  if (needsSingle(focus)) return
+  if (!docId || draft || needsSingle(focus)) return
   const kind = focus === 'entry' ? 'entry' : 'group'
   const id = kind === 'entry' ? selectedEntryId : selectedGroupId
   if (!id) return

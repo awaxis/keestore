@@ -29,6 +29,7 @@ import {
   exportGroupToFile,
   resolveCloseDialog,
   saveGeneratedAsEntry,
+  showInspector,
   updateSettings,
   useStore,
   type Modal
@@ -1189,7 +1190,7 @@ function Preferences({ initial }: { initial?: PrefTab }): ReactNode {
                 ]}
                 onChange={(inspectorPosition) => void updateSettings({ inspectorPosition })}
               />
-              <Check label={t('prefs.showInspector')} value={settings.showInspector} onChange={(showInspector) => void updateSettings({ showInspector })} />
+              <Check label={t('prefs.showInspector')} value={settings.showInspector} onChange={showInspector} />
               <TextSize />
 
               <div className="section-title">{t('prefs.newEntries')}</div>

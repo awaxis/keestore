@@ -1,7 +1,7 @@
 import { t } from '@shared/i18n'
 import { TITLE_BAR_HEIGHT } from '@shared/api'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { fileName, updateSettings, useStore } from '../store'
+import { fileName, inspectorShown, showInspector, updateSettings, useStore } from '../store'
 import { saveButtonState, type SaveButton } from '../unsaved'
 import { useShownState } from './Toolbar'
 import appIcon from '../assets/icon.png'
@@ -167,7 +167,7 @@ function AutoSaveSwitch(): ReactNode {
  * Shows or hides the inspector; its icon says where it is and whether it is shown. A right-click moves it (CR-061).
  */
 function InspectorButton(): ReactNode {
-  const shown = useStore((s) => s.settings.showInspector)
+  const shown = useStore(inspectorShown)
   const position = useStore((s) => s.settings.inspectorPosition)
   const mod = mac ? '⌘' : 'Ctrl+'
   const menu = async (): Promise<void> => {
@@ -177,7 +177,7 @@ function InspectorButton(): ReactNode {
       { id: 'right', label: t('menu.inspectorRight'), checked: position === 'right' },
       { id: 'bottom', label: t('menu.inspectorBottom'), checked: position === 'bottom' }
     ])
-    if (choice === 'show') void updateSettings({ showInspector: !shown })
+    if (choice === 'show') showInspector(!shown)
     else if (choice === 'right' || choice === 'bottom') void updateSettings({ inspectorPosition: choice })
   }
   return (
@@ -187,7 +187,7 @@ function InspectorButton(): ReactNode {
       aria-label={t('toolbar.inspector')}
       aria-pressed={shown}
       data-position={position}
-      onClick={() => void updateSettings({ showInspector: !shown })}
+      onClick={() => showInspector(!shown)}
       onContextMenu={(e) => {
         e.preventDefault()
         void menu()
