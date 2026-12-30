@@ -1108,11 +1108,11 @@ async function createAndOpen(make: (doc: string) => KeyedRequest, suggestedName:
   }
 }
 
-/** `suggest`: starts with this computer's generator presets and the suggested ones (CR-090). */
+/** `suggest`: starts with this computer's generator presets and the suggested ones (CR-090), and the suggested icons (CR-091). */
 export async function createNewDatabase(name: string, password: string, keyFile: KeyFileRef | null, suggest: boolean): Promise<boolean> {
   const { generatorPresets: own, generatorStartPreset: start, touchId: keep } = get().settings
   const presets = suggest ? { start, presets: withSuggested(own) } : null
-  return createAndOpen((doc) => ({ action: 'create', doc, name, password, keyFile, keep, presets }), name, true)
+  return createAndOpen((doc) => ({ action: 'create', doc, name, password, keyFile, keep, presets, icons: suggest }), name, true)
 }
 
 /** Copies a group into a new database file, protected by its own master key. */
@@ -2326,6 +2326,15 @@ export async function addCustomIcon(data: ArrayBuffer, name: string, reuse = fal
   if (!r.ok) return null
   changedBy(docId)
   return r.value as string
+}
+
+/** Adds the suggested icons the database lacks (CR-091). */
+export async function addSuggestedIcons(): Promise<void> {
+  if (refusedReadOnly()) return
+  const { docId } = get()
+  if (!docId) return
+  const r = await vaultRequest({ action: 'addSuggestedIcons', doc: docId })
+  if (r.ok) changedBy(docId)
 }
 
 export async function deleteCustomIcon(id: string): Promise<void> {

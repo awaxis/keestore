@@ -648,8 +648,10 @@ export function customIconOf(db: Kdbx, item: { customIcon?: kdbxweb.KdbxUuid }):
   return id && db.meta.customIcons.has(id) ? id : null
 }
 
-export function addCustomIcon(db: Kdbx, data: ArrayBuffer, name?: string): string {
-  const uuid = kdbxweb.KdbxUuid.random()
+/** `id`: a suggested icon's fixed one (CR-091), which may have been deleted from this database before. */
+export function addCustomIcon(db: Kdbx, data: ArrayBuffer, name?: string, id?: string): string {
+  const uuid = id ? new kdbxweb.KdbxUuid(id) : kdbxweb.KdbxUuid.random()
+  if (id) db.deletedObjects = db.deletedObjects.filter((d) => d.uuid?.id !== id)
   db.meta.customIcons.set(uuid.id, { data, name: name || undefined, lastModified: new Date() })
   return uuid.id
 }
@@ -673,12 +675,57 @@ export function customIconUsage(db: Kdbx, id: string): number {
   return n
 }
 
-/** Deletes a custom icon; entries and groups that used it fall back to their standard icon. */
+/**
+ * Deletes a custom icon; entries and groups that used it fall back to their standard icon. The deletion is recorded,
+ * so a merge with a copy that still has the icon doesn't bring it back.
+ */
 export function removeCustomIcon(db: Kdbx, id: string): void {
   const root = db.getDefaultGroup()
   for (const g of root.allGroups()) if (g.customIcon?.id === id) g.customIcon = undefined
   for (const e of root.allEntries()) if (e.customIcon?.id === id) e.customIcon = undefined
-  db.meta.customIcons.delete(id)
+  if (db.meta.customIcons.delete(id)) db.addDeletedObject(new kdbxweb.KdbxUuid(id), new Date())
+}
+
+/**
+ * Settles the custom icons after a merge: kdbxweb deletes those no item uses, on every merge. Here an icon stays unless
+ * one side deleted it since. `before`: what iconsOf gave for each side.
+ */
+export function settleIcons(db: Kdbx, before: IconState[]): void {
+  const used = new Set<string>()
+  for (const item of db.getDefaultGroup().allGroupsAndEntries()) {
+    if (item.customIcon) used.add(item.customIcon.id)
+    if (item instanceof kdbxweb.KdbxEntry) for (const h of item.history) if (h.customIcon) used.add(h.customIcon.id)
+  }
+  const icons: IconState['icons'] = new Map()
+  const deleted: IconState['deleted'] = new Map()
+  const time = (d: Date | undefined): number => d?.getTime() ?? 0
+  for (const side of before) {
+    for (const [id, icon] of side.icons) {
+      const have = icons.get(id)
+      if (!have || time(icon.lastModified) > time(have.lastModified)) icons.set(id, icon)
+    }
+    for (const [id, at] of side.deleted) if (time(at) >= time(deleted.get(id))) deleted.set(id, at)
+  }
+  // What kdbxweb recorded for them is replaced by what the two sides said.
+  db.deletedObjects = db.deletedObjects.filter((d) => !d.uuid || !icons.has(d.uuid.id))
+  db.meta.customIcons.clear()
+  for (const [id, icon] of icons) {
+    const gone = deleted.get(id)
+    if (used.has(id) || !gone || time(icon.lastModified) > time(gone)) db.meta.customIcons.set(id, icon)
+    else db.addDeletedObject(new kdbxweb.KdbxUuid(id), gone)
+  }
+}
+
+export interface IconState {
+  icons: Map<string, kdbxweb.KdbxCustomIcon>
+  deleted: Map<string, Date>
+}
+
+/** A database's custom icons, and what it says was deleted and when. */
+export function iconsOf(db: Kdbx): IconState {
+  const deleted: IconState['deleted'] = new Map()
+  for (const d of db.deletedObjects) if (d.uuid) deleted.set(d.uuid.id, d.deletionTime ?? new Date(0))
+  return { icons: new Map(db.meta.customIcons), deleted }
 }
 
 const toUuid = (id: string | null): kdbxweb.KdbxUuid | undefined => (id ? new kdbxweb.KdbxUuid(id) : undefined)

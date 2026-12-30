@@ -813,7 +813,7 @@ describe('vault engine: unlock, lock, save and files (part 2, area 8)', () => {
 
   it('creates a database, saves it, and merges a version changed elsewhere', async () => {
     const vault = new Vault()
-    const made = (await ask<Created>(vault, { action: 'create', doc: 'new', name: 'Fresh', password: 'pw', keyFile: null, keep: false, presets: null })).value!
+    const made = (await ask<Created>(vault, { action: 'create', doc: 'new', name: 'Fresh', password: 'pw', keyFile: null, keep: false, presets: null, icons: false })).value!
     expect(made.data.byteLength).toBeGreaterThan(0)
     expect(made.key).toBeNull()
     await ask(vault, { action: 'saved', doc: 'new' })
@@ -829,7 +829,7 @@ describe('vault engine: unlock, lock, save and files (part 2, area 8)', () => {
     expect(merged.ahead).toBe(false)
     expect((await ask<EntryRow[]>(vault, { action: 'entries', doc: 'new', group: null, query: 'From elsewhere', options: {} })).value).toHaveLength(1)
     // Another master key on disk: said so.
-    const foreign = (await ask<Created>(other, { action: 'create', doc: 'f', name: 'Other', password: 'other', keyFile: null, keep: false, presets: null })).value!
+    const foreign = (await ask<Created>(other, { action: 'create', doc: 'f', name: 'Other', password: 'other', keyFile: null, keep: false, presets: null, icons: false })).value!
     expect(await ask(vault, { action: 'merge', doc: 'new', data: foreign.data, expanded: [] })).toMatchObject({ ok: false, error: 'other-key' })
   })
 
@@ -907,11 +907,11 @@ describe('vault engine: database settings and presets (part 2, area 9)', () => {
 
   it('keeps the generator presets in the database', async () => {
     const vault = new Vault()
-    await ask(vault, { action: 'create', doc: 'p', name: 'P', password: 'pw', keyFile: null, keep: false, presets: null })
+    await ask(vault, { action: 'create', doc: 'p', name: 'P', password: 'pw', keyFile: null, keep: false, presets: null, icons: false })
     expect((await ask(vault, { action: 'presets', doc: 'p' })).value).toBeNull()
     // CR-090: a new database starts with the presets given, cleaned.
     const start = { start: 'gone', presets: [{ id: 'long', name: 'Long', length: 999, upper: true, lower: true, digits: true, symbols: false, excludeAmbiguous: false, include: '' }] }
-    await ask(vault, { action: 'create', doc: 'q', name: 'Q', password: 'pw', keyFile: null, keep: false, presets: start })
+    await ask(vault, { action: 'create', doc: 'q', name: 'Q', password: 'pw', keyFile: null, keep: false, presets: start, icons: false })
     expect((await ask(vault, { action: 'presets', doc: 'q' })).value).toMatchObject({ start: 'default', presets: [{ id: 'default' }, { id: 'long', length: 64 }] })
     const preset = { id: 'pin', name: 'PIN', length: 6, upper: false, lower: false, digits: true, symbols: false, excludeAmbiguous: false, include: '' }
     expect((await ask(vault, { action: 'setPresets', doc: 'p', start: 'pin', presets: [preset] })).value).toBe(true)
@@ -1109,7 +1109,7 @@ describe('vault engine: what a window may have (part 3)', () => {
     expect((await asWindow<SshKeyView>(vault, { action: 'sshKey', doc: 'w', entry: ids.a })).value).toMatchObject({ problem: null, file: null, passphrase: '' })
     expect((await asWindow<SshKeyView[]>(vault, { action: 'sshAutoKeys', doc: 'w' })).value).toMatchObject([{ problem: null, file: null, passphrase: '' }])
     expect((await ask<SshKeyView>(vault, { action: 'sshKey', doc: 'w', entry: ids.a })).value).toMatchObject({ passphrase: 'pw-mail-0451' })
-    const created = (await asWindow<Created>(vault, { action: 'create', doc: 'n', name: 'N', password: 'p', keyFile: null, keep: true, presets: null })).value!
+    const created = (await asWindow<Created>(vault, { action: 'create', doc: 'n', name: 'N', password: 'p', keyFile: null, keep: true, presets: null, icons: false })).value!
     expect(created.key).toBeNull()
   })
 })

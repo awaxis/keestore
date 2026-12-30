@@ -22,6 +22,7 @@ import { autoTypeEnabled, autoTypeSteps } from '../kdbx/autotype'
 import { entryTotpCode, panelChips, searchAll, windowResults, type PanelDoc } from '../kdbx/panel'
 import { directRegexTest, sequenceForWindow, type RegexTest } from '../kdbx/windowMatch'
 import { customIconUrl } from '../kdbx/iconUrl'
+import { addSuggestedIcons, missingIcons } from '../kdbx/suggestedIcons'
 import * as S from '../kdbx/ssh'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
 import { runBrowser, type BrowserDoc } from './browser'
@@ -371,6 +372,7 @@ export class Vault {
         if (r.action === 'create') {
           db = createDatabase(r.name, r.password, r.keyFile)
           if (r.presets) writePresets(db, r.presets)
+          if (r.icons) addSuggestedIcons(db)
           into = r.doc
         } else {
           const from = this.doc(r.doc).db
@@ -801,6 +803,10 @@ export class Vault {
       case 'deleteIcon':
         removeCustomIcon(this.doc(r.doc).db, r.id)
         return true
+      case 'missingIcons':
+        return missingIcons(this.doc(r.doc).db).map((i) => i.name)
+      case 'addSuggestedIcons':
+        return addSuggestedIcons(this.doc(r.doc).db)
       case 'iconUsage':
         return customIconUsage(this.doc(r.doc).db, r.id)
       case 'restoreVersion': {

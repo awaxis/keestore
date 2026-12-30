@@ -14,6 +14,7 @@ import {
   generatorPresets,
   storeGeneratorPresets,
   addCustomIcon,
+  addSuggestedIcons,
   addTagToEntries,
   attachFiles,
   namePinnedSearch,
@@ -1410,6 +1411,8 @@ function iconHost(url: string): string | null {
 function IconPicker(props: { current: number; currentCustom: string | null; url?: string; onPick: (n: number, customIcon: string | null) => void }): ReactNode {
   const docId = useStore((s) => s.docId)
   const list = useVault<CustomIconView[]>(docId ? { action: 'icons', doc: docId } : null)
+  const missing = useVault<string[]>(docId ? { action: 'missingIcons', doc: docId } : null) ?? []
+  const readOnly = useStore((s) => s.readOnly)
   const [confirming, setConfirming] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -1483,6 +1486,18 @@ function IconPicker(props: { current: number; currentCustom: string | null; url?
 
       <h3 className="icon-section">
         {t('icons.custom')} {custom.length > 0 && <span className="tab-count">{custom.length}</span>}
+        {missing.length > 0 && (
+          <button
+            type="button"
+            className="icon-button"
+            title={readOnly ? t('db.readOnly') : t('icons.suggestTip', { names: missing.join(', ') })}
+            aria-label={t('icons.suggest')}
+            disabled={readOnly}
+            onClick={() => void addSuggestedIcons()}
+          >
+            <Glyph name="rocket" size={13} />
+          </button>
+        )}
       </h3>
       {custom.length === 0 ? (
         <p className="hint">{t('icons.empty')}</p>

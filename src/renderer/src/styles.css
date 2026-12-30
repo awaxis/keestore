@@ -1689,10 +1689,17 @@ button.custom-label.renamable:hover {
   width: min(720px, calc(100vw - 40px));
 }
 .icon-picker .icon-section {
-  margin: 14px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin: 10px 0 0;
   font-size: 12px;
   font-weight: 600;
   color: var(--text-dim);
+}
+.icon-picker .icon-section .icon-button {
+  margin-left: auto;
 }
 .icon-picker .hint {
   margin-top: 6px;

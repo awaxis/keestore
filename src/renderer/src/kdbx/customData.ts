@@ -5,6 +5,7 @@
  */
 import type * as kdbxweb from 'kdbxweb'
 import type { GeneratorPreset } from '../../../shared/api'
+import { iconsOf, settleIcons } from './database'
 import { PRESETS_KEY, parsePresets } from './generatorPresets'
 import { SHARES_KEY, mergeShares } from './share'
 
@@ -99,12 +100,14 @@ function mergePresets(base: string | undefined, local: string | undefined, remot
   return merged
 }
 
-/** Merges with kdbxweb, then settles the custom data. The result's base is the file read. */
+/** Merges with kdbxweb, then settles the custom data and the custom icons. The result's base is the file read. */
 export function mergeWithCustomData(db: Kdbx, remote: Kdbx): void {
   const base = synced.get(db) ?? new Map()
   const local = copy(db)
   const other = copy(remote)
+  const icons = [iconsOf(db), iconsOf(remote)]
   db.merge(remote)
+  settleIcons(db, icons)
   const merged = copy(db)
   const result: Items = new Map()
   for (const key of new Set([...local.keys(), ...other.keys()])) {

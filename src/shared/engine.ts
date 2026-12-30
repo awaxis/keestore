@@ -395,6 +395,10 @@ export type EngineRequest =
   | { action: 'addIcon'; doc: string; data: ArrayBuffer; name: string; reuse: boolean }
   /** Removes a custom icon; the items using it go back to their standard icon (not undone). */
   | { action: 'deleteIcon'; doc: string; id: string }
+  /** The names of the suggested icons the database lacks (CR-091). */
+  | { action: 'missingIcons'; doc: string }
+  /** Adds them (not undone). Answers how many. */
+  | { action: 'addSuggestedIcons'; doc: string }
   /** How many entries and groups use a custom icon. */
   | { action: 'iconUsage'; doc: string; id: string }
   | { action: 'restoreVersion'; doc: string; entry: string; index: number }
@@ -420,8 +424,8 @@ export type EngineRequest =
   | { action: 'templateMenu'; doc: string; group: string | null }
   | { action: 'binContents'; doc: string }
   /** Files (part 2, area 8): a new database, or a group exported into one, held as `doc` / `into` until written. */
-  /** `presets`: the password generator's presets to start with (CR-090), null for none. */
-  | { action: 'create'; doc: string; name: string; password: string; keyFile: ArrayBuffer | null; keep: boolean; presets: { start: string; presets: GeneratorPreset[] } | null }
+  /** `presets`: the password generator's presets to start with (CR-090), null for none. `icons`: with the suggested icons (CR-091). */
+  | { action: 'create'; doc: string; name: string; password: string; keyFile: ArrayBuffer | null; keep: boolean; presets: { start: string; presets: GeneratorPreset[] } | null; icons: boolean }
   | { action: 'exportGroup'; doc: string; group: string; into: string; password: string; keyFile: ArrayBuffer | null; keep: boolean }
   /** The database encrypted, to write; `expanded`: the groups shown open, stored in it. */
   | { action: 'save'; doc: string; expanded: string[] }
