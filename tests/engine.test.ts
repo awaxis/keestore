@@ -659,6 +659,22 @@ describe('vault engine: other changes and undo (part 2, area 6)', () => {
     expect([...db.meta.customIcons.keys()]).toEqual([a.id, b.id])
   })
 
+  it('copies an icon of an installed set the same way, once offered (CR-093)', async () => {
+    const { vault, db, doc } = changeable()
+    const [known] = (await ask<{ id: string; data: ArrayBuffer }[]>(vault, { action: 'suggestedIcons' })).value!
+    const icon = { id: 'AQIDBAUGBwgJCgsMDQ4PEA==', name: 'Lamp', data: known.data }
+    expect((await ask(vault, { action: 'offeredIcon', id: icon.id })).value).toBeNull()
+    expect((await ask(vault, { action: 'offeredIcon', id: known.id })).value).toMatchObject({ id: known.id })
+    for (const bad of [{ ...icon, id: 'x' }, { ...icon, data: new ArrayBuffer(40) }, { ...icon, more: 1 }]) expect((await ask(vault, { action: 'offerIcon', icon: bad })).ok).toBe(false)
+    expect((await ask(vault, { action: 'offerIcon', icon })).value).toBe(true)
+    expect((await ask(vault, { action: 'offeredIcon', id: icon.id })).value).toEqual(icon)
+    expect(db.meta.customIcons.size).toBe(0)
+    const e = titled(db, db.getDefaultGroup(), 'E')
+    const draft = (await ask<EntryDraft>(vault, { action: 'edit', doc, kind: 'entry', id: e.uuid.id })).value!
+    await ask(vault, { action: 'commitEntry', doc, id: e.uuid.id, draft: { ...draft, customIcon: icon.id } })
+    expect(db.meta.customIcons.get(icon.id)?.name).toBe('Lamp')
+  })
+
   it('restores and deletes versions, makes templates, each a step to undo', async () => {
     const { vault, db, doc } = changeable()
     const e = titled(db, db.getDefaultGroup(), 'Old')

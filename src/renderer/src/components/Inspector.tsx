@@ -332,9 +332,9 @@ function Header(props: {
   onShare?: () => void
 }): ReactNode {
   const saved = useCustomIcons()
-  // A suggested icon just chosen: the database gets it when the edit ends (CR-091).
-  const suggested = useVault<CustomIconView[]>(props.editing && props.customIcon && saved && !saved.has(props.customIcon) ? { action: 'suggestedIcons' } : null)
-  const icons = suggested ? new Map(suggested.map((i) => [i.id, i.data])) : saved
+  // An icon of a set just chosen: the database gets it when the edit ends (CR-091).
+  const offered = useVault<CustomIconView | null>(props.editing && props.customIcon && saved && !saved.has(props.customIcon) ? { action: 'offeredIcon', id: props.customIcon } : null)
+  const icons = offered ? new Map([[offered.id, offered.data]]) : saved
   const readOnly = useStore((s) => s.readOnly)
   const pickIcon = (): void => {
     if (props.editing && props.onIcon) {

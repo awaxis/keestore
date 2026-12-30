@@ -17,7 +17,7 @@ interface Directory {
   offset: number
 }
 
-function directory(view: DataView): Directory[] {
+function directory(view: DataView, limits: typeof ZIP_LIMITS): Directory[] {
   // The end record is in the last 64 KiB (its comment is at most 65535 bytes).
   let end = -1
   for (let i = view.byteLength - 22; i >= Math.max(0, view.byteLength - 22 - 0xffff); i--) {
@@ -30,7 +30,7 @@ function directory(view: DataView): Directory[] {
   const count = view.getUint16(end + 10, true)
   let at = view.getUint32(end + 16, true)
   if (count === 0xffff || at === 0xffffffff) throw new ZipError('ZIP64 files are not supported')
-  if (count > ZIP_LIMITS.entries) throw new ZipError('too many files in the ZIP file')
+  if (count > limits.entries) throw new ZipError('too many files in the ZIP file')
   const decoder = new TextDecoder()
   const out: Directory[] = []
   for (let n = 0; n < count; n++) {
@@ -73,18 +73,18 @@ async function inflate(data: Uint8Array, size: number): Promise<ArrayBuffer> {
 
 /**
  * The files of a ZIP archive, by name (folders left out). `wanted`: only the files it accepts are unpacked.
- * Throws ZipError for what can't be read.
+ * `limits`: tighter ones than an import's. Throws ZipError for what can't be read.
  */
-export async function readZip(data: ArrayBuffer, wanted: (name: string) => boolean = () => true): Promise<Map<string, ArrayBuffer>> {
+export async function readZip(data: ArrayBuffer, wanted: (name: string) => boolean = () => true, limits = ZIP_LIMITS): Promise<Map<string, ArrayBuffer>> {
   const view = new DataView(data)
   const files = new Map<string, ArrayBuffer>()
   let total = 0
-  for (const d of directory(view)) {
+  for (const d of directory(view, limits)) {
     if (d.name.endsWith('/') || !wanted(d.name)) continue
     if (d.flags & 1) throw new ZipError('encrypted ZIP files are not supported')
     if (d.method !== 0 && d.method !== 8) throw new ZipError('a file in the ZIP file is packed in a way KeeStore can’t read')
     total += d.size
-    if (total > ZIP_LIMITS.total || (d.size > ZIP_LIMITS.smallEntry && d.size > d.packed * ZIP_LIMITS.ratio)) throw new ZipError('the ZIP file unpacks to too much data')
+    if (total > limits.total || (d.size > limits.smallEntry && d.size > d.packed * limits.ratio)) throw new ZipError('the ZIP file unpacks to too much data')
     const at = d.offset
     if (at + 30 > view.byteLength || view.getUint32(at, true) !== 0x04034b50) throw new ZipError('damaged ZIP file')
     const start = at + 30 + view.getUint16(at + 26, true) + view.getUint16(at + 28, true)

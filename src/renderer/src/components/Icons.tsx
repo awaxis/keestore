@@ -33,16 +33,29 @@ export function ItemIcon(props: { icons: ReadonlyMap<string, ArrayBuffer> | unde
   return <KpIcon n={n} size={size} className={className} />
 }
 
-/** Converts any image the browser can decode to a PNG of at most `max` × `max` pixels. */
-export async function toIconPng(data: ArrayBuffer, max = 64): Promise<ArrayBuffer> {
-  const url = URL.createObjectURL(new Blob([data], { type: imageType(new Uint8Array(data)) }))
+/**
+ * Converts any image the browser can decode to a PNG of at most `max` × `max` pixels. `ofSet`: for an icon set (CR-093),
+ * whose file is untrusted: a huge image is refused before it is decoded, and a small SVG is drawn at full size.
+ */
+export async function toIconPng(data: ArrayBuffer, max = 64, ofSet = false): Promise<ArrayBuffer> {
+  const type = imageType(new Uint8Array(data))
+  const url = URL.createObjectURL(new Blob([data], { type }))
   try {
     const img = new Image()
-    img.src = url
+    if (ofSet) {
+      const loaded = new Promise((resolve, reject) => {
+        img.onload = resolve
+        img.onerror = reject
+      })
+      img.src = url
+      await loaded
+      if (Math.max(img.naturalWidth, img.naturalHeight) > 4096) throw new Error(t('error.imageRead'))
+    } else img.src = url
     await img.decode()
     const w = img.naturalWidth || max
     const h = img.naturalHeight || max
-    const scale = Math.min(1, max / Math.max(w, h))
+    const fit = max / Math.max(w, h)
+    const scale = ofSet && type === 'image/svg+xml' ? fit : Math.min(1, fit)
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(w * scale))
     canvas.height = Math.max(1, Math.round(h * scale))
@@ -72,6 +85,14 @@ function SmallDisk(): ReactNode {
 
 /** Line icons for toolbar buttons (24×24, stroke = currentColor). */
 const paths: Record<string, ReactNode> = {
+  /** Icon Sets in Settings (CR-093). */
+  shapes: (
+    <>
+      <path d="M12 3.5l4.2 7H7.8z" />
+      <rect x="4" y="14" width="6.5" height="6.5" rx="1" />
+      <circle cx="17" cy="17.2" r="3.4" />
+    </>
+  ),
   /** The inspector's tabs (CR-054): General, Custom, Autotype and SSH. */
   'id-card': (
     <>

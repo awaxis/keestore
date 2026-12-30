@@ -4,6 +4,7 @@
  */
 import { LANGUAGES } from '../../../shared/i18n'
 import { PASSKEY_FILE_MAX, PASSKEY_FILES_MAX, type EngineAction, type EngineRequest } from '../../../shared/engine'
+import { isIconId, isIconPng } from '../../../shared/iconSets'
 import { normalizeSearchOptions, type SearchOptions } from '../kdbx/search'
 
 /** A request as the engine uses it: search options normalized. */
@@ -216,6 +217,8 @@ const shapes: Record<EngineAction, Shape> = {
   addIcon: { doc: isId, data: bytes(LIMITS.keyFile), name: text(LIMITS.name), reuse: bool },
   deleteIcon: { doc: isId, id: isId },
   suggestedIcons: {},
+  offerIcon: { icon: record({ id: isIconId, name: text(LIMITS.name), data: isIconPng }) },
+  offeredIcon: { id: isId },
   iconUsage: { doc: isId, id: isId },
   restoreVersion: { doc: isId, entry: isId, index: isIndex },
   deleteVersion: { doc: isId, entry: isId, index: isIndex },

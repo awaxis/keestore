@@ -41,9 +41,26 @@ const bytes = (base64: string): ArrayBuffer => Uint8Array.from(atob(base64), (c)
 /** The whole set, for the picker. */
 export const suggestedIconList = (): CustomIconInfo[] => suggestedIcons().map((s) => ({ id: s.id, name: s.name, data: bytes(suggestedIconImages[s.image]) }))
 
-/** Copies the icon an entry or a group is about to get into the database, when it's a suggested one it lacks. */
-export function keepSuggestedIcon(db: kdbxweb.Kdbx, id: string | null): void {
-  if (!id || db.meta.customIcons.has(id)) return
+/** Icons of installed sets chosen for a draft (CR-093), by ID; the oldest go first. */
+const offered = new Map<string, CustomIconInfo>()
+
+export function offerIcon(icon: CustomIconInfo): void {
+  offered.delete(icon.id)
+  offered.set(icon.id, icon)
+  for (const id of offered.keys()) {
+    if (offered.size <= 500) break
+    offered.delete(id)
+  }
+}
+
+export function offeredIcon(id: string): CustomIconInfo | null {
   const s = suggestedIcons().find((i) => i.id === id)
-  if (s) addCustomIcon(db, bytes(suggestedIconImages[s.image]), s.name, s.id)
+  return s ? { id, name: s.name, data: bytes(suggestedIconImages[s.image]) } : (offered.get(id) ?? null)
+}
+
+/** Copies the icon an entry or a group is about to get into the database, when it's one offered that it lacks. */
+export function keepOfferedIcon(db: kdbxweb.Kdbx, id: string | null): void {
+  if (!id || db.meta.customIcons.has(id)) return
+  const icon = offeredIcon(id)
+  if (icon) addCustomIcon(db, icon.data, icon.name, icon.id)
 }

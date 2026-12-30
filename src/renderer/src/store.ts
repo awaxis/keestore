@@ -34,7 +34,8 @@ export type Modal =
   | { type: 'new-database' }
   | { type: 'generator'; onUse?: (pw: string) => void }
   /** `tab`: the one to show (Share… sends to Account). */
-  | { type: 'preferences'; tab?: 'account' }
+  /** `back`: the dialog shown again when Settings closes. */
+  | { type: 'preferences'; tab?: 'account' | 'icon-sets'; back?: Modal }
   /** Sign Out in the avatar's menu (CR-092). */
   | { type: 'confirm-sign-out'; email: string }
   | { type: 'customize-toolbar' }

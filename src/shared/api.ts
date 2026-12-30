@@ -3,6 +3,7 @@ import type { BrowserQuestion, EngineErrorCode, EngineRequest } from './engine'
 import type { UpdateNotice, UpdateResult } from './updates'
 import type { TypeResult } from './autotype'
 import type { LanguageSetting } from './i18n'
+import type { IconSet } from './iconSets'
 import type { WindowState } from './windowState'
 import { DEFAULT_TOOLBAR, type ToolbarItem } from './toolbar'
 import type { PanelReply, PanelRequest, PanelResult, PanelState, PanelTotp, PanelTypeRequest, ShortcutStatus } from './panel'
@@ -761,6 +762,13 @@ export interface KeeStoreApi {
   forgetOpenedFiles(owner: string): void
   /** Lets the user pick an image (PNG, JPEG, GIF, WebP, ICO, SVG) of at most 2 MB. */
   openImageDialog(): Promise<{ name: string; data: ArrayBuffer } | null>
+  /** The icon sets installed on this computer (CR-093), by name. */
+  iconSets(): Promise<IconSet[]>
+  /** Lets the user pick the .zip file of an icon set, of at most 5 MB. */
+  openIconSetDialog(): Promise<{ name: string; data: ArrayBuffer } | null>
+  /** Keeps a set, in place of the one with the same ID. Answers the sets installed then. */
+  installIconSet(set: IconSet): Promise<IconSet[]>
+  removeIconSet(id: string): Promise<IconSet[]>
   /** Downloads the icon of the site an entry's URL belongs to. Null if there is none, or if it was cancelled. */
   loadSiteIcon(url: string): Promise<ArrayBuffer | null>
   cancelSiteIcon(): void

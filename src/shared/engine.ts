@@ -397,6 +397,10 @@ export type EngineRequest =
   | { action: 'deleteIcon'; doc: string; id: string }
   /** The suggested icons (CR-091), of no database: saving a draft with one copies it. */
   | { action: 'suggestedIcons' }
+  /** An icon of an installed set, just chosen for a draft (CR-093): saving the draft copies it into the database. */
+  | { action: 'offerIcon'; icon: CustomIconView }
+  /** A suggested icon, or one offered since the engine started; null for any other. */
+  | { action: 'offeredIcon'; id: string }
   /** How many entries and groups use a custom icon. */
   | { action: 'iconUsage'; doc: string; id: string }
   | { action: 'restoreVersion'; doc: string; entry: string; index: number }

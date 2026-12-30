@@ -3,6 +3,8 @@ import { missingPresets, uniqueName } from '@shared/suggestedPresets'
 import { ImportDialog, ImportDone } from './ImportDialog'
 import { CustomizeToolbar } from './CustomizeToolbar'
 import { AccountSettings } from './AccountSettings'
+import { IconPicker } from './IconPicker'
+import { IconSetsSettings } from './IconSets'
 import { ExportDialog, ExportDoneDialog } from './ExportDialog'
 import { OpenShareDialog, ShareDialog } from './ShareDialogs'
 import { PasskeyExport, PasskeyImport, PasskeyTarget } from './PasskeyDialogs'
@@ -13,7 +15,6 @@ import * as K from '../kdbx/database'
 import {
   generatorPresets,
   storeGeneratorPresets,
-  addCustomIcon,
   addTagToEntries,
   attachFiles,
   namePinnedSearch,
@@ -24,7 +25,6 @@ import {
   confirmEmptyBin,
   copyValue,
   createNewDatabase,
-  deleteCustomIcon,
   errorMessage,
   makeTemplate,
   exportGroupToFile,
@@ -35,16 +35,15 @@ import {
   useStore,
   type Modal
 } from '../store'
-import { hostProblem, parseUrl } from '../kdbx/urls'
 import { forgetGenerated, useRecent, type RecentPassword } from '../recentPasswords'
-import { customIconUrl, Glyph, KP_ICON_COUNT, KpIcon, toIconPng, type GlyphName } from './Icons'
+import { Glyph, type GlyphName } from './Icons'
 import { formatSize, StrengthMeter } from './Inspector'
 import { DatabaseSettings } from './DatabaseSettings'
 import { AttachmentOpen, AttachmentPreview } from './AttachmentDialogs'
 import { NotesPreview } from './Notes'
 import { Logo } from '../views/StartViews'
 import { groupRequest, useKnownTags, useVault } from '../vaultLink'
-import type { BinContents, CustomIconView, GroupDetails, ItemInfo, SidebarView, TemplateMenuView } from '@shared/engine'
+import type { BinContents, GroupDetails, ItemInfo, SidebarView, TemplateMenuView } from '@shared/engine'
 import type { KeyFileChoice } from '@shared/api'
 import { ReleaseNotes, UpdateResultDialog } from './UpdateStripe'
 import {
@@ -988,17 +987,18 @@ function BrowserHosts(): ReactNode {
   )
 }
 
-type PrefTab = 'general' | 'security' | 'browser' | 'ssh' | 'account'
+type PrefTab = 'general' | 'security' | 'icon-sets' | 'browser' | 'ssh' | 'account'
 
 const PREF_TABS: [PrefTab, GlyphName][] = [
   ['general', 'sliders'],
   ['security', 'lock'],
+  ['icon-sets', 'shapes'],
   ['browser', 'globe'],
   ['ssh', 'key'],
   ['account', 'user']
 ]
 
-const prefTabName = (id: PrefTab): string => t(id === 'ssh' ? 'ssh.title' : id === 'account' ? 'account.tab' : id)
+const prefTabName = (id: PrefTab): string => t(id === 'ssh' ? 'ssh.title' : id === 'icon-sets' ? 'icons.sets' : id === 'account' ? 'account.tab' : id)
 
 function Choice<T extends string>(props: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (value: T) => void }): ReactNode {
   return (
@@ -1170,7 +1170,9 @@ function PanelShortcut(): ReactNode {
   )
 }
 
-function Preferences({ initial }: { initial?: PrefTab }): ReactNode {
+/** `back`: the dialog to come back to (Choose Icon, from Manage Sets…). */
+function Preferences({ initial, back }: { initial?: PrefTab; back?: Modal }): ReactNode {
+  const close = (): void => useStore.setState({ modal: back ?? null })
   const settings = useStore((s) => s.settings)
   const [tab, setTab] = useState<PrefTab>(() => initial ?? ((sessionStorage.getItem('keestore.prefTab') as PrefTab) || 'general'))
   const choose = (t: PrefTab): void => {
@@ -1182,7 +1184,7 @@ function Preferences({ initial }: { initial?: PrefTab }): ReactNode {
   const [touchId, setTouchId] = useState(false)
   useEffect(() => void window.keestore.touchIdAvailable().then(setTouchId), [])
   return (
-    <Dialog title={t('settings')} icon="gear" className="settings-dialog">
+    <Dialog title={t('settings')} icon="gear" className="settings-dialog" onClose={close}>
       <div className="pref-layout">
         <div className="pref-tabs" role="tablist" aria-orientation="vertical">
           {PREF_TABS.map(([id, icon]) => (
@@ -1388,6 +1390,7 @@ function Preferences({ initial }: { initial?: PrefTab }): ReactNode {
               <p className="hint">{t('ssh.enableText')}</p>
             </div>
           )}
+          {tab === 'icon-sets' && <IconSetsSettings />}
           {tab === 'account' && <AccountSettings />}
         </div>
       </div>
@@ -1395,165 +1398,6 @@ function Preferences({ initial }: { initial?: PrefTab }): ReactNode {
         <span className="spacer" />
         <button className="button primary" onClick={close} autoFocus>
           {t('done')}
-        </button>
-      </div>
-    </Dialog>
-  )
-}
-
-/** The host Load from URL asks: null when there is no web address. */
-function iconHost(url: string): string | null {
-  const parsed = parseUrl(url)
-  return parsed && /^https?:$/.test(parsed.url.protocol) && !hostProblem(parsed.url.hostname) ? parsed.url.host : null
-}
-
-function IconPicker(props: { current: number; currentCustom: string | null; url?: string; onPick: (n: number, customIcon: string | null) => void }): ReactNode {
-  const docId = useStore((s) => s.docId)
-  const list = useVault<CustomIconView[]>(docId ? { action: 'icons', doc: docId } : null)
-  // Always offered; one is copied into the database when the entry or group is saved with it (CR-091).
-  const suggested = useVault<CustomIconView[]>({ action: 'suggestedIcons' }) ?? []
-  const [confirming, setConfirming] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
-  const open = useRef(true)
-  useEffect(() => {
-    open.current = true
-    return () => {
-      open.current = false
-      window.keestore.cancelSiteIcon()
-    }
-  }, [])
-  // A click chooses; OK (or a double-click) applies the choice (CR-049).
-  const [chosen, setChosen] = useState<{ n: number; custom: string | null }>({ n: props.current, custom: props.currentCustom })
-  const usage = useVault<number>(docId && confirming ? { action: 'iconUsage', doc: docId, id: confirming } : null) ?? 0
-  if (!docId) return null
-  const inDatabase = new Set(list?.map((i) => i.id))
-  const isSuggested = new Set(suggested.map((i) => i.id))
-  /** The database's icons, without the suggested ones it uses: those show once, in their own section. */
-  const own = (list ?? []).filter((i) => !isSuggested.has(i.id))
-  const host = iconHost(props.url ?? '')
-  const apply = (n: number, customIcon: string | null): void => {
-    props.onPick(n, customIcon)
-    close()
-  }
-
-  const addImage = async (): Promise<void> => {
-    setError(null)
-    try {
-      const file = await window.keestore.openImageDialog()
-      if (!file) return
-      const png = await toIconPng(file.data)
-      const id = await addCustomIcon(png, file.name.replace(/\.[^.]+$/, ''))
-      if (id) setChosen({ n: props.current, custom: id })
-    } catch (err) {
-      setError(errorMessage(err))
-    }
-  }
-
-  const loadFromUrl = async (): Promise<void> => {
-    if (!host) return
-    setError(null)
-    setLoading(true)
-    try {
-      const data = await window.keestore.loadSiteIcon(props.url ?? '')
-      if (!open.current) return
-      if (!data) return setError(t('icons.none', { host }))
-      const png = await toIconPng(data)
-      if (!open.current) return
-      const id = await addCustomIcon(png, host, true)
-      if (id && open.current) setChosen({ n: props.current, custom: id })
-    } catch (err) {
-      if (open.current) setError(errorMessage(err))
-    } finally {
-      if (open.current) setLoading(false)
-    }
-  }
-
-  const customCell = (icon: CustomIconView): ReactNode => (
-    <button
-      key={icon.id}
-      className={`icon-cell${icon.id === chosen.custom ? ' on' : ''}${icon.id === confirming ? ' marked' : ''}`}
-      aria-pressed={icon.id === chosen.custom}
-      title={inDatabase.has(icon.id) ? t('icons.tip', { name: icon.name || t('icons.unnamed') }) : icon.name}
-      onClick={() => setChosen({ n: chosen.n, custom: icon.id })}
-      onDoubleClick={() => apply(chosen.n, icon.id)}
-      onContextMenu={(e) => {
-        e.preventDefault()
-        if (!inDatabase.has(icon.id)) return
-        void window.keestore
-          .showContextMenu([{ id: 'delete', label: t('icons.delete') }])
-          .then((choice) => choice === 'delete' && setConfirming(icon.id))
-      }}
-    >
-      <img src={customIconUrl(icon.data)} width={24} height={24} alt={icon.name} draggable={false} className="custom-icon" />
-    </button>
-  )
-
-  return (
-    <Dialog title={t('icons.title')} className="icon-picker">
-      {/* One page (CR-049): the standard icons, the suggested ones (CR-091), then the database's own under them. */}
-      <div className="icon-grid standard">
-        {Array.from({ length: KP_ICON_COUNT }, (_, n) => (
-          <button
-            key={n}
-            className={`icon-cell${n === chosen.n && !chosen.custom ? ' on' : ''}`}
-            aria-pressed={n === chosen.n && !chosen.custom}
-            onClick={() => setChosen({ n, custom: null })}
-            onDoubleClick={() => apply(n, null)}
-          >
-            <KpIcon n={n} size={24} />
-          </button>
-        ))}
-      </div>
-
-      <h3 className="icon-section">{t('icons.suggested')}</h3>
-      <div className="icon-grid suggested">{suggested.map(customCell)}</div>
-
-      <h3 className="icon-section">
-        {t('icons.custom')} {own.length > 0 && <span className="tab-count">{own.length}</span>}
-      </h3>
-      {own.length === 0 ? (
-        <p className="hint">{t('icons.empty')}</p>
-      ) : (
-        <div className="icon-grid custom">{own.map(customCell)}</div>
-      )}
-      {confirming && (
-        <div className="confirm-bar">
-          <span>
-            {t('icons.confirm')} {usage > 0 ? t('icons.used', { n: usage }) : t('icons.unused')}
-          </span>
-          <button className="button" onClick={() => setConfirming(null)}>
-            {t('cancel')}
-          </button>
-          <button
-            className="button danger"
-            onClick={() => {
-              void deleteCustomIcon(confirming)
-              if (chosen.custom === confirming) setChosen({ n: chosen.n, custom: null })
-              setConfirming(null)
-            }}
-          >
-            {t('delete')}
-          </button>
-        </div>
-      )}
-
-      {error && <div className="error">{error}</div>}
-      <div className="modal-buttons">
-        <button className="button" disabled={loading} onClick={() => void addImage()}>
-          {t('icons.add')}
-        </button>
-        {props.url !== undefined && (
-          <button className="button" disabled={!host || loading} title={host ? t('icons.loadTip', { host }) : t('icons.badUrl')} onClick={() => void loadFromUrl()}>
-            {loading ? t('icons.loading') : t('icons.load')}
-          </button>
-        )}
-        <span className="spacer" />
-        <button className="button" onClick={close}>
-          {t('cancel')}
-        </button>
-        <button className="button primary" onClick={() => apply(chosen.n, chosen.custom)}>
-          {t('ok')}
         </button>
       </div>
     </Dialog>
@@ -1650,7 +1494,7 @@ export function Modals(): ReactNode {
     case 'generator':
       return <Generator onUse={modal.onUse} />
     case 'preferences':
-      return <Preferences initial={modal.tab} />
+      return <Preferences initial={modal.tab} back={modal.back} />
     case 'customize-toolbar':
       return <CustomizeToolbar />
     case 'about':

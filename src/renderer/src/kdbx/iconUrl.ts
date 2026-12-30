@@ -8,7 +8,7 @@ export function imageType(b: Uint8Array): string {
   if (b[0] === 0x42 && b[1] === 0x4d) return 'image/bmp'
   if (b[0] === 0x00 && b[1] === 0x00 && b[2] === 0x01) return 'image/x-icon'
   if (b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp'
-  if (/^\s*(<\?xml|<svg)/i.test(new TextDecoder().decode(b.subarray(0, 100)))) return 'image/svg+xml'
+  if (/^\s*<(\?xml|svg|!--|!doctype svg)/i.test(new TextDecoder().decode(b.subarray(0, 100)))) return 'image/svg+xml'
   return 'image/png'
 }
 

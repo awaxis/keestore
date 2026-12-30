@@ -1651,11 +1651,12 @@ button.custom-label.renamable:hover {
 }
 .icon-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(auto-fill, minmax(32px, 1fr));
+  gap: 3px;
 }
 .icon-cell {
-  height: 40px;
+  height: 32px;
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1688,9 +1689,12 @@ button.custom-label.renamable:hover {
 .confirm-bar span {
   flex: 1;
 }
-/* The icon picker (CR-049): wide enough for the standard icons in 5 rows, the custom ones scroll under them. */
+/* The icon picker: 20 icons in a row, so the standard ones and a set show without scrolling (CR-093). */
 .modal.icon-picker {
-  width: min(720px, calc(100vw - 40px));
+  width: min(760px, calc(100vw - 40px));
+}
+.icon-picker .modal-body {
+  gap: 0;
 }
 .icon-picker .icon-section {
   display: flex;
@@ -1702,19 +1706,62 @@ button.custom-label.renamable:hover {
   font-weight: 600;
   color: var(--text-dim);
 }
+.icon-section button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+}
 .icon-picker .hint {
   margin-top: 6px;
 }
-.icon-grid {
-  margin-top: 10px;
+.icon-picker .icon-grid {
+  margin-top: 4px;
 }
-.icon-grid.suggested {
-  margin-top: 6px;
+.icon-set-row {
+  margin: 4px 0 6px;
 }
-.icon-grid.custom {
-  margin-top: 6px;
-  max-height: 188px;
-  overflow-y: auto;
+.icon-set-row select {
+  width: auto;
+  min-width: 170px;
+  max-width: 320px;
+}
+/* Settings → Icon Sets (CR-093). */
+.icon-set-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.icon-set-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.icon-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.icon-set-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 16px;
+  margin: 0;
+}
+.icon-set-facts dt {
+  color: var(--text-dim);
+}
+.icon-set-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .icon-cell.on {
   border-color: var(--accent);

@@ -21,6 +21,8 @@ import { frontWindowTitle } from './native/windowTitle'
 import { NativeLibraryError } from './native/koffi'
 import { touchId, touchIdAvailable } from './native/touchId'
 import { QuickUnlock } from './quickUnlock'
+import { installIconSet, listIconSets, removeIconSet } from './iconSets'
+import { ICON_SET_LIMITS } from '../shared/iconSets'
 import { cancelSiteIcon, loadSiteIcon } from './siteIconNet'
 import { UpdateChecker } from './updateCheck'
 import { fetchLatestRelease } from './updateNet'
@@ -1297,6 +1299,28 @@ function registerIpc(): void {
     if (r.canceled || !path) return null
     if ((await stat(path)).size > 2 * 1024 * 1024) throw new Error(t('main.imageTooLarge'))
     return { name: basename(path), data: toArrayBuffer(await readFile(path)) }
+  })
+
+  const iconSets = join(app.getPath('userData'), 'icon-sets')
+  ipcMain.handle('icon-sets:list', () => listIconSets(iconSets))
+  ipcMain.handle('dialog:open-icon-set', async (e) => {
+    const r = await dialog.showOpenDialog(parentOf(e)!, {
+      title: t('main.chooseIconSet'),
+      properties: ['openFile'],
+      filters: [{ name: t('main.zipFiles'), extensions: ['zip'] }]
+    })
+    const path = r.filePaths[0]
+    if (r.canceled || !path) return null
+    if ((await stat(path)).size > ICON_SET_LIMITS.file) throw new Error(t('main.iconSetTooLarge'))
+    return { name: basename(path), data: toArrayBuffer(await readFile(path)) }
+  })
+  ipcMain.handle('icon-sets:install', async (_e, set: unknown) => {
+    await installIconSet(iconSets, set)
+    return listIconSets(iconSets)
+  })
+  ipcMain.handle('icon-sets:remove', async (_e, id: unknown) => {
+    await removeIconSet(iconSets, id)
+    return listIconSets(iconSets)
   })
 
   ipcMain.handle('icon:load', async (_e, url: unknown) => {

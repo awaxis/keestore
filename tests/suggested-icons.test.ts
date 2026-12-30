@@ -3,14 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { mergeWithCustomData } from '../src/renderer/src/kdbx/customData'
 import * as K from '../src/renderer/src/kdbx/database'
 import { buildShare } from '../src/renderer/src/kdbx/share'
-import { keepSuggestedIcon, suggestedIconList } from '../src/renderer/src/kdbx/suggestedIcons'
+import { keepOfferedIcon, suggestedIconList } from '../src/renderer/src/kdbx/suggestedIcons'
 
 const kdf = { memoryMiB: 1, iterations: 1, parallelism: 1 }
 const names = (db: kdbxweb.Kdbx): string[] => K.customIconList(db).map((i) => i.name)
 const make = (): kdbxweb.Kdbx => K.createDatabase('Icons', 'pw', null, kdf)
 const reopen = async (db: kdbxweb.Kdbx): Promise<kdbxweb.Kdbx> => K.openDatabase(await K.saveDatabase(db), 'pw')
 /** Every suggested icon, as if each had been chosen once. */
-const addSuggestedIcons = (db: kdbxweb.Kdbx): void => suggestedIconList().forEach((i) => keepSuggestedIcon(db, i.id))
+const addSuggestedIcons = (db: kdbxweb.Kdbx): void => suggestedIconList().forEach((i) => keepOfferedIcon(db, i.id))
 const customer = 'v38tQ+BPkGfFE+iThV8RCg=='
 /** Dates are kept to the second in the file. */
 const later = (db: kdbxweb.Kdbx, id: string, s: number): void => void (db.meta.customIcons.get(id)!.lastModified = new Date(Date.now() + s * 1000))
@@ -24,7 +24,7 @@ describe('suggested custom icons (CR-091)', () => {
     expect(Math.max(...list.map((i) => i.data.byteLength))).toBeLessThan(1500)
     const db = make()
     expect(db.meta.customIcons.size).toBe(0)
-    for (const id of [null, 'AAAAAAAAAAAAAAAAAAAAAA==', customer, customer]) keepSuggestedIcon(db, id)
+    for (const id of [null, 'AAAAAAAAAAAAAAAAAAAAAA==', customer, customer]) keepOfferedIcon(db, id)
     expect(names(db)).toEqual(['Customer'])
     expect(K.customIconList(await reopen(db))[0].id).toBe(customer)
   })
