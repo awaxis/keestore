@@ -255,6 +255,13 @@ const paths: Record<string, ReactNode> = {
       <path d="M4 4l16 16" />
     </>
   ),
+  /** Edit (CR-089): a pen over a square. */
+  edit: (
+    <>
+      <path d="M20 13v5.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4H11" />
+      <path d="M18.2 3.8a1.7 1.7 0 0 1 2.4 2.4L12.8 14l-3.3.9.9-3.3z" />
+    </>
+  ),
   copy: (
     <>
       <rect x="8" y="8" width="12" height="12" rx="1.5" />

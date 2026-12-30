@@ -16,16 +16,16 @@ import {
   togglePinnedSearch,
   useStore
 } from '../store'
+import { readPredefined, SECTIONS_KEY, shownConditions, toggleAll, toggleCondition, type PredefinedChoice } from '../predefined'
 import { useExpired } from '../useExpired'
 import { useVault } from '../vaultLink'
 import { Glyph, type GlyphName } from './Icons'
 import { DRAG_TYPE, GROUPS_TYPE } from './GroupTree'
 
 const RECENT_SHOWN = 10
-const COLLAPSE_KEY = 'keestore.sidebarSections'
 
-/** Whether a part is collapsed or, for the predefined searches, hidden. 'section' is no longer used (CR-033). */
-type Part = 'section' | 'searches' | 'tags' | 'predefined'
+/** Whether a part is collapsed. 'section' is no longer used (CR-033); the predefined searches: see predefined.ts. */
+type Part = 'section' | 'searches' | 'tags'
 
 const PREDEFINED: [Q.Condition, GlyphName, 'sidebar.expired' | 'sidebar.weak' | 'sidebar.totp' | 'sidebar.ssh' | 'sidebar.passkey' | 'sidebar.share'][] = [
   ['is:expired', 'warning', 'sidebar.expired'],
@@ -41,9 +41,9 @@ const NOT_IN_SHARES: ReadonlySet<Q.Condition> = new Set<Q.Condition>(['has:share
 
 function loadCollapsed(): Record<Part, boolean> {
   try {
-    return { section: false, searches: false, tags: false, predefined: false, ...JSON.parse(localStorage.getItem(COLLAPSE_KEY) ?? '{}') }
+    return { section: false, searches: false, tags: false, ...JSON.parse(localStorage.getItem(SECTIONS_KEY) ?? '{}') }
   } catch {
-    return { section: false, searches: false, tags: false, predefined: false }
+    return { section: false, searches: false, tags: false }
   }
 }
 
@@ -154,9 +154,12 @@ export function SearchesAndTags(): ReactNode {
   const expired = useExpired()
   useStore((s) => s.settings.recentSearches)
   const [collapsed, setCollapsedState] = useState(loadCollapsed)
-  const hidden = collapsed.predefined
+  const [choice, setChoice] = useState(() => readPredefined(localStorage.getItem(SECTIONS_KEY)))
+  const offered = PREDEFINED.filter(([c]) => !isShare || !NOT_IN_SHARES.has(c))
+  const conditions = offered.map(([c]) => c)
+  const shown = shownConditions(choice, conditions)
   // Asked again on every change of the databases, and as entries expire (the counts).
-  const asked = useVault<SidebarView>(docId ? { action: 'sidebar', doc: docId, counts: !hidden } : null, expired)
+  const asked = useVault<SidebarView>(docId ? { action: 'sidebar', doc: docId, counts: shown.length > 0 } : null, expired)
   // Showing or hiding the predefined searches asks again: the pane stays meanwhile.
   const last = useRef<{ doc: string; view: SidebarView } | null>(null)
   if (asked && docId) last.current = { doc: docId, view: asked }
@@ -164,15 +167,22 @@ export function SearchesAndTags(): ReactNode {
   if (!view) return null
   const counts = view.counts as Record<Q.Condition, number> | null
 
-  const toggle = (part: Part): void => {
-    const next = { ...collapsed, [part]: !collapsed[part] }
-    setCollapsedState(next)
+  const store = (sections: Record<Part, boolean>, { allHidden, hidden }: PredefinedChoice): void => {
     try {
-      localStorage.setItem(COLLAPSE_KEY, JSON.stringify(next))
+      localStorage.setItem(SECTIONS_KEY, JSON.stringify({ ...sections, predefined: allHidden, hidden }))
     } catch {
       /* layout preference only */
     }
-    // Hiding the predefined searches hides them in the search panel too.
+  }
+  const toggle = (part: Part): void => {
+    const next = { ...collapsed, [part]: !collapsed[part] }
+    setCollapsedState(next)
+    store(next, choice)
+  }
+  const choose = (next: PredefinedChoice): void => {
+    setChoice(next)
+    store(collapsed, next)
+    // Hiding predefined searches hides them in the search panel too.
     syncDocumentState()
   }
 
@@ -180,7 +190,7 @@ export function SearchesAndTags(): ReactNode {
   const pinned = view.pinned.map((p) => ({ ...p, options: Q.normalizeSearchOptions(p.options) }))
   const pinnedQueries = new Set(pinned.map((p) => p.query))
   const recent = recentSearches()
-    .filter((q) => !pinnedQueries.has(q) && (hidden || !PREDEFINED.some(([c]) => c === q)))
+    .filter((q) => !pinnedQueries.has(q) && !shown.some((c) => c === q))
     .slice(0, RECENT_SHOWN)
   const tags = [...view.tags]
   // A tag just removed from its last entries stays while the list still shows them (CR-053).
@@ -189,23 +199,31 @@ export function SearchesAndTags(): ReactNode {
     tags.sort((a, b) => a.tag.localeCompare(b.tag))
   }
 
-  const predefinedMenu = (e?: MouseEvent): void => {
-    e?.preventDefault()
-    void menu([{ id: 'show', label: t('sidebar.predefined'), checked: !hidden }], { show: () => toggle('predefined') })
+  const allItem: ContextMenuItem = { id: 'show', label: t('sidebar.predefined'), checked: shown.length > 0 }
+  const show = (): void => choose(toggleAll(choice, conditions))
+  /** On the heading: all of them together, and each one (CR-089). */
+  const headingMenu = (e: MouseEvent): void => {
+    e.preventDefault()
+    void menu(
+      [allItem, { type: 'separator' }, ...offered.map(([c, , label]) => ({ id: c, label: t(label), checked: shown.includes(c) }))],
+      { show, ...Object.fromEntries(conditions.map((c) => [c, () => choose(toggleCondition(choice, c))])) }
+    )
   }
+  const rowMenu = (condition: Q.Condition, name: string): void =>
+    void menu([{ id: 'hide', label: t('sidebar.hideSearch', { name }) }, { type: 'separator' }, allItem], { show, hide: () => choose(toggleCondition(choice, condition)) })
 
   return (
     // Its title is the pane's fixed title (CR-033): only Searches and Tags collapse.
     <div className="sidebar-section">
-      <button className="sidebar-subheader" onClick={() => toggle('searches')} onContextMenu={predefinedMenu} aria-expanded={!collapsed.searches}>
+      <button className="sidebar-subheader" onClick={() => toggle('searches')} onContextMenu={headingMenu} aria-expanded={!collapsed.searches}>
         <Disclosure open={!collapsed.searches} />
         {t('sidebar.searches')}
       </button>
       {!collapsed.searches && (
         <div className="search-rows">
-          {hidden && pinned.length === 0 && recent.length === 0 && <div className="sidebar-empty">{t('sidebar.empty')}</div>}
+          {!shown.length && pinned.length === 0 && recent.length === 0 && <div className="sidebar-empty">{t('sidebar.empty')}</div>}
           {counts &&
-            PREDEFINED.filter(([condition]) => !isShare || !NOT_IN_SHARES.has(condition)).map(([condition, icon, label]) => (
+            offered.filter(([condition]) => shown.includes(condition)).map(([condition, icon, label]) => (
               <Row
                 key={condition}
                 icon={icon}
@@ -215,7 +233,7 @@ export function SearchesAndTags(): ReactNode {
                 badge={counts[condition]}
                 active={current === condition}
                 onClick={() => runCondition(condition)}
-                onContextMenu={() => predefinedMenu()}
+                onContextMenu={() => rowMenu(condition, t(label))}
               />
             ))}
           {pinned.map((p) => (

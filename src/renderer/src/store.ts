@@ -15,7 +15,8 @@ import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsave
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added, BrowserSite, ColumnTarget, CsvOptions, ExportDone, ExportFormat, ImportKind, ImportLoaded, ImportSummary, PasskeysImported, PasskeysLoaded, BinContents, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupDetails, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import type { Added, BrowserSite, ColumnTarget, CsvOptions, ExportDone, ExportFormat, ImportKind, ImportLoaded, ImportSummary, PasskeysImported, PasskeysLoaded, BinContents, CopyMenuFacts, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupDetails, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import { readPredefined, SECTIONS_KEY } from './predefined'
 import { noteGoneShares } from './components/SharesGoneStripe'
 import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
 import type { EngineResult } from '@shared/api'
@@ -663,17 +664,10 @@ const editInProgress = (): boolean =>
     return !!d?.draft && d.draftChanged
   })
 
-/** The sidebar's choice to hide the predefined searches applies to the search panel too. */
-function predefinedHidden(): boolean {
-  try {
-    return JSON.parse(localStorage.getItem('keestore.sidebarSections') ?? '{}').predefined === true
-  } catch {
-    return false
-  }
-}
-
 export function syncDocumentState(): void {
   const { filePath, dirty, view, docId, readOnly, db } = get()
+  // The sidebar's choice of predefined searches applies to the search panel too.
+  const predefined = readPredefined(localStorage.getItem(SECTIONS_KEY))
   const tabs: Tab[] = tabOrder.map((id) => {
     const d = docOf(id)!
     return { id, filePath: d.filePath, dirty: d.dirty, locked: !d.db, readOnly: d.readOnly }
@@ -697,7 +691,8 @@ export function syncDocumentState(): void {
     tabs: tabs.map((tab) => ({ id: tab.id, name: fileName(tab.filePath), path: tab.filePath, locked: tab.locked, readOnly: tab.readOnly })),
     active: docId,
     searchOptions: { ...get().searchOptions },
-    hidePredefined: predefinedHidden()
+    hidePredefined: predefined.allHidden,
+    hiddenSearches: predefined.hidden
   })
   // Watch the files of unlocked databases for changes made elsewhere.
   const paths = [...new Set(tabs.filter((t) => !t.locked && t.filePath).map((t) => t.filePath!))].sort()
@@ -2381,6 +2376,36 @@ export function showSearch(): void {
 
 export function customizeToolbar(): void {
   set({ modal: { type: 'customize-toolbar' } })
+}
+
+/** The toolbar's Copy button (CR-089): what the selected entry has to copy, by name. */
+export function copyMenu(at: MenuAt): void {
+  const { docId, selectedEntryId: entry } = get()
+  if (!docId || needsSingle('entry') || !entry) return
+  void (async () => {
+    const facts = await fromVault<CopyMenuFacts>({ action: 'copyMenu', doc: docId, entry }).catch(() => null)
+    if (!facts || get().docId !== docId || get().selectedEntryId !== entry || get().modal) return
+    void popup(
+      [
+        { id: 'user', label: t('menu.copyUsername'), accelerator: accel.copyUser, enabled: facts.userName },
+        { id: 'password', label: t('menu.copyPassword'), accelerator: accel.copyPassword, enabled: facts.password },
+        { id: 'totp', label: t('menu.copyTotp'), accelerator: accel.copyTotp, enabled: facts.totp },
+        { id: 'url', label: t('menu.copyUrl'), accelerator: accel.copyUrl, enabled: facts.url },
+        ...(facts.fields.length ? [sep] : []),
+        ...facts.fields.map((label, i) => ({ id: `field:${i}`, label: t('field.copy', { label }) }))
+      ],
+      {
+        user: () => void copyField('UserName', entry),
+        password: () => void copyField('Password', entry),
+        totp: () => void copyTotp(entry),
+        url: () => void copyField('URL', entry),
+        ...Object.fromEntries(
+          facts.fields.map((label, i) => [`field:${i}`, () => void copyFromVault(docId, entry, label).then((copied) => copied && showToast(t('field.copied', { label })))])
+        )
+      },
+      at
+    )
+  })()
 }
 
 /** The toolbar's Auto-Type arrow: the entry's sequence, or one of the variants. */

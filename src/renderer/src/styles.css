@@ -2100,19 +2100,20 @@ button.custom-label.renamable:hover {
   color: var(--text-dim);
 }
 .sidebar-subheader {
-  padding: 3px 8px 3px 20px;
+  /* In line with the pane's title and the group tree (CR-089). */
+  padding: 3px 8px 3px 12px;
   font-size: 11px;
 }
 .sidebar-subheader:hover {
   color: var(--text);
 }
 .sidebar-empty {
-  padding: 2px 12px 4px 40px;
+  padding: 2px 12px 4px 29px;
   font-size: 11.5px;
   color: var(--text-faint);
 }
 .search-row {
-  padding-left: 30px;
+  padding-left: 23px;
   cursor: default;
 }
 .search-row:not(.selected):hover {
@@ -3401,9 +3402,11 @@ button.custom-label.renamable:hover {
 /* Customize Toolbar (CR-071): the toolbar as a row of items, and the items that can be added. */
 .modal.customize-toolbar {
   width: min(860px, calc(100vw - 40px));
+  /* Taller than the other dialogs in a low window (CR-089). */
+  max-height: calc(100% - 40px);
 }
 .customize-row {
-  /* Grows with its lines: the dialog's body scrolls instead. */
+  /* Grows with its lines: the available items scroll instead. */
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -3470,7 +3473,10 @@ button.custom-label.renamable:hover {
   background: var(--accent);
 }
 .customize-palette {
-  flex: none;
+  /* Only this list scrolls (CR-089); below three rows, the dialog's body scrolls as well. */
+  flex: 0 1 auto;
+  min-height: 96px;
+  overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
@@ -3501,6 +3507,35 @@ button.custom-label.renamable:hover {
 }
 .customize-options .field {
   flex: 1;
+}
+/* A low window (CR-089): the hint, the toolbar, Show and Position stay in sight, with room for the available items. */
+@media (max-height: 640px) {
+  .modal-backdrop:has(> .customize-toolbar) {
+    padding-top: 20px;
+  }
+  .modal.customize-toolbar {
+    max-height: calc(100% - 20px);
+  }
+  .customize-toolbar .modal-body {
+    gap: 6px;
+  }
+  .customize-row,
+  .customize-palette {
+    margin-bottom: 0;
+  }
+  .customize-palette {
+    min-height: 64px;
+  }
+  .customize-options .field {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+  .customize-options .field select {
+    flex: 1;
+    min-width: 0;
+  }
 }
 .customize-chip.separator {
   padding-left: 4px;

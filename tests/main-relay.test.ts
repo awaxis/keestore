@@ -56,13 +56,15 @@ describe('what the main window holds (CR-057 part 4)', () => {
       tabs: [{ id: 'd1', name: 'A', path: 5, locked: false, readOnly: false }, null, { id: 9 }],
       active: 'd1',
       searchOptions: { regex: true, groupOnly: 'no', fields: { title: true, notes: 'x' }, scope: { title: true } },
-      hidePredefined: true
+      hidePredefined: true,
+      hiddenSearches: ['is:weak', 5, 'x'.repeat(65)]
     })
     expect(s.edited).toBe(false)
     expect(s.browserDoc).toBeNull()
     expect(s.tabs).toEqual([{ id: 'd1', name: 'A', path: null, locked: false, readOnly: false }])
     expect(s.searchOptions).toEqual({ regex: true, scope: { title: true } })
     expect(s.hidePredefined).toBe(true)
+    expect(s.hiddenSearches).toEqual(['is:weak'])
     expect(sanitizeDocumentState(null)).toEqual(NO_DOCUMENT)
   })
 })
@@ -297,9 +299,9 @@ describe('the search panel asks the vault itself (CR-057 part 4)', () => {
   })
 
   it('shows the chips of the unlocked databases, as the sidebar hides them', async () => {
-    documents = state({ hidePredefined: true })
+    documents = state({ hidePredefined: true, hiddenSearches: ['is:weak'] })
     expect(await call('panel:state')).toEqual({ status: 'open', chips: [{ kind: 'pinned', label: 'p', query: 'p' }], tags: [] })
-    expect(asked).toEqual([{ action: 'panelChips', docs: ['d3', 'd1'], hidePredefined: true }])
+    expect(asked).toEqual([{ action: 'panelChips', docs: ['d3', 'd1'], hidePredefined: true, hidden: ['is:weak'] }])
   })
 
   it('lists the locked databases, with Touch ID where it is ready, or the last one used', async () => {

@@ -308,7 +308,7 @@ export class SearchPanel {
     const docs = this.host.documents()
     const unlocked = unlockedDocs(docs)
     if (unlocked.length) {
-      const r = await this.host.vault({ action: 'panelChips', docs: unlocked.map((d) => d.doc), hidePredefined: docs.hidePredefined })
+      const r = await this.host.vault({ action: 'panelChips', docs: unlocked.map((d) => d.doc), hidePredefined: docs.hidePredefined, hidden: docs.hiddenSearches })
       if (r.ok) return { status: 'open', ...(r.value as { chips: PanelChip[]; tags: PanelChip[] }) }
     }
     if (!docs.tabs.length) {

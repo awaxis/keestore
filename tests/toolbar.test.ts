@@ -28,6 +28,12 @@ describe('toolbar items (CR-071)', () => {
     expect(sanitizeToolbarItems(['add', 'separator', 'lock', 'separator', 'separator'])).toEqual(['add', 'separator', 'lock', 'separator', 'separator'])
   })
 
+  it('has Edit and Copy, not in the default toolbar (CR-089)', () => {
+    expect(sanitizeToolbarItems(['edit', 'copy', 'copy-password'])).toEqual(['edit', 'copy', 'copy-password'])
+    expect(DEFAULT_TOOLBAR).not.toContain('edit')
+    expect(DEFAULT_TOOLBAR).not.toContain('copy')
+  })
+
   it('reads at most 64 names', () => {
     expect(sanitizeToolbarItems(Array(100).fill('spacer'))).toHaveLength(64)
   })

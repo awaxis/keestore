@@ -493,9 +493,11 @@ export interface DocumentState {
   /** The search options in use, and whether the predefined searches are hidden: the panel searches the same way. */
   searchOptions: Record<string, unknown>
   hidePredefined: boolean
+  /** The predefined searches hidden one by one (CR-089), as conditions. */
+  hiddenSearches: string[]
 }
 
-export const NO_DOCUMENT: DocumentState = { title: 'KeeStore', edited: false, open: false, browserDoc: null, tabs: [], active: null, searchOptions: {}, hidePredefined: false }
+export const NO_DOCUMENT: DocumentState = { title: 'KeeStore', edited: false, open: false, browserDoc: null, tabs: [], active: null, searchOptions: {}, hidePredefined: false, hiddenSearches: [] }
 
 /** Keeps a well-formed document state from the window: bounded lists and strings, booleans as booleans. */
 export function sanitizeDocumentState(raw: unknown): DocumentState {
@@ -519,7 +521,8 @@ export function sanitizeDocumentState(raw: unknown): DocumentState {
     searchOptions: Object.fromEntries(
       Object.entries(options).filter(([, v]) => typeof v === 'boolean' || (!!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'boolean')))
     ),
-    hidePredefined: r.hidePredefined === true
+    hidePredefined: r.hidePredefined === true,
+    hiddenSearches: (Array.isArray(r.hiddenSearches) ? r.hiddenSearches.slice(0, 20) : []).filter((c): c is string => typeof c === 'string' && c.length <= 64)
   }
 }
 

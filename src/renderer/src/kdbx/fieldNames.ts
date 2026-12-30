@@ -16,6 +16,20 @@ export function nextFieldName(base: string, taken: Iterable<string>): string {
 /** Fields the app keeps for its own use: never suggested as a name. */
 const internal = (key: string): boolean => isUrlField(key) || isTotpField(key) || isPasskeyField(key) || K.isMetaField(key)
 
+/** KeePassHelper's own fields, such as the text of a passkey, private key included. */
+const HELPER_PREFIX = 'KPH: '
+
+/** A menu holds at most 40 items (see main's context menus): the standard fields come first. */
+const MOST_IN_MENU = 35
+
+/** The entry's custom fields the Copy menu offers (CR-089): not empty, and not one kept for the app's or an extension's use. */
+export function copyableFields(entry: K.Entry): string[] {
+  return K.customFields(entry)
+    .map((f) => f.key)
+    .filter((key) => !internal(key) && !key.startsWith(HELPER_PREFIX) && !!K.fieldText(entry, key))
+    .slice(0, MOST_IN_MENU)
+}
+
 /** Names of the custom fields used in the database, the most used first, then in alphabetical order. */
 export function fieldNamesInUse(db: K.Kdbx): string[] {
   const counts = new Map<string, number>()

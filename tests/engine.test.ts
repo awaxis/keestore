@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import type { Added, CsvPreview, ImportLoaded, PasskeysImported, PasskeysLoaded, ImportSummary, AutoTypeView, BrowserStep, Created, SshKeyView, DocInfo, SettingsView, Merged, Unlocked, EngineReply, EntryDraft, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
+import type { Added, CsvPreview, ImportLoaded, PasskeysImported, PasskeysLoaded, ImportSummary, AutoTypeView, BrowserStep, Created, SshKeyView, DocInfo, SettingsView, Merged, Unlocked, EngineReply, EntryDraft, CopyMenuFacts, EntryMenuFacts, EntryRow, EntryView, GroupDetails, GroupDraft, GroupMenuFacts, GroupView, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '../src/shared/engine'
 import { checkEnvelope, checkRequest, LIMITS } from '../src/renderer/src/engine/check'
 import { Vault } from '../src/renderer/src/engine/vault'
 import { addCustomIcon, addEntry, addGroup, createDatabase, findEntry as findEntryIn, recycleBin, removeItem, saveDatabase } from '../src/renderer/src/kdbx/database'
@@ -692,6 +692,25 @@ describe('vault engine: menus (part 2, area 7)', () => {
     return { vault: new Vault({ get: (id) => (id === doc ? { db, name: 'x' } : undefined), list: () => [] }), db, doc }
   }
 
+  it('names what the Copy menu offers, without a value (CR-089)', async () => {
+    const { vault, db, doc } = menus()
+    const e = addEntry(db, db.getDefaultGroup())
+    const secret = kdbxweb.ProtectedValue.fromString('copy-secret-123')
+    e.fields.set('UserName', 'sam-value')
+    e.fields.set('Password', secret)
+    for (const key of ['PIN', 'KPH: PASSKEY_STORAGE', 'KPEX_PASSKEY_PRIVATE_KEY_PEM', 'KP2A_URL_1', '_etm_template']) e.fields.set(key, secret)
+    e.fields.set('Customer No', 'customer-value')
+    e.fields.set('Empty', '')
+    e.fields.set('otp', kdbxweb.ProtectedValue.fromString('otpauth://totp/a?secret=JBSWY3DPEHPK3PXP'))
+    const r = await ask<CopyMenuFacts>(vault, { action: 'copyMenu', doc, entry: e.uuid.id })
+    expect(r.value).toEqual({ userName: true, password: true, totp: true, url: false, fields: ['PIN', 'Customer No'] })
+    for (const value of ['copy-secret-123', 'sam-value', 'customer-value', 'JBSWY3DPEHPK3PXP']) expect(JSON.stringify(r)).not.toContain(value)
+    // A native menu holds at most 40 items.
+    for (let i = 0; i < 60; i++) e.fields.set(`Field ${i}`, 'x')
+    expect((await ask<CopyMenuFacts>(vault, { action: 'copyMenu', doc, entry: e.uuid.id })).value!.fields).toHaveLength(35)
+    expect(await ask(vault, { action: 'copyMenu', doc, entry: 'gone' })).toMatchObject({ ok: false, error: 'unknown-item' })
+  })
+
   it('says what an entry menu enables, without a secret', async () => {
     const { vault, db, doc } = menus()
     const root = db.getDefaultGroup()
@@ -901,7 +920,7 @@ describe('vault engine: database settings and presets (part 2, area 9)', () => {
 describe('vault engine: the panel, auto-type and SSH keys (part 2, area 10)', () => {
   it('searches for the panel without a secret, and gives a code and auto-type steps on request', async () => {
     const { vault, doc, ids, sent } = await opened()
-    const chips = await ask(vault, { action: 'panelChips', docs: [doc, 'gone'], hidePredefined: false })
+    const chips = await ask(vault, { action: 'panelChips', docs: [doc, 'gone'], hidePredefined: false, hidden: [] })
     expect(chips.ok).toBe(true)
     const found = await ask<{ results: { id: string; doc: string }[]; error: string | null }>(vault, {
       action: 'panelSearch',

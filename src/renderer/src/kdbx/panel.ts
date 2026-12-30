@@ -31,8 +31,8 @@ const CONDITION_LABELS: [Q.Condition, 'sidebar.expired' | 'sidebar.weak' | 'side
   ['has:share', 'sidebar.share']
 ]
 
-/** Pinned searches, predefined searches and tags of every unlocked database, merged. */
-export function panelChips(dbs: K.Kdbx[], hidePredefined: boolean): { chips: PanelChip[]; tags: PanelChip[] } {
+/** Pinned searches, predefined searches and tags of every unlocked database, merged. `hidden`: conditions left out. */
+export function panelChips(dbs: K.Kdbx[], hidePredefined: boolean, hidden: readonly string[] = []): { chips: PanelChip[]; tags: PanelChip[] } {
   const chips: PanelChip[] = []
   const pinned = new Set<string>()
   for (const db of dbs)
@@ -48,7 +48,7 @@ export function panelChips(dbs: K.Kdbx[], hidePredefined: boolean): { chips: Pan
       for (const [k] of CONDITION_LABELS) counts[k] += c[k]
     }
     for (const [condition, label] of CONDITION_LABELS)
-      if (counts[condition] && !pinned.has(condition)) chips.push({ kind: 'condition', label: t(label), query: condition, count: counts[condition] })
+      if (counts[condition] && !pinned.has(condition) && !hidden.includes(condition)) chips.push({ kind: 'condition', label: t(label), query: condition, count: counts[condition] })
   }
   const tags = new Map<string, PanelChip>()
   for (const db of dbs)

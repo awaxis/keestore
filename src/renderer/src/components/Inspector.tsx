@@ -366,12 +366,13 @@ function Header(props: {
           )}
           {!inViewer && (
             <button
-              className="button"
+              className="icon-button header-edit"
               onClick={() => void beginEdit()}
               disabled={readOnly}
               title={readOnly ? t('db.readOnly') : `${t('edit')} (${api.platform === 'darwin' ? '⌘' : 'Ctrl+'}E)`}
+              aria-label={t('edit')}
             >
-              {t('edit')}
+              <Glyph name="edit" size={16} />
             </button>
           )}
           </>

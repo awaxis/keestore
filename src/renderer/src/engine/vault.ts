@@ -4,12 +4,12 @@
  */
 import * as kdbxweb from 'kdbxweb'
 import { MAIN_ONLY, type EngineRole } from '../../../shared/engine'
-import type { Added, CsvPreview, PasskeyFileProblem, PasskeysImported, PasskeysLoaded, ImportContents, ImportKind, ImportLoaded, ImportSummary, ShareBuilt, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
+import type { Added, CsvPreview, PasskeyFileProblem, PasskeysImported, PasskeysLoaded, ImportContents, ImportKind, ImportLoaded, ImportSummary, ShareBuilt, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, CopyMenuFacts, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { setLanguage, t } from '../../../shared/i18n'
 import { addCustomIcon, createKeyFile, isProtected, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, makeCredentials, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, trimHistory, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
 import { changedTags, hasTag } from '../kdbx/tags'
-import { fieldNamesInUse } from '../kdbx/fieldNames'
+import { copyableFields, fieldNamesInUse } from '../kdbx/fieldNames'
 import * as Tpl from '../kdbx/templates'
 import * as T from '../kdbx/treeState'
 import * as B from '../kdbx/browser'
@@ -453,7 +453,7 @@ export class Vault {
         writePresets(this.doc(r.doc).db, { start: r.start, presets: r.presets })
         return true
       case 'panelChips':
-        return panelChips(this.panelDocs(r.docs.map((doc) => ({ doc, name: '' }))).map((d) => d.db), r.hidePredefined)
+        return panelChips(this.panelDocs(r.docs.map((doc) => ({ doc, name: '' }))).map((d) => d.db), r.hidePredefined, r.hidden)
       case 'panelSearch': {
         const docs = this.panelDocs(r.docs)
         // Without a query, the entries for the window in front (CR-030). Its title is used here, and kept nowhere.
@@ -874,6 +874,17 @@ export class Vault {
         const ids: string[] = []
         for (let g = item.parentGroup; g; g = g.parentGroup) ids.push(g.uuid.id)
         return ids
+      }
+      case 'copyMenu': {
+        const e = this.entry(r.doc, r.entry)
+        const facts: CopyMenuFacts = {
+          userName: !!fieldText(e, StdField.UserName),
+          password: !!fieldText(e, StdField.Password),
+          totp: !!entryTotp(e),
+          url: !!fieldText(e, StdField.URL),
+          fields: copyableFields(e)
+        }
+        return facts
       }
       case 'entryMenu': {
         const { db } = this.doc(r.doc)

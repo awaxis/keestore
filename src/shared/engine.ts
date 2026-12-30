@@ -414,6 +414,8 @@ export type EngineRequest =
   /** The groups holding an item, from its own group up to the root (string[]). */
   | { action: 'ancestors'; doc: string; kind: 'entry' | 'group'; id: string }
   | { action: 'entryMenu'; doc: string; ids: string[]; tag: string | null }
+  /** What the toolbar's Copy menu offers for an entry (CR-089). */
+  | { action: 'copyMenu'; doc: string; entry: string }
   | { action: 'groupMenu'; doc: string; id: string }
   | { action: 'templateMenu'; doc: string; group: string | null }
   | { action: 'binContents'; doc: string }
@@ -461,7 +463,7 @@ export type EngineRequest =
    * The bridges (part 2, area 10): the search panel, auto-type and the SSH agent. They get what they need to
    * do their part, never a whole entry. `docs`: the unlocked databases to look in, active first, with their file names.
    */
-  | { action: 'panelChips'; docs: string[]; hidePredefined: boolean }
+  | { action: 'panelChips'; docs: string[]; hidePredefined: boolean; hidden: string[] }
   | { action: 'panelSearch'; docs: { doc: string; name: string }[]; query: string; options: Record<string, unknown>; window: string | null; byTitle: boolean }
   | { action: 'panelTotp'; doc: string; entry: string }
   /** What to type for an entry: its sequence, `sequence` instead, or the one of the association matching `window`. */
@@ -774,6 +776,16 @@ export interface EntryMenuFacts {
     canBeTemplate: boolean
     templates: boolean
   } | null
+}
+
+/** What of an entry can be copied (CR-089): names and yes or no, never a value. */
+export interface CopyMenuFacts {
+  userName: boolean
+  password: boolean
+  totp: boolean
+  url: boolean
+  /** Its custom fields that aren't empty, in the entry's order, but those the app or an extension keeps for itself. */
+  fields: string[]
 }
 
 export interface GroupMenuFacts {

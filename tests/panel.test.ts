@@ -136,6 +136,14 @@ describe('panel chips', () => {
   it('leaves the predefined searches out when the sidebar hides them', () => {
     expect(panelChips([work().db], true).chips).toEqual([])
   })
+
+  it('leaves out a predefined search hidden alone, but not the same search pinned (CR-089)', () => {
+    const w = work()
+    expect(panelChips([w.db], false, ['has:totp']).chips.map((c) => c.query)).toEqual(['is:weak'])
+    expect(panelChips([w.db], false, ['is:weak']).chips).toEqual([])
+    pinSearch(w.db, 'is:weak', defaultSearchOptions)
+    expect(panelChips([w.db], false, ['is:weak']).chips.map((c) => [c.kind, c.query])).toEqual([['pinned', 'is:weak']])
+  })
 })
 
 describe('panel keys', () => {
