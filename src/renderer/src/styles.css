@@ -1129,6 +1129,85 @@ button.ref-mark:focus-visible .ref-mark-text {
 .ref-mark.unresolved {
   color: var(--warning);
 }
+/* Below a field being edited: what its references bring. */
+.ref-preview {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+.ref-preview svg {
+  flex: none;
+}
+.ref-preview span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ref-preview.unresolved {
+  color: var(--warning);
+}
+/* Insert Field Reference. */
+.modal.insert-reference {
+  width: 680px;
+}
+.ref-table {
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.ref-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1.2fr 1.2fr;
+  gap: 10px;
+  padding: 3px 10px;
+  font-size: 12.5px;
+}
+.ref-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ref-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  border-bottom: 1px solid var(--border);
+}
+.ref-list {
+  height: 220px;
+  overflow-y: auto;
+  outline: none;
+}
+.ref-list .ref-row {
+  cursor: default;
+}
+.ref-list .ref-row.selected {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.ref-group {
+  padding: 5px 10px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.ref-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.ref-result {
+  min-height: 38px;
+  font-size: 11.5px;
+}
+.ref-result code {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
 .share-refs ul {
   margin: 4px 0 0;
   padding-left: 18px;
@@ -1327,7 +1406,7 @@ button.ref-mark:focus-visible .ref-mark-text {
 }
 .custom-edit-value {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 1fr auto auto auto;
   gap: 4px;
   align-items: start;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
-import type { DocInfo, EngineReply, EntryMenuFacts, EntryRow, EntryView, ItemInfo, ShareRefView } from '../src/shared/engine'
+import type { DocInfo, EngineReply, EntryMenuFacts, EntryRow, EntryView, ItemInfo, MadeRef, RefSource, ShareRefView, TextView } from '../src/shared/engine'
 import { Vault } from '../src/renderer/src/engine/vault'
 import { autoTypeSteps } from '../src/renderer/src/kdbx/autotype'
 import { addLogin, findLogins, loginJson, updateLogin } from '../src/renderer/src/kdbx/browser'
@@ -98,6 +98,27 @@ describe('field references: resolving (CR-068)', () => {
     const e = make(db, { Title: 'Shop', UserName: '{REF:U@T:Main account}', Password: p('{REF:P@T:Main account}') })
     expect(searchEntries(db, 'user:sam', defaultSearchOptions)).not.toContain(e)
     expect(searchEntries(db, 'is:weak', defaultSearchOptions)).not.toContain(e)
+  })
+})
+
+describe('field references: making one', () => {
+  it('finds back the entry it was made from, by each field', () => {
+    const { db, main } = sample()
+    const refs = new FieldRefs(db)
+    for (const by of [null, 'Title', 'UserName', 'Password', 'URL', 'Notes']) {
+      const made = refs.make(main, 'URL', by)
+      expect(made).toMatchObject({ problem: null, secret: by === 'Password' })
+      expect(read(db, made.text).text, made.text).toBe('https://main.example.com')
+    }
+  })
+
+  it('says when the text is held by others, or can’t stand in a reference', () => {
+    const { db, main } = sample()
+    make(db, { Title: 'Old main account' })
+    const odd = make(db, { Title: 'a}b', UserName: '{REF:U@T:x}', Notes: 'two\nlines', URL: ' ' })
+    const refs = new FieldRefs(db)
+    expect(refs.make(main, 'Password', 'Title')).toEqual({ text: '{REF:P@T:Main account}', problem: 'several', secret: false })
+    for (const [by, problem] of [['Title', 'unusable'], ['UserName', 'unusable'], ['Notes', 'unusable'], ['URL', 'empty'], ['Password', 'empty']]) expect(refs.make(odd, 'Title', by)).toEqual({ text: '', problem, secret: false })
   })
 })
 
@@ -230,6 +251,23 @@ describe('field references: what the window gets', () => {
     await o.ask({ action: 'panelSearch', docs: [{ doc: o.doc, name: 'Refs' }], query: 'shop', options: defaultSearchOptions, window: null, byTitle: false })
     expect(o.sent.join('\n')).not.toContain(SECRET)
     expect(await o.ask({ action: 'reveal', doc: o.doc, entry: o.shop, field: 'Password', version: null })).toBe(SECRET)
+  })
+
+  it('lists the entries to refer to, and gives a secret only once inserted', async () => {
+    const o = await opened()
+    const list = await o.ask<RefSource[]>({ action: 'refSources', doc: o.doc, except: o.shop })
+    expect(list.map((x) => x.id)).toEqual([o.main, o.odd])
+    expect(list[0]).toMatchObject({ title: 'Main account', userName: 'sam', notes: 'Shared by all' })
+    const made = { action: 'refMake', doc: o.doc, entry: o.main, field: 'UserName', by: 'Password' }
+    expect(await o.ask<MadeRef>({ ...made, confirmed: false })).toEqual({ text: '', problem: null, secret: true })
+    const preview = (text: string, field = 'Notes') => o.ask<TextView>({ action: 'refPreview', doc: o.doc, entry: o.shop, field, text })
+    expect(await preview('I am {REF:U@T:Main account}')).toEqual({ value: 'I am sam', hidden: false, filled: true })
+    expect(await preview('{REF:P@T:Main account}')).toEqual({ value: '', hidden: true, filled: true })
+    expect(await preview('{REF:P@T:nobody}')).toMatchObject({ ref: 'unresolved' })
+    // To itself, while it is typed.
+    expect(await preview(`{REF:N@I:${Buffer.from(o.shop, 'base64').toString('hex')}}`)).toMatchObject({ ref: 'unresolved' })
+    expect(o.sent.join('\n')).not.toContain(SECRET)
+    expect((await o.ask<MadeRef>({ ...made, confirmed: true })).text).toBe(`{REF:U@P:${SECRET}}`)
   })
 
   it('counts the entries that refer to what is deleted, and offers references outside the bin only', async () => {

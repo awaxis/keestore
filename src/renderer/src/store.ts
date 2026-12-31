@@ -16,7 +16,7 @@ import { AUTO_SAVE_DELAY, STRIPE_RETURN, TabTimers, autoSaveDue } from './unsave
 import { KeepsChangingError, writeChecked } from './saveFlow'
 import { clearGenerated, forgetGenerated, useRecent } from './recentPasswords'
 import { DROP_ASK_ABOVE } from './fileDrop'
-import type { Added, BrowserSite, ColumnTarget, CsvOptions, ExportDone, ExportFormat, ImportKind, ImportLoaded, ImportSummary, PasskeysImported, PasskeysLoaded, BinContents, CopyMenuFacts, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupDetails, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
+import type { Added, BrowserSite, ColumnTarget, CsvOptions, ExportDone, ExportFormat, ImportKind, ImportLoaded, ImportSummary, PasskeysImported, PasskeysLoaded, BinContents, CopyMenuFacts, Created, DocInfo, EngineRequest, Merged, Unlocked, EntryMenuFacts, EntryRow, GroupDetails, GroupMenuFacts, ItemInfo, Pasted, RefField, SidebarView, TemplateMenuView, Undone } from '@shared/engine'
 import { readPredefined, SECTIONS_KEY } from './predefined'
 import { noteGoneShares } from './components/SharesGoneStripe'
 import { entryRequest, groupRequest, prepareView, refreshViews, vaultRequest } from './vaultLink'
@@ -68,6 +68,8 @@ export type Modal =
   | { type: 'confirm-remove-field'; name: string; onConfirm: () => void }
   | { type: 'attachment-preview'; name: string; data: ArrayBuffer }
   /** A long note, larger (CR-039). Closed with the other dialogs when the database locks. */
+  /** For the entry edited (`entry`): `field` is offered first (CR-068). */
+  | { type: 'insert-reference'; entry: string; field: RefField; onInsert: (text: string) => void }
   | { type: 'notes-preview'; title: string; notes: string; monospace: boolean }
   | { type: 'attachment-open'; name: string; data: ArrayBuffer }
   /** Tags from the Searches & Tags panel (CR-053): a new tag for entries, removing a tag from all, naming a pinned search. */
@@ -2466,7 +2468,7 @@ function autoTypeItems(one: NonNullable<EntryMenuFacts['one']>): ContextMenuItem
 }
 
 /** The fields a reference can be made to (CR-068), named as in the inspector. */
-const referenceFields = (): [keyof NonNullable<NonNullable<EntryMenuFacts['one']>['reference']>, string][] => [
+const referenceFields = (): [RefField, string][] => [
   ['Title', t('title')],
   ['UserName', t('username')],
   ['Password', t('password')],

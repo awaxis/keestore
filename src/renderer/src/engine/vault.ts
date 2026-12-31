@@ -27,7 +27,7 @@ import { keepOfferedIcon, offeredIcon, offerIcon, suggestedIconList } from '../k
 import * as S from '../kdbx/ssh'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
 import { runBrowser, type BrowserDoc } from './browser'
-import { entryRow, entryView, groupDetails, groupViews, isHidden } from './views'
+import { entryRow, entryView, groupDetails, groupViews, isHidden, refPreview, refSource } from './views'
 import { previewRows, readTable, rowsToEntries, suggestMapping, tableWidth } from '../kdbx/csvImport'
 import { addImported, addKdbx, kdbxCounts } from './imports'
 import { exportCount, ScopeGoneError, toCsv, toKeePass1Xml, toKeePass2Xml } from '../kdbx/exportFile'
@@ -883,6 +883,19 @@ export class Vault {
           })
         )
       }
+      case 'refSources': {
+        const refs = new FieldRefs(this.doc(r.doc).db)
+        return refs
+          .sources()
+          .filter((e) => e.uuid.id !== r.except)
+          .map((e) => refSource(e, refs))
+      }
+      case 'refMake': {
+        const made = new FieldRefs(this.doc(r.doc).db).make(this.entry(r.doc, r.entry), r.field, r.by)
+        return made.secret && !r.confirmed ? { ...made, text: '' } : made
+      }
+      case 'refPreview':
+        return refPreview(new FieldRefs(this.doc(r.doc).db), r.entry, r.field, r.text)
       case 'referrers': {
         const { db } = this.doc(r.doc)
         return new FieldRefs(db).referrers(itemsOf(db, r.kind, r.ids).filter((item) => !isInside(item, recycleBin(db)))).length

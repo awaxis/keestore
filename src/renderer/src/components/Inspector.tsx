@@ -4,7 +4,8 @@ import type { BrowserSite, ChangedPart, CustomFieldView, CustomIconView, EntryVi
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { DEFAULT_SEQUENCE } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
-import { hasReference } from '../kdbx/fieldRefs'
+import { hasReference, referenceByUuid } from '../kdbx/fieldRefs'
+import { RefButton, RefPreview } from './FieldReference'
 import { droppedPasskeys, readDropped, useFileDrop } from '../fileDrop'
 import { attachFiles, exportPasskey, importPasskeys, beginEdit, cancelEdit, commitDraft, copyFromVault, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, shareItems, showGroup, showInGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { collapsePath, PATH_SEPARATOR } from '../kdbx/groupPath'
@@ -85,7 +86,7 @@ function RefMark({ from }: { from: NonNullable<TextView['ref']> }): ReactNode {
   const title = from.title || t('untitled')
   return (
     <button type="button" className="ref-mark" title={t('ref.show', { title })} onClick={() => void showInGroup(from.id)}>
-      <Glyph name="link" size={11} /> <span className="ref-mark-text">{title}</span>
+      <Glyph name="reference" size={11} /> <span className="ref-mark-text">{title}</span>
     </button>
   )
 }
@@ -107,6 +108,8 @@ function ReadField(props: {
   onPreview?: (value: string) => void
   /** By the label: the "excluded from share" mark (CR-077). */
   labelExtra?: ReactNode
+  /** The reference to this field, to copy (CR-068). */
+  reference?: string
 }): ReactNode {
   const text: TextView = typeof props.value === 'string' ? { value: props.value, hidden: false, filled: props.value !== '' } : props.value
   /** The value while shown; for a hidden one, as the vault gave it. */
@@ -126,6 +129,9 @@ function ReadField(props: {
     const v = await get()
     if (v) await copyValue(v, secret, t('field.copied', { label }))
   }
+  const copyReference = props.reference !== undefined && text.filled && (
+    <IconButton glyph="reference" title={t('ref.copy', { label })} onClick={() => void copyValue(props.reference!, false, t('ref.copied', { label }))} />
+  )
   const preview = async (): Promise<void> => {
     const v = await get()
     if (v !== null) props.onPreview?.(v)
@@ -148,6 +154,7 @@ function ReadField(props: {
             <span className="field-label-actions">
               <NotesPreviewButton onClick={() => void preview()} />
               {copy && <IconButton glyph="copy" title={t('field.copy', { label })} onClick={() => void copyIt()} />}
+              {copyReference}
             </span>
           )}
         </div>
@@ -159,6 +166,7 @@ function ReadField(props: {
             {secret && <IconButton glyph={open ? 'eye-off' : 'eye'} title={open ? t('hide') : t('show')} onClick={() => void toggle()} />}
             {link && /^https?:\/\//i.test(shown) && <IconButton glyph="link" title={t('field.open')} onClick={() => window.open(shown)} />}
             {copy && <IconButton glyph="copy" title={t('field.copy', { label })} onClick={() => void copyIt()} />}
+            {copyReference}
           </span>
         )}
       </div>
@@ -213,10 +221,12 @@ function ReadUrls({ fields, link, reveal }: { fields: CustomFieldView[]; link?: 
     .map((f, i) => <ReadField key={f.key} label={t('urls.label')} hideLabel={i > 0} value={f} reveal={reveal(f.key)} link={link} />)
 }
 
-function EditField(props: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; placeholder?: string; select?: boolean; labelExtra?: ReactNode }): ReactNode {
+function EditField(props: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; placeholder?: string; select?: boolean; labelExtra?: ReactNode; /** The entry and the field, for references (CR-068): none for a group. */ refers?: { entry: string; field: string } }): ReactNode {
   const selected = useRef(false)
+  const input = useRef<HTMLInputElement | null>(null)
   const id = useId()
   const selectOnce = (el: HTMLInputElement | null): void => {
+    input.current = el
     if (!el || !props.select || selected.current) return
     selected.current = true
     el.select()
@@ -228,12 +238,17 @@ function EditField(props: { label: string; value: string; onChange: (v: string) 
         <label htmlFor={id}>{props.label}</label>
         {props.labelExtra}
       </div>
-      <input id={id} type="text" ref={selectOnce} value={props.value} onChange={(e) => props.onChange(e.target.value)} autoFocus={props.autoFocus} placeholder={props.placeholder} spellCheck={false} />
+      <div className="input-row">
+        <input id={id} type="text" ref={selectOnce} value={props.value} onChange={(e) => props.onChange(e.target.value)} autoFocus={props.autoFocus} placeholder={props.placeholder} spellCheck={false} />
+        {props.refers && <RefButton target={input} {...props.refers} value={props.value} onChange={props.onChange} />}
+      </div>
+      {props.refers && <RefPreview {...props.refers} text={props.value} />}
     </div>
   )
 }
 
-function PasswordEdit(props: { value: string; onChange: (v: string) => void; labelExtra?: ReactNode }): ReactNode {
+function PasswordEdit(props: { value: string; onChange: (v: string) => void; labelExtra?: ReactNode; entry: string }): ReactNode {
+  const input = useRef<HTMLInputElement>(null)
   const [revealed, setRevealed] = useState(false)
   return (
     <div className="field">
@@ -242,10 +257,12 @@ function PasswordEdit(props: { value: string; onChange: (v: string) => void; lab
         {props.labelExtra}
       </div>
       <div className="input-row">
-        <input data-secret type={revealed ? 'text' : 'password'} className="monospace" value={props.value} onChange={(e) => props.onChange(e.target.value)} spellCheck={false} autoComplete="off" />
+        <input ref={input} data-secret type={revealed ? 'text' : 'password'} className="monospace" value={props.value} onChange={(e) => props.onChange(e.target.value)} spellCheck={false} autoComplete="off" />
         <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)} />
         <IconButton glyph="dice" title={t('field.generate')} onClick={() => useStore.setState({ modal: { type: 'generator', onUse: props.onChange } })} />
+        <RefButton target={input} entry={props.entry} field="Password" value={props.value} onChange={props.onChange} replace />
       </div>
+      <RefPreview entry={props.entry} field="Password" text={props.value} hidden />
       {/* A reference's own text says nothing of the password it brings. */}
       {!hasReference(props.value) && <StrengthMeter password={props.value} />}
     </div>
@@ -530,14 +547,17 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
   const atBottom = useStore((s) => s.settings.inspectorPosition === 'bottom')
   const [bodyRef, bodyWidth] = useWidth()
   const side = atBottom && bodyWidth >= SIDE_COLUMN_FROM
+  /** None from the recycle bin, where it would not be found, nor from a share, for another database. */
+  const reference = (field: string): string | undefined => (inViewer || v.inRecycleBin ? undefined : referenceByUuid(v.uuid, field))
   const notesField = draft ? (
-    <NotesEdit value={draft.notes} monospace={draft.notesMonospace} onChange={set} labelExtra={exclude('fields', 'Notes')} />
+    <NotesEdit value={draft.notes} monospace={draft.notesMonospace} onChange={set} labelExtra={exclude('fields', 'Notes')} entry={v.id} />
   ) : (
     <ReadField
       label={t('notes')}
       value={v.notes}
       reveal={reveal('Notes')}
       labelExtra={exclude('fields', 'Notes')}
+      reference={reference('Notes')}
       monospace={v.notesMonospace}
       multiline
       onPreview={(notes) => previewNotes(v.title.value, notes, v.notesMonospace)}
@@ -608,20 +628,20 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
         {tab === 'general' &&
           (draft ? (
             <>
-              <EditField label={t('title')} value={draft.title} onChange={(title) => set({ title })} autoFocus select={selectTitle} />
-              <EditField label={t('username')} value={draft.username} onChange={(username) => set({ username })} labelExtra={exclude('fields', 'UserName')} />
-              <PasswordEdit value={draft.password} onChange={(password) => set({ password })} labelExtra={exclude('fields', 'Password')} />
+              <EditField label={t('title')} value={draft.title} onChange={(title) => set({ title })} autoFocus select={selectTitle} refers={{ entry: v.id, field: 'Title' }} />
+              <EditField label={t('username')} value={draft.username} onChange={(username) => set({ username })} labelExtra={exclude('fields', 'UserName')} refers={{ entry: v.id, field: 'UserName' }} />
+              <PasswordEdit value={draft.password} onChange={(password) => set({ password })} labelExtra={exclude('fields', 'Password')} entry={v.id} />
               <TotpEdit draft={draft} labelExtra={exclude('fields', SHARE_EXCLUDE_TOTP)} />
-              <EditField label={t('history.url')} value={draft.url} onChange={(url) => set({ url })} placeholder="https://" labelExtra={exclude('fields', 'URL')} />
-              <UrlsEdit draft={draft} />
+              <EditField label={t('history.url')} value={draft.url} onChange={(url) => set({ url })} placeholder="https://" labelExtra={exclude('fields', 'URL')} refers={{ entry: v.id, field: 'URL' }} />
+              <UrlsEdit draft={draft} entry={v.id} />
               <TagsEdit tags={draft.tags} onChange={(tags) => set({ tags })} />
               <ExpiryEdit expires={draft.expires} expiryTime={draft.expiryTime} onChange={set} />
               {!side && notesField}
             </>
           ) : (
             <>
-              <ReadField label={t('username')} value={v.username} reveal={reveal('UserName')} labelExtra={exclude('fields', 'UserName')} />
-              <ReadField label={t('password')} value={v.password} reveal={reveal('Password')} secret labelExtra={exclude('fields', 'Password')} />
+              <ReadField label={t('username')} value={v.username} reveal={reveal('UserName')} labelExtra={exclude('fields', 'UserName')} reference={reference('UserName')} />
+              <ReadField label={t('password')} value={v.password} reveal={reveal('Password')} secret labelExtra={exclude('fields', 'Password')} reference={reference('Password')} />
               {v.hasTotp && <TotpField doc={doc} entry={v.id} labelExtra={exclude('fields', SHARE_EXCLUDE_TOTP)} />}
               {v.tags.length > 0 && (
                 <div className="field">
@@ -635,7 +655,7 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
                   </div>
                 </div>
               )}
-              <ReadField label={t('history.url')} value={v.url} reveal={reveal('URL')} link labelExtra={exclude('fields', 'URL')} />
+              <ReadField label={t('history.url')} value={v.url} reveal={reveal('URL')} link labelExtra={exclude('fields', 'URL')} reference={reference('URL')} />
               <ReadUrls fields={v.custom} reveal={reveal} link />
               {browser && <BrowserLine v={v} sites={sites} onManage={() => setTab('browser')} />}
               {v.expires !== null && (
@@ -746,6 +766,7 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
               return (
                 <CustomFieldEdit
                   key={i}
+                  entry={v.id}
                   field={f}
                   fixedLabel={label}
                   others={draft.custom.filter((_, j) => j !== i).map((x) => x.key)}

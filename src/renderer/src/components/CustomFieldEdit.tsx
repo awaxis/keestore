@@ -1,8 +1,9 @@
 import { t } from '@shared/i18n'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type * as K from '../kdbx/database'
 import { fieldNameProblem } from '../kdbx/fieldNames'
 import { useStore } from '../store'
+import { RefButton, RefPreview } from './FieldReference'
 import { Glyph } from './Icons'
 
 /** The list of names suggested while renaming a field, shared by every field of the inspector. */
@@ -15,6 +16,8 @@ const problemText = { standard: 'field.name.standard', taken: 'field.name.taken'
  * many lines as it holds; the lock and the remove button beside it. Removing asks first.
  */
 export function CustomFieldEdit(props: {
+  /** The entry edited. */
+  entry: string
   field: K.CustomField
   /** A name given by the entry's template: shown, not edited. */
   fixedLabel?: string
@@ -28,6 +31,7 @@ export function CustomFieldEdit(props: {
   labelExtra?: ReactNode
 }): ReactNode {
   const { field: f, fixedLabel } = props
+  const area = useRef<HTMLTextAreaElement>(null)
   const [name, setName] = useState<string | null>(props.editName ? f.key : null)
   const problem = name === null ? null : fieldNameProblem(name, props.others)
   // An empty name is only refused (the previous one stays): no message for it.
@@ -86,6 +90,7 @@ export function CustomFieldEdit(props: {
       </div>
       <div className="custom-edit-value">
         <textarea
+          ref={area}
           rows={1}
           spellCheck={false}
           className={f.protected ? 'concealed' : undefined}
@@ -94,6 +99,7 @@ export function CustomFieldEdit(props: {
           value={f.value}
           onChange={(e) => props.onChange({ value: e.target.value })}
         />
+        <RefButton target={area} entry={props.entry} field={f.key} value={f.value} onChange={(value) => props.onChange({ value })} />
         {/* A toggle: locked, the value is protected in memory and hidden. */}
         <button
           className={`icon-button toggle${f.protected ? ' on' : ''}`}
@@ -108,6 +114,7 @@ export function CustomFieldEdit(props: {
           <Glyph name="minus" size={14} />
         </button>
       </div>
+      <RefPreview entry={props.entry} field={f.key} text={f.value} hidden={f.protected} />
     </div>
   )
 }

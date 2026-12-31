@@ -7,6 +7,7 @@
  */
 import * as kdbxweb from 'kdbxweb'
 import { customFields, fieldText, isInside, isProtected, recycleBin, type Entry, type Group, type Kdbx } from './database'
+import type { MadeRef } from '../../../shared/engine'
 import { readTotp, type Totp } from './totp'
 
 /** The fields that can be referred to, by KeePass's letter (I, the UUID, is not one). */
@@ -27,8 +28,11 @@ const MAX_TEXT = 1_000_000
 
 const uuidHex = (e: Entry): string => kdbxweb.ByteUtils.bytesToHex(e.uuid.toBytes()).toUpperCase()
 
-/** A reference to a field of an entry, by its UUID: 32 hexadecimal digits, as KeePass writes it. */
-export const referenceTo = (e: Entry, field: string): string => `{REF:${Object.keys(FIELDS).find((k) => FIELDS[k] === field) ?? 'T'}@I:${uuidHex(e)}}`
+const letterOf = (field: string): string => Object.keys(FIELDS).find((k) => FIELDS[k] === field) ?? 'T'
+
+/** A reference to a field of an entry, by its UUID (with or without dashes): 32 hexadecimal digits, as KeePass writes it. */
+export const referenceByUuid = (uuid: string, field: string): string => `{REF:${letterOf(field)}@I:${uuid.replace(/-/g, '').toUpperCase()}}`
+export const referenceTo = (e: Entry, field: string): string => referenceByUuid(uuidHex(e), field)
 
 export interface Resolved {
   text: string
@@ -142,6 +146,32 @@ export class FieldRefs {
   /** A field of an entry (or of one of its versions) with its references resolved. */
   read(entry: Entry, field: string): Resolved {
     return this.expand(fieldText(entry, field), [`${entry.uuid.id}:${field}`], { left: MAX_REFERENCES, size: 0 })
+  }
+
+  /** A text being typed in a field of an entry (`entry`: its id), as it would read once saved. */
+  readText(entry: string, field: string, text: string): Resolved {
+    return this.expand(text, [`${entry}:${field}`], { left: MAX_REFERENCES, size: 0 })
+  }
+
+  /**
+   * A reference to a field of an entry that `by` identifies: a standard field, or null for the UUID. A text that can't
+   * stand in a reference makes none. `secret`: it writes a password or a protected text in the reference, readable.
+   */
+  make(entry: Entry, field: string, by: string | null): MadeRef {
+    if (by === null) return { text: referenceTo(entry, field), problem: null, secret: false }
+    const text = fieldText(entry, by)
+    const secret = by === 'Password' || isProtected(entry, by)
+    if (!text.trim()) return { text: '', problem: 'empty', secret: false }
+    if (/[{}\r\n]/.test(text)) return { text: '', problem: 'unusable', secret: false }
+    const wanted = text.toLowerCase()
+    // Inside other texts too: KeePass doesn't compare the whole field.
+    const several = this.entries().some((e) => e !== entry && fieldText(e, by).toLowerCase().includes(wanted))
+    return { text: `{REF:${letterOf(field)}@${letterOf(by)}:${text}}`, problem: several ? 'several' : null, secret }
+  }
+
+  /** The entries a reference can be made to, in the database's order. */
+  sources(): Entry[] {
+    return this.entries()
   }
 
   text(entry: Entry, field: string): string {

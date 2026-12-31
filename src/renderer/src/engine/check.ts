@@ -64,6 +64,8 @@ const files = (v: unknown): boolean =>
 /** CR-077: what an entry keeps out of shares, by name. */
 const isShareExclude = record({ fields: list(text(LIMITS.field)), files: list(text(LIMITS.field)) })
 
+const isRefField = (v: unknown): boolean => v === 'Title' || v === 'UserName' || v === 'Password' || v === 'URL' || v === 'Notes'
+
 const isEntryDraft = record(
   {
     icon: isIcon,
@@ -228,6 +230,9 @@ const shapes: Record<EngineAction, Shape> = {
   deletesPermanently: { doc: isId, kind: isKind, ids: idList },
   itemsInfo: { doc: isId, kind: isKind, ids: idList },
   referrers: { doc: isId, kind: isKind, ids: idList },
+  refSources: { doc: isId, except: isId },
+  refMake: { doc: isId, entry: isId, field: isRefField, by: orNull(isRefField), confirmed: bool },
+  refPreview: { doc: isId, entry: isId, field: text(LIMITS.field), text: value },
   ancestors: { doc: isId, kind: isKind, id: isId },
   newKeyFile: {},
   language: { setting: (v) => v === 'system' || LANGUAGES.some(([l]) => l === v), systemLocale: text(64) },

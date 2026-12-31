@@ -1,14 +1,17 @@
 import { t } from '@shared/i18n'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type * as K from '../kdbx/database'
+import { hasReference } from '../kdbx/fieldRefs'
 import { addUrl, urlProblem } from '../kdbx/urls'
 import { updateDraft } from '../store'
+import { RefButton, RefPreview } from './FieldReference'
 import { Glyph } from './Icons'
 
 /** The additional URLs of the entry being edited. */
-export function UrlsEdit({ draft }: { draft: K.EntryDraft }): ReactNode {
+export function UrlsEdit({ draft, entry }: { draft: K.EntryDraft; entry: string }): ReactNode {
   /** The name of the URL just added, which gets the cursor. */
   const [added, setAdded] = useState('')
+  const inputs = useRef(new Map<string, HTMLInputElement | null>())
   const set = (custom: K.CustomField[]): void => updateDraft<K.EntryDraft>({ custom })
   const add = (): void => {
     const custom = addUrl(draft.custom)
@@ -21,28 +24,33 @@ export function UrlsEdit({ draft }: { draft: K.EntryDraft }): ReactNode {
     <div className="field">
       {urls.length > 0 && <div className="field-label">{t('urls.label')}</div>}
       {urls.map((f) => {
-        const problem = urlProblem(f.value)
+        // One that comes from another entry is checked there.
+        const problem = hasReference(f.value) ? null : urlProblem(f.value)
+        const change = (value: string): void => set(draft.custom.map((x) => (x === f ? { ...f, value } : x)))
         return (
           <div key={f.key} className="url-edit">
             <div className="input-row">
               <input
+                ref={(el) => void inputs.current.set(f.key, el)}
                 type="text"
                 aria-label={t('urls.label')}
                 value={f.value}
                 autoFocus={f.key === added}
                 placeholder="https://"
                 spellCheck={false}
-                onChange={(e) => set(draft.custom.map((x) => (x === f ? { ...f, value: e.target.value } : x)))}
+                onChange={(e) => change(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key !== 'Enter' || e.nativeEvent.isComposing || !f.value.trim()) return
                   e.preventDefault()
                   add()
                 }}
               />
+              <RefButton target={{ get current() { return inputs.current.get(f.key) ?? null } }} entry={entry} field="URL" value={f.value} onChange={change} />
               <button className="icon-button" title={t('urls.remove')} aria-label={t('urls.remove')} onClick={() => set(draft.custom.filter((x) => x !== f))}>
                 <Glyph name="minus" size={14} />
               </button>
             </div>
+            <RefPreview entry={entry} field={f.key} text={f.value} />
             {problem && <p className="hint">{t(problem === 'wildcard' ? 'urls.wildcard' : 'urls.invalid')}</p>}
           </div>
         )

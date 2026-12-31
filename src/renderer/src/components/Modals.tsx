@@ -3,6 +3,7 @@ import { missingPresets, uniqueName } from '@shared/suggestedPresets'
 import { ImportDialog, ImportDone } from './ImportDialog'
 import { CustomizeToolbar } from './CustomizeToolbar'
 import { AccountSettings } from './AccountSettings'
+import { InsertReference } from './FieldReference'
 import { IconPicker } from './IconPicker'
 import { IconSetsSettings } from './IconSets'
 import { ExportDialog, ExportDoneDialog } from './ExportDialog'
@@ -1548,6 +1549,8 @@ export function Modals(): ReactNode {
       return <PasskeyExport doc={modal.doc} entryId={modal.entryId} />
     case 'passkey-target':
       return <PasskeyTarget entries={modal.entries} />
+    case 'insert-reference':
+      return <InsertReference entry={modal.entry} field={modal.field} onInsert={modal.onInsert} />
     case 'notes-preview':
       return <NotesPreview title={modal.title} notes={modal.notes} monospace={modal.monospace} />
     case 'attachment-preview':

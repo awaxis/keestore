@@ -4,6 +4,7 @@ import { noteParts } from '../kdbx/notes'
 import { useVault } from '../vaultLink'
 import type { SettingsView } from '@shared/engine'
 import { useStore } from '../store'
+import { RefButton, RefPreview } from './FieldReference'
 import { Glyph } from './Icons'
 import { Dialog } from './Modals'
 
@@ -36,7 +37,8 @@ export function NotesText({ text }: { text: string }): ReactNode {
   )
 }
 
-export function NotesEdit(props: { value: string; monospace: boolean; onChange: (p: { notes?: string; notesMonospace?: boolean }) => void; labelExtra?: ReactNode }): ReactNode {
+export function NotesEdit(props: { value: string; monospace: boolean; onChange: (p: { notes?: string; notesMonospace?: boolean }) => void; labelExtra?: ReactNode; entry?: string }): ReactNode {
+  const area = useRef<HTMLTextAreaElement>(null)
   // Custom data of entries and groups came with KDBX 4.
   const docId = useStore((s) => s.docId)
   const supported = !!useVault<SettingsView>(docId ? { action: 'settings', doc: docId } : null)?.kdbx4
@@ -51,8 +53,11 @@ export function NotesEdit(props: { value: string; monospace: boolean; onChange: 
           <input type="checkbox" checked={props.monospace} disabled={!supported} onChange={(e) => props.onChange({ notesMonospace: e.target.checked })} />
           {t('notes.monospace')}
         </label>
+        {/* An entry's notes: a group's hold no reference (CR-068). */}
+        {props.entry && <RefButton target={area} entry={props.entry} field="Notes" value={props.value} onChange={(notes) => props.onChange({ notes })} />}
       </div>
       <textarea
+        ref={area}
         className={props.monospace ? 'monospace' : undefined}
         wrap={props.monospace ? 'off' : 'soft'}
         aria-label={t('notes')}
@@ -60,6 +65,7 @@ export function NotesEdit(props: { value: string; monospace: boolean; onChange: 
         onChange={(e) => props.onChange({ notes: e.target.value })}
         rows={5}
       />
+      {props.entry && <RefPreview entry={props.entry} field="Notes" text={props.value} />}
     </div>
   )
 }

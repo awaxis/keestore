@@ -415,6 +415,15 @@ export type EngineRequest =
   | { action: 'deletesPermanently'; doc: string; kind: 'entry' | 'group'; ids: string[] }
   /** Menus and the dialogs they open (part 2, area 7): what they show and which items they enable. */
   | { action: 'itemsInfo'; doc: string; kind: 'entry' | 'group'; ids: string[] }
+  /** The entries a field reference can be made to, those of the recycle bin and `except` left out (CR-068). */
+  | { action: 'refSources'; doc: string; except: string }
+  /**
+   * A reference to `field` of an entry, which `by` identifies (null: its UUID). One that writes a password in it comes
+   * without its text, unless `confirmed`: the user inserts it.
+   */
+  | { action: 'refMake'; doc: string; entry: string; field: RefField; by: RefField | null; confirmed: boolean }
+  /** What a text being typed in a field reads once its references are resolved. */
+  | { action: 'refPreview'; doc: string; entry: string; field: string; text: string }
   /** How many other entries have a field that refers to these items (CR-068): asked before deleting them. */
   | { action: 'referrers'; doc: string; kind: 'entry' | 'group'; ids: string[] }
   /** The language of what the vault words itself: undo labels, search errors, default names. */
@@ -655,6 +664,9 @@ export interface EntryRow {
   shared: boolean
 }
 
+/** The fields a reference can be made to (CR-068). */
+export type RefField = 'Title' | 'UserName' | 'Password' | 'URL' | 'Notes'
+
 /** A text of an item. A hidden one (a secret) comes without its value: ask for it with `reveal`. */
 export interface TextView {
   /** '' when hidden. */
@@ -694,6 +706,8 @@ export interface EntryView {
   path: PathItem[]
   /** The UUID as KeePass shows it. */
   uuid: string
+  /** In the recycle bin, where no reference finds it (CR-068). */
+  inRecycleBin: boolean
   created: number
   modified: number
   icon: number
@@ -762,6 +776,26 @@ export interface Undone {
   shown: { kind: 'entry' | 'group'; id: string; group: string; ancestors: string[] } | null
 }
 
+/** An entry a reference can be made to, as the Insert Field Reference dialog lists it (CR-068). Never a secret. */
+export interface RefSource {
+  id: string
+  groupPath: string
+  title: string
+  userName: string
+  url: string
+  /** The start of its notes, on one line. */
+  notes: string
+}
+
+/** A reference as it would be inserted. */
+export interface MadeRef {
+  /** '' when it can't be made, or, unless confirmed, when it holds a secret. */
+  text: string
+  /** `several`: other entries hold the same text; `empty`, `unusable`: the text can't identify the entry. */
+  problem: 'several' | 'empty' | 'unusable' | null
+  secret: boolean
+}
+
 /** A field of a share that refers to an entry outside it, or can't be sent as it is (CR-068). Never its value. */
 export interface ShareRefView {
   title: string
@@ -794,7 +828,7 @@ export interface EntryMenuFacts {
     totp: boolean
     url: string
     /** The references to its fields, to copy (CR-068); null in the recycle bin, where none finds it. */
-    reference: Record<'Title' | 'UserName' | 'Password' | 'URL' | 'Notes', string> | null
+    reference: Record<RefField, string> | null
     autoType: boolean
     /** It has a passkey (CR-067: Export Passkey…). */
     passkey: boolean

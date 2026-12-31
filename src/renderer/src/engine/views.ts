@@ -2,7 +2,7 @@
  * What the vault engine sends a window about groups and entries (CR-057): what the window shows,
  * never a secret. Passwords and protected fields go out as "hidden", without their value.
  */
-import type { ChangedPart, EntryRow, EntryView, GroupDetails, GroupView, PathItem, TextView } from '@shared/engine'
+import type { ChangedPart, EntryRow, EntryView, GroupDetails, GroupView, PathItem, RefSource, TextView } from '@shared/engine'
 import { inheritedSequence } from '../kdbx/autotype'
 import { associations, attachments, customFields, customIconOf, fieldText, formatUuid, isExpired, isInside, isProtected, recycleBin, StdField, type Entry, type Group, type Kdbx } from '../kdbx/database'
 import { groupPath, pathText } from '../kdbx/groupPath'
@@ -99,6 +99,25 @@ function textView(e: Entry, key: string, refs: FieldRefs): TextView {
   }
 }
 
+/** An entry as the Insert Field Reference dialog lists it (CR-068). */
+export function refSource(e: Entry, refs: FieldRefs): RefSource {
+  const notes = shown(e, StdField.Notes, refs).slice(0, 400).replace(/\s+/g, ' ').trim()
+  return {
+    id: e.uuid.id,
+    groupPath: e.parentGroup ? pathText(e.parentGroup) : '',
+    title: shown(e, StdField.Title, refs),
+    userName: shown(e, StdField.UserName, refs),
+    url: shown(e, StdField.URL, refs),
+    notes: notes.slice(0, 200)
+  }
+}
+
+/** What a text being typed reads once its references are resolved: hidden when one brings a secret. */
+export function refPreview(refs: FieldRefs, entry: string, field: string, text: string): TextView {
+  const r = refs.readText(entry, field, text)
+  return { value: r.secret ? '' : r.text, hidden: r.secret, filled: r.text !== '', ...(r.unresolved ? { ref: 'unresolved' as const } : {}) }
+}
+
 /** The title as the header shows it: a reference that brings a secret stays as it is written. */
 function titleView(e: Entry, refs: FieldRefs): TextView {
   const view = textView(e, StdField.Title, refs)
@@ -146,6 +165,7 @@ export function entryView(db: Kdbx, entry: Entry, version?: Entry): EntryView {
     id: entry.uuid.id,
     path: group ? pathOf(groupPath(group)) : [],
     uuid: formatUuid(entry.uuid),
+    inRecycleBin: isInside(entry, recycleBin(db)),
     created: time(e.times.creationTime),
     modified: time(e.times.lastModTime),
     icon: e.icon ?? 0,
