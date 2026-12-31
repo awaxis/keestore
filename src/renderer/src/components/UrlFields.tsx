@@ -30,24 +30,28 @@ export function UrlsEdit({ draft, entry }: { draft: K.EntryDraft; entry: string 
         return (
           <div key={f.key} className="url-edit">
             <div className="input-row">
-              <input
-                ref={(el) => void inputs.current.set(f.key, el)}
-                type="text"
-                aria-label={t('urls.label')}
-                value={f.value}
-                autoFocus={f.key === added}
-                placeholder="https://"
-                spellCheck={false}
-                onChange={(e) => change(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter' || e.nativeEvent.isComposing || !f.value.trim()) return
-                  e.preventDefault()
-                  add()
-                }}
-              />
-              <RefButton target={{ get current() { return inputs.current.get(f.key) ?? null } }} entry={entry} field="URL" value={f.value} onChange={change} />
-              <button className="icon-button" title={t('urls.remove')} aria-label={t('urls.remove')} onClick={() => set(draft.custom.filter((x) => x !== f))}>
-                <Glyph name="minus" size={14} />
+              <div className="field-box one">
+                <input
+                  ref={(el) => void inputs.current.set(f.key, el)}
+                  type="text"
+                  aria-label={t('urls.label')}
+                  value={f.value}
+                  autoFocus={f.key === added}
+                  placeholder="https://"
+                  spellCheck={false}
+                  onChange={(e) => change(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || e.nativeEvent.isComposing || !f.value.trim()) return
+                    e.preventDefault()
+                    add()
+                  }}
+                />
+                <span className="field-box-buttons">
+                  <RefButton target={{ get current() { return inputs.current.get(f.key) ?? null } }} entry={entry} field="URL" value={f.value} onChange={change} />
+                </span>
+              </div>
+              <button className="icon-button remove" title={t('urls.remove')} aria-label={t('urls.remove')} onClick={() => set(draft.custom.filter((x) => x !== f))}>
+                <Glyph name="delete" size={14} />
               </button>
             </div>
             <RefPreview entry={entry} field={f.key} text={f.value} />

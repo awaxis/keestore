@@ -89,29 +89,33 @@ export function CustomFieldEdit(props: {
         {message && <span className="custom-name-problem">{message}</span>}
       </div>
       <div className="custom-edit-value">
-        <textarea
-          ref={area}
-          rows={1}
-          spellCheck={false}
-          className={f.protected ? 'concealed' : undefined}
-          placeholder={t('inspector.value')}
-          aria-label={label}
-          value={f.value}
-          onChange={(e) => props.onChange({ value: e.target.value })}
-        />
-        <RefButton target={area} entry={props.entry} field={f.key} value={f.value} onChange={(value) => props.onChange({ value })} />
-        {/* A toggle: locked, the value is protected in memory and hidden. */}
-        <button
-          className={`icon-button toggle${f.protected ? ' on' : ''}`}
-          aria-pressed={f.protected}
-          title={f.protected ? t('inspector.protectedTip') : t('inspector.protect')}
-          aria-label={t('inspector.protect')}
-          onClick={() => props.onChange({ protected: !f.protected })}
-        >
-          <Glyph name={f.protected ? 'lock' : 'lock-open'} size={16} />
-        </button>
-        <button className="icon-button" title={t('inspector.removeField')} aria-label={t('inspector.removeField')} onClick={askRemove}>
-          <Glyph name="minus" size={14} />
+        <div className="field-box two">
+          <textarea
+            ref={area}
+            rows={1}
+            spellCheck={false}
+            className={f.protected ? 'concealed' : undefined}
+            placeholder={t('inspector.value')}
+            aria-label={label}
+            value={f.value}
+            onChange={(e) => props.onChange({ value: e.target.value })}
+          />
+          <span className="field-box-buttons">
+            <RefButton target={area} entry={props.entry} field={f.key} value={f.value} onChange={(value) => props.onChange({ value })} />
+            {/* A toggle: locked, the value is protected in memory and hidden. */}
+            <button
+              className={`icon-button toggle${f.protected ? ' on' : ''}`}
+              aria-pressed={f.protected}
+              title={f.protected ? t('inspector.protectedTip') : t('inspector.protect')}
+              aria-label={t('inspector.protect')}
+              onClick={() => props.onChange({ protected: !f.protected })}
+            >
+              <Glyph name={f.protected ? 'lock' : 'lock-open'} size={16} />
+            </button>
+          </span>
+        </div>
+        <button className="icon-button remove" title={t('inspector.removeField')} aria-label={t('inspector.removeField')} onClick={askRemove}>
+          <Glyph name="delete" size={14} />
         </button>
       </div>
       <RefPreview entry={props.entry} field={f.key} text={f.value} hidden={f.protected} />

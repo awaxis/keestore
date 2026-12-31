@@ -1406,9 +1406,42 @@ button.ref-mark:focus-visible .ref-mark-text {
 }
 .custom-edit-value {
   display: grid;
-  grid-template-columns: 1fr auto auto auto;
+  grid-template-columns: 1fr auto;
   gap: 4px;
   align-items: start;
+}
+/* A text field with its buttons inside, at its right: one, two or three. */
+.field-box {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.field-box > textarea {
+  display: block;
+}
+.field-box.one > :first-child {
+  padding-right: 30px;
+}
+.field-box.two > :first-child {
+  padding-right: 54px;
+}
+.field-box.three > :first-child {
+  padding-right: 80px;
+}
+.field-box-buttons {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  display: flex;
+  gap: 1px;
+}
+.icon-button.remove {
+  color: var(--danger);
+}
+.notes-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 /* As many lines as the value holds, up to a dozen; then it scrolls. */
 .custom-edit-value textarea {

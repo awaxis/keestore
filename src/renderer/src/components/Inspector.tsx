@@ -238,9 +238,13 @@ function EditField(props: { label: string; value: string; onChange: (v: string) 
         <label htmlFor={id}>{props.label}</label>
         {props.labelExtra}
       </div>
-      <div className="input-row">
+      <div className={`field-box${props.refers ? ' one' : ''}`}>
         <input id={id} type="text" ref={selectOnce} value={props.value} onChange={(e) => props.onChange(e.target.value)} autoFocus={props.autoFocus} placeholder={props.placeholder} spellCheck={false} />
-        {props.refers && <RefButton target={input} {...props.refers} value={props.value} onChange={props.onChange} />}
+        {props.refers && (
+          <span className="field-box-buttons">
+            <RefButton target={input} {...props.refers} value={props.value} onChange={props.onChange} />
+          </span>
+        )}
       </div>
       {props.refers && <RefPreview {...props.refers} text={props.value} />}
     </div>
@@ -256,11 +260,13 @@ function PasswordEdit(props: { value: string; onChange: (v: string) => void; lab
         {t('password')}
         {props.labelExtra}
       </div>
-      <div className="input-row">
+      <div className="field-box three">
         <input ref={input} data-secret type={revealed ? 'text' : 'password'} className="monospace" value={props.value} onChange={(e) => props.onChange(e.target.value)} spellCheck={false} autoComplete="off" />
-        <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)} />
-        <IconButton glyph="dice" title={t('field.generate')} onClick={() => useStore.setState({ modal: { type: 'generator', onUse: props.onChange } })} />
-        <RefButton target={input} entry={props.entry} field="Password" value={props.value} onChange={props.onChange} replace />
+        <span className="field-box-buttons">
+          <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)} />
+          <IconButton glyph="dice" title={t('field.generate')} onClick={() => useStore.setState({ modal: { type: 'generator', onUse: props.onChange } })} />
+          <RefButton target={input} entry={props.entry} field="Password" value={props.value} onChange={props.onChange} replace />
+        </span>
       </div>
       <RefPreview entry={props.entry} field="Password" text={props.value} hidden />
       {/* A reference's own text says nothing of the password it brings. */}

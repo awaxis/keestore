@@ -49,12 +49,14 @@ export function NotesEdit(props: { value: string; monospace: boolean; onChange: 
           {t('notes')}
           {props.labelExtra}
         </span>
-        <label className="checkbox small" title={supported ? t('notes.monospaceTip') : t('notes.kdbx4')}>
-          <input type="checkbox" checked={props.monospace} disabled={!supported} onChange={(e) => props.onChange({ notesMonospace: e.target.checked })} />
-          {t('notes.monospace')}
-        </label>
-        {/* An entry's notes: a group's hold no reference (CR-068). */}
-        {props.entry && <RefButton target={area} entry={props.entry} field="Notes" value={props.value} onChange={(notes) => props.onChange({ notes })} />}
+        <span className="notes-head-actions">
+          <label className="checkbox small" title={supported ? t('notes.monospaceTip') : t('notes.kdbx4')}>
+            <input type="checkbox" checked={props.monospace} disabled={!supported} onChange={(e) => props.onChange({ notesMonospace: e.target.checked })} />
+            {t('notes.monospace')}
+          </label>
+          {/* An entry's notes: a group's hold no reference (CR-068). */}
+          {props.entry && <RefButton target={area} entry={props.entry} field="Notes" value={props.value} onChange={(notes) => props.onChange({ notes })} />}
+        </span>
       </div>
       <textarea
         ref={area}

@@ -379,7 +379,7 @@ function TotpForm({ draft, onChange, autoFocus }: { draft: K.EntryDraft; onChang
   return (
     <div className="field">
       <div className="field-label">{t('totp.secret')}</div>
-      <div className="input-row">
+      <div className="field-box one">
         <input
           data-secret
           type={revealed ? 'text' : 'password'}
@@ -392,9 +392,11 @@ function TotpForm({ draft, onChange, autoFocus }: { draft: K.EntryDraft; onChang
           spellCheck={false}
           autoComplete="off"
         />
-        <button className="icon-button" title={revealed ? t('hide') : t('show')} aria-label={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)}>
-          <Glyph name={revealed ? 'eye-off' : 'eye'} size={14} />
-        </button>
+        <span className="field-box-buttons">
+          <button className="icon-button" title={revealed ? t('hide') : t('show')} aria-label={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)}>
+            <Glyph name={revealed ? 'eye-off' : 'eye'} size={14} />
+          </button>
+        </span>
       </div>
       {invalid && <div className="error">{t('totp.invalid')}</div>}
       {totp && !invalid && (
