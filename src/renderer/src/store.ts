@@ -2,13 +2,14 @@ import type { ClipboardClear } from '@shared/clipboardClear'
 import { currentLanguage, setLanguage, t } from '@shared/i18n'
 import { create } from 'zustand'
 import type { TypeResult } from '@shared/autotype'
-import { DEFAULT_PRESET_ID, defaultSettings, type TabHandoff, type KeyFileRef, type KeyedRequest, type ContextMenuItem, type GeneratorPreset, type MenuAt, type Settings } from '@shared/api'
+import { DEFAULT_PRESET_ID, defaultGeneratorPreset, defaultSettings, type TabHandoff, type KeyFileRef, type KeyedRequest, type ContextMenuItem, type GeneratorPreset, type MenuAt, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
 import { isExecutable } from '@shared/attachments'
 import * as Q from './kdbx/search'
 import * as Tpl from './kdbx/templates'
 import * as T from './kdbx/treeState'
 import type { PresetList } from './kdbx/generatorPresets'
+import { generateFor } from './wordLists'
 import { withSuggested } from '@shared/suggestedPresets'
 import { totpCode, type Totp } from './kdbx/totp'
 import { inspected, prune, type Rows, type Selection } from './selection'
@@ -850,7 +851,8 @@ async function startPassword(doc: string): Promise<string> {
   const r = await vaultRequest({ action: 'presets', doc })
   const list = (r.ok ? (r.value as PresetList | null) : null) ?? { presets: settings.generatorPresets, start: settings.generatorStartPreset }
   const preset = list.presets.find((p) => p.id === list.start) ?? list.presets[0]
-  return K.generatePassword(preset)
+  // A pattern that can't be read makes nothing: Default's own password then, never an empty one.
+  return (await generateFor(preset)).text || K.generatePassword(defaultGeneratorPreset)
 }
 
 /** Keeps the generator's presets where they came from. A database's change marks it as edited. */

@@ -2815,6 +2815,36 @@ button.custom-label.renamable:hover {
   border-top: 1px solid var(--border);
 }
 
+.generator-strength {
+  position: relative;
+  margin-top: -8px;
+}
+.generator-strength > span {
+  position: absolute;
+  top: 9px;
+  right: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+/* Two lines: a passphrase takes them, and the dialog keeps its height. */
+.generator-dialog .generator-output {
+  min-height: 62px;
+}
+.generator-modes {
+  align-self: center;
+}
+.generator-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 152px;
+}
+.gen-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
 /* ---------------------------------------------------------------- longer languages */
 
 .start-buttons,

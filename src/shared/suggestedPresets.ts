@@ -2,7 +2,7 @@
  * The password generator's suggested presets (CR-090): written into new databases, and offered for the others.
  * Their IDs are fixed, so a renamed or adjusted one is still known, and merging two databases doesn't double them.
  */
-import { GENERATOR_MAX_PRESETS, type GeneratorPreset } from './api'
+import { defaultGeneratorPreset, defaultPassphrase, GENERATOR_MAX_PRESETS, type GeneratorPreset } from './api'
 import { t } from './i18n'
 
 const none = { upper: false, lower: false, digits: false, symbols: false, excludeAmbiguous: false, include: '' }
@@ -16,11 +16,18 @@ export const suggestedPresets = (): GeneratorPreset[] => [
   { ...letters, id: '06fcb3a6-fb73-48f7-82f3-6ac0d7832f4c', name: t('gen.suggest.hard'), length: 32, digits: true, symbols: true },
   { ...none, id: '51499791-1771-4954-95b1-e7f649bbd794', name: t('gen.suggest.pin'), length: 4, digits: true },
   { ...none, id: '7c672fd7-04b0-4963-b31a-20601a94440e', name: t('gen.suggest.hash128'), length: 32, digits: true, include: 'abcdef' },
-  { ...none, id: '1d49e53a-3144-4a61-830e-a52f816b9770', name: t('gen.suggest.hash256'), length: 64, digits: true, include: 'abcdef' }
+  { ...none, id: '1d49e53a-3144-4a61-830e-a52f816b9770', name: t('gen.suggest.hash256'), length: 64, digits: true, include: 'abcdef' },
+  { ...defaultGeneratorPreset, id: '6a0f6a3e-6d0c-4a39-9d0b-0c9d5f1f7f52', name: t('gen.suggest.passphrase'), mode: 'passphrase', passphrase: { ...defaultPassphrase } }
 ]
 
 const SETTINGS = ['length', 'upper', 'lower', 'digits', 'symbols', 'excludeAmbiguous', 'include'] as const
-const sameSettings = (a: GeneratorPreset, b: GeneratorPreset): boolean => SETTINGS.every((k) => a[k] === b[k])
+/** What the mode in use makes: the options of the others don't count. */
+const settingsOf = (p: GeneratorPreset): string => {
+  if (p.mode === 'passphrase') return JSON.stringify([p.mode, { ...defaultPassphrase, ...p.passphrase }])
+  if (p.mode === 'pattern') return JSON.stringify([p.mode, p.pattern])
+  return JSON.stringify(SETTINGS.map((k) => p[k]))
+}
+const sameSettings = (a: GeneratorPreset, b: GeneratorPreset): boolean => settingsOf(a) === settingsOf(b)
 
 /** A name not used by another preset: "New Preset", "New Preset 2"… */
 export function uniqueName(base: string, list: GeneratorPreset[]): string {

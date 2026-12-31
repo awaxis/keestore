@@ -1090,7 +1090,7 @@ export function isExpired(item: Entry | Group, now = new Date()): boolean {
 // ---------------------------------------------------------------- generator
 
 /** What the generator needs from a preset. */
-export type GeneratorOptions = Omit<GeneratorPreset, 'id' | 'name'>
+export type GeneratorOptions = Omit<GeneratorPreset, 'id' | 'name' | 'mode' | 'passphrase' | 'pattern'>
 
 const SETS = {
   upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
@@ -1101,13 +1101,22 @@ const SETS = {
 const AMBIGUOUS = /[Il1O0o|]/g
 
 /** Unbiased random integer in [0, max). */
-function randomInt(max: number): number {
+export function randomInt(max: number): number {
   const limit = Math.floor(0x1_0000_0000 / max) * max
   const buf = new Uint32Array(1)
   do {
     crypto.getRandomValues(buf)
   } while (buf[0] >= limit)
   return buf[0] % max
+}
+
+/** The same characters in a random order. */
+export function shuffle(chars: string[]): string[] {
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1)
+    ;[chars[i], chars[j]] = [chars[j], chars[i]]
+  }
+  return chars
 }
 
 /**
@@ -1127,11 +1136,7 @@ export function generatePassword(o: GeneratorOptions): string {
   // One character from each checked set, the rest from the whole pool, then shuffle.
   const chars = sets.map((s) => s[randomInt(s.length)])
   while (chars.length < length) chars.push(all[randomInt(all.length)])
-  for (let i = chars.length - 1; i > 0; i--) {
-    const j = randomInt(i + 1)
-    ;[chars[i], chars[j]] = [chars[j], chars[i]]
-  }
-  return chars.join('')
+  return shuffle(chars).join('')
 }
 
 /** Under this many bits a password is weak: the meter's red level. */

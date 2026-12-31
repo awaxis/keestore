@@ -4,6 +4,7 @@ import type { UpdateNotice, UpdateResult } from './updates'
 import type { TypeResult } from './autotype'
 import type { LanguageSetting } from './i18n'
 import type { IconSet } from './iconSets'
+import { BUILT_IN_WORDS, isWordListId, WORD_LIST_LIMITS, type WordListInfo } from './wordLists'
 import type { WindowState } from './windowState'
 import { DEFAULT_TOOLBAR, type ToolbarItem } from './toolbar'
 import type { PanelReply, PanelRequest, PanelResult, PanelState, PanelTotp, PanelTypeRequest, ShortcutStatus } from './panel'
@@ -32,7 +33,39 @@ export interface GeneratorPreset {
   excludeAmbiguous: boolean
   /** More characters a password may use, on top of the checked sets. */
   include: string
+  /** What it makes (CR-094). Without it, a password from the character sets above, as before. */
+  mode?: 'passphrase' | 'pattern'
+  /** Each mode's own options, kept while another one is chosen. */
+  passphrase?: PassphraseOptions
+  pattern?: PatternOptions
 }
+
+export type WordCase = 'lower' | 'upper' | 'title' | 'mixed'
+export const WORD_CASES: readonly WordCase[] = ['lower', 'upper', 'title', 'mixed']
+
+export interface PassphraseOptions {
+  words: number
+  separator: string
+  wordCase: WordCase
+  /** The word list's ID, and its name, to say which one is missing on another computer. '' for the built-in one. */
+  list: string
+  listName: string
+}
+
+export interface PatternOptions {
+  /** As KeePass writes it, e.g. `u{4}\\-d{4}`. */
+  text: string
+  /** Puts the characters in a random order. */
+  shuffle: boolean
+}
+
+export const defaultPassphrase: PassphraseOptions = { words: 8, separator: ' ', wordCase: 'lower', list: BUILT_IN_WORDS, listName: '' }
+/** Four parts of five letters and digits. */
+export const defaultPattern: PatternOptions = { text: 'A{5}\\-A{5}\\-A{5}\\-A{5}', shuffle: false }
+export const PASSPHRASE_MIN_WORDS = 3
+export const PASSPHRASE_MAX_WORDS = 20
+export const SEPARATOR_MAX = 10
+export const PATTERN_TEXT_MAX = 500
 
 /** The preset that always exists and can't be removed. */
 export const DEFAULT_PRESET_ID = 'default'
@@ -54,6 +87,29 @@ export const GENERATOR_MAX_LENGTH = 64
 /** The most presets a list holds. */
 export const GENERATOR_MAX_PRESETS = 50
 
+const clamp = (v: unknown, min: number, max: number, fallback: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : fallback
+
+function sanitizePassphrase(v: unknown): PassphraseOptions | undefined {
+  if (!v || typeof v !== 'object') return undefined
+  const p = v as Record<string, unknown>
+  const d = defaultPassphrase
+  const own = isWordListId(p.list)
+  return {
+    words: clamp(p.words, PASSPHRASE_MIN_WORDS, PASSPHRASE_MAX_WORDS, d.words),
+    separator: typeof p.separator === 'string' ? p.separator.replace(/\p{Cc}/gu, '').slice(0, SEPARATOR_MAX) : d.separator,
+    wordCase: WORD_CASES.find((c) => c === p.wordCase) ?? d.wordCase,
+    list: own ? (p.list as string) : d.list,
+    listName: own && typeof p.listName === 'string' ? p.listName.slice(0, WORD_LIST_LIMITS.name) : ''
+  }
+}
+
+function sanitizePattern(v: unknown): PatternOptions | undefined {
+  if (!v || typeof v !== 'object') return undefined
+  const p = v as Record<string, unknown>
+  return { text: typeof p.text === 'string' ? p.text.slice(0, PATTERN_TEXT_MAX) : defaultPattern.text, shuffle: p.shuffle === true }
+}
+
 /** Cleans presets read from disk or sent by the window: Default always comes first. */
 export function sanitizePresets(list: unknown): GeneratorPreset[] {
   const out: GeneratorPreset[] = []
@@ -67,6 +123,8 @@ export function sanitizePresets(list: unknown): GeneratorPreset[] {
     seen.add(id)
     const d = defaultGeneratorPreset
     const length = Number(p.length)
+    const passphrase = sanitizePassphrase(p.passphrase)
+    const pattern = sanitizePattern(p.pattern)
     out.push({
       id,
       name: id === DEFAULT_PRESET_ID ? d.name : typeof p.name === 'string' ? p.name.slice(0, 60) : '',
@@ -76,7 +134,11 @@ export function sanitizePresets(list: unknown): GeneratorPreset[] {
       digits: bool(p.digits, d.digits),
       symbols: bool(p.symbols, d.symbols),
       excludeAmbiguous: bool(p.excludeAmbiguous, d.excludeAmbiguous),
-      include: typeof p.include === 'string' ? p.include.slice(0, 100) : ''
+      include: typeof p.include === 'string' ? p.include.slice(0, 100) : '',
+      // Only when there: a preset from before CR-094 stays as it was written.
+      ...((p.mode === 'passphrase' || p.mode === 'pattern') && { mode: p.mode }),
+      ...(passphrase && { passphrase }),
+      ...(pattern && { pattern })
     })
   }
   const i = out.findIndex((p) => p.id === DEFAULT_PRESET_ID)
@@ -769,6 +831,13 @@ export interface KeeStoreApi {
   /** Keeps a set, in place of the one with the same ID. Answers the sets installed then. */
   installIconSet(set: IconSet): Promise<IconSet[]>
   removeIconSet(id: string): Promise<IconSet[]>
+  /** The word lists added on this computer (CR-094), by name. */
+  wordLists(): Promise<WordListInfo[]>
+  /** Lets the user pick a text file of words, and keeps a copy of them. Null if cancelled. */
+  addWordList(): Promise<WordListInfo | null>
+  /** Null when the list isn't on this computer. */
+  wordListWords(id: string): Promise<string[] | null>
+  removeWordList(id: string): Promise<WordListInfo[]>
   /** Downloads the icon of the site an entry's URL belongs to. Null if there is none, or if it was cancelled. */
   loadSiteIcon(url: string): Promise<ArrayBuffer | null>
   cancelSiteIcon(): void

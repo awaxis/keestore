@@ -3,6 +3,7 @@ import { missingPresets, uniqueName } from '@shared/suggestedPresets'
 import { ImportDialog, ImportDone } from './ImportDialog'
 import { CustomizeToolbar } from './CustomizeToolbar'
 import { AccountSettings } from './AccountSettings'
+import { PassphraseEdit, PatternEdit } from './GeneratorModes'
 import { InsertReference } from './FieldReference'
 import { IconPicker } from './IconPicker'
 import { IconSetsSettings } from './IconSets'
@@ -36,6 +37,7 @@ import {
   useStore,
   type Modal
 } from '../store'
+import { generateFor } from '../wordLists'
 import { forgetGenerated, useRecent, type RecentPassword } from '../recentPasswords'
 import { Glyph, type GlyphName } from './Icons'
 import { formatSize, StrengthMeter } from './Inspector'
@@ -669,6 +671,12 @@ function NewDatabase(): ReactNode {
   )
 }
 
+const MODES = [
+  ['password', 'gen.mode.password'],
+  ['passphrase', 'gen.mode.passphrase'],
+  ['pattern', 'gen.mode.pattern']
+] as const
+
 /** The Default preset's name is the interface's, not the user's. */
 const presetName = (p: GeneratorPreset): string => (p.id === DEFAULT_PRESET_ID ? t('gen.default') : p.name)
 
@@ -707,7 +715,15 @@ function GeneratorDialog({
   const [startId, setStartId] = useState(initial.start)
   const [selectedId, setSelectedId] = useState(startId)
   const preset = presets.find((p) => p.id === selectedId) ?? presets[0]
-  const [pw, setPw] = useState(() => K.generatePassword(preset))
+  const [made, setMade] = useState<Awaited<ReturnType<typeof generateFor>>>({ text: '', bits: 0, missing: false })
+  const pw = made.text
+  // A word list may have to be read first: only the last one asked for is shown.
+  const asked = useRef(0)
+  const make = (p: GeneratorPreset): void => {
+    const n = ++asked.current
+    void generateFor(p).then((g) => n === asked.current && setMade(g))
+  }
+  useEffect(() => make(preset), [])
   const nameInput = useRef<HTMLInputElement>(null)
   const [focusName, setFocusName] = useState(false)
 
@@ -725,12 +741,12 @@ function GeneratorDialog({
   }
   const select = (p: GeneratorPreset): void => {
     setSelectedId(p.id)
-    setPw(K.generatePassword(p))
+    make(p)
   }
   const edit = (patch: Partial<GeneratorPreset>): void => {
     const next = { ...preset, ...patch }
     store(presets.map((p) => (p.id === next.id ? next : p)))
-    if (!('name' in patch)) setPw(K.generatePassword(next))
+    if (!('name' in patch)) make(next)
   }
   const add = (): void => {
     const p: GeneratorPreset = { ...preset, id: crypto.randomUUID(), name: uniqueName(t('new.preset'), presets) }
@@ -747,6 +763,7 @@ function GeneratorDialog({
     select(list[Math.min(i, list.length - 1)])
   }
 
+  const mode = preset.mode ?? 'password'
   const isDefault = preset.id === DEFAULT_PRESET_ID
   const missing = missingPresets(presets)
   const sets = [
@@ -809,52 +826,73 @@ function GeneratorDialog({
           </div>
         </div>
         <div className="preset-details">
+          <label className="field">
+            <div className="field-label">{t('name')}</div>
+            <input
+              ref={nameInput}
+              type="text"
+              value={presetName(preset)}
+              maxLength={60}
+              disabled={isDefault}
+              placeholder={t('untitled')}
+              onChange={(e) => edit({ name: e.target.value })}
+            />
+          </label>
           <div className="generator-output">
             <span className="monospace selectable" data-secret>{pw || '—'}</span>
-            <button className="icon-button" title={t('gen.another')} onClick={() => setPw(K.generatePassword(preset))}>
+            <button className="icon-button" title={t('gen.another')} onClick={() => make(preset)}>
               <Glyph name="dice" size={16} />
             </button>
           </div>
-          <StrengthMeter password={pw} />
+          <div className="generator-strength">
+            <StrengthMeter password={pw} bits={made.bits} />
+            {mode !== 'password' && <span>{t('gen.bits', { n: made.bits })}</span>}
+          </div>
+          <div className="segmented generator-modes" role="group" aria-label={t('gen.mode')}>
+            {MODES.map(([m, label]) => (
+              <button key={m} type="button" className={mode === m ? 'on' : ''} aria-pressed={mode === m} onClick={() => mode !== m && edit({ mode: m === 'password' ? undefined : m })}>
+                {t(label)}
+              </button>
+            ))}
+          </div>
           <div className="form">
-            <label className="field">
-              <div className="field-label">{t('name')}</div>
-              <input
-                ref={nameInput}
-                type="text"
-                value={presetName(preset)}
-                maxLength={60}
-                disabled={isDefault}
-                placeholder={t('untitled')}
-                onChange={(e) => edit({ name: e.target.value })}
-              />
-            </label>
-            <label className="field">
-              <div className="field-label">{t('gen.length', { n: preset.length })}</div>
-              <input
-                type="range"
-                min={GENERATOR_MIN_LENGTH}
-                max={GENERATOR_MAX_LENGTH}
-                value={preset.length}
-                onChange={(e) => edit({ length: Number(e.target.value) })}
-              />
-            </label>
-            <div className="checkbox-row">
-              {sets.map(([k, label]) => (
-                <label key={k} className="checkbox">
-                  <input type="checkbox" checked={preset[k]} onChange={(e) => edit({ [k]: e.target.checked })} />
-                  {label}
-                </label>
-              ))}
+            {/* The dialog keeps its height from one mode to the other. */}
+            <div className="generator-options">
+              {mode === 'passphrase' ? (
+                <PassphraseEdit value={preset.passphrase} missing={made.missing} onChange={(passphrase) => edit({ passphrase })} />
+              ) : mode === 'pattern' ? (
+                <PatternEdit value={preset.pattern} problem={made.problem} onChange={(pattern) => edit({ pattern })} />
+              ) : (
+                <>
+                  <label className="field">
+                    <div className="field-label">{t('gen.length', { n: preset.length })}</div>
+                    <input
+                      type="range"
+                      min={GENERATOR_MIN_LENGTH}
+                      max={GENERATOR_MAX_LENGTH}
+                      value={preset.length}
+                      onChange={(e) => edit({ length: Number(e.target.value) })}
+                    />
+                  </label>
+                  <div className="checkbox-row">
+                    {sets.map(([k, label]) => (
+                      <label key={k} className="checkbox">
+                        <input type="checkbox" checked={preset[k]} onChange={(e) => edit({ [k]: e.target.checked })} />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                  <label className="checkbox">
+                    <input type="checkbox" checked={preset.excludeAmbiguous} onChange={(e) => edit({ excludeAmbiguous: e.target.checked })} />
+                    {t('gen.lookAlike')}
+                  </label>
+                  <label className="field">
+                    <div className="field-label">{t('gen.include')}</div>
+                    <input type="text" className="monospace" value={preset.include} maxLength={100} placeholder={t('gen.includeExample')} spellCheck={false} onChange={(e) => edit({ include: e.target.value })} />
+                  </label>
+                </>
+              )}
             </div>
-            <label className="checkbox">
-              <input type="checkbox" checked={preset.excludeAmbiguous} onChange={(e) => edit({ excludeAmbiguous: e.target.checked })} />
-              {t('gen.lookAlike')}
-            </label>
-            <label className="field">
-              <div className="field-label">{t('gen.include')}</div>
-              <input type="text" className="monospace" value={preset.include} maxLength={100} placeholder={t('gen.includeExample')} spellCheck={false} onChange={(e) => edit({ include: e.target.value })} />
-            </label>
             <label className="checkbox preset-start-option">
               <input
                 type="checkbox"
@@ -870,7 +908,7 @@ function GeneratorDialog({
       </div>
       {!onUse && <NotSavedYet />}
       <div className="modal-buttons">
-        <button className="button" onClick={() => void copyValue(pw, true, t('toast.password'))}>
+        <button className="button" disabled={!pw} onClick={() => void copyValue(pw, true, t('toast.password'))}>
           {t('copy')}
         </button>
         <span className="spacer" />
@@ -1437,6 +1475,7 @@ function AutoTypePermission(): ReactNode {
 /** What KeeStore builds on, as in the README's credits: name, address, what it gives. */
 const CREDITS: [string, string, () => string][] = [
   ['Font Awesome Free', 'https://fontawesome.com', () => t('about.credit.icons')],
+  ['EFF', 'https://www.eff.org/dice', () => t('about.credit.words')],
   ['kdbxweb', 'https://github.com/keeweb/kdbxweb', () => t('about.credit.kdbx')],
   ['hash-wasm', 'https://github.com/Daninet/hash-wasm', () => t('about.credit.argon2')],
   ['koffi', 'https://koffi.dev', () => t('about.credit.koffi')],

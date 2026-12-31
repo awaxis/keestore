@@ -5,7 +5,7 @@ import { generatePassword } from '../src/renderer/src/kdbx/database'
 
 const own = (patch: Partial<GeneratorPreset>): GeneratorPreset => ({ ...defaultGeneratorPreset, id: 'own', name: 'Own', length: 12, ...patch })
 const names = (list: GeneratorPreset[]): string[] => list.map((p) => p.name)
-const all = ['Only letters', 'Medium', 'Long', 'Hard', '4-digit PIN', '128-bit hash', '256-bit hash']
+const all = ['Only letters', 'Medium', 'Long', 'Hard', '4-digit PIN', '128-bit hash', '256-bit hash', 'Passphrase']
 
 describe('suggested generator presets (CR-090)', () => {
   it('come after Default and the presets already there', () => {
@@ -32,7 +32,16 @@ describe('suggested generator presets (CR-090)', () => {
   it('are not missing when renamed, adjusted, or made by hand with the same settings', () => {
     const [letters, medium, long] = suggestedPresets()
     const list = [defaultGeneratorPreset, { ...letters, name: 'Mine' }, { ...medium, length: 18 }, { ...long, id: 'own', name: 'Thirty-two' }]
-    expect(names(missingPresets(list))).toEqual(['Hard', '4-digit PIN', '128-bit hash', '256-bit hash'])
+    expect(names(missingPresets(list))).toEqual(['Hard', '4-digit PIN', '128-bit hash', '256-bit hash', 'Passphrase'])
+  })
+
+  it('the passphrase is known by what it makes, not by the options of the other modes', () => {
+    const phrase = suggestedPresets().at(-1)!
+    const others = withSuggested([defaultGeneratorPreset]).filter((p) => p.id !== phrase.id)
+    expect(names(missingPresets([...others, { ...phrase, id: 'own', length: 9, pattern: { text: 'd', shuffle: false } }]))).toEqual([])
+    expect(names(missingPresets([...others, { ...phrase, id: 'own', passphrase: { ...phrase.passphrase!, words: 5 } }]))).toEqual(['Passphrase 2'])
+    // Default's own characters, once it makes a passphrase, aren't a password preset any more.
+    expect(names(missingPresets([{ ...defaultGeneratorPreset, mode: 'passphrase' }]))).not.toContain('Passphrase')
   })
 
   it('are missing again once removed', () => {

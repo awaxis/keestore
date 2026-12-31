@@ -23,6 +23,7 @@ import { touchId, touchIdAvailable } from './native/touchId'
 import { QuickUnlock } from './quickUnlock'
 import { installIconSet, listIconSets, removeIconSet } from './iconSets'
 import { ICON_SET_LIMITS } from '../shared/iconSets'
+import { addWordList, listWordLists, removeWordList, wordsOf } from './wordLists'
 import { cancelSiteIcon, loadSiteIcon } from './siteIconNet'
 import { UpdateChecker } from './updateCheck'
 import { fetchLatestRelease } from './updateNet'
@@ -1321,6 +1322,26 @@ function registerIpc(): void {
   ipcMain.handle('icon-sets:remove', async (_e, id: unknown) => {
     await removeIconSet(iconSets, id)
     return listIconSets(iconSets)
+  })
+
+  const wordLists = join(app.getPath('userData'), 'word-lists')
+  ipcMain.handle('word-lists:list', () => listWordLists(wordLists))
+  ipcMain.handle('word-lists:add', async (e) => {
+    const r = await dialog.showOpenDialog(parentOf(e)!, {
+      title: t('main.chooseWordList'),
+      properties: ['openFile'],
+      filters: [
+        { name: t('main.textFiles'), extensions: ['txt', 'wordlist', 'asc', 'dic'] },
+        { name: t('allFiles'), extensions: ['*'] }
+      ]
+    })
+    const path = r.filePaths[0]
+    return r.canceled || !path ? null : addWordList(wordLists, path)
+  })
+  ipcMain.handle('word-lists:words', (_e, id: unknown) => wordsOf(wordLists, id))
+  ipcMain.handle('word-lists:remove', async (_e, id: unknown) => {
+    await removeWordList(wordLists, id)
+    return listWordLists(wordLists)
   })
 
   ipcMain.handle('icon:load', async (_e, url: unknown) => {

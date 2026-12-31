@@ -281,8 +281,9 @@ function PasswordEdit(props: { value: string; onChange: (v: string) => void; lab
   )
 }
 
-export function StrengthMeter({ password }: { password: string }): ReactNode {
-  const bits = K.passwordEntropy(password)
+/** `bits`: when it is known how the password was made, rather than guessed from its characters. */
+export function StrengthMeter({ password, bits: known }: { password: string; bits?: number }): ReactNode {
+  const bits = known ?? K.passwordEntropy(password)
   const level = bits >= 100 ? 4 : bits >= 75 ? 3 : bits >= K.WEAK_BITS ? 2 : bits > 0 ? 1 : 0
   return (
     <div className="strength" title={t('key.strength', { n: bits })}>
