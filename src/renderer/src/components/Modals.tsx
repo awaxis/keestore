@@ -872,8 +872,8 @@ function GeneratorDialog({
                 onChange={(e) => edit({ name: e.target.value })}
                 onKeyDown={(e) => e.key === 'Enter' && changed && save()}
               />
-              <button type="button" className="button" title={readOnly ? t('db.readOnly') : t('gen.saveTip')} disabled={!changed} onClick={save}>
-                {t('save')}
+              <button type="button" className="button icon-only" title={readOnly ? t('db.readOnly') : t('gen.saveTip')} aria-label={t('save')} disabled={!changed} onClick={save}>
+                <Glyph name="save" size={14} />
               </button>
             </div>
           </div>

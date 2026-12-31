@@ -4,7 +4,7 @@ import * as K from './database'
 import { hasReference, type FieldRefs } from './fieldRefs'
 import { totpCode } from './totp'
 
-/** Auto-type sequences, as KeePass writes them. Only what can be typed safely is accepted. */
+/** Auto-type sequences. Only what can be typed safely is accepted. */
 
 export const DEFAULT_SEQUENCE = '{USERNAME}{TAB}{PASSWORD}{ENTER}'
 

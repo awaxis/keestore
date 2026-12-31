@@ -19,7 +19,7 @@ const sets = (text: string): string[] => {
 const problem = (text: string) => generateFromPattern({ text, shuffle: false }).problem
 
 describe('passwords by pattern (CR-094)', () => {
-  it('make what the examples of KeePass say', () => {
+  it('make what the examples of the syntax say', () => {
     expect(make('ddddd')).toMatch(/^\d{5}$/)
     expect(make('\\H\\e\\x\\:\\ HHHHHH')).toMatch(/^Hex: [0-9A-F]{6}$/)
     expect(make('H{10}')).toMatch(/^[0-9A-F]{10}$/)

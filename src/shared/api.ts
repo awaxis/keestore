@@ -53,7 +53,7 @@ export interface PassphraseOptions {
 }
 
 export interface PatternOptions {
-  /** As KeePass writes it, e.g. `u{4}\\-d{4}`. */
+  /** For example `u{4}\\-d{4}`. */
   text: string
   /** Puts the characters in a random order. */
   shuffle: boolean

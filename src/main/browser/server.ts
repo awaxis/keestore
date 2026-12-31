@@ -111,7 +111,7 @@ interface Channel {
 interface Session {
   socket: Socket
   channel: Channel | null
-  /** One password generator at a time per connection, as in KeePassXC. */
+  /** One password generator at a time per connection. */
   generating: boolean
 }
 

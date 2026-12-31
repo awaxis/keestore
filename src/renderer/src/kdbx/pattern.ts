@@ -1,4 +1,4 @@
-/** Passwords by pattern, as KeePass writes them (CR-094): https://keepass.info/help/base/pwgenerator.html#pattern */
+/** Passwords by pattern (CR-094). The syntax: https://keepass.info/help/base/pwgenerator.html#pattern */
 
 const LOWER = 'abcdefghijklmnopqrstuvwxyz'
 const UPPER = LOWER.toUpperCase()

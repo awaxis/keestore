@@ -58,7 +58,7 @@ export const PK = {
 /** Every field of a passkey: hidden from the custom fields, shown in the Passkey section. */
 export const isPasskeyField = (key: string): boolean => key.startsWith('KPEX_PASSKEY_') || key === PK.STRONGBOX_USERNAME
 
-/** The group new passkeys go to when the extension names none, as in KeePassXC. */
+/** The group new passkeys go to when the extension names none. */
 export const PASSKEY_GROUP_NAME = 'KeePassXC-Browser Passkeys'
 export const PASSKEY_TAG = 'Passkey'
 export const PASSKEY_ICON = 13

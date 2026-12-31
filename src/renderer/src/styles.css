@@ -129,6 +129,11 @@ textarea {
 .button:disabled {
   opacity: 0.5;
 }
+.button.icon-only {
+  flex: none;
+  width: 30px;
+  padding: 0;
+}
 .button.primary {
   background: var(--accent);
   border-color: var(--accent);

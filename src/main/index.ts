@@ -856,7 +856,7 @@ function buildMenu(): void {
         cmd('group-down', t('menu.groupDown'), 'CmdOrCtrl+Alt+Down'),
         cmd('delete', t('delete'), isMac ? 'Cmd+Backspace' : t('delete')),
         { type: 'separator' },
-        // ⌘C / Ctrl+C in the entry list copies the password (as in KeePass, KeePassXC and KeeWeb),
+        // ⌘C / Ctrl+C in the entry list copies the password,
         // so copying the item itself gets its own shortcut. ⌘V / Ctrl+V pastes when the list or tree has focus.
         cmd('copy-item', t('menu.copyItem'), 'CmdOrCtrl+Alt+C'),
         cmd('paste-item', t('menu.pasteItem')),
@@ -1586,7 +1586,7 @@ function registerWindowIpc(): void {
 let browserDocBefore: string | null = null
 function browserStateChanged(): void {
   const browserDoc = documents().browserDoc
-  // Like KeePassXC: the extension asks for the database hash again and re-tests its
+  // The extension asks for the database hash again and re-tests its
   // connection whenever the database answering it changes (tab switch, lock, unlock).
   if (browserDoc !== browserDocBefore) browserServer.broadcastLockState(browserDoc !== null)
   browserDocBefore = browserDoc

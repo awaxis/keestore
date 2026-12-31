@@ -72,7 +72,7 @@ export interface WindowAssociation {
   sequence: string
 }
 
-/** An entry's Browser Integration options, and the sites its database allows or denies, as KeePassXC keeps them (CR-070). */
+/** An entry's Browser Integration options, and the sites its database allows or denies (CR-070). */
 export interface BrowserOptions {
   hide: boolean
   skipAutoSubmit: boolean
@@ -706,7 +706,7 @@ export interface EntryView {
   id: string
   /** The groups from the root's child down to its group: the root alone for an entry in the root. */
   path: PathItem[]
-  /** The UUID as KeePass shows it. */
+  /** The UUID, as shown. */
   uuid: string
   /** In the recycle bin, where no reference finds it (CR-068). */
   inRecycleBin: boolean

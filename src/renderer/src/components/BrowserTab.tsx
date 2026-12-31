@@ -1,6 +1,6 @@
 /**
  * An entry's browser access (CR-070): the sites it is allowed or denied for, on this computer and in the entry, with
- * Revoke, and KeePassXC's Browser Integration options. A discreet line in General leads here.
+ * Revoke, and its Browser Integration options. A discreet line in General leads here.
  */
 import { t } from '@shared/i18n'
 import type { BrowserOptions, BrowserSite, EntryDraft, EntryView } from '@shared/engine'

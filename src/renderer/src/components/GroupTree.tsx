@@ -52,7 +52,7 @@ function flatten(groups: GroupView[], expanded: Set<string>): Row[] {
     const kids = children.get(g.id) ?? []
     rows.push({ group: g, depth, hasChildren: kids.length > 0, open })
     if (!open) return
-    // The recycle bin always goes last, as in MacPass.
+    // The recycle bin always goes last.
     ;[...kids.filter((c) => !c.recycleBin), ...kids.filter((c) => c.recycleBin)].forEach((c) => walk(c, depth + 1))
   }
   if (groups[0]) walk(groups[0], 0)

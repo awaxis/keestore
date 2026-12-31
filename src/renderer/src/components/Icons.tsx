@@ -23,7 +23,7 @@ import { customIconUrl, imageType } from '../kdbx/iconUrl'
 
 /**
  * The icon of an entry or group: its custom icon from the database when it has one
- * (KeePassXC, for example, stores website favicons this way), otherwise standard icon `n`.
+ * (a website's favicon, for example), otherwise standard icon `n`.
  */
 /** `icons`: the database's custom icons by id (see useCustomIcons). */
 export function ItemIcon(props: { icons: ReadonlyMap<string, ArrayBuffer> | undefined; n: number; custom?: string | null; size?: number; className?: string }): ReactNode {

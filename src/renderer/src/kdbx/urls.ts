@@ -1,5 +1,5 @@
 /**
- * An entry's additional URLs: the fields KP2A_URL, KP2A_URL_1, … as in KeePassXC.
+ * An entry's additional URLs: the fields KP2A_URL, KP2A_URL_1, …
  * They count like the URL field for the browser extension and for searches.
  */
 import type { CustomField } from './database'

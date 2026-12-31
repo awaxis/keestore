@@ -19,8 +19,8 @@ export type Entry = kdbxweb.KdbxEntry
 export const isGroup = (item: Entry | Group): item is Group => item instanceof kdbxweb.KdbxGroup
 
 /**
- * kdbxweb drops a window association without a sequence when it reads a file. KeePass writes them so: in that
- * window, the entry's own sequence is typed. They are read as KeePass reads them, a window being enough (CR-030),
+ * kdbxweb drops a window association without a sequence when it reads a file. They are valid: in that
+ * window, the entry's own sequence is typed. A window is enough here (CR-030),
  * so that saving keeps them.
  */
 ;(kdbxweb.KdbxEntry.prototype as unknown as { readAutoTypeItem(this: Entry, node: Element): void }).readAutoTypeItem = function (node) {
@@ -278,7 +278,7 @@ export async function benchmarkArgon2(s: Pick<DatabaseSettings, 'kdf' | 'argonMe
 
 // ---------------------------------------------------------------- history
 
-/** Approximate size in bytes of one entry version (fields and attachments), as KeePass counts it. */
+/** Approximate size in bytes of one entry version (fields and attachments). */
 function entrySize(e: Entry): number {
   let size = 0
   for (const [k, v] of e.fields) size += k.length + (v instanceof kdbxweb.ProtectedValue ? v.byteLength : v.length)
@@ -508,7 +508,7 @@ export function entryDraft(entry: Entry): EntryDraft {
 
 // ---------------------------------------------------------------- colors (CR-031)
 
-/** A color as KeePass writes it, `#RRGGBB` in capitals, or null when it can't be read. */
+/** A color as the file keeps it, `#RRGGBB` in capitals, or null when it can't be read. */
 export function entryColor(value: string | undefined | null): string | null {
   const v = (value ?? '').trim()
   return /^#[0-9a-f]{6}$/i.test(v) ? v.toUpperCase() : null
@@ -631,7 +631,7 @@ export function applyGroupDraft(group: Group, d: GroupDraft): void {
 
 // ---------------------------------------------------------------- custom icons
 
-/** Custom icons are images stored in the database (KeePassXC adds website favicons this way). */
+/** Custom icons are images stored in the database, such as website favicons. */
 export interface CustomIconInfo {
   id: string
   name: string
@@ -783,7 +783,7 @@ export function cloneGroup(src: Group, parent?: Group, index?: number): Group {
   return g
 }
 
-/** Duplicates an item next to the original, adding " - Copy" (in the current language) to its name as KeePass does. */
+/** Duplicates an item next to the original, adding " - Copy" (in the current language) to its name. */
 export function duplicateItem(item: Entry | Group): Entry | Group | undefined {
   const parent = item.parentGroup
   if (!parent) return undefined
@@ -1046,7 +1046,7 @@ export function deletesPermanently(db: Kdbx, item: Entry | Group): boolean {
 
 // ---------------------------------------------------------------- queries
 
-/** On unless the database says otherwise, as in KeePass. */
+/** On unless the database says otherwise. */
 const binEnabled = (db: Kdbx): boolean => db.meta.recycleBinEnabled !== false
 
 export function recycleBin(db: Kdbx): Group | undefined {
@@ -1064,8 +1064,8 @@ export function isInside(item: Entry | Group, ancestor: Group | undefined): bool
 }
 
 /**
- * A KeePass UUID in the usual 8-4-4-4-12 hex form. KDBX files store the 16 raw bytes
- * (kdbxweb exposes them as base64); KeePass shows the same bytes as 32 hex digits.
+ * A UUID in the usual 8-4-4-4-12 hex form. KDBX files store the 16 raw bytes
+ * (kdbxweb exposes them as base64).
  */
 export function formatUuid(uuid: kdbxweb.KdbxUuid): string {
   const hex = [...new Uint8Array(uuid.bytes)].map((b) => b.toString(16).padStart(2, '0')).join('')

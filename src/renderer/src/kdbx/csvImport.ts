@@ -129,7 +129,7 @@ const SYNONYMS: Record<ImportField, string[]> = {
 }
 const FIELD_OF = new Map<string, ImportField>(Object.entries(SYNONYMS).flatMap(([field, names]) => names.map((n) => [n, field as ImportField])))
 
-/** Columns of known exports that hold nothing for KeePass. */
+/** Columns of known exports that hold nothing to keep. */
 const IGNORED = new Set(['guid', 'httprealm', 'formactionorigin', 'timelastused', 'favorite', 'reprompt', 'type', 'archived', 'id', 'uuid'])
 
 interface Format {

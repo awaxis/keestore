@@ -3,7 +3,7 @@
  * database: one is copied into a database with the first entry or group saved with it, as the suggested ones (CR-091).
  */
 export interface SetIcon {
-  /** Its KeePass icon ID (16 bytes, base64): the same on every computer the set is installed on. */
+  /** Its icon ID in databases (16 bytes, base64): the same on every computer the set is installed on. */
   id: string
   name: string
   /** A PNG of at most 64 × 64 pixels, drawn by KeeStore from the file's image. */

@@ -1,5 +1,5 @@
 /**
- * Field references (CR-068), as KeePass writes them: `{REF:<wanted>@<search in>:<text>}` stands for a field of another
+ * Field references (CR-068): `{REF:<wanted>@<search in>:<text>}` stands for a field of another
  * entry of the same database. Resolved in the vault engine only.
  *
  * A resolved text is a secret as soon as one of the fields it came through is, whatever field it is read from: a user
@@ -10,7 +10,7 @@ import { customFields, fieldText, isInside, isProtected, recycleBin, type Entry,
 import type { MadeRef } from '../../../shared/engine'
 import { readTotp, type Totp } from './totp'
 
-/** The fields that can be referred to, by KeePass's letter (I, the UUID, is not one). */
+/** The fields that can be referred to, by letter (I, the UUID, is not one). */
 const FIELDS: Record<string, string> = { T: 'Title', U: 'UserName', P: 'Password', A: 'URL', N: 'Notes' }
 const STANDARD = new Set(Object.values(FIELDS))
 
@@ -30,7 +30,7 @@ const uuidHex = (e: Entry): string => kdbxweb.ByteUtils.bytesToHex(e.uuid.toByte
 
 const letterOf = (field: string): string => Object.keys(FIELDS).find((k) => FIELDS[k] === field) ?? 'T'
 
-/** A reference to a field of an entry, by its UUID (with or without dashes): 32 hexadecimal digits, as KeePass writes it. */
+/** A reference to a field of an entry, by its UUID (with or without dashes): 32 hexadecimal digits. */
 export const referenceByUuid = (uuid: string, field: string): string => `{REF:${letterOf(field)}@I:${uuid.replace(/-/g, '').toUpperCase()}}`
 export const referenceTo = (e: Entry, field: string): string => referenceByUuid(uuidHex(e), field)
 
@@ -69,8 +69,8 @@ export class FieldRefs {
   }
 
   /**
-   * The first entry whose field is the text, then in another case, then holds it (KeePassXC compares the whole field,
-   * KeePass looks inside). A field that is a reference itself is never the one: it would find its own text.
+   * The first entry whose field is the text, then in another case, then holds it (apps
+   * differ: some compare the whole field, others look inside). A field that is a reference itself is never the one: it would find its own text.
    */
   private find(where: string, text: string): Entry | null {
     if (!text) return null
@@ -138,7 +138,7 @@ export class FieldRefs {
       result += value ?? m[0]
     }
     result += text.slice(at)
-    // One that isn't written as KeePass does.
+    // One that isn't written as it should be.
     if (hasReference(rest + text.slice(at))) out.unresolved = true
     return { ...out, text: result }
   }
@@ -164,7 +164,7 @@ export class FieldRefs {
     if (by === 'Password' || isProtected(entry, by)) return { text: '', problem: 'secret' }
     if (/[{}\r\n]/.test(text)) return { text: '', problem: 'unusable' }
     const wanted = text.toLowerCase()
-    // Inside other texts too: KeePass doesn't compare the whole field.
+    // Inside other texts too: some apps don't compare the whole field.
     const several = this.entries().some((e) => e !== entry && fieldText(e, by).toLowerCase().includes(wanted))
     return { text: `{REF:${letterOf(field)}@${letterOf(by)}:${text}}`, problem: several ? 'several' : null }
   }

@@ -403,7 +403,7 @@ export default function App(): ReactNode {
       const plainMod = mod && !e.shiftKey && !e.altKey
       const inLists = !isTextInput(document.activeElement) && !!document.activeElement?.closest('.table-body, .tree')
       const key = e.key.toLowerCase()
-      // ⌘C / Ctrl+C copies the password in the entry list (as in KeePass, KeePassXC and KeeWeb),
+      // ⌘C / Ctrl+C copies the password in the entry list,
       // and the group itself in the group tree.
       if (plainMod && key === 'c' && inLists && !window.getSelection()?.toString()) {
         e.preventDefault()

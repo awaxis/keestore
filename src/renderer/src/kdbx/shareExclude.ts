@@ -1,6 +1,6 @@
 /**
  * CR-077: the fields and attachments an entry keeps out of every share, in its custom data (KDBX 4), by name. Other
- * KeePass apps ignore it. The title is always shared.
+ * apps ignore it. The title is always shared.
  *
  * CR-080: a group can keep field names out too (never attachments), in its own custom data under the same key. An
  * entry's exclusions are its own plus those of every group above it, root included; group rules win: nothing below

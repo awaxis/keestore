@@ -128,7 +128,7 @@ export interface LoginMatches {
 }
 
 /** `decisions` are the ones remembered on this computer. `expired`: expired entries too (CR-060). */
-/** `httpAuth`: asked for the browser's sign-in dialog; entries say whether they are for it (CR-070), as in KeePassXC. */
+/** `httpAuth`: asked for the browser's sign-in dialog; entries say whether they are for it (CR-070). */
 export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, decisions: Decisions = {}, expired = false, httpAuth = false): Promise<LoginMatches> {
   const bin = recycleBin(db)
   const templates = templatesGroup(db)
@@ -147,7 +147,7 @@ export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, dec
   const allowed: Entry[] = []
   const toConfirm: Entry[] = []
   for (const { e } of scored) {
-    // As in KeePassXC, expired credentials aren't sent to the browser, unless the user wants them.
+    // Expired credentials aren't sent to the browser, unless the user wants them.
     if (!expired && isExpired(e)) continue
     const answers = await Promise.all([siteHost, formHost].filter(Boolean).map((h) => decisionFor(db, e, h, decisions)))
     if (answers.includes(false)) continue
@@ -212,7 +212,7 @@ export async function codeFor(db: Kdbx, keys: Key[], hex: string, expired = fals
 
 // ---------------------------------------------------------------- saving logins
 
-/** The group new browser logins go to, created on first use as KeePassXC does. */
+/** The group new browser logins go to, created on first use. */
 function browserGroup(db: Kdbx): Group {
   const bin = recycleBin(db)
   for (const g of db.getDefaultGroup().allGroups()) {
