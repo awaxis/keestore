@@ -1,9 +1,11 @@
 import { isExecutable } from '@shared/attachments'
+import type { ContextMenuItem } from '@shared/api'
 import { formatDate, formatDecimal, t } from '@shared/i18n'
 import type { BrowserSite, ChangedPart, CustomFieldView, CustomIconView, EntryView, GroupDetails, PathItem, TextView } from '@shared/engine'
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { DEFAULT_SEQUENCE } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
+import { EXPIRY_CHOICES, expiryIn, type ExpiryUnit } from '../kdbx/expiry'
 import { hasReference, referenceByUuid } from '../kdbx/fieldRefs'
 import { RefButton, RefPreview } from './FieldReference'
 import { droppedPasskeys, readDropped, useFileDrop } from '../fileDrop'
@@ -289,13 +291,28 @@ export function StrengthMeter({ password }: { password: string }): ReactNode {
   )
 }
 
+const EXPIRY_LABEL = { days: 'expiry.days', weeks: 'expiry.weeks', months: 'expiry.months', years: 'expiry.years' } as const
+
 function ExpiryEdit(props: { expires: boolean; expiryTime: Date | null; onChange: (p: { expires: boolean; expiryTime: Date | null }) => void }): ReactNode {
+  // Each choice with its date (CR-095).
+  const choose = async (): Promise<void> => {
+    const now = new Date()
+    const items = EXPIRY_CHOICES.flatMap(([unit, counts], i): ContextMenuItem[] => [
+      ...(i ? [{ type: 'separator' } as const] : []),
+      ...counts.map((n) => ({ id: `${unit} ${n}`, label: `${t(EXPIRY_LABEL[unit], { n })}  —  ${formatDate(expiryIn(unit, n, now))}` }))
+    ])
+    const [unit, n] = (await api.showContextMenu(items))?.split(' ') ?? []
+    if (unit) props.onChange({ expires: true, expiryTime: expiryIn(unit as ExpiryUnit, Number(n)) })
+  }
   return (
     <div className="field">
-      <label className="checkbox">
-        <input type="checkbox" checked={props.expires} onChange={(e) => props.onChange({ expires: e.target.checked, expiryTime: props.expiryTime ?? new Date(toLocalInput(null)) })} />
-        {t('expires')}
-      </label>
+      <div className="expiry-head">
+        <label className="checkbox">
+          <input type="checkbox" checked={props.expires} onChange={(e) => props.onChange({ expires: e.target.checked, expiryTime: props.expiryTime ?? new Date(toLocalInput(null)) })} />
+          {t('expires')}
+        </label>
+        {props.expires && <IconButton glyph="calendar" title={t('expiry.choose')} onClick={() => void choose()} />}
+      </div>
       {props.expires && (
         <input type="datetime-local" value={toLocalInput(props.expiryTime)} onChange={(e) => props.onChange({ expires: true, expiryTime: e.target.value ? new Date(e.target.value) : null })} />
       )}

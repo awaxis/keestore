@@ -1252,6 +1252,7 @@ button.ref-mark:focus-visible .ref-mark-text {
   cursor: pointer;
   text-decoration: underline;
 }
+.expiry-head,
 .notes-head {
   display: flex;
   align-items: center;
