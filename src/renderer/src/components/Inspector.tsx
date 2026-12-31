@@ -26,7 +26,7 @@ import { TagsEdit } from './TagsEdit'
 import { TotpEdit, TotpField } from './TotpFields'
 import { useShareExclude, GroupShareExclude } from './ShareExclude'
 import { SHARE_EXCLUDE_TOTP } from '@shared/share'
-import { UrlsEdit } from './UrlFields'
+import { UrlInput, UrlsEdit } from './UrlFields'
 import { BrowserLine, BrowserTab } from './BrowserTab'
 
 const api = window.keestore
@@ -221,7 +221,7 @@ function ReadUrls({ fields, link, reveal }: { fields: CustomFieldView[]; link?: 
     .map((f, i) => <ReadField key={f.key} label={t('urls.label')} hideLabel={i > 0} value={f} reveal={reveal(f.key)} link={link} />)
 }
 
-function EditField(props: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; placeholder?: string; select?: boolean; labelExtra?: ReactNode; /** The entry and the field, for references (CR-068): none for a group. */ refers?: { entry: string; field: string } }): ReactNode {
+function EditField(props: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; url?: boolean; select?: boolean; labelExtra?: ReactNode; /** The entry and the field, for references (CR-068): none for a group. */ refers?: { entry: string; field: string } }): ReactNode {
   const selected = useRef(false)
   const input = useRef<HTMLInputElement | null>(null)
   const id = useId()
@@ -239,7 +239,11 @@ function EditField(props: { label: string; value: string; onChange: (v: string) 
         {props.labelExtra}
       </div>
       <div className={`field-box${props.refers ? ' one' : ''}`}>
-        <input id={id} type="text" ref={selectOnce} value={props.value} onChange={(e) => props.onChange(e.target.value)} autoFocus={props.autoFocus} placeholder={props.placeholder} spellCheck={false} />
+        {props.url ? (
+          <UrlInput id={id} ref={input} value={props.value} onChange={props.onChange} />
+        ) : (
+          <input id={id} type="text" ref={selectOnce} value={props.value} onChange={(e) => props.onChange(e.target.value)} autoFocus={props.autoFocus} spellCheck={false} />
+        )}
         {props.refers && (
           <span className="field-box-buttons">
             <RefButton target={input} {...props.refers} value={props.value} onChange={props.onChange} />
@@ -638,7 +642,7 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
               <EditField label={t('username')} value={draft.username} onChange={(username) => set({ username })} labelExtra={exclude('fields', 'UserName')} refers={{ entry: v.id, field: 'UserName' }} />
               <PasswordEdit value={draft.password} onChange={(password) => set({ password })} labelExtra={exclude('fields', 'Password')} entry={v.id} />
               <TotpEdit draft={draft} labelExtra={exclude('fields', SHARE_EXCLUDE_TOTP)} />
-              <EditField label={t('history.url')} value={draft.url} onChange={(url) => set({ url })} placeholder="https://" labelExtra={exclude('fields', 'URL')} refers={{ entry: v.id, field: 'URL' }} />
+              <EditField label={t('history.url')} value={draft.url} onChange={(url) => set({ url })} url labelExtra={exclude('fields', 'URL')} refers={{ entry: v.id, field: 'URL' }} />
               <UrlsEdit draft={draft} entry={v.id} />
               <TagsEdit tags={draft.tags} onChange={(tags) => set({ tags })} />
               <ExpiryEdit expires={draft.expires} expiryTime={draft.expiryTime} onChange={set} />

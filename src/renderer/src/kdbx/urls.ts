@@ -24,13 +24,30 @@ export function storedFields(fields: CustomField[]): CustomField[] {
   const keys = fields.map((f) => f.key.trim())
   const typed = new Set(keys.filter((_, i) => !fields[i].url))
   return fields
-    .filter((f) => !f.url || f.value.trim())
+    .filter((f) => !f.url || (f.value.trim() && !isBareStart(f.value)))
     .map((f) => {
       if (!f.url || !typed.has(f.key)) return f
       const key = nextUrlKey(keys)
       keys.push(key)
       return { ...f, key }
     })
+}
+
+export const URL_START = 'https://'
+
+/** `https://` alone, or what is left of it: no URL. */
+export const isBareStart = (text: string): boolean => /^\s*https:\/{0,2}\s*$/i.test(text)
+
+/**
+ * A URL field's text after typing or pasting: `https://` is put before a text that has just been started (`fresh`),
+ * and goes away again when it turns out to have its own scheme (`https://ssh://`). A reference, a placeholder or a
+ * quoted URL stays as it is.
+ */
+export function completeUrl(text: string, fresh: boolean): string {
+  const own = /^https:\/\/([a-z][a-z0-9+.-]*:\/\/.*)$/is.exec(text)
+  if (own) return own[1]
+  // `mailto:x` has a scheme too; `localhost:8080` a port.
+  return fresh && /^[\p{L}\p{N}*[]/u.test(text) && !/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text) ? URL_START + text : text
 }
 
 export function parseUrl(raw: string): { url: URL; explicitScheme: boolean } | null {

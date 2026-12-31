@@ -3,7 +3,7 @@ import * as kdbxweb from 'kdbxweb'
 import { addEntry, applyEntryDraft, createDatabase, entryDraft, fieldText, isProtected, type EntryDraft } from '../src/renderer/src/kdbx/database'
 import { entryUrls, findLogins } from '../src/renderer/src/kdbx/browser'
 import { defaultSearchOptions as defaults, searchEntries } from '../src/renderer/src/kdbx/search'
-import { addUrl, hostProblem, isUrlField, nextUrlKey, urlProblem } from '../src/renderer/src/kdbx/urls'
+import { addUrl, completeUrl, hostProblem, isUrlField, nextUrlKey, urlProblem } from '../src/renderer/src/kdbx/urls'
 
 const make = (): { db: kdbxweb.Kdbx; e: kdbxweb.KdbxEntry } => {
   const db = createDatabase('Test', 'pw', null, { memoryMiB: 1, iterations: 2, parallelism: 1 })
@@ -75,5 +75,32 @@ describe('additional URLs', () => {
     expect(searchEntries(db, 'other.test', noUrl)).toEqual([])
     expect(searchEntries(db, 'url:other', noUrl)).toEqual([e])
     expect(searchEntries(db, 'url:^https://third', { ...defaults, regex: true })).toEqual([e])
+  })
+})
+
+describe('https:// put by itself', () => {
+  it('comes with the first character, and leaves a text with its own scheme alone', () => {
+    const fresh = (t: string) => completeUrl(t, true)
+    expect(['e', 'h', 'example.com', 'localhost:8080', '192.168.1.1', '*.example.com', '[::1]', 'éa.fr'].map(fresh)).toEqual(
+      ['e', 'h', 'example.com', 'localhost:8080', '192.168.1.1', '*.example.com', '[::1]', 'éa.fr'].map((t) => `https://${t}`)
+    )
+    for (const t of ['', ' ', 'https://a.com', 'http://a.com', 'mailto:a@b.c', 'cmd://x', '{REF:A@T:Main}', '"https://a.com/x"', '/path']) expect(fresh(t)).toBe(t)
+    // Typed one by one, in all.
+    for (const t of ['https://a.com', 'http://a.com', 'ssh://host', 'a.com/x://y']) {
+      const typed = [...t].reduce((v, c) => completeUrl(v + c, !v), '')
+      expect(typed).toBe(t.startsWith('a') ? `https://${t}` : t)
+    }
+    // Cut down by the user: not put back.
+    expect(completeUrl('a.com', false)).toBe('a.com')
+  })
+
+  it('is not stored alone', async () => {
+    const { db, e } = make()
+    const d = entryDraft(e)
+    d.url = 'https://'
+    add(d, 'https://')
+    await applyEntryDraft(db, e, d)
+    expect(fieldText(e, 'URL')).toBe('')
+    expect(entryDraft(e).custom).toEqual([])
   })
 })

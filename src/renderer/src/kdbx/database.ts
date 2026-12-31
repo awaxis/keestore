@@ -10,7 +10,7 @@ import { carryHistory, itemsBefore, pushHistory, settleItems } from './itemData'
 import { notesMonospace, setNotesMonospace } from './notes'
 import { groupShareExcludeOf, setGroupShareExclude, setShareExclude, shareExcludeOf } from './shareExclude'
 import { parseTotp, readTotp, type Totp } from './totp'
-import { isUrlField, storedFields } from './urls'
+import { isBareStart, isUrlField, storedFields } from './urls'
 
 export type Kdbx = kdbxweb.Kdbx
 export type Group = kdbxweb.KdbxGroup
@@ -553,7 +553,7 @@ export async function applyEntryDraft(db: Kdbx, entry: Entry, d: EntryDraft): Pr
   entry.fields.set(StdField.Title, d.title)
   entry.fields.set(StdField.UserName, d.username)
   entry.fields.set(StdField.Password, kdbxweb.ProtectedValue.fromString(d.password))
-  entry.fields.set(StdField.URL, d.url)
+  entry.fields.set(StdField.URL, isBareStart(d.url) ? '' : d.url)
   entry.fields.set(StdField.Notes, d.notes)
   setNotesMonospace(entry, d.notesMonospace)
   // A value that can't be read is left as it was, unless changed.
