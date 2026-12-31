@@ -384,7 +384,7 @@ export const en = {
   'ref.several': 'Other entries hold this text too: the reference may find one of them instead.',
   'ref.empty': 'This field is empty: choose another way to find the entry.',
   'ref.unusable': 'This text has braces or several lines, which a reference can’t hold: choose another way to find the entry.',
-  'ref.secret': 'The secret itself will be written in the reference, readable by anyone who sees this field. Prefer the UUID.',
+  'ref.secret': 'This field is protected, and its text would be readable in the reference: choose another way to find the entry.',
   'ref.copied': 'Reference copied: {label}',
   'ref.show': 'The value comes from “{title}”: show this entry',
   'ref.unresolved': 'Reference not found',

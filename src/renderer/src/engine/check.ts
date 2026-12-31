@@ -65,6 +65,7 @@ const files = (v: unknown): boolean =>
 const isShareExclude = record({ fields: list(text(LIMITS.field)), files: list(text(LIMITS.field)) })
 
 const isRefField = (v: unknown): boolean => v === 'Title' || v === 'UserName' || v === 'Password' || v === 'URL' || v === 'Notes'
+const isRefKey = (v: unknown): boolean => isRefField(v) && v !== 'Password'
 
 const isEntryDraft = record(
   {
@@ -231,7 +232,7 @@ const shapes: Record<EngineAction, Shape> = {
   itemsInfo: { doc: isId, kind: isKind, ids: idList },
   referrers: { doc: isId, kind: isKind, ids: idList },
   refSources: { doc: isId, except: isId },
-  refMake: { doc: isId, entry: isId, field: isRefField, by: orNull(isRefField), confirmed: bool },
+  refMake: { doc: isId, entry: isId, field: isRefField, by: orNull(isRefKey) },
   refPreview: { doc: isId, entry: isId, field: text(LIMITS.field), text: value },
   ancestors: { doc: isId, kind: isKind, id: isId },
   newKeyFile: {},

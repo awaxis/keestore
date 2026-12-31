@@ -59,11 +59,13 @@ export function SequenceInput(props: { label: string; value: string; placeholder
     })
   }
   return (
-    <div className="input-row">
+    <div className="field-box one">
       <input ref={input} type="text" value={props.value} placeholder={props.placeholder} onChange={(e) => props.onChange(e.target.value)} spellCheck={false} aria-label={props.label} />
-      <button className="icon-button" title={t('autotype.insert')} aria-label={t('autotype.insert')} onClick={() => void insert()}>
-        <Glyph name="options" size={14} />
-      </button>
+      <span className="field-box-buttons">
+        <button className="icon-button" title={t('autotype.insert')} aria-label={t('autotype.insert')} onClick={() => void insert()}>
+          <Glyph name="options" size={14} />
+        </button>
+      </span>
     </div>
   )
 }

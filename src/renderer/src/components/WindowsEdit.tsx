@@ -51,8 +51,8 @@ export function WindowsEdit(props: { windows: K.WindowAssociation[]; sequence: s
                 spellCheck={false}
                 onChange={(e) => change(i, { window: e.target.value })}
               />
-              <button className="icon-button" title={t('windows.remove')} aria-label={t('windows.remove')} onClick={() => onChange(windows.filter((_, j) => j !== i))}>
-                <Glyph name="minus" size={14} />
+              <button className="icon-button remove" title={t('windows.remove')} aria-label={t('windows.remove')} onClick={() => onChange(windows.filter((_, j) => j !== i))}>
+                <Glyph name="delete" size={14} />
               </button>
             </div>
             <SequenceInput label={t('autotype.sequence')} value={w.sequence} placeholder={props.sequence} custom={props.custom} onChange={(sequence) => change(i, { sequence })} />

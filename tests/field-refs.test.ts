@@ -105,9 +105,9 @@ describe('field references: making one', () => {
   it('finds back the entry it was made from, by each field', () => {
     const { db, main } = sample()
     const refs = new FieldRefs(db)
-    for (const by of [null, 'Title', 'UserName', 'Password', 'URL', 'Notes']) {
+    for (const by of [null, 'Title', 'UserName', 'URL', 'Notes']) {
       const made = refs.make(main, 'URL', by)
-      expect(made).toMatchObject({ problem: null, secret: by === 'Password' })
+      expect(made).toMatchObject({ problem: null })
       expect(read(db, made.text).text, made.text).toBe('https://main.example.com')
     }
   })
@@ -117,8 +117,11 @@ describe('field references: making one', () => {
     make(db, { Title: 'Old main account' })
     const odd = make(db, { Title: 'a}b', UserName: '{REF:U@T:x}', Notes: 'two\nlines', URL: ' ' })
     const refs = new FieldRefs(db)
-    expect(refs.make(main, 'Password', 'Title')).toEqual({ text: '{REF:P@T:Main account}', problem: 'several', secret: false })
-    for (const [by, problem] of [['Title', 'unusable'], ['UserName', 'unusable'], ['Notes', 'unusable'], ['URL', 'empty'], ['Password', 'empty']]) expect(refs.make(odd, 'Title', by)).toEqual({ text: '', problem, secret: false })
+    expect(refs.make(main, 'Password', 'Title')).toEqual({ text: '{REF:P@T:Main account}', problem: 'several' })
+    // Protected: its text would be readable in the reference.
+    main.fields.set('UserName', p('sam'))
+    for (const by of ['Password', 'UserName']) expect(refs.make(main, 'Title', by)).toEqual({ text: '', problem: 'secret' })
+    for (const [by, problem] of [['Title', 'unusable'], ['UserName', 'unusable'], ['Notes', 'unusable'], ['URL', 'empty'], ['Password', 'empty']]) expect(refs.make(odd, 'Title', by)).toEqual({ text: '', problem })
   })
 })
 
@@ -253,13 +256,14 @@ describe('field references: what the window gets', () => {
     expect(await o.ask({ action: 'reveal', doc: o.doc, entry: o.shop, field: 'Password', version: null })).toBe(SECRET)
   })
 
-  it('lists the entries to refer to, and gives a secret only once inserted', async () => {
+  it('lists the entries to refer to, and never makes a reference that holds a secret', async () => {
     const o = await opened()
     const list = await o.ask<RefSource[]>({ action: 'refSources', doc: o.doc, except: o.shop })
     expect(list.map((x) => x.id)).toEqual([o.main, o.odd])
     expect(list[0]).toMatchObject({ title: 'Main account', userName: 'sam', notes: 'Shared by all' })
-    const made = { action: 'refMake', doc: o.doc, entry: o.main, field: 'UserName', by: 'Password' }
-    expect(await o.ask<MadeRef>({ ...made, confirmed: false })).toEqual({ text: '', problem: null, secret: true })
+    const make = { action: 'refMake', doc: o.doc, entry: o.main, field: 'UserName' }
+    expect(await o.ask<MadeRef>({ ...make, by: 'Title' })).toEqual({ text: '{REF:U@T:Main account}', problem: null })
+    await expect(o.ask<MadeRef>({ ...make, by: 'Password' })).rejects.toThrow()
     const preview = (text: string, field = 'Notes') => o.ask<TextView>({ action: 'refPreview', doc: o.doc, entry: o.shop, field, text })
     expect(await preview('I am {REF:U@T:Main account}')).toEqual({ value: 'I am sam', hidden: false, filled: true })
     expect(await preview('{REF:P@T:Main account}')).toEqual({ value: '', hidden: true, filled: true })
@@ -267,7 +271,6 @@ describe('field references: what the window gets', () => {
     // To itself, while it is typed.
     expect(await preview(`{REF:N@I:${Buffer.from(o.shop, 'base64').toString('hex')}}`)).toMatchObject({ ref: 'unresolved' })
     expect(o.sent.join('\n')).not.toContain(SECRET)
-    expect((await o.ask<MadeRef>({ ...made, confirmed: true })).text).toBe(`{REF:U@P:${SECRET}}`)
   })
 
   it('counts the entries that refer to what is deleted, and offers references outside the bin only', async () => {

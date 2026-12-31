@@ -155,18 +155,18 @@ export class FieldRefs {
 
   /**
    * A reference to a field of an entry that `by` identifies: a standard field, or null for the UUID. A text that can't
-   * stand in a reference makes none. `secret`: it writes a password or a protected text in the reference, readable.
+   * stand in a reference makes none, nor does a password or a protected text: anyone who sees the field would read it.
    */
   make(entry: Entry, field: string, by: string | null): MadeRef {
-    if (by === null) return { text: referenceTo(entry, field), problem: null, secret: false }
+    if (by === null) return { text: referenceTo(entry, field), problem: null }
     const text = fieldText(entry, by)
-    const secret = by === 'Password' || isProtected(entry, by)
-    if (!text.trim()) return { text: '', problem: 'empty', secret: false }
-    if (/[{}\r\n]/.test(text)) return { text: '', problem: 'unusable', secret: false }
+    if (!text.trim()) return { text: '', problem: 'empty' }
+    if (by === 'Password' || isProtected(entry, by)) return { text: '', problem: 'secret' }
+    if (/[{}\r\n]/.test(text)) return { text: '', problem: 'unusable' }
     const wanted = text.toLowerCase()
     // Inside other texts too: KeePass doesn't compare the whole field.
     const several = this.entries().some((e) => e !== entry && fieldText(e, by).toLowerCase().includes(wanted))
-    return { text: `{REF:${letterOf(field)}@${letterOf(by)}:${text}}`, problem: several ? 'several' : null, secret }
+    return { text: `{REF:${letterOf(field)}@${letterOf(by)}:${text}}`, problem: several ? 'several' : null }
   }
 
   /** The entries a reference can be made to, in the database's order. */

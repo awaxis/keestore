@@ -4,7 +4,7 @@
  */
 import { t } from '@shared/i18n'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
-import type { MadeRef, RefField, RefSource, TextView } from '@shared/engine'
+import type { MadeRef, RefField, RefKey, RefSource, TextView } from '@shared/engine'
 import { hasReference } from '../kdbx/fieldRefs'
 import { useStore } from '../store'
 import { useVault, vaultRequest } from '../vaultLink'
@@ -13,6 +13,8 @@ import { Dialog } from './Modals'
 import { fieldLabel } from './ShareExclude'
 
 export const REF_FIELDS: readonly RefField[] = ['Title', 'UserName', 'Password', 'URL', 'Notes']
+/** Not by the password: the reference would hold it, readable. */
+const REF_KEYS: readonly RefKey[] = ['Title', 'UserName', 'URL', 'Notes']
 export const isRefField = (key: string): key is RefField => (REF_FIELDS as readonly string[]).includes(key)
 
 type Input = HTMLInputElement | HTMLTextAreaElement
@@ -75,7 +77,7 @@ const plain = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').t
 /** More rows than this are found with the filter. */
 const MAX_ROWS = 300
 
-const problemText = { several: 'ref.several', empty: 'ref.empty', unusable: 'ref.unusable' } as const
+const problemText = { several: 'ref.several', empty: 'ref.empty', unusable: 'ref.unusable', secret: 'ref.secret' } as const
 
 const close = (): void => useStore.setState({ modal: null })
 
@@ -85,7 +87,7 @@ export function InsertReference(props: { entry: string; field: RefField; onInser
   const [filter, setFilter] = useState('')
   const [chosen, setChosen] = useState<string | null>(null)
   const [field, setField] = useState<RefField>(props.field)
-  const [by, setBy] = useState<RefField | null>(null)
+  const [by, setBy] = useState<RefKey | null>(null)
   const list = useRef<HTMLDivElement>(null)
 
   const texts = useMemo(() => (sources ?? []).map((s) => plain([s.title, s.userName, s.url, s.notes, s.groupPath].join('\n'))), [sources])
@@ -94,8 +96,8 @@ export function InsertReference(props: { entry: string; field: RefField; onInser
   const found = (sources ?? []).filter((_, i) => words.every((w) => texts[i].includes(w)))
   const rows = found.slice(0, MAX_ROWS)
   const shown = rows.some((s) => s.id === chosen) ? chosen : null
-  const made = useVault<MadeRef>(doc && shown ? { action: 'refMake', doc, entry: shown, field, by, confirmed: false } : null)
-  const ready = !!made && (made.text !== '' || made.secret)
+  const made = useVault<MadeRef>(doc && shown ? { action: 'refMake', doc, entry: shown, field, by } : null)
+  const ready = !!made?.text
 
   useEffect(() => {
     list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
@@ -103,8 +105,8 @@ export function InsertReference(props: { entry: string; field: RefField; onInser
 
   const insert = async (entry: string | null = shown): Promise<void> => {
     if (!doc || !entry) return
-    // Asked again: a double-click chooses and inserts, and a secret is given only now.
-    const r = await vaultRequest({ action: 'refMake', doc, entry, field, by, confirmed: true })
+    // Asked again: a double-click chooses and inserts at once.
+    const r = await vaultRequest({ action: 'refMake', doc, entry, field, by })
     const text = r.ok ? (r.value as MadeRef).text : ''
     if (!text || useStore.getState().modal?.type !== 'insert-reference') return
     close()
@@ -168,9 +170,9 @@ export function InsertReference(props: { entry: string; field: RefField; onInser
         </label>
         <label className="field">
           <div className="field-label">{t('ref.by')}</div>
-          <select value={by ?? ''} onChange={(e) => setBy((e.target.value || null) as RefField | null)}>
+          <select value={by ?? ''} onChange={(e) => setBy((e.target.value || null) as RefKey | null)}>
             <option value="">{t('ref.byUuid')}</option>
-            {REF_FIELDS.map((f) => (
+            {REF_KEYS.map((f) => (
               <option key={f} value={f}>
                 {fieldLabel(f)}
               </option>
@@ -182,7 +184,6 @@ export function InsertReference(props: { entry: string; field: RefField; onInser
       <div className="ref-result" aria-live="polite">
         <code>{made?.text}</code>
         {made?.problem && <p className={`hint${made.problem === 'several' ? ' warning' : ''}`}>{t(problemText[made.problem])}</p>}
-        {made?.secret && <p className="hint warning">{t('ref.secret')}</p>}
       </div>
       <div className="modal-buttons">
         <span className="spacer" />

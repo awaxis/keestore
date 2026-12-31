@@ -65,8 +65,8 @@ export function ColorsEdit(props: { fgColor: string; bgColor: string; onChange: 
             onChange={(e) => props.onChange({ [which]: e.target.value.toUpperCase() })}
           />
           <span className={`color-code${value.trim() ? '' : ' placeholder'}`}>{value.trim() ? (color ?? value) : t('colors.default')}</span>
-          <button className="icon-button" title={t('colors.clear')} aria-label={t('colors.clear')} disabled={!value.trim()} onClick={() => props.onChange({ [which]: '' })}>
-            <Glyph name="close" size={12} />
+          <button className="icon-button remove" title={t('colors.clear')} aria-label={t('colors.clear')} disabled={!value.trim()} onClick={() => props.onChange({ [which]: '' })}>
+            <Glyph name="delete" size={14} />
           </button>
         </div>
         <div className="color-quick">

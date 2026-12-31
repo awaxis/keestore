@@ -1074,8 +1074,10 @@ body.resizing-rows * {
 .window-edit {
   padding-bottom: 6px;
 }
-.window-edit > .input-row + .input-row {
-  padding-left: 14px;
+/* Its right edge under the title's, whose bin comes after it. */
+.window-edit > .input-row + .field-box {
+  flex: none;
+  margin: 0 28px 0 14px;
 }
 .window-edit .hint.error-text {
   color: var(--danger);
@@ -1435,8 +1437,16 @@ button.ref-mark:focus-visible .ref-mark-text {
   display: flex;
   gap: 1px;
 }
-.icon-button.remove {
+.icon-button.remove,
+.remove-passkey svg {
   color: var(--danger);
+}
+.icon-button.remove:disabled {
+  color: var(--text-faint);
+  opacity: 0.5;
+}
+.remove-passkey {
+  margin-top: 10px;
 }
 .notes-head-actions {
   display: inline-flex;

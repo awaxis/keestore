@@ -49,9 +49,9 @@ export function formatSize(bytes: number): string {
 
 // ---------------------------------------------------------------- shared pieces
 
-function IconButton(props: { glyph: Parameters<typeof Glyph>[0]['name']; title: string; onClick: () => void }): ReactNode {
+function IconButton(props: { glyph: Parameters<typeof Glyph>[0]['name']; title: string; onClick: () => void; remove?: boolean }): ReactNode {
   return (
-    <button className="icon-button" title={props.title} aria-label={props.title} onClick={props.onClick}>
+    <button className={`icon-button${props.remove ? ' remove' : ''}`} title={props.title} aria-label={props.title} onClick={props.onClick}>
       <Glyph name={props.glyph} size={14} />
     </button>
   )
@@ -196,8 +196,8 @@ function PasskeyFields({ info, onRemove, entryId }: { info: { relyingParty: stri
             </div>
           </div>
         ) : (
-          <button className="button add-row" onClick={() => setConfirming(true)}>
-            <Glyph name="minus" size={12} /> {t('passkey.remove')}
+          <button className="button add-row remove-passkey" onClick={() => setConfirming(true)}>
+            <Glyph name="delete" size={12} /> {t('passkey.remove')}
           </button>
         ))}
       {entryId && (
@@ -717,7 +717,7 @@ function EntryInspector({ doc, v, draft }: { doc: string; v: EntryView; draft: K
                   <span className="list-main">{a.name}</span>
                   <span className="list-dim">{formatSize(a.data.byteLength)}</span>
                   {exclude('files', a.name)}
-                  <IconButton glyph="minus" title={t('remove')} onClick={() => set({ attachments: draft.attachments.filter((x) => x !== a) })} />
+                  <IconButton glyph="delete" remove title={t('remove')} onClick={() => set({ attachments: draft.attachments.filter((x) => x !== a) })} />
                 </div>
               ))}
               <button

@@ -890,10 +890,8 @@ export class Vault {
           .filter((e) => e.uuid.id !== r.except)
           .map((e) => refSource(e, refs))
       }
-      case 'refMake': {
-        const made = new FieldRefs(this.doc(r.doc).db).make(this.entry(r.doc, r.entry), r.field, r.by)
-        return made.secret && !r.confirmed ? { ...made, text: '' } : made
-      }
+      case 'refMake':
+        return new FieldRefs(this.doc(r.doc).db).make(this.entry(r.doc, r.entry), r.field, r.by)
       case 'refPreview':
         return refPreview(new FieldRefs(this.doc(r.doc).db), r.entry, r.field, r.text)
       case 'referrers': {

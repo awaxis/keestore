@@ -385,7 +385,7 @@ export const fr: Dictionary = {
   'ref.several': 'D’autres entrées contiennent aussi ce texte\u00a0: la référence peut trouver l’une d’elles à la place.',
   'ref.empty': 'Ce champ est vide\u00a0: choisissez une autre façon de retrouver l’entrée.',
   'ref.unusable': 'Ce texte contient des accolades ou plusieurs lignes, ce qu’une référence n’accepte pas\u00a0: choisissez une autre façon de retrouver l’entrée.',
-  'ref.secret': 'Le secret lui-même sera écrit dans la référence, lisible par quiconque voit ce champ. Préférez l’UUID.',
+  'ref.secret': 'Ce champ est protégé, et son texte serait lisible dans la référence\u00a0: choisissez une autre façon de retrouver l’entrée.',
   'ref.copied': 'Référence copiée\u00a0: {label}',
   'ref.show': 'La valeur vient de «\u00a0{title}\u00a0»\u00a0: afficher cette entrée',
   'ref.unresolved': 'Référence introuvable',

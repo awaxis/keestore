@@ -418,10 +418,10 @@ export type EngineRequest =
   /** The entries a field reference can be made to, those of the recycle bin and `except` left out (CR-068). */
   | { action: 'refSources'; doc: string; except: string }
   /**
-   * A reference to `field` of an entry, which `by` identifies (null: its UUID). One that writes a password in it comes
-   * without its text, unless `confirmed`: the user inserts it.
+   * A reference to `field` of an entry, which `by` identifies (null: its UUID). Never by its password, nor by another
+   * protected text: the reference would hold it, readable.
    */
-  | { action: 'refMake'; doc: string; entry: string; field: RefField; by: RefField | null; confirmed: boolean }
+  | { action: 'refMake'; doc: string; entry: string; field: RefField; by: RefKey | null }
   /** What a text being typed in a field reads once its references are resolved. */
   | { action: 'refPreview'; doc: string; entry: string; field: string; text: string }
   /** How many other entries have a field that refers to these items (CR-068): asked before deleting them. */
@@ -666,6 +666,8 @@ export interface EntryRow {
 
 /** The fields a reference can be made to (CR-068). */
 export type RefField = 'Title' | 'UserName' | 'Password' | 'URL' | 'Notes'
+/** Those that can identify its entry. */
+export type RefKey = Exclude<RefField, 'Password'>
 
 /** A text of an item. A hidden one (a secret) comes without its value: ask for it with `reveal`. */
 export interface TextView {
@@ -789,11 +791,10 @@ export interface RefSource {
 
 /** A reference as it would be inserted. */
 export interface MadeRef {
-  /** '' when it can't be made, or, unless confirmed, when it holds a secret. */
+  /** '' when it can't be made. */
   text: string
-  /** `several`: other entries hold the same text; `empty`, `unusable`: the text can't identify the entry. */
-  problem: 'several' | 'empty' | 'unusable' | null
-  secret: boolean
+  /** `several`: other entries hold the same text; `empty`, `unusable`: the text can't identify the entry; `secret`: it is protected. */
+  problem: 'several' | 'empty' | 'unusable' | 'secret' | null
 }
 
 /** A field of a share that refers to an entry outside it, or can't be sent as it is (CR-068). Never its value. */
