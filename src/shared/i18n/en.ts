@@ -838,6 +838,7 @@ export const en = {
   'words.tooManyLists': 'There are already {max} word lists: remove one first.',
   'main.chooseWordList': 'Choose a Word List',
   'main.textFiles': 'Text files',
+  'gen.copyClose': 'Copy and Close',
   'gen.another': 'Generate another',
   'gen.length': 'Length: {n}',
   'gen.lookAlike': 'Avoid look-alike characters (I l 1 O 0 o |)',

@@ -839,6 +839,7 @@ export const fr: Dictionary = {
   'words.tooManyLists': 'Il y a déjà {max} listes de mots\u00a0: retirez-en une d’abord.',
   'main.chooseWordList': 'Choisir une liste de mots',
   'main.textFiles': 'Fichiers texte',
+  'gen.copyClose': 'Copier et fermer',
   'gen.another': 'En générer un autre',
   'gen.length': 'Longueur\u00a0: {n}',
   'gen.lookAlike': 'Éviter les caractères qui se ressemblent (I l 1 O 0 o |)',

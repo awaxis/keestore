@@ -291,6 +291,13 @@ const paths: Record<string, ReactNode> = {
       <path d="M10 10.5H6.5L4.5 13.5 9 14.5M13.5 14v3.5l-3 2-.5-4.5M7 16.5c-1.5.6-2.3 1.9-2.5 3.5 1.7-.2 2.9-1 3.5-2.5" />
     </>
   ),
+  /** Two arrows in a circle: make another. */
+  refresh: (
+    <>
+      <path d="M4 12a8 8 0 0 1 14.3-4.9M20 12a8 8 0 0 1-14.3 4.9" />
+      <path d="M18.5 3v4.3h-4.3M5.5 21v-4.3h4.3" />
+    </>
+  ),
   copy: (
     <>
       <rect x="8" y="8" width="12" height="12" rx="1.5" />

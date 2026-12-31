@@ -1809,7 +1809,7 @@ button.custom-label.renamable:hover {
 .generator-output {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-height: 40px;
   padding: 3px 10px;
   background: var(--bg);

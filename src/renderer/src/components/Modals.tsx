@@ -789,6 +789,12 @@ function GeneratorDialog({
     select(list[Math.min(i, list.length - 1)])
   }
   const cancel = (): void => leave(done)
+  const copy = (): void => void copyValue(pw, true, t('toast.password'))
+  const copyAndClose = (): void =>
+    leave(() => {
+      copy()
+      done()
+    })
   const use = (): void =>
     leave(() => {
       onUse?.(pw)
@@ -887,8 +893,11 @@ function GeneratorDialog({
           </div>
           <div className="generator-output">
             <span className="monospace selectable" data-secret>{pw || '—'}</span>
-            <button className="icon-button" title={t('gen.another')} onClick={() => make(preset)}>
-              <Glyph name="dice" size={16} />
+            <button className="icon-button" title={t('copy')} aria-label={t('copy')} disabled={!pw} onClick={copy}>
+              <Glyph name="copy" size={16} />
+            </button>
+            <button className="icon-button" title={t('gen.another')} aria-label={t('gen.another')} onClick={() => make(preset)}>
+              <Glyph name="refresh" size={16} />
             </button>
           </div>
           <div className="generator-strength">
@@ -948,9 +957,12 @@ function GeneratorDialog({
       </div>
       {!onUse && <NotSavedYet leave={leave} />}
       <div className="modal-buttons">
-        <button className="button" disabled={!pw} onClick={() => void copyValue(pw, true, t('toast.password'))}>
-          {t('copy')}
-        </button>
+        {/* Where the password goes to a field or to the browser, Use Password is the one that closes. */}
+        {!onUse && (
+          <button className="button" disabled={!pw} onClick={copyAndClose}>
+            {t('gen.copyClose')}
+          </button>
+        )}
         <span className="spacer" />
         <button className="button" onClick={cancel}>
           {onUse ? t('cancel') : t('close')}
