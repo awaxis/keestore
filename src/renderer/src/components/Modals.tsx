@@ -682,7 +682,8 @@ const presetName = (p: GeneratorPreset): string => (p.id === DEFAULT_PRESET_ID ?
 
 /**
  * The password generator: presets on the left (Default first, always there), the
- * selected preset's options on the right. Changes to a preset are saved as you make them.
+ * selected preset's options on the right. Changes to a preset are kept aside until Save, so trying
+ * options never edits the database; leaving them asks first.
  * With `onClose`, the generator belongs to someone else (the browser): it closes through that.
  */
 export function Generator(props: { onUse?: (pw: string) => void; onClose?: () => void; title?: string }): ReactNode {
@@ -710,11 +711,21 @@ function GeneratorDialog({
   initial: Awaited<ReturnType<typeof generatorPresets>>
 }): ReactNode {
   const done = onClose ?? close
-  // A local copy, so typing a name doesn't wait for the settings round trip.
-  const [presets, setPresets] = useState<GeneratorPreset[]>(initial.presets)
-  const [startId, setStartId] = useState(initial.start)
-  const [selectedId, setSelectedId] = useState(startId)
-  const preset = presets.find((p) => p.id === selectedId) ?? presets[0]
+  const { readOnly } = initial.owner
+  // A local copy, so the list doesn't wait for the settings round trip.
+  const [saved, setSaved] = useState({ list: initial.presets, start: initial.start })
+  const [selectedId, setSelectedId] = useState(initial.start)
+  // Not saved yet: the selected preset as changed, or a new one, and the preset to open with.
+  const [draft, setDraft] = useState<GeneratorPreset | null>(null)
+  const [draftStart, setDraftStart] = useState<string | null>(null)
+  const kept = saved.list.find((p) => p.id === selectedId)
+  const preset = draft ?? kept ?? saved.list[0]
+  const presets = draft && !kept ? [...saved.list, draft] : saved.list.map((p) => (p.id === preset.id ? preset : p))
+  const startId = draftStart ?? saved.start
+  // Put back as it was, a preset has nothing to save.
+  const changed = !readOnly && (startId !== saved.start || JSON.stringify(preset) !== JSON.stringify(kept))
+  /** What was asked for while changes weren't saved: it gets the presets as they are then. */
+  const [leaving, setLeaving] = useState<{ then: (list: GeneratorPreset[]) => void } | null>(null)
   const [made, setMade] = useState<Awaited<ReturnType<typeof generateFor>>>({ text: '', bits: 0, missing: false })
   const pw = made.text
   // A word list may have to be read first: only the last one asked for is shown.
@@ -734,34 +745,55 @@ function GeneratorDialog({
     setFocusName(false)
   }, [focusName])
 
-  const store = (list: GeneratorPreset[], start = startId): void => {
-    setPresets(list)
-    setStartId(start)
+  const store = (list: GeneratorPreset[], start: string): void => {
+    setSaved({ list, start })
     storeGeneratorPresets(initial.owner, list, start)
   }
+  const dropChanges = (): void => {
+    setDraft(null)
+    setDraftStart(null)
+  }
+  const save = (): void => {
+    store(presets, startId)
+    dropChanges()
+  }
+  const leave = (then: (list: GeneratorPreset[]) => void): void => {
+    if (changed) setLeaving({ then })
+    else then(saved.list)
+  }
   const select = (p: GeneratorPreset): void => {
+    dropChanges()
     setSelectedId(p.id)
     make(p)
   }
   const edit = (patch: Partial<GeneratorPreset>): void => {
     const next = { ...preset, ...patch }
-    store(presets.map((p) => (p.id === next.id ? next : p)))
+    setDraft(next)
     if (!('name' in patch)) make(next)
   }
-  const add = (): void => {
-    const p: GeneratorPreset = { ...preset, id: crypto.randomUUID(), name: uniqueName(t('new.preset'), presets) }
-    store([...presets, p])
-    select(p)
-    setFocusName(true)
-  }
+  const add = (): void =>
+    leave((list) => {
+      const p: GeneratorPreset = { ...(list.find((x) => x.id === selectedId) ?? list[0]), id: crypto.randomUUID(), name: uniqueName(t('new.preset'), list) }
+      select(p)
+      setDraft(p)
+      setFocusName(true)
+    })
   const remove = (): void => {
     if (preset.id === DEFAULT_PRESET_ID) return
-    const i = presets.indexOf(preset)
-    const list = presets.filter((p) => p !== preset)
+    // A new preset that was never saved: there is nothing to remove from the database.
+    if (!kept) return select(saved.list[saved.list.length - 1])
+    const i = saved.list.indexOf(kept)
+    const list = saved.list.filter((p) => p !== kept)
     // The preset the generator opened with is gone: Default takes over.
-    store(list, startId === preset.id ? DEFAULT_PRESET_ID : startId)
+    store(list, saved.start === kept.id ? DEFAULT_PRESET_ID : saved.start)
     select(list[Math.min(i, list.length - 1)])
   }
+  const cancel = (): void => leave(done)
+  const use = (): void =>
+    leave(() => {
+      onUse?.(pw)
+      if (!onClose) close()
+    })
 
   const mode = preset.mode ?? 'password'
   const isDefault = preset.id === DEFAULT_PRESET_ID
@@ -773,8 +805,8 @@ function GeneratorDialog({
     ['symbols', '!#$%…']
   ] as const
 
-  return (
-    <Dialog title={title ?? t('gen.title')} icon="dice" onClose={done} className="generator-dialog">
+  const dialog = (
+    <Dialog title={title ?? t('gen.title')} icon="dice" onClose={cancel} className="generator-dialog">
       <div className="generator">
         <div className="preset-sidebar">
           <div className="preset-list" role="listbox" aria-label={t('gen.presets')}>
@@ -785,7 +817,7 @@ function GeneratorDialog({
                 aria-selected={p.id === preset.id}
                 className={`preset-row${p.id === preset.id ? ' selected' : ''}`}
                 title={presetName(p) || t('untitled')}
-                onClick={() => select(p)}
+                onClick={() => (p.id === preset.id ? make(preset) : leave(() => select(p)))}
               >
                 <span className="preset-name">{presetName(p) || <span className="preset-untitled">{t('untitled')}</span>}</span>
                 {p.id === startId && (
@@ -797,14 +829,14 @@ function GeneratorDialog({
             ))}
           </div>
           <div className="list-controls">
-            <button className="list-control" title={t('gen.addTip')} aria-label={t('gen.add')} onClick={add}>
+            <button className="list-control" title={readOnly ? t('db.readOnly') : t('gen.addTip')} aria-label={t('gen.add')} disabled={readOnly} onClick={add}>
               <Glyph name="plus" size={13} />
             </button>
             <button
               className="list-control"
-              title={isDefault ? t('gen.defaultTip') : t('gen.removeTip')}
+              title={readOnly ? t('db.readOnly') : isDefault ? t('gen.defaultTip') : t('gen.removeTip')}
               aria-label={t('gen.remove')}
-              disabled={isDefault}
+              disabled={isDefault || readOnly}
               onClick={remove}
             >
               <Glyph name="minus" size={13} />
@@ -812,10 +844,10 @@ function GeneratorDialog({
             {missing.length > 0 && (
               <button
                 className="list-control list-control-end"
-                title={initial.owner.readOnly ? t('db.readOnly') : t('gen.suggestTip', { names: missing.map((p) => p.name).join(', ') })}
+                title={readOnly ? t('db.readOnly') : t('gen.suggestTip', { names: missing.map((p) => p.name).join(', ') })}
                 aria-label={t('gen.suggest')}
-                disabled={initial.owner.readOnly}
-                onClick={() => store([...presets, ...missing])}
+                disabled={readOnly}
+                onClick={() => store([...saved.list, ...missing], saved.start)}
               >
                 <Glyph name="rocket" size={13} />
               </button>
@@ -826,18 +858,33 @@ function GeneratorDialog({
           </div>
         </div>
         <div className="preset-details">
-          <label className="field">
+          <div className="field">
             <div className="field-label">{t('name')}</div>
-            <input
-              ref={nameInput}
-              type="text"
-              value={presetName(preset)}
-              maxLength={60}
-              disabled={isDefault}
-              placeholder={t('untitled')}
-              onChange={(e) => edit({ name: e.target.value })}
-            />
-          </label>
+            <div className="input-row">
+              <input
+                ref={nameInput}
+                type="text"
+                aria-label={t('name')}
+                value={presetName(preset)}
+                maxLength={60}
+                disabled={isDefault}
+                placeholder={t('untitled')}
+                onChange={(e) => edit({ name: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && changed && save()}
+              />
+              <button type="button" className="button" title={readOnly ? t('db.readOnly') : t('gen.saveTip')} disabled={!changed} onClick={save}>
+                {t('save')}
+              </button>
+            </div>
+          </div>
+          {/* Above the result, whose height may change with the mode. */}
+          <div className="segmented generator-modes" role="group" aria-label={t('gen.mode')}>
+            {MODES.map(([m, label]) => (
+              <button key={m} type="button" className={mode === m ? 'on' : ''} aria-pressed={mode === m} onClick={() => mode !== m && edit({ mode: m === 'password' ? undefined : m })}>
+                {t(label)}
+              </button>
+            ))}
+          </div>
           <div className="generator-output">
             <span className="monospace selectable" data-secret>{pw || '—'}</span>
             <button className="icon-button" title={t('gen.another')} onClick={() => make(preset)}>
@@ -847,13 +894,6 @@ function GeneratorDialog({
           <div className="generator-strength">
             <StrengthMeter password={pw} bits={made.bits} />
             {mode !== 'password' && <span>{t('gen.bits', { n: made.bits })}</span>}
-          </div>
-          <div className="segmented generator-modes" role="group" aria-label={t('gen.mode')}>
-            {MODES.map(([m, label]) => (
-              <button key={m} type="button" className={mode === m ? 'on' : ''} aria-pressed={mode === m} onClick={() => mode !== m && edit({ mode: m === 'password' ? undefined : m })}>
-                {t(label)}
-              </button>
-            ))}
           </div>
           <div className="form">
             {/* The dialog keeps its height from one mode to the other. */}
@@ -898,42 +938,73 @@ function GeneratorDialog({
                 type="checkbox"
                 checked={preset.id === startId}
                 // Unchecking hands the role back to Default; Default itself can't be unchecked.
-                disabled={isDefault && startId === DEFAULT_PRESET_ID}
-                onChange={(e) => store(presets, e.target.checked ? preset.id : DEFAULT_PRESET_ID)}
+                disabled={readOnly || (isDefault && startId === DEFAULT_PRESET_ID)}
+                onChange={(e) => setDraftStart(e.target.checked ? preset.id : DEFAULT_PRESET_ID)}
               />
               {t('gen.select')}
             </label>
           </div>
         </div>
       </div>
-      {!onUse && <NotSavedYet />}
+      {!onUse && <NotSavedYet leave={leave} />}
       <div className="modal-buttons">
         <button className="button" disabled={!pw} onClick={() => void copyValue(pw, true, t('toast.password'))}>
           {t('copy')}
         </button>
         <span className="spacer" />
-        <button className="button" onClick={done}>
+        <button className="button" onClick={cancel}>
           {onUse ? t('cancel') : t('close')}
         </button>
         {onUse && (
-          <button
-            className="button primary"
-            disabled={!pw}
-            onClick={() => {
-              onUse(pw)
-              if (!onClose) close()
-            }}
-          >
+          <button className="button primary" disabled={!pw} onClick={use}>
             {t('gen.use')}
           </button>
         )}
       </div>
     </Dialog>
   )
+  const stay = (): void => setLeaving(null)
+  return (
+    <>
+      {dialog}
+      {leaving && (
+        <Dialog title={t('ask.preset', { name: presetName(preset) || t('untitled') })} onClose={stay}>
+          <p>{t('ask.presetText')}</p>
+          <div className="modal-buttons">
+            <button className="button" onClick={stay}>
+              {t('ask.keepEditing')}
+            </button>
+            <span className="spacer" />
+            <button
+              className="button"
+              onClick={() => {
+                stay()
+                dropChanges()
+                leaving.then(saved.list)
+              }}
+            >
+              {t('discardChanges')}
+            </button>
+            <button
+              className="button primary"
+              autoFocus
+              onClick={() => {
+                stay()
+                save()
+                leaving.then(presets)
+              }}
+            >
+              {t('save')}
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </>
+  )
 }
 
 /** Passwords generated for the browser that no login holds yet (CR-050). */
-function NotSavedYet(): ReactNode {
+function NotSavedYet({ leave }: { leave: (then: () => void) => void }): ReactNode {
   const list = useRecent((s) => s.list)
   const canSave = useStore((s) => !!s.db && !s.readOnly && !s.draft)
   if (!list.length) return null
@@ -943,14 +1014,14 @@ function NotSavedYet(): ReactNode {
       <p className="hint">{t('gen.notSavedHint')}</p>
       <ul>
         {list.map((p) => (
-          <NotSavedRow key={p.id} p={p} canSave={canSave} />
+          <NotSavedRow key={p.id} p={p} canSave={canSave} onSave={() => leave(() => saveGeneratedAsEntry(p.id))} />
         ))}
       </ul>
     </section>
   )
 }
 
-function NotSavedRow({ p, canSave }: { p: RecentPassword; canSave: boolean }): ReactNode {
+function NotSavedRow({ p, canSave, onSave }: { p: RecentPassword; canSave: boolean; onSave: () => void }): ReactNode {
   const [shown, setShown] = useState(false)
   const time = new Date(p.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   return (
@@ -965,7 +1036,7 @@ function NotSavedRow({ p, canSave }: { p: RecentPassword; canSave: boolean }): R
       <button className="icon-button" title={t('copy')} aria-label={t('copy')} onClick={() => void copyValue(p.value.getText(), true, t('toast.password'))}>
         <Glyph name="copy" size={14} />
       </button>
-      <button className="button" disabled={!canSave} title={canSave ? undefined : t('gen.saveAsEntryOff')} onClick={() => saveGeneratedAsEntry(p.id)}>
+      <button className="button" disabled={!canSave} title={canSave ? undefined : t('gen.saveAsEntryOff')} onClick={onSave}>
         {t('gen.saveAsEntry')}
       </button>
       <button className="icon-button" title={t('gen.forget')} aria-label={t('gen.forget')} onClick={() => forgetGenerated(p.id)}>

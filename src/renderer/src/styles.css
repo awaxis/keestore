@@ -1805,11 +1805,13 @@ button.custom-label.renamable:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px;
+  min-height: 40px;
+  padding: 3px 10px;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  font-size: 15px;
+  font-size: 12px;
+  line-height: 1.3;
 }
 .generator-output span {
   flex: 1;
@@ -2825,10 +2827,6 @@ button.custom-label.renamable:hover {
   right: 0;
   color: var(--text-dim);
   font-size: 11px;
-}
-/* Two lines: a passphrase takes them, and the dialog keeps its height. */
-.generator-dialog .generator-output {
-  min-height: 62px;
 }
 .generator-modes {
   align-self: center;
