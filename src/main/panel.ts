@@ -346,7 +346,9 @@ export class SearchPanel {
   private async fromVault(doc: string, id: string, action: 'user' | 'password' | 'url' | 'totp' | 'open'): Promise<string | null> {
     if (action === 'open') {
       const r = await this.host.vault({ action: 'forClipboard', doc, entry: id, field: 'URL', version: null })
-      const url = r.ok ? (r.value as { text: string }).text.trim() : ''
+      const value = r.ok ? (r.value as { text: string; viaSecret?: boolean }) : null
+      // A secret of another entry never goes into an address (CR-068).
+      const url = value && !value.viaSecret ? value.text.trim() : ''
       if (!/^https?:\/\//i.test(url)) return t('toast.nothing')
       this.host.openExternal(url)
       return null

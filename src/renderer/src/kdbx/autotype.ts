@@ -1,6 +1,7 @@
 import { CONTROL, withinLimits, type TypedKey, type TypeStep } from '../../../shared/autotype'
 import { t } from '../../../shared/i18n'
 import * as K from './database'
+import { hasReference, type FieldRefs } from './fieldRefs'
 import { totpCode } from './totp'
 
 /** Auto-type sequences, as KeePass writes them. Only what can be typed safely is accepted. */
@@ -87,26 +88,27 @@ export function parseSequence(sequence: string): Token[] {
 }
 
 function typed(value: string, name: string): TypeStep {
-  if (/\{REF:/i.test(value)) throw new Error(t('autotype.reference', { name }))
+  if (hasReference(value)) throw new Error(t('autotype.reference', { name }))
   if (CONTROL.test(value)) throw new Error(t('autotype.fieldLines', { name }))
   return { text: value }
 }
 
 /** Everything to type for an entry, read before the first key is sent. What a field holds is never read as a sequence. */
-export async function autoTypeSteps(entry: K.Entry, sequence = sequenceOf(entry)): Promise<TypeStep[]> {
+export async function autoTypeSteps(entry: K.Entry, sequence = sequenceOf(entry), refs?: FieldRefs): Promise<TypeStep[]> {
   const steps: TypeStep[] = []
+  const read = (field: string): string => refs?.text(entry, field) ?? K.fieldText(entry, field)
   for (const token of parseSequence(sequence)) {
     if ('text' in token || 'delay' in token) steps.push(token)
     else if ('key' in token) for (let n = 0; n < token.times; n++) steps.push({ key: token.key })
-    else if ('field' in token) steps.push(typed(K.fieldText(entry, token.field), `{${token.field.toUpperCase()}}`))
+    else if ('field' in token) steps.push(typed(read(token.field), `{${token.field.toUpperCase()}}`))
     else if ('custom' in token) {
       const fields = K.customFields(entry)
       const wanted = token.custom.toLowerCase()
       const field = fields.find((f) => f.key === token.custom) ?? fields.find((f) => f.key.toLowerCase() === wanted)
       if (!field) throw new Error(t('autotype.noField', { name: token.custom }))
-      steps.push(typed(field.value, `{S:${token.custom}}`))
+      steps.push(typed(read(field.key), `{S:${token.custom}}`))
     } else {
-      const totp = K.entryTotp(entry)
+      const totp = refs ? refs.totp(entry) : K.entryTotp(entry)
       if (!totp) throw new Error(t('autotype.noTotp'))
       steps.push({ text: await totpCode(totp) })
     }

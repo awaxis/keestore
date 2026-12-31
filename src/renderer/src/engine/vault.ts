@@ -6,7 +6,7 @@ import * as kdbxweb from 'kdbxweb'
 import { MAIN_ONLY, type EngineRole } from '../../../shared/engine'
 import type { Added, CsvPreview, PasskeyFileProblem, PasskeysImported, PasskeysLoaded, ImportContents, ImportKind, ImportLoaded, ImportSummary, ShareBuilt, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, CopyMenuFacts, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { setLanguage, t } from '../../../shared/i18n'
-import { addCustomIcon, createKeyFile, isProtected, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, makeCredentials, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, trimHistory, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, entryTotp, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import { addCustomIcon, createKeyFile, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, makeCredentials, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, trimHistory, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
 import { changedTags, hasTag } from '../kdbx/tags'
 import { copyableFields, fieldNamesInUse } from '../kdbx/fieldNames'
@@ -19,6 +19,7 @@ import { readPresets, writePresets } from '../kdbx/generatorPresets'
 import * as U from '../undo'
 import { totpCode } from '../kdbx/totp'
 import { autoTypeEnabled, autoTypeSteps } from '../kdbx/autotype'
+import { FieldRefs, referenceTo } from '../kdbx/fieldRefs'
 import { entryTotpCode, panelChips, searchAll, windowResults, type PanelDoc } from '../kdbx/panel'
 import { directRegexTest, sequenceForWindow, type RegexTest } from '../kdbx/windowMatch'
 import { customIconUrl } from '../kdbx/iconUrl'
@@ -26,7 +27,7 @@ import { keepOfferedIcon, offeredIcon, offerIcon, suggestedIconList } from '../k
 import * as S from '../kdbx/ssh'
 import { checkEnvelope, checkRequest, type CheckedRequest } from './check'
 import { runBrowser, type BrowserDoc } from './browser'
-import { alwaysHidden, entryRow, entryView, groupDetails, groupViews } from './views'
+import { entryRow, entryView, groupDetails, groupViews, isHidden } from './views'
 import { previewRows, readTable, rowsToEntries, suggestMapping, tableWidth } from '../kdbx/csvImport'
 import { addImported, addKdbx, kdbxCounts } from './imports'
 import { exportCount, ScopeGoneError, toCsv, toKeePass1Xml, toKeePass2Xml } from '../kdbx/exportFile'
@@ -34,7 +35,7 @@ import { ImportRefused, NeedsPasswordError, readApp, WrongPasswordError, type Ap
 import type { ImportedEntry } from '../kdbx/importEntry'
 import { addPasskeyEntry, passkeyFileName, PasskeyFileError, putPasskey, readPasskeyFile, writePasskeyFile, type PasskeyFile } from '../kdbx/passkeyFile'
 import { hasPasskey } from '../kdbx/passkey'
-import { addShare, buildShare, removeShare, setShareStatuses, shareIdsToCheck, shareLinkOf, shareRecord, sharedEntries, sharesOf } from '../kdbx/share'
+import { addShare, buildShare, removeShare, setShareStatuses, shareIdsToCheck, shareLinkOf, shareRecord, shareRefs, sharedEntries, sharesOf } from '../kdbx/share'
 import { LINK_KEY_BYTES } from '../../../shared/share'
 
 /** Rows the import dialog previews. */
@@ -158,8 +159,9 @@ export class Vault {
   }
 
   /** An entry's SSH key, from its attachments. */
-  private sshKeyOf(entry: Entry): SshKeyView {
-    const { attachments, password } = entryDraft(entry)
+  private sshKeyOf(db: Kdbx, entry: Entry): SshKeyView {
+    const refs = new FieldRefs(db)
+    const { attachments } = entryDraft(entry)
     const settings = S.readSettings(attachments)
     const file = S.keyFile(attachments, settings)
     const problem: SshKeyView['problem'] = file
@@ -173,7 +175,7 @@ export class Vault {
             : settings.attachment
               ? 'missing'
               : 'no-file'
-    return { entry: entry.uuid.id, title: fieldText(entry, StdField.Title), settings, problem, file, passphrase: file ? password : '' }
+    return { entry: entry.uuid.id, title: refs.shown(entry, StdField.Title), settings, problem, file, passphrase: file ? refs.text(entry, StdField.Password) : '' }
   }
 
   /**
@@ -463,23 +465,23 @@ export class Vault {
         return searchAll(docs, r.query, r.options, customIconUrl)
       }
       case 'panelTotp':
-        return await entryTotpCode(this.entry(r.doc, r.entry))
+        return await entryTotpCode(this.entry(r.doc, r.entry), new FieldRefs(this.doc(r.doc).db))
       case 'autoType': {
         const entry = this.entry(r.doc, r.entry)
         if (!autoTypeEnabled(entry)) return { off: true } satisfies AutoTypeView
         // Without a sequence: the one of the association that matches the window, else the entry's (CR-030).
         const forWindow = r.sequence === null && r.window ? await sequenceForWindow(entry, r.window, this.regexTest) : null
-        return { steps: await autoTypeSteps(entry, r.sequence ?? forWindow ?? undefined) } satisfies AutoTypeView
+        return { steps: await autoTypeSteps(entry, r.sequence ?? forWindow ?? undefined, new FieldRefs(this.doc(r.doc).db)) } satisfies AutoTypeView
       }
       case 'sshKey':
-        return this.sshKeyOf(this.entry(r.doc, r.entry))
+        return this.sshKeyOf(this.doc(r.doc).db, this.entry(r.doc, r.entry))
       case 'sshAutoKeys': {
         const { db } = this.doc(r.doc)
         const bin = recycleBin(db)
         const templates = templatesGroup(db)
         return [...db.getDefaultGroup().allEntries()]
           .filter((e) => e.binaries.has(S.SETTINGS_NAME) && !isInside(e, bin) && !isInside(e, templates) && !isExpired(e))
-          .map((e) => this.sshKeyOf(e))
+          .map((e) => this.sshKeyOf(db, e))
           .filter((k) => k.settings?.use && k.settings.addAtOpen)
       }
       case 'browser':
@@ -509,7 +511,8 @@ export class Vault {
         const group = r.group === null ? undefined : findGroup(db, r.group)
         const found = r.query.trim() ? searchEntries(db, r.query, r.options, group) : r.group === null ? db.getDefaultGroup().entries : (group?.entries ?? [])
         const shared = sharedEntries(db)
-        return found.map((e) => entryRow(db, e, shared))
+        const refs = new FieldRefs(db)
+        return found.map((e) => entryRow(db, e, shared, refs))
       }
       case 'rows': {
         const { db } = this.doc(r.doc)
@@ -519,9 +522,10 @@ export class Vault {
         const byId = new Map<string, Entry>()
         for (const e of db.getDefaultGroup().allEntries()) if (binShown || !isInside(e, bin)) byId.set(e.uuid.id, e)
         const shared = sharedEntries(db)
+        const refs = new FieldRefs(db)
         return r.ids.flatMap((id) => {
           const e = byId.get(id)
-          return e ? [entryRow(db, e, shared)] : []
+          return e ? [entryRow(db, e, shared, refs)] : []
         })
       }
       case 'expired':
@@ -548,16 +552,17 @@ export class Vault {
         const entry = this.entry(r.doc, r.entry)
         const item = r.version === null ? entry : entry.history[r.version]
         if (!item || !item.fields.has(r.field)) throw new Refusal('unknown-item')
-        return fieldText(item, r.field)
+        return new FieldRefs(this.doc(r.doc).db).text(item, r.field)
       }
       case 'forClipboard': {
         const entry = this.entry(r.doc, r.entry)
         const item = r.version === null ? entry : entry.history[r.version]
         if (!item || !item.fields.has(r.field)) throw new Refusal('unknown-item')
-        return { text: fieldText(item, r.field), secret: isProtected(item, r.field) || alwaysHidden(r.field) }
+        const read = new FieldRefs(this.doc(r.doc).db).read(item, r.field)
+        return { text: read.text, secret: isHidden(item, r.field, read.secret), ...(read.secret ? { viaSecret: true } : {}) }
       }
       case 'totp': {
-        const totp = entryTotp(this.entry(r.doc, r.entry))
+        const totp = new FieldRefs(this.doc(r.doc).db).totp(this.entry(r.doc, r.entry))
         if (!totp) throw new Refusal('unknown-item')
         const view: TotpView = { code: await totpCode(totp), period: totp.period, steam: totp.steam }
         return view
@@ -732,7 +737,7 @@ export class Vault {
         const { db } = this.doc(r.doc)
         const entry = findEntry(db, r.entry)
         if (!entry) return []
-        return browserSites(db, entry, [...new Set(B.entryUrls(entry).map(B.hostOf).filter(Boolean))], r.decisions)
+        return browserSites(db, entry, [...new Set(B.entryUrls(entry, new FieldRefs(db)).map(B.hostOf).filter(Boolean))], r.decisions)
       }
       case 'browserRevoke': {
         const { db } = this.doc(r.doc)
@@ -869,13 +874,18 @@ export class Vault {
       }
       case 'itemsInfo': {
         const { db } = this.doc(r.doc)
+        const refs = new FieldRefs(db)
         return itemsOf(db, r.kind, r.ids).map(
           (item): ItemInfo => ({
             id: item.uuid.id,
-            name: item instanceof kdbxweb.KdbxGroup ? (item.name ?? '') : fieldText(item, StdField.Title),
+            name: item instanceof kdbxweb.KdbxGroup ? (item.name ?? '') : refs.shown(item, StdField.Title),
             permanent: deletesPermanently(db, item)
           })
         )
+      }
+      case 'referrers': {
+        const { db } = this.doc(r.doc)
+        return new FieldRefs(db).referrers(itemsOf(db, r.kind, r.ids).filter((item) => !isInside(item, recycleBin(db)))).length
       }
       case 'language':
         setLanguage(r.setting, r.systemLocale)
@@ -890,10 +900,11 @@ export class Vault {
       }
       case 'copyMenu': {
         const e = this.entry(r.doc, r.entry)
+        const refs = new FieldRefs(this.doc(r.doc).db)
         const facts: CopyMenuFacts = {
           userName: !!fieldText(e, StdField.UserName),
           password: !!fieldText(e, StdField.Password),
-          totp: !!entryTotp(e),
+          totp: !!refs.totp(e),
           url: !!fieldText(e, StdField.URL),
           fields: copyableFields(e)
         }
@@ -902,6 +913,7 @@ export class Vault {
       case 'entryMenu': {
         const { db } = this.doc(r.doc)
         const entries = r.ids.flatMap((id) => findEntry(db, id) ?? [])
+        const refs = new FieldRefs(db)
         const known = allTags(db).map((c) => c.tag)
         const some = (tag: string): boolean => entries.some((e) => hasTag(e.tags, tag))
         // A menu holds at most 40 items: the tags the entries have come first; New Tag… offers all of them.
@@ -917,8 +929,10 @@ export class Vault {
               ? {
                   userName: !!fieldText(e, StdField.UserName),
                   password: !!fieldText(e, StdField.Password),
-                  totp: !!entryTotp(e),
-                  url: fieldText(e, StdField.URL),
+                  totp: !!refs.totp(e),
+                  url: refs.shown(e, StdField.URL),
+                  // One in the recycle bin is never found.
+                  reference: isInside(e, recycleBin(db)) ? null : { Title: referenceTo(e, 'Title'), UserName: referenceTo(e, 'UserName'), Password: referenceTo(e, 'Password'), URL: referenceTo(e, 'URL'), Notes: referenceTo(e, 'Notes') },
                   autoType: autoTypeEnabled(e),
                   passkey: hasPasskey(e),
                   shared: shareLinkOf(db, 'entry', e) !== null,
@@ -1121,7 +1135,7 @@ export class Vault {
           r.kind === 'group'
             ? (one as Group).name || db.meta.name || name
             : one
-              ? fieldText(one as Entry, StdField.Title) || t('new.entry')
+              ? new FieldRefs(db).shown(one as Entry, StdField.Title) || t('new.entry')
               : t('share.entriesTitle', { n: items.length })
         const key = crypto.getRandomValues(new Uint8Array(LINK_KEY_BYTES))
         try {
@@ -1133,6 +1147,10 @@ export class Vault {
         } finally {
           key.fill(0)
         }
+      }
+      case 'shareRefs': {
+        const { db } = this.doc(r.doc)
+        return shareRefs(db, itemsOf(db, r.kind, r.ids), r.exclude ?? undefined)
       }
       case 'shareRecord':
         addShare(this.doc(r.doc).db, r.record)

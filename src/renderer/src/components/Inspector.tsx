@@ -4,8 +4,9 @@ import type { BrowserSite, ChangedPart, CustomFieldView, CustomIconView, EntryVi
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { DEFAULT_SEQUENCE } from '../kdbx/autotype'
 import * as K from '../kdbx/database'
+import { hasReference } from '../kdbx/fieldRefs'
 import { droppedPasskeys, readDropped, useFileDrop } from '../fileDrop'
-import { attachFiles, exportPasskey, importPasskeys, beginEdit, cancelEdit, commitDraft, copyFromVault, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, shareItems, showGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
+import { attachFiles, exportPasskey, importPasskeys, beginEdit, cancelEdit, commitDraft, copyFromVault, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, shareItems, showGroup, showInGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { collapsePath, PATH_SEPARATOR } from '../kdbx/groupPath'
 import { arrangeFields } from '../kdbx/templates'
 import { isTotpField, usedTotpFields } from '../kdbx/totp'
@@ -72,6 +73,23 @@ const hiddenValue = (doc: string, entry: string, field: string, version: number 
   }
 })
 
+/** By a field's label: the entry its value comes from (CR-068), which a click shows; or that its reference finds none. */
+function RefMark({ from }: { from: NonNullable<TextView['ref']> }): ReactNode {
+  if (from === 'unresolved') {
+    return (
+      <span className="ref-mark unresolved" title={t('ref.unresolvedTip')}>
+        <Glyph name="warning" size={11} /> <span className="ref-mark-text">{t('ref.unresolved')}</span>
+      </span>
+    )
+  }
+  const title = from.title || t('untitled')
+  return (
+    <button type="button" className="ref-mark" title={t('ref.show', { title })} onClick={() => void showInGroup(from.id)}>
+      <Glyph name="link" size={11} /> <span className="ref-mark-text">{title}</span>
+    </button>
+  )
+}
+
 /**
  * A read-only value with an optional copy button. A hidden value is asked for with `reveal` when the user shows or
  * previews it; copied without being shown, it never comes to the page.
@@ -124,6 +142,7 @@ function ReadField(props: {
           ) : (
             label
           )}
+          {text.ref && <RefMark from={text.ref} />}
           {/* Notes: the buttons go by the label, so the text takes the whole width (CR-039). */}
           {props.onPreview && text.filled && (
             <span className="field-label-actions">
@@ -227,7 +246,8 @@ function PasswordEdit(props: { value: string; onChange: (v: string) => void; lab
         <IconButton glyph={revealed ? 'eye-off' : 'eye'} title={revealed ? t('hide') : t('show')} onClick={() => setRevealed(!revealed)} />
         <IconButton glyph="dice" title={t('field.generate')} onClick={() => useStore.setState({ modal: { type: 'generator', onUse: props.onChange } })} />
       </div>
-      <StrengthMeter password={props.value} />
+      {/* A reference's own text says nothing of the password it brings. */}
+      {!hasReference(props.value) && <StrengthMeter password={props.value} />}
     </div>
   )
 }

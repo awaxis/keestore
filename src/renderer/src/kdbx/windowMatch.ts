@@ -9,6 +9,7 @@
 import { t } from '../../../shared/i18n'
 import { autoTypeEnabled } from './autotype'
 import * as K from './database'
+import { FieldRefs } from './fieldRefs'
 
 /** The longest pattern kept. A regular expression longer than this is refused. */
 export const MAX_PATTERN = 500
@@ -109,11 +110,12 @@ function hostOf(url: string): string {
 const MIN_TITLE = 3
 
 /** The optional match (setting): the window's title holds the entry's title, or its URL's host. */
-export function titleMatches(entry: K.Entry, title: string): boolean {
+export function titleMatches(entry: K.Entry, title: string, refs?: FieldRefs): boolean {
+  const read = (field: string): string => refs?.shown(entry, field) ?? K.fieldText(entry, field)
   const window = title.toLowerCase()
-  const own = K.fieldText(entry, 'Title').trim().toLowerCase()
+  const own = read('Title').trim().toLowerCase()
   if (own.length >= MIN_TITLE && window.includes(own)) return true
-  const host = hostOf(K.fieldText(entry, 'URL'))
+  const host = hostOf(read('URL'))
   return host.includes('.') && window.includes(host)
 }
 
@@ -132,10 +134,12 @@ export async function entriesForWindow<D extends { db: K.Kdbx }>(docs: D[], titl
   const known = new Map<string, boolean | null>()
   const associated: { doc: D; entry: K.Entry }[] = []
   const titled: { doc: D; entry: K.Entry }[] = []
-  for (const doc of docs)
+  for (const doc of docs) {
+    const refs = new FieldRefs(doc.db)
     for (const entry of typableEntries(doc.db, now)) {
       if (await matchingAssociation(entry, title, test, known)) associated.push({ doc, entry })
-      else if (byTitle && titleMatches(entry, title)) titled.push({ doc, entry })
+      else if (byTitle && titleMatches(entry, title, refs)) titled.push({ doc, entry })
     }
+  }
   return [...associated, ...titled]
 }

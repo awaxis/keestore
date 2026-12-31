@@ -1995,8 +1995,10 @@ async function askDelete(kind: 'entry' | 'group', ids: string[], always = false)
   if (!settings.confirmTrash && !always) {
     const r = await vaultRequest({ action: 'itemsInfo', doc: docId, kind, ids })
     const items = r.ok ? (r.value as ItemInfo[]) : []
+    // CR-068: asked all the same when other entries refer to one of them.
+    const referrers = await vaultRequest({ action: 'referrers', doc: docId, kind, ids })
     if (get().docId !== docId || get().modal) return
-    if (items.length && items.every((item) => !item.permanent)) {
+    if (items.length && items.every((item) => !item.permanent) && referrers.ok && !referrers.value) {
       await confirmDelete(kind, ids)
       return showToast(t('toast.movedToBin', { items: t(kind === 'entry' ? 'count.entries' : 'count.groups', { n: items.length }) }))
     }
@@ -2463,6 +2465,15 @@ function autoTypeItems(one: NonNullable<EntryMenuFacts['one']>): ContextMenuItem
   ]
 }
 
+/** The fields a reference can be made to (CR-068), named as in the inspector. */
+const referenceFields = (): [keyof NonNullable<NonNullable<EntryMenuFacts['one']>['reference']>, string][] => [
+  ['Title', t('title')],
+  ['UserName', t('username')],
+  ['Password', t('password')],
+  ['URL', t('history.url')],
+  ['Notes', t('notes')]
+]
+
 /** Right-click in the entry list: on an entry (`id`) or on the empty area below the rows. */
 export function entryContextMenu(id: string | null): void {
   const at = popupAt
@@ -2529,6 +2540,7 @@ export function entryContextMenu(id: string | null): void {
         sep,
         { id: 'copy', label: t('menu.copyEntry'), accelerator: accel.copyItem },
         pasteMenuItem(canPaste),
+        { label: t('menu.copyReference'), enabled: !!one.reference, submenu: referenceFields().map(([field, label]) => ({ id: `reference:${field}`, label })) },
         ...(one.templates
           ? [
               sep,
@@ -2555,6 +2567,10 @@ export function entryContextMenu(id: string | null): void {
         ...Object.fromEntries(typedVariants.map((v) => [`autotype:${v.sequence}`, () => autoType(v.sequence)])),
         edit: beginEdit,
         duplicate: duplicateItem,
+        ...Object.fromEntries(
+          // Not a secret: only where the value is.
+          referenceFields().map(([field, label]) => [`reference:${field}`, () => void (one.reference && copyValue(one.reference[field], false, t('ref.copied', { label })))])
+        ),
         'copy-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId, keep: true } }),
         'convert-template': () => refusedReadOnly() || set({ modal: { type: 'template', entryId, keep: false } }),
         'import-passkey': () => importPasskeyToSelection([entryId]),

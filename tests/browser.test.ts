@@ -1,3 +1,4 @@
+import { FieldRefs } from '../src/renderer/src/kdbx/fieldRefs'
 import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
 import {
@@ -79,7 +80,7 @@ describe('browser logins', () => {
     // Settings → Return expired logins (CR-060): the expired one is offered too.
     expect((await findLogins(db, 'https://github.com/login', '', decisions, true)).toConfirm).toEqual([expired])
 
-    const json = await loginJson(gh)
+    const json = await loginJson(gh, new FieldRefs(db))
     expect(json).toMatchObject({ login: 'u', password: 'pw', name: 'GitHub', group: 'T' })
     expect(json.uuid).toMatch(/^[0-9a-f]{32}$/)
     expect(findEntryByHex(db, json.uuid as string)).toBe(gh)
@@ -105,8 +106,8 @@ describe('browser logins', () => {
     const again = addLogin(db, { url: 'https://other.example.com', login: 'me', password: 'x' })
     expect(again.parentGroup).toBe(e.parentGroup)
 
-    expect(updateLogin(e, 'me', 'secret')).toBe(false)
-    expect(updateLogin(e, 'me', 'new secret')).toBe(true)
+    expect(updateLogin(e, 'me', 'secret', new FieldRefs(db))).toBe(false)
+    expect(updateLogin(e, 'me', 'new secret', new FieldRefs(db))).toBe(true)
     expect(fieldText(e, 'Password')).toBe('new secret')
     expect(e.history.length).toBe(1)
 
@@ -199,8 +200,8 @@ describe('one-time codes', () => {
 
   it('are in the login only when set up', async () => {
     const { db, e } = setup()
-    expect((await loginJson(e)).totp).toMatch(/^\d{6}$/)
-    expect('totp' in (await loginJson(login(db, 'B', 'https://b.com')))).toBe(false)
+    expect((await loginJson(e, new FieldRefs(db))).totp).toMatch(/^\d{6}$/)
+    expect('totp' in (await loginJson(login(db, 'B', 'https://b.com'), new FieldRefs(db)))).toBe(false)
   })
 
   it('go only to a connection that received the entry', async () => {

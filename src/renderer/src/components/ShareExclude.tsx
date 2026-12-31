@@ -22,6 +22,8 @@ const NONE: ShareExclude = { fields: [], files: [] }
 /** A field's name as the inspector shows it (CR-077). */
 export function fieldLabel(name: string): string {
   switch (name) {
+    case 'Title':
+      return t('title')
     case 'UserName':
       return t('username')
     case 'Password':

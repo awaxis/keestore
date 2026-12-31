@@ -9,6 +9,7 @@
 import * as kdbxweb from 'kdbxweb'
 import { getDomain, getPublicSuffix, parse } from 'tldts'
 import { addEntry, fieldText, isExpired, isInside, recycleBin, StdField, templatesGroup, type Entry, type Group, type Kdbx } from './database'
+import { withoutReferences } from './fieldRefs'
 import { pushHistory } from './itemData'
 
 // ---------------------------------------------------------------- protocol
@@ -107,7 +108,8 @@ export interface StoredPasskey extends PasskeyInfo {
 export function setPasskeyFields(entry: Entry, p: StoredPasskey): void {
   for (const k of [...entry.fields.keys()]) if (isPasskeyField(k)) entry.fields.delete(k)
   const protect = (v: string): kdbxweb.ProtectedValue => kdbxweb.ProtectedValue.fromString(v)
-  entry.fields.set(PK.USERNAME, p.username)
+  // A site or a file chose it: never a reference to another entry (CR-068).
+  entry.fields.set(PK.USERNAME, withoutReferences(p.username))
   entry.fields.set(PK.CREDENTIAL_ID, protect(p.credentialId))
   entry.fields.set(PK.PRIVATE_KEY, protect(p.privateKey))
   entry.fields.set(PK.RELYING_PARTY, p.relyingParty)
@@ -466,8 +468,8 @@ export async function register(db: Kdbx, req: RegisterRequest, target: { entry: 
   } else {
     entry = addEntry(db, target.group)
     entry.icon = PASSKEY_ICON
-    entry.fields.set(StdField.Title, `${req.rpName} (Passkey)`)
-    entry.fields.set(StdField.UserName, req.userName)
+    entry.fields.set(StdField.Title, withoutReferences(`${req.rpName} (Passkey)`))
+    entry.fields.set(StdField.UserName, withoutReferences(req.userName))
     entry.fields.set(StdField.URL, req.origin)
   }
   setPasskeyFields(entry, { relyingParty: req.rpId, username: req.userName, credentialId: id, userHandle: req.userId, privateKey: key.pem })

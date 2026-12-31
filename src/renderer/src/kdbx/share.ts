@@ -5,12 +5,14 @@
  * what the recipient needs to use them (fields, custom fields, tags, icons, one-time password settings, attachments
  * when asked) and never what belongs to the sender's own use: history, auto-type, browser decisions, passkeys.
  */
-import type * as kdbxweb from 'kdbxweb'
+import * as kdbxweb from 'kdbxweb'
+import type { ShareRefView } from '../../../shared/engine'
 import { neverExpires, type ShareExclude, type ShareListed, type ShareRecord, type ShareStatus } from '../../../shared/share'
-import { createDatabase, exportGroup, importItem, isInside, itemsOf, recycleBin, type Entry, type Group, type Kdbx, type KdfStrength } from './database'
+import { createDatabase, exportGroup, importItem, isInside, itemsOf, fieldText, isProtected, recycleBin, type Entry, type Group, type Kdbx, type KdfStrength } from './database'
+import { entriesIn, FieldRefs, hasReference, type Resolved } from './fieldRefs'
 import { MONOSPACE } from './notes'
 import { isPasskeyField } from './passkey'
-import { applyShareExclude, effectiveExclude, inheritedExclude, shareExcludeOf, type InheritedExclude } from './shareExclude'
+import { applyShareExclude, effectiveExclude, inheritedExclude, isFieldExcluded, shareExcludeOf, type InheritedExclude } from './shareExclude'
 
 /** The link key can't be guessed: the KDF only has to be there. A share password gets the usual strength. */
 export const LIGHT_KDF: KdfStrength = { memoryMiB: 1, iterations: 1, parallelism: 1 }
@@ -59,6 +61,45 @@ function stripGroup(g: Group, attachments: boolean, inherited: Inherited, exclud
   for (const c of g.groups) stripGroup(c, attachments, inherited, exclude)
 }
 
+/** What is shared, and what each source entry keeps out of it, as the Share dialog leaves the exclusions. */
+function shareScope(src: Kdbx, items: (Entry | Group)[], exclude?: ShareExclude): { kept: (Entry | Group)[]; group: Group | null; replaced?: { group: Group; fields: readonly string[] }; excludeOf: (e: Entry) => ShareExclude } {
+  const bin = recycleBin(src)
+  const kept = items.filter((i) => !isInside(i, bin))
+  const group = kept.length === 1 && 'groups' in kept[0] ? (kept[0] as Group) : null
+  const replaced = group && exclude ? { group, fields: exclude.fields } : undefined
+  const alone = !group && kept.length === 1 ? kept[0] : null
+  return { kept, group, replaced, excludeOf: (e) => effectiveExclude(e === alone && exclude ? exclude : shareExcludeOf(e), inheritedExclude(e, replaced)) }
+}
+
+/** Whether a value goes through a field that its entry keeps out of shares: a reference doesn't bring it back (CR-068). */
+const bringsExcluded = (r: Resolved, excludeOf: (e: Entry) => ShareExclude): Entry | undefined => r.used.find((u) => excludeOf(u.entry).fields.includes(u.field))?.entry
+
+/**
+ * CR-068: the fields of what is to be shared that take their value from an entry outside it, that are left empty because
+ * their source is kept out of shares, or that can't be resolved. For the Share dialog: names, never a value.
+ */
+export function shareRefs(src: Kdbx, items: (Entry | Group)[], exclude?: ShareExclude): ShareRefView[] {
+  const { kept, excludeOf } = shareScope(src, items, exclude)
+  const refs = new FieldRefs(src)
+  const bin = recycleBin(src)
+  const inside = entriesIn(kept)
+  const out: ShareRefView[] = []
+  for (const e of inside) {
+    if (isInside(e, bin)) continue
+    const left = excludeOf(e).fields
+    for (const field of e.fields.keys()) {
+      if (!hasReference(fieldText(e, field)) || isPasskeyField(field) || isFieldExcluded(field, left)) continue
+      const r = refs.read(e, field)
+      const title = refs.shown(e, 'Title')
+      const closed = bringsExcluded(r, excludeOf)
+      const outside = r.used.find((u) => !inside.has(u.entry))?.entry
+      if (closed) out.push({ title, field, state: 'excluded', source: refs.shown(closed, 'Title') })
+      else if (r.unresolved) out.push({ title, field, state: 'unresolved', source: '' })
+      else if (outside) out.push({ title, field, state: 'sent', source: refs.shown(outside, 'Title') })
+    }
+  }
+  return out
+}
 
 /**
  * The share database: `items` are entries, or one group (with its subgroups, which becomes the root). Encrypted with
@@ -67,14 +108,22 @@ function stripGroup(g: Group, attachments: boolean, inherited: Inherited, exclud
 export function buildShare(src: Kdbx, items: (Entry | Group)[], options: ShareOptions, linkKey: ArrayBuffer, password: string): { db: Kdbx; entries: number } {
   const kdf = password ? undefined : LIGHT_KDF
   const bin = recycleBin(src)
-  const kept = items.filter((i) => !isInside(i, bin))
-  const group = kept.length === 1 && 'groups' in kept[0] ? (kept[0] as Group) : null
+  const { kept, group, replaced, excludeOf } = shareScope(src, items, options.exclude)
+  const refs = new FieldRefs(src)
   let db: Kdbx
   // CR-080: each copy with what its source entry inherits, read in the source database. A group share changed in the
   // Share dialog: the group's own rules as chosen there (the groups above's still apply).
   const inherited: Inherited = new Map()
-  const replaced = group && options.exclude ? { group, fields: options.exclude.fields } : undefined
-  const copied = (from: Entry, copy: Entry): void => void inherited.set(copy, inheritedExclude(from, replaced))
+  const copied = (from: Entry, copy: Entry): void => {
+    inherited.set(copy, inheritedExclude(from, replaced))
+    // CR-068: the recipient hasn't the entries that fields refer to, and a copy has another UUID: values are sent.
+    for (const field of from.fields.keys()) {
+      if (!hasReference(fieldText(from, field))) continue
+      const r = refs.read(from, field)
+      const text = bringsExcluded(r, excludeOf) ? '' : r.text
+      copy.fields.set(field, isProtected(from, field) || r.secret ? kdbxweb.ProtectedValue.fromString(text) : text)
+    }
+  }
   if (group) {
     // The recycle bin, inside the shared group, isn't part of what is shared.
     db = exportGroup(src, group, password, linkKey, kdf, bin, copied)

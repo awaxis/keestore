@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as kdbxweb from 'kdbxweb'
 import { addEntry, createDatabase, fieldText, StdField } from '../src/renderer/src/kdbx/database'
 import { b64url, hasPasskey, PASSKEY_TAG, passkeyInfo, PK } from '../src/renderer/src/kdbx/passkey'
+import { FieldRefs } from '../src/renderer/src/kdbx/fieldRefs'
 import { loginJson } from '../src/renderer/src/kdbx/browser'
 import { addPasskeyEntry, HELPER_FIELD, passkeyFileName, PasskeyFileError, putPasskey, readPasskeyFile, writePasskeyFile } from '../src/renderer/src/kdbx/passkeyFile'
 
@@ -69,7 +70,7 @@ describe('.passkey files (CR-067)', () => {
     // Its own text too, protected, where the extension finds it.
     expect(e.fields.get(HELPER_FIELD)).toBeInstanceOf(kdbxweb.ProtectedValue)
     expect(JSON.parse(fieldText(e, HELPER_FIELD))).toMatchObject({ CREDENTIAL_ID: f.credentialId, PRIVATE_KEY_PEM: f.privateKey })
-    expect((await loginJson(e)).stringFields).toEqual([{ [HELPER_FIELD]: read.helperText }])
+    expect((await loginJson(e, new FieldRefs(db))).stringFields).toEqual([{ [HELPER_FIELD]: read.helperText }])
     putPasskey(e, read)
     expect(e.fields.has(`${HELPER_FIELD} 2`)).toBe(false)
     putPasskey(e, { ...read, credentialId: 'AAAA', helperText: '{"CREDENTIAL_ID":"AAAA"}' })

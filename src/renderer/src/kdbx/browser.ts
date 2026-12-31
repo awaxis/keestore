@@ -7,7 +7,8 @@
  * logins in the "KeePassXC-Browser Passwords" group. Access decisions: see browserAccess.ts.
  */
 import * as kdbxweb from 'kdbxweb'
-import { templatesGroup, addEntry, entryTotp, fieldText, findEntry, isExpired, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
+import { templatesGroup, addEntry, fieldText, findEntry, isExpired, isInside, recycleBin, StdField, type Entry, type Group, type Kdbx } from './database'
+import { FieldRefs, urlWithoutReferences } from './fieldRefs'
 import { decisionFor, HIDE_ENTRY, NOT_HTTP_AUTH, ONLY_HTTP_AUTH, SKIP_AUTO_SUBMIT, type Decisions } from './browserAccess'
 import { pushHistory } from './itemData'
 import { totpCode } from './totp'
@@ -81,9 +82,10 @@ export function isConnected(db: Kdbx, keys: { id: string; key: string }[]): bool
 // ---------------------------------------------------------------- URL matching
 
 /** The URL field plus KeePassXC's additional URLs (KP2A_URL, KP2A_URL_1, …). */
-export function entryUrls(e: Entry): string[] {
-  const urls = [fieldText(e, StdField.URL)]
-  for (const key of e.fields.keys()) if (isUrlField(key)) urls.push(fieldText(e, key))
+export function entryUrls(e: Entry, refs?: FieldRefs): string[] {
+  const read = (key: string): string => refs?.shown(e, key) ?? fieldText(e, key)
+  const urls = [read(StdField.URL)]
+  for (const key of e.fields.keys()) if (isUrlField(key)) urls.push(read(key))
   return urls.filter((u) => u.trim())
 }
 
@@ -132,14 +134,15 @@ export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, dec
   const templates = templatesGroup(db)
   const siteHost = hostOf(siteUrl)
   const formHost = hostOf(formUrl)
+  const refs = new FieldRefs(db)
   const scored: { e: Entry; score: number }[] = []
   for (const e of db.getDefaultGroup().allEntries()) {
     if (isInside(e, bin) || isInside(e, templates) || e.customData?.get(HIDE_ENTRY)?.value === 'true') continue
     if (e.customData?.get(httpAuth ? NOT_HTTP_AUTH : ONLY_HTTP_AUTH)?.value === 'true') continue
-    const score = Math.max(0, ...entryUrls(e).map((u) => urlMatchScore(u, siteUrl)))
+    const score = Math.max(0, ...entryUrls(e, refs).map((u) => urlMatchScore(u, siteUrl)))
     if (score > 0) scored.push({ e, score })
   }
-  scored.sort((a, b) => b.score - a.score || fieldText(a.e, StdField.Title).localeCompare(fieldText(b.e, StdField.Title)))
+  scored.sort((a, b) => b.score - a.score || refs.shown(a.e, StdField.Title).localeCompare(refs.shown(b.e, StdField.Title)))
 
   const allowed: Entry[] = []
   const toConfirm: Entry[] = []
@@ -158,19 +161,19 @@ export async function findLogins(db: Kdbx, siteUrl: string, formUrl: string, dec
 }
 
 /** An entry as the extension expects it in a get-logins reply. */
-export async function loginJson(e: Entry): Promise<Record<string, unknown>> {
+export async function loginJson(e: Entry, refs: FieldRefs): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {
-    login: fieldText(e, StdField.UserName),
-    password: fieldText(e, StdField.Password),
-    name: fieldText(e, StdField.Title),
+    login: refs.text(e, StdField.UserName),
+    password: refs.text(e, StdField.Password),
+    name: refs.shown(e, StdField.Title),
     uuid: uuidHex(e.uuid),
     group: e.parentGroup?.name ?? '',
-    stringFields: [...e.fields.keys()].filter((k) => k.startsWith('KPH: ')).map((k) => ({ [k]: fieldText(e, k) }))
+    stringFields: [...e.fields.keys()].filter((k) => k.startsWith('KPH: ')).map((k) => ({ [k]: refs.text(e, k) }))
   }
   const skip = e.customData?.get(SKIP_AUTO_SUBMIT)?.value
   if (skip) out.skipAutoSubmit = skip
   // Without it the extension doesn't offer a code. It asks for a fresh one (get-totp) when filling.
-  const totp = entryTotp(e)
+  const totp = refs.totp(e)
   if (totp) out.totp = await totpCode(totp)
   return out
 }
@@ -203,7 +206,7 @@ export async function codeFor(db: Kdbx, keys: Key[], hex: string, expired = fals
   if (!e || !keys.some((k) => isConnected(db, [k]) && released.get(db)?.get(keyName(k))?.has(e.uuid.id))) return null
   // What findLogins leaves out may have changed since.
   if (isInside(e, recycleBin(db)) || isInside(e, templatesGroup(db)) || e.customData?.get(HIDE_ENTRY)?.value === 'true' || (!expired && isExpired(e))) return null
-  const totp = entryTotp(e)
+  const totp = new FieldRefs(db).totp(e)
   return totp && totpCode(totp)
 }
 
@@ -236,19 +239,26 @@ export function addLogin(db: Kdbx, p: { url: string; login: string; password: st
   const group = (p.groupUuid && findGroupByHex(db, p.groupUuid)) || browserGroup(db)
   const e = addEntry(db, group)
   e.icon = BROWSER_ICON
-  e.fields.set(StdField.Title, site ? site.host : p.url)
+  // Sent by the extension: a page must not be able to write a reference to another entry (CR-068).
+  const url = urlWithoutReferences(p.url)
+  e.fields.set(StdField.Title, site ? site.host : url)
   e.fields.set(StdField.UserName, p.login)
   e.fields.set(StdField.Password, kdbxweb.ProtectedValue.fromString(p.password))
-  e.fields.set(StdField.URL, p.url)
+  e.fields.set(StdField.URL, url)
   return e
 }
 
-/** Updates username and password, keeping the old version in the history. Returns false when nothing changed. */
-export function updateLogin(e: Entry, login: string, password: string): boolean {
-  if (fieldText(e, StdField.UserName) === login && fieldText(e, StdField.Password) === password) return false
+/**
+ * Updates username and password, keeping the old version in the history. Returns false when nothing changed. A field
+ * that refers to another entry keeps its reference while its value is the same (CR-068).
+ */
+export function updateLogin(e: Entry, login: string, password: string, refs: FieldRefs): boolean {
+  const newLogin = refs.text(e, StdField.UserName) !== login
+  const newPassword = refs.text(e, StdField.Password) !== password
+  if (!newLogin && !newPassword) return false
   pushHistory(e)
-  e.fields.set(StdField.UserName, login)
-  e.fields.set(StdField.Password, kdbxweb.ProtectedValue.fromString(password))
+  if (newLogin) e.fields.set(StdField.UserName, login)
+  if (newPassword) e.fields.set(StdField.Password, kdbxweb.ProtectedValue.fromString(password))
   e.times.update()
   return true
 }

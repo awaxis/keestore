@@ -1093,6 +1093,49 @@ body.resizing-rows * {
   color: var(--text-dim);
   font-weight: 600;
 }
+/* The entry a field's value comes from (CR-068), by the label. */
+.ref-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 60%;
+  margin-left: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 400;
+  color: var(--accent);
+  vertical-align: bottom;
+}
+.ref-mark svg {
+  flex: none;
+}
+.ref-mark-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.ref-mark {
+  cursor: pointer;
+}
+.field-label.with-button .ref-mark {
+  margin-right: auto;
+}
+button.ref-mark:hover .ref-mark-text,
+button.ref-mark:focus-visible .ref-mark-text {
+  text-decoration: underline;
+}
+.ref-mark.unresolved {
+  color: var(--warning);
+}
+.share-refs ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  max-height: 96px;
+  overflow-y: auto;
+  font-size: 12px;
+}
 .field-value {
   display: flex;
   align-items: flex-start;

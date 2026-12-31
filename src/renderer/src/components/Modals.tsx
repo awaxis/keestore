@@ -237,7 +237,10 @@ function UnsavedDatabase(): ReactNode {
 function ConfirmDelete({ kind, ids }: { kind: 'entry' | 'group'; ids: string[] }): ReactNode {
   const docId = useStore((s) => s.docId)
   const items = useVault<ItemInfo[]>(docId ? { action: 'itemsInfo', doc: docId, kind, ids } : null)
-  if (!items?.length) return null
+  // CR-068: other entries that take a value from what is deleted.
+  const referrers = useVault<number>(docId ? { action: 'referrers', doc: docId, kind, ids } : null)
+  if (!items?.length || referrers === undefined) return null
+  const warning = referrers > 0 && <p className="hint warning">{t('ask.referrers', { n: referrers })}</p>
   const permanent = items.filter((item) => item.permanent).length
   const count = (n: number): string => t(kind === 'entry' ? 'count.entries' : 'count.groups', { n })
   const buttons = (
@@ -260,6 +263,7 @@ function ConfirmDelete({ kind, ids }: { kind: 'entry' | 'group'; ids: string[] }
           {permanent ? t('ask.noUndo') : t('ask.restorableMany')}
           {kind === 'group' && ` ${t('ask.groupsContents')}`}
         </p>
+        {warning}
         {buttons}
       </Dialog>
     )
@@ -271,6 +275,7 @@ function ConfirmDelete({ kind, ids }: { kind: 'entry' | 'group'; ids: string[] }
         {permanent ? t('ask.noUndo') : t('ask.restorable')}
         {kind === 'group' && ` ${t('ask.groupContents')}`}
       </p>
+      {warning}
       {buttons}
     </Dialog>
   )

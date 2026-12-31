@@ -6,7 +6,8 @@ import { t } from '../../../shared/i18n'
  */
 import * as kdbxweb from 'kdbxweb'
 import { PINNED_KEY } from './customData'
-import { templatesGroup, isMetaField, attachmentData, entryTotp, fieldText, isExpired, isInside, passwordEntropy, recycleBin, StdField, WEAK_BITS, type Entry, type Group, type Kdbx } from './database'
+import { templatesGroup, isMetaField, attachmentData, fieldText, isExpired, isInside, passwordEntropy, recycleBin, StdField, WEAK_BITS, type Entry, type Group, type Kdbx } from './database'
+import { FieldRefs, hasReference } from './fieldRefs'
 import { hasPasskey } from './passkey'
 import { sharedEntries } from './share'
 import { readSettings, SETTINGS_NAME } from './ssh'
@@ -88,20 +89,21 @@ export const CONDITIONS = ['is:expired', 'is:weak', 'has:totp', 'has:ssh', 'has:
 export type Condition = (typeof CONDITIONS)[number]
 
 /** What a condition may need of the database, read once per search and only when asked. */
-type ConditionContext = { shared: () => Set<Entry> }
+type ConditionContext = { shared: () => Set<Entry>; refs: () => FieldRefs }
 
 function contextOf(db: Kdbx): ConditionContext {
   let shared: Set<Entry> | undefined
-  return { shared: () => (shared ??= sharedEntries(db)) }
+  let refs: FieldRefs | undefined
+  return { shared: () => (shared ??= sharedEntries(db)), refs: () => (refs ??= new FieldRefs(db)) }
 }
 
 const conditionTests: Record<Condition, (e: Entry, c: ConditionContext) => boolean> = {
   'is:expired': (e) => isExpired(e),
   'is:weak': (e) => {
     const password = fieldText(e, StdField.Password)
-    return !!password && !/\{REF:/i.test(password) && passwordEntropy(password) < WEAK_BITS
+    return !!password && !hasReference(password) && passwordEntropy(password) < WEAK_BITS
   },
-  'has:totp': (e) => [...e.fields.keys()].some(isTotpField) && !!entryTotp(e),
+  'has:totp': (e, c) => [...e.fields.keys()].some(isTotpField) && !!c.refs().totp(e),
   'has:ssh': (e) => {
     const data = attachmentData(e, SETTINGS_NAME)
     return !!data && !!readSettings([{ name: SETTINGS_NAME, data }])?.use

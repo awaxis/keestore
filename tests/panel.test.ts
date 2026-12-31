@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { defaultSettings } from '../src/shared/api'
 import * as kdbxweb from 'kdbxweb'
 import { addEntry, createDatabase } from '../src/renderer/src/kdbx/database'
+import { FieldRefs } from '../src/renderer/src/kdbx/fieldRefs'
 import { entryActions, entryTotpCode, MAX_RESULTS, panelChips, searchAll, type PanelDoc } from '../src/renderer/src/kdbx/panel'
 import { defaultSearchOptions, pinSearch } from '../src/renderer/src/kdbx/search'
 import {
@@ -112,7 +113,7 @@ describe('panel search', () => {
     const doc = work()
     const entry = [...doc.db.getDefaultGroup().allEntries()].find((e) => e.fields.get('Title') === 'GitHub')!
     entry.autoType.enabled = false
-    expect(entryActions(entry)).not.toContain('autotype')
+    expect(entryActions(entry, new FieldRefs(doc.db))).not.toContain('autotype')
   })
 })
 
@@ -230,30 +231,32 @@ describe('panel requests', () => {
 describe('one-time code in the panel (CR-024)', () => {
   // RFC 6238's SHA-1 secret, "12345678901234567890".
   const S = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
+  let refs: FieldRefs
   const entryWith = (fields: Record<string, string>): ReturnType<typeof addEntry> => {
     const db = database('Codes', [{ fields: { Title: 'Site', ...fields } }])
+    refs = new FieldRefs(db)
     return db.getDefaultGroup().entries[0]
   }
 
   it('gives the code and when it ends, never the secret', async () => {
     const e = entryWith({ otp: `otpauth://totp/x?secret=${S}&digits=8` })
-    const totp = await entryTotpCode(e, 59_000)
+    const totp = await entryTotpCode(e, refs, 59_000)
     expect(totp).toEqual({ code: '94287082', ends: 60_000, period: 30, steam: false })
     expect(JSON.stringify(totp)).not.toContain(S)
   })
 
   it('ends with the period, whatever its length', async () => {
     const e = entryWith({ otp: `otpauth://totp/x?secret=${S}&period=60` })
-    expect((await entryTotpCode(e, 61_500))?.ends).toBe(120_000)
+    expect((await entryTotpCode(e, refs, 61_500))?.ends).toBe(120_000)
   })
 
   it('gives Steam codes, marked as such', async () => {
     const e = entryWith({ otp: `otpauth://totp/x?secret=${S}&encoder=steam` })
-    expect(await entryTotpCode(e, 1111111109000)).toEqual({ code: 'PY4YB', ends: 1111111110000, period: 30, steam: true })
+    expect(await entryTotpCode(e, refs, 1111111109000)).toEqual({ code: 'PY4YB', ends: 1111111110000, period: 30, steam: true })
   })
 
   it('gives nothing for an entry without one', async () => {
-    expect(await entryTotpCode(entryWith({}))).toBeNull()
+    expect(await entryTotpCode(entryWith({}), refs)).toBeNull()
   })
 
   it('passes on only the code, its end and its kind', () => {

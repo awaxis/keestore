@@ -7,6 +7,7 @@ import { parse } from 'tldts'
 import { ProtectedValue } from 'kdbxweb'
 import { PASSKEY_FILE_MAX, type PasskeyFileProblem } from '../../../shared/engine'
 import { addEntry, fieldText, StdField, type Entry, type Group, type Kdbx } from './database'
+import { urlWithoutReferences, withoutReferences } from './fieldRefs'
 import { pushHistory } from './itemData'
 import { keyAlgorithm, PASSKEY_ICON, setPasskeyFields, storedPasskey, unb64url, type StoredPasskey } from './passkey'
 
@@ -113,16 +114,18 @@ function keepHelperText(entry: Entry, p: PasskeyFile): void {
   const free = (name: string): boolean => !entry.fields.has(name) || fieldText(entry, name).includes(`"${p.credentialId}"`)
   let name = HELPER_FIELD
   for (let n = 2; !free(name); n++) name = `${HELPER_FIELD} ${n}`
-  entry.fields.set(name, ProtectedValue.fromString(p.helperText))
+  // JSON: the escaped brace reads the same, without making a reference (CR-068).
+  entry.fields.set(name, ProtectedValue.fromString(p.helperText.replace(/\{(?=REF:)/gi, '\\u007b')))
 }
 
 /** A new entry for a passkey read from a file, in `group`: titled after the relying party, with its user name and URL. */
 export function addPasskeyEntry(db: Kdbx, group: Group, p: PasskeyFile): Entry {
   const entry = addEntry(db, group)
   entry.icon = PASSKEY_ICON
-  entry.fields.set(StdField.Title, p.relyingParty)
-  entry.fields.set(StdField.UserName, p.username)
-  entry.fields.set(StdField.URL, p.url || `https://${p.relyingParty}`)
+  // Text from a file: never a reference to another entry (CR-068).
+  entry.fields.set(StdField.Title, withoutReferences(p.relyingParty))
+  entry.fields.set(StdField.UserName, withoutReferences(p.username))
+  entry.fields.set(StdField.URL, urlWithoutReferences(p.url || `https://${p.relyingParty}`))
   setPasskeyFields(entry, p)
   keepHelperText(entry, p)
   return entry

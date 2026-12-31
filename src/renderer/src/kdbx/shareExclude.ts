@@ -116,16 +116,18 @@ export function setShareExclude(entry: Entry, x: ShareExclude): void {
   entry.customData = data.size ? data : undefined
 }
 
+/** Whether the exclusions keep a field out: the one-time password's fields go together, and the URLs too. */
+export const isFieldExcluded = (key: string, fields: readonly string[]): boolean =>
+  fields.includes(key) || (isTotpField(key) && fields.includes(SHARE_EXCLUDE_TOTP)) || (isUrlField(key) && fields.includes('URL'))
+
 /**
  * Leaves out of an entry (a copy in a share) what it keeps out: standard fields are emptied, the URL with the
  * additional URLs, custom fields and attachments removed.
  */
 export function applyShareExclude(entry: Entry, x: ShareExclude): void {
-  const fields = new Set(x.fields)
   for (const key of [...entry.fields.keys()]) {
     if (key === 'Title') continue
-    const out = fields.has(key) || (isTotpField(key) && fields.has(SHARE_EXCLUDE_TOTP)) || (isUrlField(key) && fields.has('URL'))
-    if (!out) continue
+    if (!isFieldExcluded(key, x.fields)) continue
     if ((EXCLUDABLE_STANDARD as readonly string[]).includes(key)) entry.fields.set(key, key === 'Password' ? kdbxweb.ProtectedValue.fromString('') : '')
     else entry.fields.delete(key)
   }

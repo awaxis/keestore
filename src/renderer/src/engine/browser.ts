@@ -8,6 +8,7 @@ import type { BrowserEffects, BrowserQuestion } from '@shared/engine'
 import * as B from '../kdbx/browser'
 import { decisionId, type Decisions } from '../kdbx/browserAccess'
 import * as K from '../kdbx/database'
+import { FieldRefs, hasReference } from '../kdbx/fieldRefs'
 import * as P from '../kdbx/passkey'
 
 // Error codes of the KeePassXC-Browser protocol.
@@ -78,6 +79,8 @@ export async function runBrowser(ctx: BrowserContext): Promise<{ reply: BrowserR
 async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<BrowserReply> {
   const { request, docs, stillOpen } = ctx
   type Doc = BrowserDoc
+  /** Made each time: the database may change while a question is open. */
+  const refsOf = (d: Doc): FieldRefs => new FieldRefs(d.db)
   const changed = (d: Doc): void => {
     if (!effects.changed.includes(d.id)) effects.changed.push(d.id)
   }
@@ -160,8 +163,8 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
           site: siteHost || url,
           entries: toConfirm.map(({ e, doc }) => ({
             id: `${doc.id}:${e.uuid.id}`,
-            title: K.fieldText(e, K.StdField.Title),
-            username: K.fieldText(e, K.StdField.UserName),
+            title: refsOf(doc).shown(e, K.StdField.Title),
+            username: refsOf(doc).shown(e, K.StdField.UserName),
             database: docs.length > 1 ? doc.name : undefined,
             ...(K.isExpired(e) ? { expired: true } : {})
           }))
@@ -188,7 +191,7 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
         if (!entries.length) return fail(ACCESS_TO_ALL_ENTRIES_DENIED)
       }
       if (!entries.length) return fail(NO_LOGINS_FOUND)
-      const logins = await Promise.all(entries.map(({ e }) => B.loginJson(e)))
+      const logins = await Promise.all(entries.map(({ e, doc }) => B.loginJson(e, refsOf(doc))))
       // Locked while we waited for the answer: its logins must not leave.
       if (!found.every((f) => stillOpen(f.doc))) return fail(DATABASE_NOT_OPENED)
       for (const { e, doc } of entries) B.releaseEntry(doc.db, keys, e)
@@ -202,7 +205,7 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
       if (!allowed.length) return fail(ASSOCIATION_FAILED)
       const login = str(m.login)
       const password = str(m.password)
-      if (/\{REF:/i.test(login) || /\{REF:/i.test(password)) return fail(CANNOT_USE_REFERENCES)
+      if (hasReference(login) || hasReference(password)) return fail(CANNOT_USE_REFERENCES)
       const result = { count: null, entries: null }
       const uuid = str(m.uuid)
       if (!uuid) {
@@ -223,14 +226,14 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
       const confirmed =
         (await ctx.ask({
           type: 'update-login',
-          title: K.fieldText(entry, K.StdField.Title),
-          oldLogin: K.fieldText(entry, K.StdField.UserName),
+          title: refsOf(doc).shown(entry, K.StdField.Title),
+          oldLogin: refsOf(doc).shown(entry, K.StdField.UserName),
           login
         })) === true
       if (!stillOpen(doc)) return fail(DATABASE_NOT_OPENED)
       if (!confirmed) return ok({ ...result, error: 'error' }, doc)
       effects.saved = password
-      if (B.updateLogin(entry, login, password)) {
+      if (B.updateLogin(entry, login, password, refsOf(doc))) {
         K.trimHistory(doc.db, entry)
         changed(doc)
       }
@@ -306,8 +309,8 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
             database: name(target),
             entries: candidates.map((e) => ({
               id: e.uuid.id,
-              title: K.fieldText(e, K.StdField.Title),
-              username: K.fieldText(e, K.StdField.UserName),
+              title: refsOf(target).shown(e, K.StdField.Title),
+              username: refsOf(target).shown(e, K.StdField.UserName),
               hasPasskey: P.hasPasskey(e)
             }))
           })
@@ -333,8 +336,8 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
             site: req.rpId,
             entries: found.map(({ e, doc }) => ({
               id: `${doc.id}:${e.uuid.id}`,
-              title: K.fieldText(e, K.StdField.Title),
-              username: P.passkeyInfo(e)?.username || K.fieldText(e, K.StdField.UserName),
+              title: refsOf(doc).shown(e, K.StdField.Title),
+              username: P.passkeyInfo(e)?.username || refsOf(doc).shown(e, K.StdField.UserName),
               database: name(doc)
             }))
           })

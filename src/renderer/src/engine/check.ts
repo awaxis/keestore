@@ -227,6 +227,7 @@ const shapes: Record<EngineAction, Shape> = {
   undoLabels: { doc: isId },
   deletesPermanently: { doc: isId, kind: isKind, ids: idList },
   itemsInfo: { doc: isId, kind: isKind, ids: idList },
+  referrers: { doc: isId, kind: isKind, ids: idList },
   ancestors: { doc: isId, kind: isKind, id: isId },
   newKeyFile: {},
   language: { setting: (v) => v === 'system' || LANGUAGES.some(([l]) => l === v), systemLocale: text(64) },
@@ -280,6 +281,7 @@ const shapes: Record<EngineAction, Shape> = {
   passkeysRun: { token: isId, doc: isId, entry: orNull(isId), group: orNull(isId) },
   passkeysDrop: { token: isId },
   passkeyFile: { doc: isId, entry: isId },
+  shareRefs: { doc: isId, kind: isKind, ids: idList, exclude: orNull(isShareExclude) },
   shareBuild: { doc: isId, kind: isKind, ids: (v) => idList(v) && (v as unknown[]).length >= 1, attachments: bool, password: text(LIMITS.password), exclude: orNull(isShareExclude) },
   shareRecord: {
     doc: isId,

@@ -7,7 +7,7 @@
  */
 import { formatDate, t } from '@shared/i18n'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode } from 'react'
-import type { EntryView, ExportCount, GroupDetails, ShareInherited } from '@shared/engine'
+import type { EntryView, ExportCount, GroupDetails, ShareInherited, ShareRefView } from '@shared/engine'
 import {
   SHARE_EXCLUDE_TOTP,
   SHARE_EXPIRIES,
@@ -336,6 +336,30 @@ export function problemText(problem: ShareProblem, detail?: string): string {
   }
 }
 
+/** CR-068: the fields whose value comes from another entry, and what the recipient gets for them. Nothing when there are none. */
+function ShareRefs(props: { doc: string; kind: 'entry' | 'group'; ids: string[]; exclude: ShareExclude | null }): ReactNode {
+  const refs = useVault<ShareRefView[]>({ action: 'shareRefs', ...props })
+  if (!refs?.length) return null
+  const text = (r: ShareRefView): string => {
+    // One entry shared: the dialog is about it already.
+    const field = props.kind === 'entry' && props.ids.length === 1 ? fieldLabel(r.field) : `${r.title || t('untitled')} › ${fieldLabel(r.field)}`
+    const source = r.source || t('untitled')
+    if (r.state === 'sent') return t('share.refSent', { field, source })
+    return r.state === 'excluded' ? t('share.refExcluded', { field, source }) : t('share.refUnresolved', { field })
+  }
+  return (
+    <div className="field share-refs">
+      <div className="field-label">{t('share.refs')}</div>
+      <div className="hint">{t('share.refsHint')}</div>
+      <ul>
+        {refs.map((r, i) => (
+          <li key={i}>{text(r)}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | 'group'; ids: string[] }): ReactNode {
   const noticeSeen = useStore((s) => s.settings.shareNoticeSeen)
   // CR-082: the key sent separately unless the user chose the link (remembered, after a warning).
@@ -654,6 +678,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
             hint={t('share.excludeGroup')}
           />
         )}
+        <ShareRefs doc={doc} kind={kind} ids={ids} exclude={(single || kind === 'group') && exclude ? exclude : null} />
         </>
         )}
         {tab === 'security' && (

@@ -415,6 +415,8 @@ export type EngineRequest =
   | { action: 'deletesPermanently'; doc: string; kind: 'entry' | 'group'; ids: string[] }
   /** Menus and the dialogs they open (part 2, area 7): what they show and which items they enable. */
   | { action: 'itemsInfo'; doc: string; kind: 'entry' | 'group'; ids: string[] }
+  /** How many other entries have a field that refers to these items (CR-068): asked before deleting them. */
+  | { action: 'referrers'; doc: string; kind: 'entry' | 'group'; ids: string[] }
   /** The language of what the vault words itself: undo labels, search errors, default names. */
   | { action: 'language'; setting: LanguageSetting; systemLocale: string }
   /** The groups holding an item, from its own group up to the root (string[]). */
@@ -446,7 +448,10 @@ export type EngineRequest =
   | { action: 'transfer'; doc: string; to: string }
   /** Main process only (CR-059): the window a database belongs to, null if none. */
   | { action: 'ownerOf'; doc: string }
-  /** Main process only: a field's value to copy, and whether it is a secret (cleared from the clipboard later). */
+  /**
+   * Main process only: a field's value to copy, and whether it is a secret (cleared from the clipboard later).
+   * `viaSecret`: the value is a secret that a field reference brings (CR-068).
+   */
   | { action: 'forClipboard'; doc: string; entry: string; field: string; version: number | null }
   /** Database settings (part 2, area 9): what the dialog shows, and its changes applied at once. */
   | { action: 'settings'; doc: string }
@@ -540,6 +545,8 @@ export type EngineRequest =
    * random link key (as a key file) and the share password ('' for none). Answers `ShareBuilt`.
    */
   | { action: 'shareBuild'; doc: string; kind: 'entry' | 'group'; ids: string[]; attachments: boolean; password: string; exclude: ShareExclude | null }
+  /** The fields of what is to be shared that take their value from entries outside it (CR-068). */
+  | { action: 'shareRefs'; doc: string; kind: 'entry' | 'group'; ids: string[]; exclude: ShareExclude | null }
   /** Main process only: records a share made, so it can be revoked later (not undone). */
   | { action: 'shareRecord'; doc: string; record: ShareRecord }
   /** Main process only: a share's record, owner token included, or null. */
@@ -655,6 +662,8 @@ export interface TextView {
   hidden: boolean
   /** Whether there is a value at all, hidden or not. */
   filled: boolean
+  /** The value comes from another entry (CR-068), or its field reference can't be resolved: shown as it is written. */
+  ref?: { id: string; title: string } | 'unresolved'
 }
 
 export interface CustomFieldView extends TextView {
@@ -753,6 +762,16 @@ export interface Undone {
   shown: { kind: 'entry' | 'group'; id: string; group: string; ancestors: string[] } | null
 }
 
+/** A field of a share that refers to an entry outside it, or can't be sent as it is (CR-068). Never its value. */
+export interface ShareRefView {
+  title: string
+  field: string
+  /** `sent`: with its value; `excluded`: left empty, `source` keeps it out of shares; `unresolved`: as it is written. */
+  state: 'sent' | 'excluded' | 'unresolved'
+  /** The entry it comes from; '' when unresolved. */
+  source: string
+}
+
 /** An item as a confirmation names it. `permanent`: deleting it is for good (it is in the recycle bin, or there is none). */
 export interface ItemInfo {
   id: string
@@ -774,6 +793,8 @@ export interface EntryMenuFacts {
     password: boolean
     totp: boolean
     url: string
+    /** The references to its fields, to copy (CR-068); null in the recycle bin, where none finds it. */
+    reference: Record<'Title' | 'UserName' | 'Password' | 'URL' | 'Notes', string> | null
     autoType: boolean
     /** It has a passkey (CR-067: Export Passkey…). */
     passkey: boolean

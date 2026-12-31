@@ -4,8 +4,9 @@
  */
 import type { ChangedPart, EntryRow, EntryView, GroupDetails, GroupView, PathItem, TextView } from '@shared/engine'
 import { inheritedSequence } from '../kdbx/autotype'
-import { associations, attachments, customFields, customIconOf, entryTotp, fieldText, formatUuid, isExpired, isInside, isProtected, recycleBin, StdField, type Entry, type Group, type Kdbx } from '../kdbx/database'
+import { associations, attachments, customFields, customIconOf, fieldText, formatUuid, isExpired, isInside, isProtected, recycleBin, StdField, type Entry, type Group, type Kdbx } from '../kdbx/database'
 import { groupPath, pathText } from '../kdbx/groupPath'
+import { FieldRefs, hasReference } from '../kdbx/fieldRefs'
 import { browserOptions } from '../kdbx/browserAccess'
 import { entryUrls, hostOf } from '../kdbx/browser'
 import { notesMonospace } from '../kdbx/notes'
@@ -17,7 +18,7 @@ import { isTotpField, usedTotpFields } from '../kdbx/totp'
 import { isUrlField } from '../kdbx/urls'
 
 /** A standard field shown in the list: empty when it is protected (its value is never sent). */
-const shown = (e: Entry, key: string): string => (isProtected(e, key) ? '' : fieldText(e, key))
+const shown = (e: Entry, key: string, refs: FieldRefs): string => (isProtected(e, key) ? '' : refs.shown(e, key))
 
 const time = (d: Date | undefined): number => d?.getTime() ?? 0
 
@@ -50,16 +51,16 @@ export function groupViews(db: Kdbx): GroupView[] {
   return out
 }
 
-/** `shared`: the entries in live shares (sharedEntries), read once for a whole list. */
-export function entryRow(db: Kdbx, e: Entry, shared: Set<Entry> = sharedEntries(db)): EntryRow {
+/** `shared`: the entries in live shares (sharedEntries); `refs`: the field references. Both read once for a whole list. */
+export function entryRow(db: Kdbx, e: Entry, shared: Set<Entry> = sharedEntries(db), refs = new FieldRefs(db)): EntryRow {
   const group = e.parentGroup
   return {
     id: e.uuid.id,
     group: group?.uuid.id ?? '',
     groupPath: group ? pathText(group) : '',
-    title: shown(e, StdField.Title),
-    userName: shown(e, StdField.UserName),
-    url: shown(e, StdField.URL),
+    title: shown(e, StdField.Title, refs),
+    userName: shown(e, StdField.UserName, refs),
+    url: shown(e, StdField.URL, refs),
     tags: [...e.tags],
     icon: e.icon ?? 0,
     customIcon: customIconOf(db, e),
@@ -71,7 +72,7 @@ export function entryRow(db: Kdbx, e: Entry, shared: Set<Entry> = sharedEntries(
     expired: isExpired(e),
     hasPassword: fieldText(e, StdField.Password) !== '',
     attachments: e.binaries.size,
-    hasTotp: !!entryTotp(e),
+    hasTotp: !!refs.totp(e),
     hasPasskey: hasPasskey(e),
     shared: shared.has(e)
   }
@@ -83,9 +84,26 @@ export function entryRow(db: Kdbx, e: Entry, shared: Set<Entry> = sharedEntries(
  */
 export const alwaysHidden = (key: string): boolean => key === StdField.Password || key === PK.PRIVATE_KEY || isTotpField(key)
 
-function textView(e: Entry, key: string): TextView {
-  const value = fieldText(e, key)
-  return isProtected(e, key) || alwaysHidden(key) ? { value: '', hidden: true, filled: value !== '' } : { value, hidden: false, filled: value !== '' }
+/** Whether a field's value is hidden: a secret of its own, or one it refers to (`viaSecret`, CR-068). */
+export const isHidden = (e: Entry, key: string, viaSecret: boolean): boolean => isProtected(e, key) || alwaysHidden(key) || viaSecret
+
+function textView(e: Entry, key: string, refs: FieldRefs): TextView {
+  const r = refs.read(e, key)
+  const hidden = isHidden(e, key, r.secret)
+  const source = r.entries.find((x) => x.uuid.id !== e.uuid.id)
+  return {
+    value: hidden ? '' : r.text,
+    hidden,
+    filled: r.text !== '',
+    ...(r.unresolved ? { ref: 'unresolved' as const } : source ? { ref: { id: source.uuid.id, title: refs.shown(source, StdField.Title) } } : {})
+  }
+}
+
+/** The title as the header shows it: a reference that brings a secret stays as it is written. */
+function titleView(e: Entry, refs: FieldRefs): TextView {
+  const view = textView(e, StdField.Title, refs)
+  const raw = fieldText(e, StdField.Title)
+  return view.hidden && !isProtected(e, StdField.Title) && hasReference(raw) ? { ...view, value: raw, hidden: false } : view
 }
 
 const pathOf = (groups: Group[]): PathItem[] => groups.map((g) => ({ id: g.uuid.id, name: g.name ?? '' }))
@@ -120,6 +138,7 @@ export function changedParts(version: Entry, next: Entry): ChangedPart[] {
  */
 export function entryView(db: Kdbx, entry: Entry, version?: Entry): EntryView {
   const e = version ?? entry
+  const refs = new FieldRefs(db)
   const group = entry.parentGroup
   const passkey = draftPasskey(customFields(e))
   const template = version ? undefined : templateOf(db, e)
@@ -131,11 +150,11 @@ export function entryView(db: Kdbx, entry: Entry, version?: Entry): EntryView {
     modified: time(e.times.lastModTime),
     icon: e.icon ?? 0,
     customIcon: customIconOf(db, e),
-    title: textView(e, StdField.Title),
-    username: textView(e, StdField.UserName),
-    password: textView(e, StdField.Password),
-    url: textView(e, StdField.URL),
-    notes: textView(e, StdField.Notes),
+    title: titleView(e, refs),
+    username: textView(e, StdField.UserName, refs),
+    password: textView(e, StdField.Password, refs),
+    url: textView(e, StdField.URL, refs),
+    notes: textView(e, StdField.Notes, refs),
     notesMonospace: notesMonospace(e),
     tags: [...e.tags],
     expires: e.times.expires && e.times.expiryTime ? e.times.expiryTime.getTime() : null,
@@ -146,9 +165,9 @@ export function entryView(db: Kdbx, entry: Entry, version?: Entry): EntryView {
     autoTypeSeq: e.autoType.defaultSequence ?? '',
     inheritedSequence: inheritedSequence(entry),
     windows: associations(e),
-    custom: customFields(e).map((f) => ({ ...textView(e, f.key), key: f.key, protected: f.protected })),
+    custom: customFields(e).map((f) => ({ ...textView(e, f.key, refs), key: f.key, protected: f.protected })),
     totpFields: [...usedTotpFields(customFields(e))],
-    hasTotp: !!entryTotp(e),
+    hasTotp: !!refs.totp(e),
     passkey: passkey && { relyingParty: passkey.relyingParty, username: passkey.username, credentialId: passkey.credentialId },
     hidesMeta: hidesMeta(e),
     layout: template ? templateLayout(template) : [],
@@ -156,7 +175,7 @@ export function entryView(db: Kdbx, entry: Entry, version?: Entry): EntryView {
     shareExclude: shareExcludeOf(e),
     shareInherited: inheritedExclude(entry),
     browser: browserOptions(e),
-    browserHosts: [...new Set(entryUrls(e).map(hostOf).filter(Boolean))],
+    browserHosts: [...new Set(entryUrls(e, refs).map(hostOf).filter(Boolean))],
     history: version
       ? []
       : entry.history.map((h, i) => ({ modified: time(h.times.lastModTime), icon: h.icon ?? 0, customIcon: customIconOf(db, h), changed: changedParts(h, entry.history[i + 1] ?? entry) }))
