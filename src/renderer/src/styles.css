@@ -4454,9 +4454,9 @@ button.custom-label.renamable:hover {
   display: flex;
   align-items: center;
   gap: 2px;
-  font-size: 12px;
 }
 .background-hint .link-button {
+  font-size: 11.5px;
   color: var(--text-dim);
 }
 .background-hint .link-button:hover {
