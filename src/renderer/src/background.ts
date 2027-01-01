@@ -3,6 +3,7 @@
  * computer. Not by an ID of the database: copies of a file share it. A file without one of its own shows none.
  */
 import { create } from 'zustand'
+import { fileMark } from './fileMark'
 
 export const PATTERNS = ['none', 'gradient', 'waves', 'bubbles', 'triangles', 'grid'] as const
 export type Pattern = (typeof PATTERNS)[number]
@@ -51,18 +52,6 @@ export function sanitizeBackground(raw: unknown): Background {
 export type Backgrounds = Record<string, Background>
 
 const MOST_KEPT = 200
-
-/** Stands for a file without naming it: clearing the recent files must leave no path here. */
-export function fileMark(path: string): string {
-  let [a, b] = [0xdeadbeef, 0x41c6ce57]
-  for (let i = 0; i < path.length; i++) {
-    a = Math.imul(a ^ path.charCodeAt(i), 2654435761)
-    b = Math.imul(b ^ path.charCodeAt(i), 1597334677)
-  }
-  const hex = (n: number): string => (n >>> 0).toString(16).padStart(8, '0')
-  // The letter keeps the keys in the order they were added: those that look like numbers come first.
-  return `f${hex(a)}${hex(b)}`
-}
 
 export function readBackgrounds(stored: string | null): Backgrounds {
   try {

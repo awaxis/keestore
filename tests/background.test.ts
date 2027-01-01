@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, fileMark, MOST, NO_BACKGROUND, opacityOf, PATTERNS, readBackgrounds, sanitizeBackground, withBackground, type Background } from '../src/renderer/src/background'
+import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, MOST, NO_BACKGROUND, opacityOf, PATTERNS, readBackgrounds, sanitizeBackground, withBackground, type Background } from '../src/renderer/src/background'
+import { fileMark } from '../src/renderer/src/fileMark'
 
 const waves: Background = { pattern: 'waves', color: 'pink', strength: 80, animate: true }
 

@@ -1,5 +1,4 @@
 import { fileMark } from './fileMark'
-import { noteFile } from './background'
 import { copyBackground } from './background'
 import type { ClipboardClear } from '@shared/clipboardClear'
 import { currentLanguage, setLanguage, t } from '@shared/i18n'
