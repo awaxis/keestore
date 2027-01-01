@@ -1,6 +1,6 @@
 /**
- * The background of the Overview page and of the unlock page (CR-097): one for each database, kept on this computer,
- * by the ID of its root group. A database without one of its own shows none.
+ * The background of the Overview page and of the unlock page (CR-097): one for each database file, kept on this
+ * computer. Not by an ID of the database: copies of a file share it. A file without one of its own shows none.
  */
 import { create } from 'zustand'
 
@@ -47,36 +47,10 @@ export function sanitizeBackground(raw: unknown): Background {
   }
 }
 
-export interface Backgrounds {
-  /** By root group; the newest last. */
-  own: Record<string, Background>
-  /** The root group of each file, by `fileMark`: a locked database doesn't tell it. The newest last. */
-  files: Record<string, string>
-}
+/** By `fileMark`; the one chosen last at the end. */
+export type Backgrounds = Record<string, Background>
 
-const MAX_OWN = 200
-
-export function readBackgrounds(stored: string | null): Backgrounds {
-  let raw: Record<string, unknown> = {}
-  try {
-    const v = JSON.parse(stored ?? '{}') as unknown
-    if (v && typeof v === 'object') raw = v as Record<string, unknown>
-  } catch {
-    /* damaged: none */
-  }
-  const entries = (v: unknown): [string, unknown][] => (v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v) : []).slice(-MAX_OWN)
-  return {
-    own: Object.fromEntries(entries(raw.own).map(([root, b]) => [root, sanitizeBackground(b)])),
-    files: Object.fromEntries(entries(raw.files).filter((e): e is [string, string] => typeof e[1] === 'string'))
-  }
-}
-
-export const backgroundOf = (b: Backgrounds, root: string): Background => (Object.hasOwn(b.own, root) ? b.own[root] : NO_BACKGROUND)
-
-export function withBackground(b: Backgrounds, root: string, chosen: Background): Backgrounds {
-  const { [root]: _old, ...others } = b.own
-  return { ...b, own: Object.fromEntries([...Object.entries(others).slice(1 - MAX_OWN), [root, chosen]]) }
-}
+const MOST_KEPT = 200
 
 /** Stands for a file without naming it: clearing the recent files must leave no path here. */
 export function fileMark(path: string): string {
@@ -85,23 +59,31 @@ export function fileMark(path: string): string {
     a = Math.imul(a ^ path.charCodeAt(i), 2654435761)
     b = Math.imul(b ^ path.charCodeAt(i), 1597334677)
   }
+  const hex = (n: number): string => (n >>> 0).toString(16).padStart(8, '0')
   // The letter keeps the keys in the order they were added: those that look like numbers come first.
-  return `f${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}`
+  return `f${hex(a)}${hex(b)}`
 }
 
-/** The background of a file still locked. */
-export const backgroundOfFile = (b: Backgrounds, path: string): Background => backgroundOf(b, b.files[fileMark(path)] ?? '')
+export function readBackgrounds(stored: string | null): Backgrounds {
+  try {
+    const v = JSON.parse(stored ?? '{}') as unknown
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+    return Object.fromEntries(Object.entries(v).slice(-MOST_KEPT).map(([mark, b]) => [mark, sanitizeBackground(b)]))
+  } catch {
+    return {}
+  }
+}
 
-export function withFile(b: Backgrounds, path: string, root: string): Backgrounds {
-  const mark = fileMark(path)
-  if (b.files[mark] === root) return b
-  const { [mark]: _old, ...others } = b.files
-  return { ...b, files: Object.fromEntries([...Object.entries(others).slice(1 - MAX_OWN), [mark, root]]) }
+export const backgroundOf = (b: Backgrounds, path: string | null): Background => (path ? b[fileMark(path)] : undefined) ?? NO_BACKGROUND
+
+export function withBackground(b: Backgrounds, path: string, chosen: Background): Backgrounds {
+  const { [fileMark(path)]: _old, ...others } = b
+  return Object.fromEntries([...Object.entries(others).slice(1 - MOST_KEPT), [fileMark(path), chosen]])
 }
 
 // ---------------------------------------------------------------- in the window
 
-const KEY = 'keestore.overviewBackgrounds'
+const KEY = 'keestore.backgrounds'
 
 /** `preview`: the one being chosen in the dialog, shown at once; null when it is closed. */
 export const useBackgrounds = create<{ kept: Backgrounds; preview: Background | null }>(() => ({
@@ -113,8 +95,9 @@ export function previewBackground(preview: Background | null): void {
   useBackgrounds.setState({ preview })
 }
 
-function keep(kept: Backgrounds): void {
-  useBackgrounds.setState({ kept })
+export function keepBackground(path: string, chosen: Background): void {
+  const kept = withBackground(useBackgrounds.getState().kept, path, chosen)
+  useBackgrounds.setState({ kept, preview: null })
   try {
     localStorage.setItem(KEY, JSON.stringify(kept))
   } catch {
@@ -122,16 +105,11 @@ function keep(kept: Backgrounds): void {
   }
 }
 
-export function keepBackground(root: string, chosen: Background): void {
-  previewBackground(null)
-  keep(withBackground(useBackgrounds.getState().kept, root, chosen))
-}
-
-/** An unlocked database and its file: the unlock page finds its background by it. */
-export function noteFile(path: string, root: string): void {
+/** Save As: the new file looks the same, until another one is chosen for it. */
+export function copyBackground(from: string | null, to: string): void {
   const { kept } = useBackgrounds.getState()
-  const next = withFile(kept, path, root)
-  if (next !== kept) keep(next)
+  const chosen = backgroundOf(kept, from)
+  if (chosen !== backgroundOf(kept, to)) keepBackground(to, chosen)
 }
 
 // Chosen in another window: shown here too.

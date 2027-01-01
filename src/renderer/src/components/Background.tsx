@@ -4,7 +4,7 @@
  */
 import { t } from '@shared/i18n'
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
-import { BACKGROUND_COLORS, backgroundOf, backgroundOfFile, COLOR_NAMES, keepBackground, opacityOf, PATTERNS, previewBackground, useBackgrounds, type Background, type BackgroundColor, type Pattern } from '../background'
+import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, keepBackground, opacityOf, PATTERNS, previewBackground, useBackgrounds, type Background, type BackgroundColor, type Pattern } from '../background'
 import { useStore } from '../store'
 import { Dialog } from './Modals'
 
@@ -124,14 +124,14 @@ export function Backdrop({ background: b, still = false }: { background: Backgro
 
 /** The background of the database shown, or the one being chosen for it. */
 export function useBackground(): Background {
-  const root = useStore((s) => s.db?.root ?? '')
-  return useBackgrounds((s) => s.preview ?? backgroundOf(s.kept, root))
+  const path = useStore((s) => s.filePath)
+  return useBackgrounds((s) => s.preview ?? backgroundOf(s.kept, path))
 }
 
 /** The page of a database still locked, over its background. */
 export function LockedPage({ children }: { children: ReactNode }): ReactNode {
-  const path = useStore((s) => s.filePath ?? '')
-  const background = useBackgrounds((s) => backgroundOfFile(s.kept, path))
+  const path = useStore((s) => s.filePath)
+  const background = useBackgrounds((s) => backgroundOf(s.kept, path))
   return (
     <div className={`start-view${background.pattern === 'none' ? '' : ' decorated'}`}>
       <Backdrop background={background} />
@@ -160,8 +160,8 @@ const COLOR_TEXT = {
 
 /** Background…: the page behind changes at once. */
 export function BackgroundDialog(): ReactNode {
-  const root = useStore((s) => s.db?.root)
-  const [b, setB] = useState(() => backgroundOf(useBackgrounds.getState().kept, root ?? ''))
+  const path = useStore((s) => s.filePath)
+  const [b, setB] = useState(() => backgroundOf(useBackgrounds.getState().kept, path))
   // Closed in any way, also by a lock: the page comes back to what is kept.
   useEffect(() => () => previewBackground(null), [])
   const change = (patch: Partial<Background>): void => {
@@ -219,7 +219,7 @@ export function BackgroundDialog(): ReactNode {
         <button
           className="button primary"
           onClick={() => {
-            if (root) keepBackground(root, b)
+            if (path) keepBackground(path, b)
             close()
           }}
         >

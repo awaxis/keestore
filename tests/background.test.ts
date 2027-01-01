@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { BACKGROUND_COLORS, backgroundOf, backgroundOfFile, COLOR_NAMES, MOST, NO_BACKGROUND, opacityOf, PATTERNS, readBackgrounds, sanitizeBackground, withBackground, withFile, type Background } from '../src/renderer/src/background'
+import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, fileMark, MOST, NO_BACKGROUND, opacityOf, PATTERNS, readBackgrounds, sanitizeBackground, withBackground, type Background } from '../src/renderer/src/background'
 
 const waves: Background = { pattern: 'waves', color: 'pink', strength: 80, animate: true }
 
 describe('the Overview page\'s background (CR-097)', () => {
   it('is none for anything damaged or unknown', () => {
-    for (const s of [null, '', '{bad', '[]', '3', 'null', '{"own":[1]}', '{"own":{"r":5}}', '{"own":{"r":{"pattern":"lava"}}}']) expect(backgroundOf(readBackgrounds(s), 'r').pattern).toBe('none')
+    for (const s of [null, '', '{bad', '[]', '3', 'null', `{"${fileMark('r')}":5}`, `{"${fileMark('r')}":{"pattern":"lava"}}`]) expect(backgroundOf(readBackgrounds(s), 'r').pattern).toBe('none')
     expect(sanitizeBackground({ pattern: 'grid', color: 'url(x)', strength: 1e9, animate: 'yes' })).toEqual({ pattern: 'grid', color: 'blue', strength: 100, animate: false })
     expect(sanitizeBackground({ pattern: 'grid', strength: NaN }).strength).toBe(NO_BACKGROUND.strength)
   })
@@ -22,23 +22,17 @@ describe('the Overview page\'s background (CR-097)', () => {
     expect(backgroundOf(two, 'constructor')).toEqual(NO_BACKGROUND)
   })
 
-  it('is found by the file of a locked database, whose path is not kept', () => {
-    let b = withBackground(withBackground(readBackgrounds(null), 'a', waves), 'b', { ...waves, pattern: 'grid' })
-    b = withFile(withFile(b, '/home/sam/a.kdbx', 'a'), '/home/sam/b.kdbx', 'b')
-    const at = (path: string): string => backgroundOfFile(b, path).pattern
-    expect([at('/home/sam/a.kdbx'), at('/home/sam/b.kdbx'), at('/home/sam/new.kdbx')]).toEqual(['waves', 'grid', 'none'])
+  it('is kept without the path of the file', () => {
+    const b = withBackground(withBackground(readBackgrounds(null), '/home/sam/a.kdbx', waves), '/home/sam/copy/a.kdbx', { ...waves, pattern: 'grid' })
+    expect(['/home/sam/a.kdbx', '/home/sam/copy/a.kdbx'].map((p) => backgroundOf(b, p).pattern)).toEqual(['waves', 'grid'])
     expect(JSON.stringify(b)).not.toMatch(/sam|kdbx/)
-    expect(readBackgrounds(JSON.stringify(b))).toEqual(b)
-    expect(withFile(b, '/home/sam/a.kdbx', 'a')).toBe(b)
-    expect(readBackgrounds('{"files":{"x":3}}').files).toEqual({})
-    for (let i = 0; i < 205; i++) b = withFile(b, `/f${i}`, 'a')
-    expect(Object.keys(b.files).length).toBe(200)
+    expect(backgroundOf(b, null)).toEqual(NO_BACKGROUND)
   })
 
   it('forgets the oldest databases', () => {
     let b = readBackgrounds(null)
     for (let i = 0; i < 205; i++) b = withBackground(b, `db${i}`, waves)
-    expect([Object.keys(b.own).length, 'db4' in b.own, 'db204' in b.own]).toEqual([200, false, true])
+    expect([Object.keys(b).length, fileMark('db4') in b, fileMark('db204') in b]).toEqual([200, false, true])
   })
 
   it('always shows, and never covers more than its limit', () => {
