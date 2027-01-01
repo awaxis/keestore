@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, MOST, NO_BACKGROUND, opacityOf, PATTERNS, readBackgrounds, sanitizeBackground, withBackground, type Background } from '../src/renderer/src/background'
+import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, luminance, MOST, NO_BACKGROUND, opacityOf, PATTERNS, readBackgrounds, rgbOf, sanitizeBackground, shadesOf, withBackground, type Background, type CustomColor } from '../src/renderer/src/background'
 import { fileMark } from '../src/renderer/src/fileMark'
 
 const waves: Background = { pattern: 'waves', color: 'pink', strength: 80, animate: true }
+
+/** Colours from the whole range, black and white too. */
+const STEPS = ['00', '33', '66', '99', 'cc', 'ff']
+const CUSTOM = STEPS.flatMap((r) => STEPS.flatMap((g) => STEPS.map((b): CustomColor => `#${r}${g}${b}`)))
 
 describe('the Overview page\'s background (CR-097)', () => {
   it('is none for anything damaged or unknown', () => {
@@ -44,24 +48,45 @@ describe('the Overview page\'s background (CR-097)', () => {
     }
   })
 
+  it('takes a colour of the person\'s own (CR-098), else the default', () => {
+    expect(sanitizeBackground({ pattern: 'grid', color: '#ffe100' }).color).toBe('#ffe100')
+    for (const color of ['#FFE100', '#fff', '#ffe10', '#ffe1000', '#ffe100;', '#gggggg', 7, null]) expect(sanitizeBackground({ pattern: 'grid', color }).color, String(color)).toBe('blue')
+  })
+
+  it('keeps the hue of a colour, as light or dark as the six of the theme', () => {
+    expect(shadesOf('pink')).toBe(BACKGROUND_COLORS.pink)
+    expect(shadesOf('#0a64d6').light).toBe('#0a64d6')
+    for (const theme of ['light', 'dark'] as const) {
+      const six = COLOR_NAMES.map((c) => luminance(rgbOf(BACKGROUND_COLORS[c][theme])))
+      for (const c of CUSTOM) {
+        const l = luminance(rgbOf(shadesOf(c)[theme]))
+        expect([l > Math.min(...six) - 0.01, l < Math.max(...six) + 0.01], `${theme} ${c} ${shadesOf(c)[theme]}`).toEqual([true, true])
+      }
+      // Yellow stays yellow, grey stays grey.
+      const [r, g, b] = rgbOf(shadesOf('#ffff00')[theme])
+      expect([r === g, b]).toEqual([true, 0])
+      for (const c of ['#000000', '#ffffff'] as const) expect(new Set(rgbOf(shadesOf(c)[theme])).size).toBe(1)
+    }
+  })
+
   it('leaves the text over it readable: 4.5 to 1 at the strongest, in both themes', () => {
     const css = readFileSync(new URL('../src/renderer/src/styles.css', import.meta.url), 'utf8')
     const values = (name: string): string[] => [...css.matchAll(new RegExp(`^\\s*${name}: (#[0-9a-f]{6});`, 'gm'))].map((m) => m[1])
-    const rgb = (h: string): number[] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+    const rgb = rgbOf
     const mix = (a: number[], b: number[], k: number): number[] => a.map((v, i) => v * (1 - k) + b[i] * k)
-    const light = (c: number[]): number => c.map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0)
-    const contrast = (a: number[], b: number[]): number => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05)
+    const contrast = (a: number[], b: number[]): number => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05)
     for (const [i, theme] of (['light', 'dark'] as const).entries()) {
       const [page, text, danger, warning] = ['--bg-alt', '--text', '--danger', '--warning'].map((name) => rgb(values(name)[i]))
-      for (const color of COLOR_NAMES)
-        for (const most of Object.values(MOST)) {
-          const under = mix(page, rgb(BACKGROUND_COLORS[color][theme]), most)
+      for (const color of [...COLOR_NAMES, ...CUSTOM])
+        for (const most of new Set(Object.values(MOST))) {
+          const shade = rgb(shadesOf(color)[theme])
+          const under = mix(page, shade, most)
           expect(contrast(under, mix(page, text, 0.88)), `${theme} ${color} ${most}`).toBeGreaterThanOrEqual(4.5)
           // A card lets half of it through.
           const card = mix(under, rgb(values('--bg')[i]), 0.5)
           expect(contrast(card, mix(page, text, 0.75)), `card ${theme} ${color} ${most}`).toBeGreaterThanOrEqual(4.5)
           // The unlock page, on a page of another colour: its errors, its missing key file.
-          const start = mix(rgb(values('--panel')[i]), rgb(BACKGROUND_COLORS[color][theme]), most)
+          const start = mix(rgb(values('--panel')[i]), shade, most)
           for (const c of [mix(page, text, 0.88), mix(danger, text, 0.65), mix(warning, text, 0.65)]) expect(contrast(start, c), `unlock ${theme} ${color} ${most}`).toBeGreaterThanOrEqual(4.5)
         }
     }

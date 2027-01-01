@@ -701,6 +701,7 @@ export const en = {
   'background.pink': 'Pink',
   'background.purple': 'Purple',
   'background.grey': 'Gray',
+  'background.custom': 'Custom…',
   'background.animate': 'Animate',
   'background.hint': 'For this database, here and on its unlock page, on this computer. The animation stops when the window isn’t in front.',
   'sidebar.title': 'Searches & Tags',

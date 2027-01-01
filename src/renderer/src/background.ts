@@ -20,9 +20,54 @@ export const BACKGROUND_COLORS = {
 export type BackgroundColor = keyof typeof BACKGROUND_COLORS
 export const COLOR_NAMES = Object.keys(BACKGROUND_COLORS) as BackgroundColor[]
 
+/** One of the person's own (CR-098): #rrggbb, as picked. */
+export type CustomColor = `#${string}`
+
+const isCustom = (c: unknown): c is CustomColor => typeof c === 'string' && /^#[0-9a-f]{6}$/.test(c)
+
+/** How light a colour looks, 0 to 1 (WCAG relative luminance). */
+export function luminance(rgb: number[]): number {
+  const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+export const rgbOf = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+
+/** The darkest and the lightest of the six, by theme: text over them is readable, and they show on the page. */
+const rangeOf = (theme: 'light' | 'dark'): [number, number] => {
+  const all = Object.values(BACKGROUND_COLORS).map((c) => luminance(rgbOf(c[theme])))
+  return [Math.min(...all), Math.max(...all)]
+}
+const RANGES = { light: rangeOf('light'), dark: rangeOf('dark') }
+
+/** The colour with its hue and saturation, as light or as dark as the range allows. */
+function within(hex: CustomColor, [least, most]: [number, number]): string {
+  const rgb = rgbOf(hex)
+  const now = luminance(rgb)
+  if (now >= least && now <= most) return hex
+  const [max, min] = [Math.max(...rgb), Math.min(...rgb)]
+  const middle = (max + min) / 2
+  const room = Math.min(middle, 255 - middle)
+  // Each channel, from -1 to 1 around the middle: what stays the same when only the lightness (HSL) changes.
+  const parts = rgb.map((v) => (room ? (v - middle) / room : 0))
+  const at = (l: number): number[] => parts.map((p) => Math.round(l + p * Math.min(l, 255 - l)))
+  const target = now < least ? least : most
+  let [low, high] = [0, 255]
+  for (let i = 0; i < 16; i++) {
+    const l = (low + high) / 2
+    if (luminance(at(l)) < target) low = l
+    else high = l
+  }
+  return `#${at(now < least ? high : low).map((v) => v.toString(16).padStart(2, '0')).join('')}`
+}
+
+/** A colour as each theme shows it. */
+export const shadesOf = (c: BackgroundColor | CustomColor): { light: string; dark: string } =>
+  isCustom(c) ? { light: within(c, RANGES.light), dark: within(c, RANGES.dark) } : BACKGROUND_COLORS[c as BackgroundColor]
+
 export interface Background {
   pattern: Pattern
-  color: BackgroundColor
+  color: BackgroundColor | CustomColor
   /** 0 to 100: a share of what the pattern allows. */
   strength: number
   animate: boolean
@@ -42,7 +87,7 @@ export function sanitizeBackground(raw: unknown): Background {
   const { strength } = r
   return {
     pattern: PATTERNS.find((p) => p === r.pattern) ?? 'none',
-    color: COLOR_NAMES.find((c) => c === r.color) ?? NO_BACKGROUND.color,
+    color: isCustom(r.color) ? r.color : (COLOR_NAMES.find((c) => c === r.color) ?? NO_BACKGROUND.color),
     strength: typeof strength === 'number' && Number.isFinite(strength) ? Math.max(0, Math.min(100, Math.round(strength))) : NO_BACKGROUND.strength,
     animate: r.animate === true
   }

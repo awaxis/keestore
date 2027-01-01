@@ -4,7 +4,7 @@
  */
 import { t } from '@shared/i18n'
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
-import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, keepBackground, opacityOf, PATTERNS, previewBackground, useBackgrounds, type Background, type BackgroundColor, type Pattern } from '../background'
+import { backgroundOf, COLOR_NAMES, keepBackground, opacityOf, PATTERNS, previewBackground, shadesOf, useBackgrounds, type Background, type BackgroundColor, type CustomColor, type Pattern } from '../background'
 import { useStore } from '../store'
 import { Dialog } from './Modals'
 
@@ -108,7 +108,10 @@ function useInFront(): boolean {
   return front
 }
 
-const colorOf = (c: BackgroundColor): string => `light-dark(${BACKGROUND_COLORS[c].light}, ${BACKGROUND_COLORS[c].dark})`
+const colorOf = (c: Background['color']): string => {
+  const { light, dark } = shadesOf(c)
+  return `light-dark(${light}, ${dark})`
+}
 
 /** Fills its positioned parent, under what it holds. */
 export function Backdrop({ background: b, still = false }: { background: Background; still?: boolean }): ReactNode {
@@ -171,6 +174,7 @@ export function BackgroundDialog(): ReactNode {
   }
   const close = (): void => useStore.setState({ modal: null })
   const none = b.pattern === 'none'
+  const custom = b.color.startsWith('#')
   return (
     <Dialog title={t('background.title')} className="background-dialog">
       <div className="background-tiles" role="radiogroup" aria-label={t('background.title')}>
@@ -200,6 +204,15 @@ export function BackgroundDialog(): ReactNode {
               onClick={() => change({ color })}
             />
           ))}
+          <label className={`background-custom${custom ? ' on' : ''}`} title={t('background.custom')} style={custom ? { color: colorOf(b.color) } : undefined}>
+            <input
+              type="color"
+              aria-label={t('background.custom')}
+              value={custom ? b.color : shadesOf(b.color).light}
+              disabled={none}
+              onChange={(e) => change({ color: e.target.value.toLowerCase() as CustomColor })}
+            />
+          </label>
         </div>
       </div>
       <label className="background-row">
