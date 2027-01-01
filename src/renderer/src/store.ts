@@ -1183,6 +1183,8 @@ async function createAndOpen(make: (doc: string) => KeyedRequest, suggestedName:
     if (!('version' in written)) throw new Error(t('toast.keepsChanging'))
     await fromVault({ action: 'saved', doc })
     if (!open) return true
+    // Starts as at a first unlock: on the Overview page, unless the settings say otherwise (CR-096).
+    const start = await startOf(doc, path, created.root, false)
     // Replacing a file that is open in a tab: the new database takes that tab's place.
     const existing = tabOrder.find((id) => docOf(id)?.filePath === path)
     const at = existing ? tabOrder.indexOf(existing) : tabOrder.length
@@ -1198,7 +1200,7 @@ async function createAndOpen(make: (doc: string) => KeyedRequest, suggestedName:
     meta.unlockedAt = Date.now()
     meta.keyChanged = false
     meta.tree = null
-    loadIntoView({ root: created.root }, path, new Set(created.expanded))
+    loadIntoView({ root: created.root }, path, new Set([...created.expanded, ...start.expand]), false, false, doc, start.view)
     return true
   } finally {
     // Not opened (or not written): the vault lets it go, and Touch ID keeps nothing for it.
