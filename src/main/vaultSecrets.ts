@@ -23,6 +23,8 @@ export interface VaultSecretsHost {
   copyText(text: string): Promise<void>
   /** After a copy from a window: Settings → Hide the window after copying (CR-060). */
   afterCopy(e: IpcMainInvokeEvent): void
+  /** An entry was copied from or typed (CR-096). */
+  used(entry: string): void
   /** Types into the application behind the window that asked, if it is in front. */
   typeSteps(steps: TypeStep[], e: IpcMainInvokeEvent): Promise<TypeResult>
   ssh: {
@@ -140,7 +142,10 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
 
   handle('vault:copy', async (c, doc: unknown, entry: unknown, field: unknown, version: unknown): Promise<VaultCopyResult> => {
     const result = await copyFromVault({ ask: c.ask, copySecret: host.copySecret, copyText: host.copyText }, id(doc), id(entry), field, typeof version === 'number' ? version : null)
-    if (result === 'copied') host.afterCopy(c.e)
+    if (result === 'copied') {
+      host.used(id(entry))
+      host.afterCopy(c.e)
+    }
     return result
   })
 
@@ -148,7 +153,9 @@ export function registerVaultSecrets(host: VaultSecretsHost): void {
     const typed = await c.value<AutoTypeView>({ action: 'autoType', doc: id(doc), entry: id(entry), sequence: typeof sequence === 'string' ? sequence : null, window: null })
     if (!typed) return 'gone'
     if ('off' in typed) return 'off'
-    return host.typeSteps(typed.steps, c.e)
+    const result = await host.typeSteps(typed.steps, c.e)
+    if (result === 'done') host.used(id(entry))
+    return result
   })
 
   // ---------------------------------------------------------------- SSH agent

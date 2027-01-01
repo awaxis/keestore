@@ -35,6 +35,8 @@ export interface RelayHost {
   autoAllow(): boolean
   /** Logins were given to a site without asking: the user is told. */
   allowed(site: string, logins: number): void
+  /** Entries the browser was given (CR-096). */
+  used(ids: string[]): void
   /** Asks the vault engine as the main process. */
   vault(request: EngineRequest): Promise<EngineResult>
   /** Shows a question in the main window. Null when it can't be answered. `id` names a generated password, too. */
@@ -110,6 +112,7 @@ export class BrowserRelay {
     // Remembered on this computer: the database isn't changed.
     if (effects.decided) await this.host.remember(effects.decided)
     if (effects.changed.length) this.host.changed(effects.changed)
+    if (effects.used.length) this.host.used(effects.used)
     if (effects.allowed) this.host.allowed(effects.allowed.site, effects.allowed.logins)
     // Saves pending changes first, like the idle lock. Lock after replying.
     const lock = effects.lock

@@ -22,6 +22,7 @@ Preserve your existing databases and workflow, but with a better experience.
 - Import from CSV files (with every column's role shown and changeable), 1Password (.1pux, .opvault), Bitwarden (.json, also password protected), Proton Pass, browsers' exports, and KeePass (XML, KeePass 1.x .kdb, other .kdbx databases), into a new group, undone in one step
 - Export to CSV or KeePass XML, encrypted in an AES-256 ZIP file by default, or a group to a new database protected by its own master key
 - Entry templates: choose a group of templates, and create entries from them in the selected group. Templates made with KeePass's KPEntryTemplates plugin keep their field order, labels and dividers
+- An Overview page when you unlock a database: the entries you used last, with buttons to copy their username, password or one-time code, and what needs attention (expired entries, those about to expire, weak passwords). Or start at the last group used, or the top group (Settings > General). A database that locks comes back as you left it
 - Several URLs per entry: the browser extension and searches look at all of them
 - Attachments: preview text, images, audio and video inside KeeStore, open a file in its usual application (it is deleted when you lock or close the database), or save it
 - One-time codes (TOTP, including Steam): set up from a secret key, an `otpauth://` address or a screenshot of the site's QR code (paste or drop it in the setup dialog), shown with a countdown and copied with one click. While editing, the entry shows the code at once, so you can give a site its first code before saving; the settings are in a popup. Reads the formats of KeePassXC, KeePass 2 and the older plugins, and keeps the one an entry uses
@@ -114,7 +115,8 @@ Type words to find entries containing all of them. Click the magnifier for the s
 | `tag:work` | entries tagged exactly "work" (`tag:"two words"` for tags with spaces) |
 | `title:bank` `user:alice` `url:github` `notes:pin` | the word in that field only |
 | `title:=Gmail` `title:="My Bank"` | a field that is exactly the text (`user:=""` for an empty one) |
-| `is:expired` `is:weak` `has:totp` `has:ssh` `has:passkey` | expired entries, weak passwords, entries with a one-time code, an SSH key or a passkey |
+| `is:expired` `is:expiring` `is:weak` `has:totp` `has:ssh` `has:passkey` | expired entries, those that expire within 30 days, weak passwords, entries with a one-time code, an SSH key or a passkey |
+| `has:share` `has:expired-share` | entries in a shared link, or whose shared link has expired |
 | `"API key":abc` | a custom field, by its name |
 | `pass:abc` | the password (only with "Passwords and protected fields" checked) |
 
@@ -222,6 +224,7 @@ tests/          Vitest tests
 - KeeStore makes no network request, except to an entry's own site when you click **Load from URL**, the update check, and sharing (see [Sharing](#sharing)), only when you sign in, share or open a shared link. The update check is off until you turn it on, or runs when you choose **Check for Updates…**: one request to GitHub's public API for the latest release, sent from the main process without cookies or a referrer, with the User-Agent `KeeStore`. Nothing about your databases or settings is sent; GitHub sees your IP address, as with any download.
 - Saves are atomic: KeeStore writes a temporary file, then renames it over the database.
 - Settings (`settings.json` in the app's data folder) hold no secrets, but they do list recent files, remembered key file locations and recent searches, in plain text. Remembered browser decisions are stored as hashes that don't reveal the site or the login. Clear them in Settings and from the sidebar's right-click menu.
+- For the Overview page, `used-entries.json` in the same folder keeps the ID of each entry you used and when, never its name or contents, and nothing of it goes into the database. Turn it off, or clear it, in Settings → Security.
 - Passwords are stored in memory as kdbxweb `ProtectedValue`s. JavaScript strings cannot be wiped from memory, so unlocked secrets can stay in the process until garbage collection. Lock the database when you step away.
 
 ## Roadmap

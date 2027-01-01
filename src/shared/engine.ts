@@ -320,6 +320,11 @@ export type EngineRequest =
   | { action: 'expired'; doc: string }
   /** The sidebar's searches and tags. `counts`: also count the predefined searches (when they are shown). */
   | { action: 'sidebar'; doc: string; counts: boolean }
+  /**
+   * The Overview page (CR-096). `used`: the IDs of the entries used on this computer, last used first; those of other
+   * databases, deleted or in the recycle bin are left out.
+   */
+  | { action: 'overview'; doc: string; used: string[] }
   /** What the inspector shows of an entry. */
   | { action: 'entry'; doc: string; entry: string }
   /** A version from an entry's history: `index` as in `EntryView.history`. */
@@ -614,6 +619,21 @@ export interface SidebarView {
   pinned: { query: string; name?: string; options: Record<string, unknown> }[]
   /** Every tag outside the recycle bin, with its number of entries, sorted. */
   tags: { tag: string; count: number }[]
+}
+
+/** What the Overview page warns of: each one is a search, which a click runs. */
+export const ATTENTION = ['is:expired', 'is:expiring', 'is:weak', 'has:expired-share'] as const
+export type Attention = (typeof ATTENTION)[number]
+
+/** How many entries the Overview page shows. */
+export const OVERVIEW_ENTRIES = 12
+
+export interface OverviewView {
+  /** Used last first, at most OVERVIEW_ENTRIES. */
+  used: EntryRow[]
+  /** Changed last first: others, to fill the page. */
+  changed: EntryRow[]
+  attention: Record<Attention, number>
 }
 
 export interface GroupView {
@@ -959,6 +979,8 @@ export interface BrowserEffects {
   lock: string | null
   /** Logins given without asking (CR-069): the user is told. */
   allowed: { site: string; logins: number } | null
+  /** The entry the browser was given (CR-096): its login, code or passkey. Not when it has several to choose from. */
+  used: string[]
 }
 
 /** A browser request's next step: a question for the user, or the reply and what to do. */

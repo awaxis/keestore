@@ -50,6 +50,19 @@ describe('is:expired', () => {
   })
 })
 
+describe('is:expiring (CR-096)', () => {
+  const DAY = 86_400_000
+  it('is within 30 days, and not expired yet', () => {
+    expire(add('past'))
+    expire(add('tomorrow'), DAY)
+    expire(add('in 29 days'), 29 * DAY)
+    expire(add('in 31 days'), 31 * DAY)
+    add('never')
+    expect(find('is:expiring')).toEqual(['in 29 days', 'tomorrow'])
+    expect(conditionCounts(db, ['is:expiring'])).toEqual({ 'is:expiring': 2 })
+  })
+})
+
 describe('is:weak', () => {
   it('is under the limit, with a password that is one', () => {
     add('weak', root, 'abc123')
@@ -117,6 +130,10 @@ describe('has:share', () => {
     expect(find('has:share')).toEqual(['in group', 'in subgroup', 'one'])
     expect(find('has:share one')).toEqual(['one'])
     expect(conditionCounts(db)['has:share']).toBe(3)
+    expect(find('has:expired-share')).toEqual(['expired share'])
+    // Shared again: no longer one to look at.
+    share('s4', 'entry', [gone.uuid.id])
+    expect(find('has:expired-share')).toEqual([])
   })
 })
 

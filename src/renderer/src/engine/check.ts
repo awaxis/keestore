@@ -189,6 +189,7 @@ const shapes: Record<EngineAction, Shape> = {
   rows: { doc: isId, ids: idList, group: orNull(isId) },
   expired: { doc: isId },
   sidebar: { doc: isId, counts: (v) => typeof v === 'boolean' },
+  overview: { doc: isId, used: idList },
   entry: { doc: isId, entry: isId },
   version: { doc: isId, entry: isId, index: isIndex },
   reveal: { doc: isId, entry: isId, field: text(LIMITS.field), version: orNull(isIndex) },

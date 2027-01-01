@@ -23,7 +23,7 @@ export interface PanelDoc {
 /** Results shown at most: the panel is for finding one entry. */
 export const MAX_RESULTS = 50
 
-const CONDITION_LABELS: [Q.Condition, 'sidebar.expired' | 'sidebar.weak' | 'sidebar.totp' | 'sidebar.ssh' | 'sidebar.passkey' | 'sidebar.share'][] = [
+const CONDITION_LABELS: [Q.PredefinedCondition, 'sidebar.expired' | 'sidebar.weak' | 'sidebar.totp' | 'sidebar.ssh' | 'sidebar.passkey' | 'sidebar.share'][] = [
   ['is:expired', 'sidebar.expired'],
   ['is:weak', 'sidebar.weak'],
   ['has:totp', 'sidebar.totp'],

@@ -9,7 +9,7 @@ import { EXPIRY_CHOICES, expiryIn, type ExpiryUnit } from '../kdbx/expiry'
 import { hasReference, referenceByUuid } from '../kdbx/fieldRefs'
 import { RefButton, RefPreview } from './FieldReference'
 import { droppedPasskeys, readDropped, useFileDrop } from '../fileDrop'
-import { attachFiles, exportPasskey, importPasskeys, beginEdit, cancelEdit, commitDraft, copyFromVault, copyItem, copyValue, deleteVersion, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, shareItems, showGroup, showInGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
+import { attachFiles, exportPasskey, importPasskeys, beginEdit, cancelEdit, commitDraft, copyFromVault, copyItem, copyValue, deleteVersion, noteUsed, requestDelete, restoreVersion, openAttachment, previewAttachment, previewNotes, setFocus, shareItems, showGroup, showInGroup, showToast, updateDraft, useStore, type Draft, type Multi } from '../store'
 import { collapsePath, PATH_SEPARATOR } from '../kdbx/groupPath'
 import { arrangeFields } from '../kdbx/templates'
 import { isTotpField, usedTotpFields } from '../kdbx/totp'
@@ -129,7 +129,9 @@ function ReadField(props: {
   const copyIt = async (): Promise<void> => {
     if (text.hidden && revealed === null) return void (await props.reveal?.copy(label))
     const v = await get()
-    if (v) await copyValue(v, secret, t('field.copied', { label }))
+    if (!v) return
+    await copyValue(v, secret, t('field.copied', { label }))
+    noteUsed()
   }
   const copyReference = props.reference !== undefined && text.filled && (
     <IconButton glyph="reference" title={t('ref.copy', { label })} onClick={() => void copyValue(props.reference!, false, t('ref.copied', { label }))} />
@@ -166,7 +168,7 @@ function ReadField(props: {
         {text.filled && !props.onPreview && (
           <span className="field-actions">
             {secret && <IconButton glyph={open ? 'eye-off' : 'eye'} title={open ? t('hide') : t('show')} onClick={() => void toggle()} />}
-            {link && /^https?:\/\//i.test(shown) && <IconButton glyph="link" title={t('field.open')} onClick={() => window.open(shown)} />}
+            {link && /^https?:\/\//i.test(shown) && <IconButton glyph="link" title={t('field.open')} onClick={() => (window.open(shown), noteUsed())} />}
             {copy && <IconButton glyph="copy" title={t('field.copy', { label })} onClick={() => void copyIt()} />}
             {copyReference}
           </span>

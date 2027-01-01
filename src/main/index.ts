@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, n
 import type { MenuItemConstructorOptions, WebContents } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { combinedDocuments, defaultSettings, sanitizeIdList, sanitizeTextSize, TITLE_BAR_HEIGHT, NO_DOCUMENT, sanitizeDocumentState, sanitizeHandoff, sanitizeSession, unlockedDocs, type DocumentState, type SessionWindow, type TabHandoff, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
+import { combinedDocuments, defaultSettings, sanitizeIdList, sanitizeTextSize, TITLE_BAR_HEIGHT, NO_DOCUMENT, sanitizeDocumentState, sanitizeHandoff, sanitizeSession, unlockedDocs, type StartView, type DocumentState, type SessionWindow, type TabHandoff, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
 import { sanitizeToolbarItems } from '../shared/toolbar'
 import { sanitizeSteps, type TypeResult } from '../shared/autotype'
 import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
@@ -34,6 +34,7 @@ import { QuestionWindow } from './questionWindow'
 import { NoticeWindow } from './noticeWindow'
 import { NoticeThrottle } from './browser/questions'
 import { clientKey, EngineHost } from './engine'
+import { UsageHistory } from './usage'
 import { copyFromVault, registerVaultSecrets } from './vaultSecrets'
 import { applyLaunchAtStartup, launchedAtLogin } from './startup'
 import type { AutoTypeView, ImportKind } from '../shared/engine'
@@ -163,6 +164,7 @@ const panel = new SearchPanel({
   documents: () => documents(),
   vault: (request) => engine.request(request),
   copy: (doc, entry, field) => copyFromVault({ ask: (request) => engine.request(request), copySecret, copyText }, doc, entry, field),
+  used: (entry) => void usage.note([entry]),
   copied: (what, doc) => (windowOfDoc(doc) ?? current())?.wc.send('panel:copied', what),
   touchIdReady: (doc) => settings.touchId && quickUnlock.has(doc),
   openExternal: (url) => {
@@ -192,6 +194,15 @@ const watched = new Map<string, () => void>()
 
 // ---------------------------------------------------------------- settings
 
+/** The entries used last (CR-096). */
+const usage = new UsageHistory({
+  file: () => join(app.getPath('userData'), 'used-entries.json'),
+  on: () => settings.rememberUsed,
+  changed: (list) => broadcast('used:changed', list)
+})
+
+const isStartView = (v: unknown): v is StartView => v === 'overview' || v === 'group' || v === 'root'
+
 const settingsPath = (): string => join(app.getPath('userData'), 'settings.json')
 
 const isTheme = (v: unknown): v is Theme => v === 'system' || v === 'light' || v === 'dark'
@@ -212,6 +223,8 @@ async function loadSettings(): Promise<void> {
     if (!isTheme(settings.theme)) settings.theme = defaultSettings.theme
     if (!isLanguageSetting(settings.language)) settings.language = defaultSettings.language
     settings.reopenLast = settings.reopenLast === true
+    if (!isStartView(settings.startView)) settings.startView = defaultSettings.startView
+    settings.rememberUsed = settings.rememberUsed !== false
     settings.alwaysShowTabBar = settings.alwaysShowTabBar === true
     // CR-060: off unless on, or on unless off, as their defaults.
     for (const key of ['launchAtStartup', 'launchMinimized', 'minimizeAfterUnlock', 'hideAfterCopy', 'newEntryPassword', 'newEntryGroupIcon', 'browserExpired', 'browserAutoAllow', 'systemNotifications'] as const) settings[key] = settings[key] === true
@@ -293,6 +306,8 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   for (const key of BOOLEANS_060) if (typeof patch[key] === 'boolean') out[key] = patch[key]
   if (patch.textSize !== undefined) out.textSize = sanitizeTextSize(patch.textSize)
   if (typeof patch.reopenLast === 'boolean') out.reopenLast = patch.reopenLast
+  if (isStartView(patch.startView)) out.startView = patch.startView
+  if (typeof patch.rememberUsed === 'boolean') out.rememberUsed = patch.rememberUsed
   if (typeof patch.panelTotp === 'boolean') out.panelTotp = patch.panelTotp
   if (typeof patch.panelKeepSearch === 'boolean') out.panelKeepSearch = patch.panelKeepSearch
   if (typeof patch.confirmOpenFile === 'boolean') out.confirmOpenFile = patch.confirmOpenFile
@@ -336,6 +351,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
 async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   const agentBefore = settings.sshWindowsAgent
   const startupBefore = settings.launchAtStartup
+  const usedBefore = settings.rememberUsed
   const textSizeBefore = settings.textSize
   const updateCheckBefore = settings.updateCheck === true
   settings = { ...settings, ...sanitizeSettings(patch ?? {}) }
@@ -345,6 +361,8 @@ async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   if (!settings.sshAgent || settings.sshWindowsAgent !== agentBefore) void ssh.releaseAll()
   setWindowsAgent(settings.sshWindowsAgent)
   if (!settings.touchId) quickUnlock.forgetAll()
+  // Turned off: what was remembered goes too.
+  if (!settings.rememberUsed && usedBefore) void usage.clear()
   nativeTheme.themeSource = settings.theme
   setLanguage(settings.language, systemLocale())
   if (settings.textSize !== textSizeBefore) for (const w of appWindows()) applyTextSize(w)
@@ -1282,6 +1300,13 @@ function registerIpc(): void {
     if (w) watchFor(w, Array.isArray(locations) ? locations : [])
   })
 
+  ipcMain.handle('used:list', (e) => (senderWindow(e) ? usage.entries() : []))
+  ipcMain.on('used:note', (e, entry: unknown) => {
+    if (senderWindow(e) && typeof entry === 'string') void usage.note([entry])
+  })
+  ipcMain.handle('used:clear', async (e) => {
+    if (senderWindow(e)) await usage.clear()
+  })
   ipcMain.handle('settings:get', () => settings)
   ipcMain.handle('settings:set', async (e, patch: Partial<Settings>) => {
     const next = await updateSettings(patch)
@@ -1636,6 +1661,7 @@ const browserRelay = new BrowserRelay({
   // Asked in the window in front (CR-059): the extension's questions are about the site, any database may answer.
   autoAllow: () => settings.browserAutoAllow,
   allowed: (site, logins) => notifyAllowed(site, logins),
+  used: (ids) => void usage.note(ids),
   late: () => notices.show(t('ext.lateTitle'), t('ext.lateText')),
   // CR-069: in the question window at the pointer. A password to generate: in the window in front, as before.
   ask: (id, question) =>
@@ -1734,6 +1760,7 @@ function registerBrowserIpc(): void {
     copySecret,
     copyText,
     afterCopy,
+    used: (entry) => void usage.note([entry]),
     typeSteps: typeInFront,
     ssh,
     quickUnlock,
@@ -1891,6 +1918,7 @@ if (nativeHost) {
     // A password manager never needs camera, notifications, geolocation…
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
     await loadSettings()
+    await usage.load()
     openedFiles.cleanLeftovers()
     const argFile = fileFromArgv(process.argv)
     if (argFile) pendingOpenPaths.push(argFile)

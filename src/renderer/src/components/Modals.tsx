@@ -450,6 +450,25 @@ function ConfirmSignOut({ email }: { email: string }): ReactNode {
   )
 }
 
+/** Clear History… (CR-096), from the Overview page or Settings. */
+function ClearUsed({ settings }: { settings: boolean }): ReactNode {
+  const done = (): void => (settings ? useStore.setState({ modal: { type: 'preferences' } }) : close())
+  return (
+    <Dialog title={t('overview.clearAsk')} onClose={done}>
+      <p className="hint">{t('overview.clearText')}</p>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button className="button" onClick={done} autoFocus>
+          {t('cancel')}
+        </button>
+        <button className="button danger" onClick={() => void window.keestore.clearUsed().then(done)}>
+          {t('overview.clearDo')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
 /** Rename… on a pinned search (CR-053): a name shown instead of its query. */
 function NameSearch({ query }: { query: string }): ReactNode {
   const docId = useStore((s) => s.docId)
@@ -1306,6 +1325,7 @@ function Preferences({ initial, back }: { initial?: PrefTab; back?: Modal }): Re
     setTab(t)
     sessionStorage.setItem('keestore.prefTab', t)
   }
+  const used = useStore((s) => s.used.length)
   const keyFileCount = Object.keys(settings.keyFiles).length
   const decisionCount = Object.keys(settings.browserDecisions ?? {}).length
   const [touchId, setTouchId] = useState(false)
@@ -1333,6 +1353,17 @@ function Preferences({ initial, back }: { initial?: PrefTab; back?: Modal }): Re
                 onChange={(launchMinimized) => void updateSettings({ launchMinimized })}
               />
               <Check label={t('prefs.reopen')} value={settings.reopenLast} onChange={(reopenLast) => void updateSettings({ reopenLast })} />
+              <Choice
+                label={t('prefs.startView')}
+                value={settings.startView}
+                options={[
+                  ['overview', t('overview')],
+                  ['group', t('prefs.startGroup')],
+                  ['root', t('prefs.startRoot')]
+                ]}
+                onChange={(startView) => void updateSettings({ startView })}
+              />
+              <p className="hint">{t('prefs.startViewText')}</p>
               <Check label={t('prefs.minimizeAfterUnlock')} value={settings.minimizeAfterUnlock} onChange={(minimizeAfterUnlock) => void updateSettings({ minimizeAfterUnlock })} />
               <Check label={t('prefs.hideAfterCopy')} value={settings.hideAfterCopy} onChange={(hideAfterCopy) => void updateSettings({ hideAfterCopy })} />
               <Choice
@@ -1449,6 +1480,14 @@ function Preferences({ initial, back }: { initial?: PrefTab; back?: Modal }): Re
                   <p className="hint">{t('prefs.touchIdText')}</p>
                 </>
               )}
+              <div className="section-title">{t('prefs.used')}</div>
+              <Check label={t('prefs.rememberUsed')} value={settings.rememberUsed} onChange={(rememberUsed) => void updateSettings({ rememberUsed })} />
+              <p className="hint">{t('prefs.rememberUsedText')}</p>
+              <div className="input-row">
+                <button className="button" disabled={!used} onClick={() => useStore.setState({ modal: { type: 'clear-used', settings: true } })}>
+                  {t('overview.clear')}
+                </button>
+              </div>
               <div className="section-title">{t('prefs.keyFiles')}</div>
               <label className="checkbox">
                 <input type="checkbox" checked={settings.rememberKeyFiles} onChange={(e) => void updateSettings({ rememberKeyFiles: e.target.checked })} />
@@ -1649,6 +1688,8 @@ export function Modals(): ReactNode {
       return <ConfirmRemoveTag tag={modal.tag} ids={modal.ids} />
     case 'confirm-sign-out':
       return <ConfirmSignOut email={modal.email} />
+    case 'clear-used':
+      return <ClearUsed settings={modal.settings} />
     case 'name-search':
       return <NameSearch query={modal.query} />
     case 'export-group':

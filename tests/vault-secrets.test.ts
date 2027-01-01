@@ -28,6 +28,7 @@ let askedAs: (string | undefined)[]
 let answers: Partial<Record<string, (r: EngineRequest) => EngineResult>>
 let copied: { text: string; secret: boolean }[]
 let afterCopies = 0
+let used: string[]
 let typed: unknown[]
 let kept: { doc: string; secret: string; at?: number }[]
 let touch: { secret: Buffer; at: number } | { cancelled: true } | { refused: true; left: number }
@@ -45,6 +46,7 @@ beforeEach(() => {
   answers = {}
   copied = []
   afterCopies = 0
+  used = []
   typed = []
   kept = []
   touchOn = true
@@ -64,6 +66,7 @@ beforeEach(() => {
     copySecret: async (text) => void copied.push({ text, secret: true }),
     copyText: async (text) => void copied.push({ text, secret: false }),
     afterCopy: () => void afterCopies++,
+    used: (entry) => void used.push(entry),
     typeSteps: async (steps) => (typed.push(steps), 'done'),
     ssh: {
       status: async () => agent,
@@ -189,9 +192,11 @@ describe('main process: secrets from the vault (CR-057 part 3)', () => {
     ])
     // Hide the window after copying (CR-060): told after each copy, not when there was nothing to copy.
     expect(afterCopies).toBe(3)
+    expect(used).toHaveLength(3)
     answers.forClipboard = () => ok({ text: '', secret: false })
     expect(await call('vault:copy', 'd', 'e', 'URL')).toBe('empty')
     expect(afterCopies).toBe(3)
+    expect(used).toHaveLength(3)
     delete answers.forClipboard
     expect(await call('vault:copy', 'd', 'e', 'Password')).toBe('empty')
     expect(asked.at(-1)).toMatchObject({ action: 'forClipboard', version: null })
@@ -202,12 +207,14 @@ describe('main process: secrets from the vault (CR-057 part 3)', () => {
   it('types the steps the vault gives, and says when auto-type is off or the entry gone', async () => {
     answers.autoType = () => ok({ steps: [{ text: 'sam' }] })
     expect(await call('vault:auto-type', 'd', 'e', null)).toBe('done')
+    expect(used).toEqual(['e'])
     expect(typed).toEqual([[{ text: 'sam' }]])
     answers.autoType = () => ok({ off: true })
     expect(await call('vault:auto-type', 'd', 'e', '{PASSWORD}')).toBe('off')
     expect(asked.at(-1)).toMatchObject({ sequence: '{PASSWORD}', window: null })
     delete answers.autoType
     expect(await call('vault:auto-type', 'd', 'e', null)).toBe('gone')
+    expect(used).toEqual(['e'])
   })
 
   it('unlocks with a key file it reads itself, keeps the new master key, and gives the window none', async () => {

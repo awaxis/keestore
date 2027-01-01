@@ -1,9 +1,10 @@
 import { t } from '@shared/i18n'
+import { isShareLocation } from '@shared/share'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import type { DocInfo, GroupView } from '@shared/engine'
 import type { Place } from '../kdbx/database'
 import { useCustomIcons, useVault } from '../vaultLink'
-import { groupContextMenu, moveItems, pruneSelection, select, selectGroup, selectionOf, setFocus, toggleExpanded, useStore } from '../store'
+import { groupContextMenu, moveItems, pruneSelection, select, selectGroup, selectionOf, setFocus, showOverview, toggleExpanded, useStore } from '../store'
 import { extendBy, extendTo, selectAll, toggle, type Rows } from '../selection'
 import { Glyph, ItemIcon } from './Icons'
 import { SearchesAndTags } from './SearchesAndTags'
@@ -83,12 +84,14 @@ function saveShare(v: number): void {
  * then the group tree. Measures what the top pane's content needs, so it never takes more.
  */
 function useSplit(doc: unknown): {
-  refs: { sidebar: RefObject<HTMLDivElement | null>; title: RefObject<HTMLDivElement | null>; body: RefObject<HTMLDivElement | null>; splitter: RefObject<HTMLDivElement | null> }
+  refs: { head: RefObject<HTMLDivElement | null>; sidebar: RefObject<HTMLDivElement | null>; title: RefObject<HTMLDivElement | null>; body: RefObject<HTMLDivElement | null>; splitter: RefObject<HTMLDivElement | null> }
   top: number | undefined
   space: Space
   share: number
   setShare: (v: number, keep?: boolean) => void
 } {
+  /** The Overview row, above both panes (CR-096); none for a share. */
+  const head = useRef<HTMLDivElement>(null)
   const sidebar = useRef<HTMLDivElement>(null)
   const title = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -99,7 +102,7 @@ function useSplit(doc: unknown): {
     const measure = (): void => {
       if (!sidebar.current || !title.current || !body.current) return
       const next = {
-        total: sidebar.current.clientHeight - (splitter.current?.offsetHeight ?? 0),
+        total: sidebar.current.clientHeight - (head.current?.offsetHeight ?? 0) - (splitter.current?.offsetHeight ?? 0),
         title: title.current.offsetHeight,
         content: title.current.offsetHeight + body.current.offsetHeight
       }
@@ -114,11 +117,12 @@ function useSplit(doc: unknown): {
     setShareState(v)
     if (keep) saveShare(v)
   }
-  return { refs: { sidebar, title, body, splitter }, top: space.total > 0 ? topHeight(share, space) : undefined, space, share, setShare }
+  return { refs: { head, sidebar, title, body, splitter }, top: space.total > 0 ? topHeight(share, space) : undefined, space, share, setShare }
 }
 
 export function GroupTree(): ReactNode {
-  const { docId, expanded, selectedGroupId, multi, focus, search, searchOptions } = useStore()
+  const { docId, expanded, selectedGroupId, multi, focus, search, searchOptions, overview } = useStore()
+  const isShare = useStore((s) => isShareLocation(s.filePath))
   const listRef = useRef<HTMLDivElement>(null)
   const groups = useVault<GroupView[]>(docId ? { action: 'groups', doc: docId } : null)
   const docs = useVault<DocInfo[]>(docId ? { action: 'docs' } : null)
@@ -152,7 +156,7 @@ export function GroupTree(): ReactNode {
   const title = docs?.find((d) => d.doc === docId)?.title
   const selectedIndex = rows.findIndex((r) => r.group.id === selectedGroupId)
   // Search results span the whole database, unless they are limited to the selected group.
-  const highlightSelection = !search.trim() || searchOptions.groupOnly
+  const highlightSelection = !overview && (!search.trim() || searchOptions.groupOnly)
 
   const selectedIds = multi?.kind === 'group' ? new Set(multi.ids) : new Set([selectedGroupId])
 
@@ -252,6 +256,14 @@ export function GroupTree(): ReactNode {
 
   return (
     <div className={`sidebar${focus === 'group' ? ' has-focus' : ''}`} ref={refs.sidebar}>
+      {!isShare && (
+        <div className="overview-head" ref={refs.head}>
+          <button className={`tree-row overview-row${overview ? ' selected' : ''}`} aria-current={overview ? 'page' : undefined} title={t('overview.tip')} onClick={showOverview}>
+            <Glyph name="home" size={14} />
+            <span className="tree-label">{t('overview')}</span>
+          </button>
+        </div>
+      )}
       <div className="sidebar-pane sidebar-top" style={top === undefined ? undefined : { height: top }}>
         <div className="sidebar-header" ref={refs.title}>
           {t('sidebar.title')}

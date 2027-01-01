@@ -178,6 +178,28 @@ export interface SshAddOptions {
   again: boolean
 }
 
+/** What a database shows once unlocked for the first time (CR-096): later, it comes back as it was when it locked. */
+export type StartView = 'overview' | 'group' | 'root'
+
+/** An entry used (CR-096), by its ID alone, and when (ms). */
+export interface UsedEntry {
+  id: string
+  at: number
+}
+
+export const USED_MAX = 1000
+
+/** A well-formed list of the entries used: last used first, each once, at most USED_MAX. */
+export function sanitizeUsed(raw: unknown): UsedEntry[] {
+  const out = new Map<string, UsedEntry>()
+  const list = (Array.isArray(raw) ? raw : []).flatMap((u): UsedEntry[] => {
+    const { id, at } = (u ?? {}) as Record<string, unknown>
+    return typeof id === 'string' && /^[A-Za-z0-9+/=]{1,64}$/.test(id) && typeof at === 'number' && Number.isFinite(at) && at > 0 ? [{ id, at }] : []
+  })
+  for (const u of list.sort((a, b) => b.at - a.at)) if (out.size < USED_MAX && !out.has(u.id)) out.set(u.id, u)
+  return [...out.values()]
+}
+
 export interface Settings {
   /** 'system' follows the OS. */
   theme: Theme
@@ -192,6 +214,9 @@ export interface Settings {
   alwaysShowTabBar: boolean
   /** Show the last database, ready to unlock, when KeeStore starts. */
   reopenLast: boolean
+  startView: StartView
+  /** Keep the ID of each entry used and when, on this computer, for the Overview page (CR-096). */
+  rememberUsed: boolean
   /** Start with the system (CR-060): login items on macOS and Windows, an autostart entry on Linux. */
   launchAtStartup: boolean
   /** Start minimized (macOS: hidden). Started with the system, it always does. */
@@ -312,6 +337,8 @@ export const defaultSettings: Settings = {
   showInspector: true,
   alwaysShowTabBar: false,
   reopenLast: false,
+  startView: 'overview',
+  rememberUsed: true,
   launchAtStartup: false,
   launchMinimized: false,
   minimizeAfterUnlock: false,
@@ -649,6 +676,8 @@ export interface TabHandoff {
   selectedGroupId: string | null
   selectedEntryId: string | null
   focus: 'group' | 'entry'
+  /** The Overview page is shown (CR-096). */
+  overview: boolean
   expanded: string[]
   search: string
   diskHash: string | null
@@ -683,6 +712,7 @@ export function sanitizeHandoff(raw: unknown): TabHandoff | null {
     selectedGroupId: id(r.selectedGroupId),
     selectedEntryId: id(r.selectedEntryId),
     focus: r.focus === 'entry' ? 'entry' : 'group',
+    overview: r.overview === true,
     expanded: ids(r.expanded),
     search: str(r.search, 4096) ?? '',
     diskHash: str(r.diskHash, 128),
@@ -864,6 +894,11 @@ export interface KeeStoreApi {
   touchIdForget(doc: string): void
   /** Shows a native context menu at the mouse, or at `at` in the window, and resolves with the chosen item's id. */
   showContextMenu(items: ContextMenuItem[], at?: MenuAt): Promise<string | null>
+  /** The entries used last on this computer (CR-096), last used first; `noteUsed`: one whose website or value the page opened or copied itself. */
+  usedEntries(): Promise<UsedEntry[]>
+  noteUsed(entry: string): void
+  clearUsed(): Promise<void>
+  onUsedEntries(cb: (list: UsedEntry[]) => void): () => void
   getSettings(): Promise<Settings>
   setSettings(patch: Partial<Settings>): Promise<Settings>
   copySecret(text: string): Promise<void>

@@ -53,6 +53,23 @@ export function setLanguage(setting: LanguageSetting, systemLocale: string): voi
 export const currentLanguage = (): Language => current.language
 export const formatDate = (d: Date): string => dates.format(d)
 
+/** The calendar day of a time, for counting days. */
+const dayOf = (ms: number): number => {
+  const d = new Date(ms)
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000
+}
+
+/** How long ago, in short: "5 min. ago", "yesterday", "3 days ago"; after 30 days, the date. */
+export function formatAgo(at: number, now = Date.now()): string {
+  const ago = new Intl.RelativeTimeFormat(current.locale, { numeric: 'auto', style: 'short' })
+  const minutes = Math.floor((now - at) / 60_000)
+  if (minutes < 1) return ago.format(0, 'second')
+  if (minutes < 60) return ago.format(-minutes, 'minute')
+  const days = dayOf(now) - dayOf(at)
+  if (days < 1) return ago.format(-Math.floor(minutes / 60), 'hour')
+  return days <= 30 ? ago.format(-days, 'day') : new Date(at).toLocaleDateString(current.locale, { dateStyle: 'medium' })
+}
+
 /** One decimal, with the language's own decimal separator. */
 export const formatDecimal = (n: number): string => n.toLocaleString(current.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 

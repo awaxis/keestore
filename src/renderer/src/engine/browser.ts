@@ -56,7 +56,7 @@ export interface BrowserContext {
   stillOpen(doc: BrowserDoc): boolean
 }
 
-export const noEffects = (): BrowserEffects => ({ changed: [], decided: null, saved: null, generated: null, lock: null, allowed: null })
+export const noEffects = (): BrowserEffects => ({ changed: [], decided: null, saved: null, generated: null, lock: null, allowed: null, used: [] })
 
 const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -195,6 +195,8 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
       // Locked while we waited for the answer: its logins must not leave.
       if (!found.every((f) => stillOpen(f.doc))) return fail(DATABASE_NOT_OPENED)
       for (const { e, doc } of entries) B.releaseEntry(doc.db, keys, e)
+      // Several: the browser doesn't say which one the user takes.
+      if (entries.length === 1) effects.used = [entries[0].e.uuid.id]
       return { params: { hash, count: logins.length, entries: logins, id: str(m.id) } }
     }
 
@@ -277,7 +279,10 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
       if (!allowed.length) return fail(ASSOCIATION_FAILED)
       for (const doc of allowed) {
         const totp = await B.codeFor(doc.db, request.connections, str(m.uuid), ctx.expired)
-        if (totp) return ok({ totp }, doc)
+        if (!totp) continue
+        const entry = B.findEntryByHex(doc.db, str(m.uuid))
+        if (entry) effects.used = [entry.uuid.id]
+        return ok({ totp }, doc)
       }
       // An empty code: the extension says there is none. It doesn't tell a missing entry from a refused one.
       return ok({ totp: '' })
@@ -345,7 +350,9 @@ async function handle(ctx: BrowserContext, effects: BrowserEffects): Promise<Bro
         if (!picked) return passkeyFail(P.PASSKEY_ERR.REQUEST_CANCELED)
         const pick = found.find(({ e, doc }) => `${doc.id}:${e.uuid.id}` === picked)
         if (!pick || !stillOpen(pick.doc)) return fail(DATABASE_NOT_OPENED)
-        return ok({ response: await P.assert(pick.e, req) }, pick.doc)
+        const response = await P.assert(pick.e, req)
+        effects.used = [pick.e.uuid.id]
+        return ok({ response }, pick.doc)
       } catch (err) {
         if (err instanceof P.PasskeyError) return passkeyFail(err.code)
         throw err

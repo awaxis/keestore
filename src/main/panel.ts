@@ -39,6 +39,8 @@ export interface PanelHost {
   vault(request: EngineRequest): Promise<EngineResult>
   /** Copies a field of an entry ('totp': its current code) from the vault to the clipboard. */
   copy(doc: string, entry: string, field: 'UserName' | 'Password' | 'URL' | 'totp'): Promise<VaultCopyResult>
+  /** An entry was copied from, typed, or its website opened (CR-096). */
+  used(entry: string): void
   /** The window showing the database says what was copied, as when it copies itself. */
   copied(what: 'user' | 'password' | 'url' | 'totp', doc: string): void
   /** Whether Touch ID can unlock this database now. */
@@ -351,12 +353,14 @@ export class SearchPanel {
       const url = value && !value.viaSecret ? value.text.trim() : ''
       if (!/^https?:\/\//i.test(url)) return t('toast.nothing')
       this.host.openExternal(url)
+      this.host.used(id)
       return null
     }
     const field = ({ user: 'UserName', password: 'Password', url: 'URL', totp: 'totp' } as const)[action]
     const result = await this.host.copy(doc, id, field)
     if (result === 'gone') return t('panel.gone')
     if (result === 'empty') return t('toast.nothing')
+    this.host.used(id)
     this.host.copied(action, doc)
     return null
   }
@@ -413,7 +417,10 @@ export class SearchPanel {
       console.error(err)
       result = 'failed'
     }
-    if (result === 'done') return null
+    if (result === 'done') {
+      this.host.used(request.id)
+      return null
+    }
     // Back, to say why.
     if (!w.isDestroyed() && !w.isVisible()) {
       w.show()

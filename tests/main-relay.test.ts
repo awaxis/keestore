@@ -22,6 +22,7 @@ const effects = (o: Partial<Extract<BrowserStep, { reply: unknown }>['effects']>
   generated: null,
   lock: null,
   allowed: null,
+  used: [],
   ...o
 })
 
@@ -83,6 +84,7 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
   let relay: InstanceType<typeof BrowserRelay>
   let autoAllow = false
   let allowedSites: { site: string; logins: number }[] = []
+  let usedIds: string[] = []
 
   let late = 0
   beforeEach(() => {
@@ -97,6 +99,7 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
     autoAllow = false
     late = 0
     allowedSites = []
+    usedIds = []
     docs = [{ doc: 'd1', name: 'Work.kdbx', readOnly: false }]
     now = 1_000_000
     relay = new BrowserRelay(
@@ -106,6 +109,7 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
         expired: () => false,
         autoAllow: () => autoAllow,
         allowed: (site, logins) => void allowedSites.push({ site, logins }),
+        used: (ids) => void usedIds.push(...ids),
         vault: async (r) => {
           asked.push(r)
           const step = steps.shift()
@@ -186,6 +190,13 @@ describe('the browser relay in the main process (CR-057 part 4)', () => {
     expect(await relay.handle(request)).toEqual({ params: { entries: [{ login: 'me', password: 'secret' }] } })
     expect(asked).toEqual([{ action: 'browser', request, docs, decisions: { old: true }, expired: false, autoAllow: false }])
     expect(questions).toEqual([])
+  })
+
+  it('notes the entry the browser was given (CR-096)', async () => {
+    steps = [{ reply: { params: {} }, effects: effects({ used: ['e1'] }) }, { reply: { error: 15 }, effects: effects() }]
+    await relay.handle(request)
+    await relay.handle(request)
+    expect(usedIds).toEqual(['e1'])
   })
 
   it('passes Allow access without asking on, and tells the user of logins given so (CR-069)', async () => {
@@ -291,6 +302,7 @@ describe('the search panel asks the vault itself (CR-057 part 4)', () => {
   let copies: { doc: string; entry: string; field: string }[]
   let copyResult: VaultCopyResult
   let saidCopied: string[]
+  let panelUsed: string[]
   let opened: string[]
   let shown: number
   let documents: DocumentState
@@ -305,6 +317,7 @@ describe('the search panel asks the vault itself (CR-057 part 4)', () => {
     copies = []
     copyResult = 'copied'
     saidCopied = []
+    panelUsed = []
     opened = []
     shown = 0
     documents = state()
@@ -336,6 +349,7 @@ describe('the search panel asks the vault itself (CR-057 part 4)', () => {
       },
       copy: async (doc, entry, field) => (copies.push({ doc, entry, field }), copyResult),
       copied: (what) => void saidCopied.push(what),
+      used: (entry) => void panelUsed.push(entry),
       touchIdReady: (doc) => doc === 'd2',
       openExternal: (url) => void opened.push(url),
       steps: async () => ({ error: 'x' }),
@@ -395,6 +409,9 @@ describe('the search panel asks the vault itself (CR-057 part 4)', () => {
     expect(await call('panel:act', 'd1', 'e1', 'totp')).toBeNull()
     expect(copies.map((c) => c.field)).toEqual(['Password', 'UserName', 'totp'])
     expect(saidCopied).toEqual(['password', 'user', 'totp'])
+    // Each copy, and the website opened (CR-096).
+    expect(new Set(panelUsed).size).toBe(1)
+    expect(panelUsed.length).toBeGreaterThanOrEqual(3)
     copyResult = 'gone'
     expect(await call('panel:act', 'd1', 'e1', 'url')).toBe('This entry is no longer there.')
     copyResult = 'empty'

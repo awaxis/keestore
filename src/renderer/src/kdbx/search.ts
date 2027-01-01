@@ -9,7 +9,7 @@ import { PINNED_KEY } from './customData'
 import { templatesGroup, isMetaField, attachmentData, fieldText, isExpired, isInside, passwordEntropy, recycleBin, StdField, WEAK_BITS, type Entry, type Group, type Kdbx } from './database'
 import { FieldRefs, hasReference } from './fieldRefs'
 import { hasPasskey } from './passkey'
-import { sharedEntries } from './share'
+import { expiredShareEntries, sharedEntries } from './share'
 import { readSettings, SETTINGS_NAME } from './ssh'
 import { isTotpField } from './totp'
 import { isUrlField } from './urls'
@@ -85,20 +85,28 @@ const PREFIXES: Record<string, string> = {
 }
 
 /** Terms about what an entry is, the same in every language. */
-export const CONDITIONS = ['is:expired', 'is:weak', 'has:totp', 'has:ssh', 'has:passkey', 'has:share'] as const
+const PREDEFINED = ['is:expired', 'is:weak', 'has:totp', 'has:ssh', 'has:passkey', 'has:share'] as const
+/** The conditions that are predefined searches, in the sidebar and the search panel. */
+export type PredefinedCondition = (typeof PREDEFINED)[number]
+export const CONDITIONS = [...PREDEFINED, 'is:expiring', 'has:expired-share'] as const
 export type Condition = (typeof CONDITIONS)[number]
 
+/** is:expiring (CR-096): how soon, in milliseconds. */
+export const EXPIRES_SOON = 30 * 24 * 60 * 60 * 1000
+
 /** What a condition may need of the database, read once per search and only when asked. */
-type ConditionContext = { shared: () => Set<Entry>; refs: () => FieldRefs }
+type ConditionContext = { shared: () => Set<Entry>; expiredShares: () => Set<Entry>; refs: () => FieldRefs }
 
 function contextOf(db: Kdbx): ConditionContext {
   let shared: Set<Entry> | undefined
+  let expiredShares: Set<Entry> | undefined
   let refs: FieldRefs | undefined
-  return { shared: () => (shared ??= sharedEntries(db)), refs: () => (refs ??= new FieldRefs(db)) }
+  return { shared: () => (shared ??= sharedEntries(db)), expiredShares: () => (expiredShares ??= expiredShareEntries(db)), refs: () => (refs ??= new FieldRefs(db)) }
 }
 
 const conditionTests: Record<Condition, (e: Entry, c: ConditionContext) => boolean> = {
   'is:expired': (e) => isExpired(e),
+  'is:expiring': (e) => !isExpired(e) && isExpired(e, new Date(Date.now() + EXPIRES_SOON)),
   'is:weak': (e) => {
     const password = fieldText(e, StdField.Password)
     return !!password && !hasReference(password) && passwordEntropy(password) < WEAK_BITS
@@ -109,7 +117,8 @@ const conditionTests: Record<Condition, (e: Entry, c: ConditionContext) => boole
     return !!data && !!readSettings([{ name: SETTINGS_NAME, data }])?.use
   },
   'has:passkey': (e) => hasPasskey(e),
-  'has:share': (e, c) => c.shared().has(e)
+  'has:share': (e, c) => c.shared().has(e),
+  'has:expired-share': (e, c) => c.expiredShares().has(e)
 }
 
 export interface SearchTerm {
@@ -292,11 +301,13 @@ function searchableEntries(db: Kdbx): Entry[] {
   return [...db.getDefaultGroup().allEntries()].filter((e) => !isInside(e, bin) && !isInside(e, templates) && searchable(e.parentGroup))
 }
 
-/** How many entries each condition finds in the whole database. */
-export function conditionCounts(db: Kdbx): Record<Condition, number> {
-  const counts = { 'is:expired': 0, 'is:weak': 0, 'has:totp': 0, 'has:ssh': 0, 'has:passkey': 0, 'has:share': 0 }
+/** How many entries each condition finds in the whole database: those of the predefined searches, or `among`. */
+export function conditionCounts(db: Kdbx): Record<PredefinedCondition, number>
+export function conditionCounts<C extends Condition>(db: Kdbx, among: readonly C[]): Record<C, number>
+export function conditionCounts(db: Kdbx, among: readonly Condition[] = PREDEFINED): Record<string, number> {
+  const counts: Record<string, number> = Object.fromEntries(among.map((c) => [c, 0]))
   const context = contextOf(db)
-  for (const e of searchableEntries(db)) for (const c of CONDITIONS) if (conditionTests[c](e, context)) counts[c]++
+  for (const e of searchableEntries(db)) for (const c of among) if (conditionTests[c](e, context)) counts[c]++
   return counts
 }
 

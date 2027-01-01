@@ -27,7 +27,7 @@ const RECENT_SHOWN = 10
 /** Whether a part is collapsed. 'section' is no longer used (CR-033); the predefined searches: see predefined.ts. */
 type Part = 'section' | 'searches' | 'tags'
 
-const PREDEFINED: [Q.Condition, GlyphName, 'sidebar.expired' | 'sidebar.weak' | 'sidebar.totp' | 'sidebar.ssh' | 'sidebar.passkey' | 'sidebar.share'][] = [
+const PREDEFINED: [Q.PredefinedCondition, GlyphName, 'sidebar.expired' | 'sidebar.weak' | 'sidebar.totp' | 'sidebar.ssh' | 'sidebar.passkey' | 'sidebar.share'][] = [
   ['is:expired', 'warning', 'sidebar.expired'],
   ['is:weak', 'lock', 'sidebar.weak'],
   ['has:totp', 'recent', 'sidebar.totp'],
@@ -37,7 +37,7 @@ const PREDEFINED: [Q.Condition, GlyphName, 'sidebar.expired' | 'sidebar.weak' | 
 ]
 
 /** Not shown for a share opened from a link (CR-072): it holds no shares or passkeys, and is only read. */
-const NOT_IN_SHARES: ReadonlySet<Q.Condition> = new Set<Q.Condition>(['has:share', 'has:passkey', 'has:ssh'])
+const NOT_IN_SHARES: ReadonlySet<Q.PredefinedCondition> = new Set<Q.PredefinedCondition>(['has:share', 'has:passkey', 'has:ssh'])
 
 function loadCollapsed(): Record<Part, boolean> {
   try {
@@ -165,7 +165,7 @@ export function SearchesAndTags(): ReactNode {
   if (asked && docId) last.current = { doc: docId, view: asked }
   const view = asked ?? (last.current?.doc === docId ? last.current.view : undefined)
   if (!view) return null
-  const counts = view.counts as Record<Q.Condition, number> | null
+  const counts = view.counts as Record<Q.PredefinedCondition, number> | null
 
   const store = (sections: Record<Part, boolean>, { allHidden, hidden }: PredefinedChoice): void => {
     try {
@@ -209,7 +209,7 @@ export function SearchesAndTags(): ReactNode {
       { show, ...Object.fromEntries(conditions.map((c) => [c, () => choose(toggleCondition(choice, c))])) }
     )
   }
-  const rowMenu = (condition: Q.Condition, name: string): void =>
+  const rowMenu = (condition: Q.PredefinedCondition, name: string): void =>
     void menu([{ id: 'hide', label: t('sidebar.hideSearch', { name }) }, { type: 'separator' }, allItem], { show, hide: () => choose(toggleCondition(choice, condition)) })
 
   return (

@@ -375,6 +375,7 @@ const paths: Record<string, ReactNode> = {
       <circle cx="8" cy="8" r="1.4" />
     </>
   ),
+  home: <path d="M3.5 11.5 12 4l8.5 7.5M6 9.8V20h4.5v-5.5h3V20H18V9.8" />,
   recent: (
     <>
       <circle cx="12" cy="12" r="8.5" />

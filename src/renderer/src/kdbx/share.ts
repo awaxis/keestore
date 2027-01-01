@@ -251,10 +251,18 @@ export const sharedGroupIds = (db: Kdbx, now = new Date()): Set<string> =>
   new Set(readShares(db).flatMap((r) => (r.kind === 'group' && !expired(r, now) ? r.items : [])))
 
 /** The entries in a live share, shared on their own or in a shared group (search: has:share). */
-export function sharedEntries(db: Kdbx, now = new Date()): Set<Entry> {
+export const sharedEntries = (db: Kdbx, now = new Date()): Set<Entry> => entriesOf(db, (r) => !expired(r, now))
+
+/** The entries whose share has expired or is gone, and that are in no live one (search: has:expired-share, CR-096). */
+export function expiredShareEntries(db: Kdbx, now = new Date()): Set<Entry> {
+  const live = sharedEntries(db, now)
+  return new Set([...entriesOf(db, (r) => expired(r, now))].filter((e) => !live.has(e)))
+}
+
+function entriesOf(db: Kdbx, which: (r: ShareRecord) => boolean): Set<Entry> {
   const out = new Set<Entry>()
   for (const r of readShares(db)) {
-    if (expired(r, now)) continue
+    if (!which(r)) continue
     for (const item of itemsOf(db, r.kind, r.items)) {
       if (r.kind === 'entry') out.add(item as Entry)
       else for (const e of (item as Group).allEntries()) out.add(e)

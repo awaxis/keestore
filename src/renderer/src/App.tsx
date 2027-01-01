@@ -52,9 +52,11 @@ import {
   releaseTab,
   adoptTab,
   tabCount,
+  startUsedEntries,
   undoOrRedo,
   useStore
 } from './store'
+import { Overview } from './components/Overview'
 import { UnlockView, WelcomeView } from './views/StartViews'
 
 const api = window.keestore
@@ -191,7 +193,9 @@ export function MainView({ narrow = false }: { narrow?: boolean }): ReactNode {
 
 function WideMain(): ReactNode {
   const { settings, draft } = useStore()
-  const inspectorOn = useStore(inspectorShown)
+  const overview = useStore((s) => s.overview)
+  // The Overview page takes the inspector's place too; the setting stays as it is.
+  const inspectorOn = useStore(inspectorShown) && !overview
   const [sidebarPref, setSidebar] = usePaneWidth('keestore.sidebar', 220)
   const [inspectorPref, setInspector] = usePaneWidth('keestore.inspector', 320)
   const [inspectorHeightPref, setInspectorHeight] = usePaneWidth('keestore.inspectorHeight', 300)
@@ -221,7 +225,7 @@ function WideMain(): ReactNode {
         </div>
         <Splitter width={sidebar} side="left" onResize={(w) => setSidebar(clamp(w, MIN_SIDEBAR, windowWidth - MIN_LIST - inspectorSpace))} />
         <div className={`pane-flex${atBottom ? ' pane-column' : ''}`} ref={columnRef}>
-          <EntryTable />
+          {overview ? <Overview /> : <EntryTable />}
           {atBottom && inspectorOn && (
             <>
               <RowSplitter height={inspectorHeight} onResize={(h) => setInspectorHeight(clamp(h, MIN_INSPECTOR_HEIGHT, roomBelow))} />
@@ -356,6 +360,7 @@ function runMenuCommand(cmd: MenuCommand): void {
       return guard(() => groupId && useStore.setState({ modal: { type: 'export-group', groupId } }))
     }
     case 'toggle-inspector':
+      if (useStore.getState().overview) return
       return showInspector(!inspectorShown(useStore.getState()))
   }
 }
@@ -388,6 +393,7 @@ export default function App(): ReactNode {
       api.onAdoptTab(({ tab, index }) => adoptTab(tab, index)),
       api.onSettingsChanged((settings) => useStore.setState({ settings })),
       api.onClipboardClear((clipboardClear) => useStore.setState({ clipboardClear })),
+      startUsedEntries(),
       startBrowserBridge(),
       startPanelBridge(),
       api.onFileChanged(fileChanged),

@@ -2,7 +2,7 @@
  * Which predefined searches the sidebar and the search panel show (CR-089): all can be hidden together, and each one
  * alone. Kept on this computer, for all databases, beside what is collapsed in the sidebar.
  */
-import type { Condition } from './kdbx/search'
+import type { PredefinedCondition as Condition } from './kdbx/search'
 
 export const SECTIONS_KEY = 'keestore.sidebarSections'
 

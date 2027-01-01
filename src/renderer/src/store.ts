@@ -2,7 +2,7 @@ import type { ClipboardClear } from '@shared/clipboardClear'
 import { currentLanguage, setLanguage, t } from '@shared/i18n'
 import { create } from 'zustand'
 import type { TypeResult } from '@shared/autotype'
-import { DEFAULT_PRESET_ID, defaultGeneratorPreset, defaultSettings, type TabHandoff, type KeyFileRef, type KeyedRequest, type ContextMenuItem, type GeneratorPreset, type MenuAt, type Settings } from '@shared/api'
+import { DEFAULT_PRESET_ID, defaultGeneratorPreset, defaultSettings, type UsedEntry, type TabHandoff, type KeyFileRef, type KeyedRequest, type ContextMenuItem, type GeneratorPreset, type MenuAt, type Settings } from '@shared/api'
 import * as K from './kdbx/database'
 import { isExecutable } from '@shared/attachments'
 import * as Q from './kdbx/search'
@@ -39,6 +39,8 @@ export type Modal =
   | { type: 'preferences'; tab?: 'account' | 'icon-sets'; back?: Modal }
   /** Sign Out in the avatar's menu (CR-092). */
   | { type: 'confirm-sign-out'; email: string }
+  /** Forgetting the entries used last (CR-096); `settings`: asked from Settings, which come back. */
+  | { type: 'clear-used'; settings: boolean }
   | { type: 'customize-toolbar' }
   | { type: 'about' }
   /** Update check (CR-022): the notes of a newer release, and the answer to Check for Updates…. */
@@ -147,6 +149,8 @@ interface State {
   /** Several items selected: at least two. The selected entry or group above is one of them. */
   multi: Multi | null
   focus: Focus
+  /** The Overview page takes the place of the list and the inspector (CR-096). Choosing a group, an entry or a search leaves it. */
+  overview: boolean
   expanded: Set<string>
   search: string
   searchOptions: Q.SearchOptions
@@ -158,6 +162,8 @@ interface State {
   draftChanged: boolean
   modal: Modal | null
   browserPrompts: BrowserPrompt[]
+  /** The entries used last on this computer (CR-096), last used first. */
+  used: readonly UsedEntry[]
   toast: string | null
   clipboardClear: ClipboardClear | null
   busy: string | null
@@ -192,6 +198,7 @@ export const useStore = create<State>(() => ({
   selectedEntryId: null,
   multi: null,
   focus: 'group',
+  overview: false,
   expanded: new Set(),
   search: '',
   searchOptions: loadSearchOptions(),
@@ -202,6 +209,7 @@ export const useStore = create<State>(() => ({
   modal: null,
   sshRev: 0,
   browserPrompts: [],
+  used: [],
   toast: null,
   clipboardClear: null,
   busy: null,
@@ -285,6 +293,7 @@ type DocFields = Pick<
   | 'selectedEntryId'
   | 'multi'
   | 'focus'
+  | 'overview'
   | 'expanded'
   | 'search'
   | 'draft'
@@ -334,6 +343,7 @@ function snapshot(): DocFields {
     selectedEntryId: s.selectedEntryId,
     multi: s.multi,
     focus: s.focus,
+    overview: s.overview,
     expanded: s.expanded,
     search: s.search,
     draft: s.draft,
@@ -355,6 +365,7 @@ function blankDoc(filePath: string | null, view: DocFields['view'] = 'unlock'): 
     selectedEntryId: null,
     multi: null,
     focus: 'group',
+    overview: false,
     expanded: new Set(),
     search: '',
     draft: null,
@@ -463,6 +474,7 @@ export async function releaseTab(id: string): Promise<TabHandoff | null> {
     selectedGroupId: d.selectedGroupId,
     selectedEntryId: d.selectedEntryId,
     focus: d.focus,
+    overview: d.overview,
     expanded: [...d.expanded],
     search: d.search,
     diskHash: meta.diskHash,
@@ -490,6 +502,7 @@ export function adoptTab(tab: TabHandoff, index: number | null): void {
     selectedGroupId: tab.selectedGroupId ?? tab.root,
     selectedEntryId: tab.selectedEntryId,
     focus: tab.focus,
+    overview: tab.overview,
     expanded: new Set(tab.expanded),
     search: tab.search
   }
@@ -1008,12 +1021,14 @@ async function openLocked(credentials: { password: string | null; keyFile: KeyFi
     meta.diskHash = await K.fileHash(data)
     meta.diskVersion = stored.version
     meta.failedHash = null
+    const start = await startOf(docId, filePath, opened.root, meta.unlockedAt !== null)
     // Still waiting for it, shown or not.
     if (docOf(docId)?.view === 'unlock' && docOf(docId)?.filePath === filePath) {
       const db: Unlock = { root: opened.root }
+      if (start.expand.length) opened.expanded.push(...start.expand)
       meta.unlockedAt = Date.now()
       meta.keyChanged = false
-      loadIntoView(db, filePath, new Set(opened.expanded), false, stored.readOnly, docId)
+      loadIntoView(db, filePath, new Set(opened.expanded), false, stored.readOnly, docId, start.view)
       // Never waited for: the agent may be slow, or not there.
       void addSshKeys(docId, db)
       // CR-076: shares gone on the service (revoked elsewhere, burned) are hidden once it has said so.
@@ -1042,8 +1057,93 @@ async function openLocked(credentials: { password: string | null; keyFile: KeyFi
   }
 }
 
+// ---------------------------------------------------------------- what an unlocked database shows (CR-096)
+
+type StartFields = Pick<DocFields, 'selectedGroupId' | 'selectedEntryId' | 'focus' | 'search' | 'overview'>
+
+const atRoot = (root: string): StartFields => ({ selectedGroupId: root, selectedEntryId: null, focus: 'group', search: '', overview: false })
+
+/** The selected group of each database, by its root group: kept only while the setting asks for it. */
+const LAST_GROUPS_KEY = 'keestore.lastGroups'
+
+function lastGroups(): Record<string, string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_GROUPS_KEY) ?? '{}') as unknown
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+useStore.subscribe((s, prev) => {
+  if (s.settings.startView !== 'group') {
+    if (prev.settings.startView === 'group') localStorage.removeItem(LAST_GROUPS_KEY)
+    return
+  }
+  if (!s.db || !s.selectedGroupId || isShareLocation(s.filePath)) return
+  if (s.selectedGroupId === prev.selectedGroupId && s.db === prev.db && prev.settings.startView === 'group') return
+  const { [s.db.root]: _old, ...others } = lastGroups()
+  try {
+    // The newest last, and the oldest dropped.
+    localStorage.setItem(LAST_GROUPS_KEY, JSON.stringify(Object.fromEntries([...Object.entries(others).slice(-99), [s.db.root, s.selectedGroupId]])))
+  } catch {
+    /* layout preference only */
+  }
+})
+
+/**
+ * What a database shows once unlocked: the first time, what the setting says; `again`, what it showed when it locked,
+ * as far as it is still there (the file may have changed meanwhile). `expand`: groups to open in the tree.
+ */
+async function startOf(doc: string, filePath: string, root: string, again: boolean): Promise<{ view: StartFields; expand: string[] }> {
+  const above = async (kind: 'entry' | 'group', id: string | null | undefined): Promise<string[] | null> => {
+    if (typeof id !== 'string' || !id) return null
+    const r = await vaultRequest({ action: 'ancestors', doc, kind, id })
+    return r.ok ? (r.value as string[]) : null
+  }
+  const view = atRoot(root)
+  const was = docOf(doc)
+  if (again && was) {
+    const group = (await above('group', was.selectedGroupId)) ? was.selectedGroupId! : root
+    if (was.overview) return { view: { ...view, selectedGroupId: group, focus: 'entry', overview: true }, expand: [] }
+    const groups = await above('entry', was.selectedEntryId)
+    // Without a search, the list shows the group: an entry moved elsewhere isn't in it.
+    const entry = groups && (was.search || groups[0] === group) ? was.selectedEntryId : null
+    return { view: { selectedGroupId: group, selectedEntryId: entry, focus: entry || was.search ? was.focus : 'group', search: was.search, overview: false }, expand: [] }
+  }
+  if (isShareLocation(filePath)) return { view, expand: [] }
+  const { startView } = get().settings
+  if (startView === 'overview') return { view: { ...view, focus: 'entry', overview: true }, expand: [] }
+  const last = startView === 'group' ? lastGroups()[root] : undefined
+  const groups = await above('group', last)
+  return groups ? { view: { ...view, selectedGroupId: last! }, expand: groups } : { view, expand: [] }
+}
+
+/** Shows the Overview page. No entry or group is selected then, so no command acts on one that isn't seen. */
+export function showOverview(): void {
+  if (!get().db || get().overview) return
+  guard(() => set({ overview: true, selectedEntryId: null, multi: null, focus: 'entry', search: '' }))
+}
+
+// Choosing a group, an entry or a search, or adding an item, happens in many places: each leaves the Overview page.
+useStore.subscribe((s, prev) => {
+  if (!s.overview || !prev.overview || s.docId !== prev.docId || s.db !== prev.db) return
+  if (s.focus === 'group' || s.selectedEntryId || s.multi || s.draft || s.search || s.selectedGroupId !== prev.selectedGroupId) set({ overview: false })
+})
+
+/** The website of the selected entry was opened, or a value the page shows was copied (CR-096): the main process can't tell. */
+export function noteUsed(entry = get().focus === 'entry' ? get().selectedEntryId : null): void {
+  if (entry && !isShareLocation(get().filePath)) api.noteUsed(entry)
+}
+
+/** Keeps the list of the entries used last as the main process has it. */
+export function startUsedEntries(): () => void {
+  void api.usedEntries().then((used) => set({ used }))
+  return api.onUsedEntries((used) => set({ used }))
+}
+
 /** Shows an unlocked or new database in its tab, the active one unless `doc` names another. */
-function loadIntoView(db: Unlock, filePath: string | null, expanded: Set<string>, dirty = false, readOnly = false, doc = get().docId!): void {
+function loadIntoView(db: Unlock, filePath: string | null, expanded: Set<string>, dirty = false, readOnly = false, doc = get().docId!, view: StartFields = atRoot(db.root)): void {
   const meta = metaOf(doc)
   forgetTimers(doc)
   meta.tree = null
@@ -1056,12 +1156,9 @@ function loadIntoView(db: Unlock, filePath: string | null, expanded: Set<string>
     diskLacks: false,
     saveError: null,
     stripeDismissed: false,
-    selectedGroupId: db.root,
-    selectedEntryId: null,
+    ...view,
     multi: null,
-    focus: 'group',
     expanded,
-    search: '',
     draft: null
   }
   if (doc === get().docId) set({ ...fields, rev: get().rev + 1 })
@@ -1365,7 +1462,8 @@ function lockDoc(id: string): void {
     if (r.ok && Array.isArray(r.value)) meta.tree = { expanded, known: new Set(r.value as string[]) }
   })
   forgetTimers(id)
-  patchDoc(id, { db: null, multi: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, diskLacks: false, saveError: null, stripeDismissed: false, search: '' })
+  // The selection, the search and the Overview page stay, for the next unlock (CR-096).
+  patchDoc(id, { db: null, multi: null, view: 'unlock', draft: null, draftChanged: false, dirty: false, diskLacks: false, saveError: null, stripeDismissed: false })
   if (id === get().docId) set({ modal: null, rev: get().rev + 1 })
   if (!openDocs().length) {
     cancelBrowserPrompts()
@@ -1548,7 +1646,8 @@ export function showGroup(groupId: string): void {
  * being edited, and only an actual selection change asks about unsaved edits.
  */
 export function setFocus(focus: Focus): void {
-  if (get().focus === focus || get().draft) return
+  // On the Overview page, going to the tree with the keyboard selects nothing yet.
+  if (get().focus === focus || get().draft || get().overview) return
   set({ focus })
 }
 
@@ -2566,7 +2665,10 @@ export function entryContextMenu(id: string | null): void {
         password: () => void copyField('Password'),
         totp: () => void copyTotp(),
         url: () => void copyField('URL'),
-        open: () => window.open(one.url),
+        open: () => {
+          window.open(one.url)
+          noteUsed()
+        },
         autotype: () => autoType(),
         ...Object.fromEntries(typedVariants.map((v) => [`autotype:${v.sequence}`, () => autoType(v.sequence)])),
         edit: beginEdit,

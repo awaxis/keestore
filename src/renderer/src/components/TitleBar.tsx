@@ -230,7 +230,9 @@ function AutoSaveSwitch(): ReactNode {
  * Shows or hides the inspector; its icon says where it is and whether it is shown. A right-click moves it (CR-061).
  */
 function InspectorButton(): ReactNode {
-  const shown = useStore(inspectorShown)
+  // The Overview page takes its place (CR-096).
+  const overview = useStore((s) => s.overview)
+  const shown = useStore(inspectorShown) && !overview
   const position = useStore((s) => s.settings.inspectorPosition)
   const mod = mac ? '⌘' : 'Ctrl+'
   const menu = async (): Promise<void> => {
@@ -249,6 +251,7 @@ function InspectorButton(): ReactNode {
       title={`${t('menu.toggleInspector')} (${mod}I)`}
       aria-label={t('toolbar.inspector')}
       aria-pressed={shown}
+      disabled={overview}
       data-position={position}
       onClick={() => showInspector(!shown)}
       onContextMenu={(e) => {

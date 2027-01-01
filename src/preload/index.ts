@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { ClipboardClear } from '../shared/clipboardClear'
-import type { EngineApi, EngineResult, KeeStoreApi, LockReason, MenuCommand, Settings, TabHandoff } from '../shared/api'
+import type { EngineApi, EngineResult, KeeStoreApi, LockReason, MenuCommand, Settings, TabHandoff, UsedEntry } from '../shared/api'
 import type { BrowserQuestion, EngineReply } from '../shared/engine'
 import type { PanelRequest } from '../shared/panel'
 import type { UpdateNotice } from '../shared/updates'
@@ -141,6 +141,10 @@ const api: KeeStoreApi = {
   touchIdReady: (doc) => ipcRenderer.invoke('touch:ready', doc),
   touchIdForget: (doc) => ipcRenderer.send('touch:forget', doc),
   showContextMenu: (items, at) => ipcRenderer.invoke('menu:context', items, at),
+  usedEntries: () => ipcRenderer.invoke('used:list'),
+  noteUsed: (entry) => ipcRenderer.send('used:note', entry),
+  clearUsed: () => ipcRenderer.invoke('used:clear'),
+  onUsedEntries: (cb) => subscribe<UsedEntry[]>('used:changed', cb),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   copySecret: (text) => ipcRenderer.invoke('clipboard:copy-secret', text),

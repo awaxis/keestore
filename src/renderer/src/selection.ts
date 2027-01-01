@@ -20,7 +20,9 @@ export interface Inspected {
  * The items the inspector shows: the selected entry or entries when the list has the focus, else the selected group,
  * also when no entry is selected in the list. Outside a search: there, without an entry, nothing is shown.
  */
-export function inspected(s: { focus: 'group' | 'entry'; multi: { kind: 'group' | 'entry'; ids: string[] } | null; selectedEntryId: string | null; selectedGroupId: string | null; search: string }): Inspected | null {
+export function inspected(s: { focus: 'group' | 'entry'; multi: { kind: 'group' | 'entry'; ids: string[] } | null; selectedEntryId: string | null; selectedGroupId: string | null; search: string; overview?: boolean }): Inspected | null {
+  // The Overview page shows no selection: nothing to act on.
+  if (s.overview) return null
   if (s.multi && (s.multi.kind === s.focus || s.multi.kind === 'group')) return { kind: s.multi.kind, ids: s.multi.ids }
   if (s.focus === 'entry' && s.selectedEntryId) return { kind: 'entry', ids: [s.selectedEntryId] }
   return s.selectedGroupId && !s.search ? { kind: 'group', ids: [s.selectedGroupId] } : null

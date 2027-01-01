@@ -4254,3 +4254,148 @@ button.custom-label.renamable:hover {
 .narrow .field-actions {
   opacity: 1;
 }
+
+/* ------------------------------------------------------------ overview (CR-096) */
+
+.overview-head {
+  flex: none;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.overview-row {
+  width: calc(100% - 12px);
+  gap: 8px;
+  padding-left: 10px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.overview-row:not(.selected):hover {
+  background: var(--hover);
+}
+.overview {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding: 16px 18px 20px;
+  background: var(--bg-alt);
+}
+.overview section + section {
+  margin-top: 20px;
+}
+.overview h2 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.overview-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.overview-heading .link-button {
+  font-size: 12px;
+}
+.overview-attention {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.attention-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.attention-item:hover {
+  border-color: var(--accent);
+}
+.attention-item svg {
+  flex: none;
+  color: var(--text-dim);
+}
+.attention-item svg:first-child {
+  color: var(--warning);
+}
+.attention-item.expired svg:first-child {
+  color: var(--danger);
+}
+/* Two or three columns, by the width; one when it is narrow. */
+.overview-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(240px, (100% - 20px) / 3)), 1fr));
+  gap: 10px;
+}
+.overview-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.overview-card:hover {
+  border-color: var(--accent);
+}
+.overview-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 4px 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.overview-open > :first-child {
+  flex: none;
+}
+.overview-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.overview-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-height: 15px;
+}
+.overview-text strong {
+  font-weight: 600;
+}
+.overview-card.expired strong {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+.overview-text span,
+.overview-text small {
+  color: var(--text-dim);
+}
+.overview-text small {
+  font-size: 11px;
+}
+.overview-actions {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding-right: 8px;
+}

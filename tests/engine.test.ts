@@ -1059,7 +1059,7 @@ describe('vault engine: the browser bridge (part 2, area 10)', () => {
     const given = await browser(vault, doc, login, false, true)
     if (!('reply' in given)) throw new Error('asked')
     expect(given.reply).toMatchObject({ params: { count: 1 } })
-    expect(given.effects).toMatchObject({ allowed: { site: 'mail.example.com', logins: 1 }, decided: null })
+    expect(given.effects).toMatchObject({ allowed: { site: 'mail.example.com', logins: 1 }, decided: null, used: [ids.a] })
     // A refusal remembered on this computer still counts.
     const denied = await answer(vault, await browser(vault, doc, login), { allow: [], deny: [`${doc}:${ids.a}`], remember: true })
     if (!('reply' in denied)) throw new Error('asked')
