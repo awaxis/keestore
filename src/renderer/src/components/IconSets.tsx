@@ -85,8 +85,7 @@ export function IconSetsSettings(): ReactNode {
   const replaced = found && sets.find((s) => s.id === found.id)
 
   return (
-    <div className="form">
-      {/* Above the sets: a long list doesn't push the button out of sight. */}
+    <div className="form icon-sets">
       <p className="hint">{t('sets.text', { max: ICON_SET_LIMITS.icons })}</p>
       <div className="input-row">
         <button className="button" disabled={reading} onClick={() => void choose()}>
@@ -94,10 +93,13 @@ export function IconSetsSettings(): ReactNode {
         </button>
       </div>
       {error && <div className="error">{error}</div>}
-      <SetCard name={t('sets.builtIn')} about={t('sets.icons', { n: suggested.length })} icons={suggested} />
-      {sets.map((s) => (
-        <SetCard key={s.id} name={s.name} about={aboutSet(s)} icons={s.icons} onRemove={() => setRemoving(s)} />
-      ))}
+      {/* Only the sets scroll: what is above stays in sight. */}
+      <div className="form icon-set-list">
+        <SetCard name={t('sets.builtIn')} about={t('sets.icons', { n: suggested.length })} icons={suggested} />
+        {sets.map((s) => (
+          <SetCard key={s.id} name={s.name} about={aboutSet(s)} icons={s.icons} onRemove={() => setRemoving(s)} />
+        ))}
+      </div>
 
       {/* Outside the Settings dialog: one that was moved would hold them inside it. */}
       {found &&

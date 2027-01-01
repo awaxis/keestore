@@ -1904,7 +1904,19 @@ button.custom-label.renamable:hover {
   max-width: 320px;
 }
 /* Settings → Icon Sets (CR-093). */
+.icon-sets {
+  height: 100%;
+}
+/* To the edges of the page, so its scroll bar is where the other pages have theirs. */
+.icon-set-list {
+  flex: 1;
+  min-height: 100px;
+  overflow-y: auto;
+  margin: 0 -20px -16px;
+  padding: 0 20px 16px;
+}
 .icon-set-card {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
