@@ -86,17 +86,18 @@ export function IconSetsSettings(): ReactNode {
 
   return (
     <div className="form">
-      <SetCard name={t('icons.suggested')} about={[t('sets.builtIn'), t('sets.icons', { n: suggested.length })].join(' · ')} icons={suggested} />
-      {sets.map((s) => (
-        <SetCard key={s.id} name={s.name} about={aboutSet(s)} icons={s.icons} onRemove={() => setRemoving(s)} />
-      ))}
+      {/* Above the sets: a long list doesn't push the button out of sight. */}
+      <p className="hint">{t('sets.text', { max: ICON_SET_LIMITS.icons })}</p>
       <div className="input-row">
         <button className="button" disabled={reading} onClick={() => void choose()}>
           {t('sets.install')}
         </button>
       </div>
       {error && <div className="error">{error}</div>}
-      <p className="hint">{t('sets.text', { max: ICON_SET_LIMITS.icons })}</p>
+      <SetCard name={t('sets.builtIn')} about={t('sets.icons', { n: suggested.length })} icons={suggested} />
+      {sets.map((s) => (
+        <SetCard key={s.id} name={s.name} about={aboutSet(s)} icons={s.icons} onRemove={() => setRemoving(s)} />
+      ))}
 
       {/* Outside the Settings dialog: one that was moved would hold them inside it. */}
       {found &&

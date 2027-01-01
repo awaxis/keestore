@@ -955,7 +955,6 @@ export const fr: Dictionary = {
   'icons.timeout': '{host} n’a pas répondu à temps.',
   'icons.local': '{host} mène à une adresse du réseau local. L’icône n’a pas été chargée.',
   'icons.failed': 'L’icône n’a pas pu être chargée depuis {host}\u00a0: {error}',
-  'icons.suggested': 'Suggérées',
   'icons.suggest.customer': 'Client',
   'icons.suggest.work': 'Travail',
   'icons.suggest.users': 'Groupe d’utilisateurs',

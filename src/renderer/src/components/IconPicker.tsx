@@ -140,7 +140,7 @@ export function IconPicker(props: { current: number; currentCustom: string | nul
   const searching = plain(query) !== ''
   const matches = ({ name }: { name: string }): boolean => plain(name).includes(plain(query))
   const standard = standardIconNames().map((name, n) => ({ n, name })).filter(matches)
-  const offered = [{ id: SUGGESTED_SET, name: t('icons.suggested'), icons: suggested }, ...sets]
+  const offered = [{ id: SUGGESTED_SET, name: t('sets.builtIn'), icons: suggested }, ...sets]
   // The one last shown may have been removed since.
   const current = offered.find((s) => s.id === state.set) ?? offered[0]
   const own = (list ?? []).filter(matches)
