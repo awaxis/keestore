@@ -4344,7 +4344,7 @@ button.custom-label.renamable:hover {
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 50%, transparent);
   color: var(--text);
   font: inherit;
 }
@@ -4374,7 +4374,7 @@ button.custom-label.renamable:hover {
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 50%, transparent);
 }
 .overview-card:hover {
   border-color: var(--accent);
@@ -4445,6 +4445,11 @@ button.custom-label.renamable:hover {
 .overview.decorated .overview-page > section > .hint,
 .overview.decorated .overview-page > .hint {
   color: color-mix(in srgb, var(--text) 88%, var(--bg-alt));
+}
+/* The pattern shows through the cards. */
+.overview.decorated .overview-text span,
+.overview.decorated .overview-text small {
+  color: color-mix(in srgb, var(--text) 75%, var(--bg-alt));
 }
 .overview.decorated .link-button {
   color: var(--text);

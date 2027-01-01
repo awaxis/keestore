@@ -57,6 +57,9 @@ describe('the Overview page\'s background (CR-097)', () => {
         for (const most of Object.values(MOST)) {
           const under = mix(page, rgb(BACKGROUND_COLORS[color][theme]), most)
           expect(contrast(under, mix(page, text, 0.88)), `${theme} ${color} ${most}`).toBeGreaterThanOrEqual(4.5)
+          // A card lets half of it through.
+          const card = mix(under, rgb(values('--bg')[i]), 0.5)
+          expect(contrast(card, mix(page, text, 0.75)), `card ${theme} ${color} ${most}`).toBeGreaterThanOrEqual(4.5)
           // The unlock page, on a page of another colour: its errors, its missing key file.
           const start = mix(rgb(values('--panel')[i]), rgb(BACKGROUND_COLORS[color][theme]), most)
           for (const c of [mix(page, text, 0.88), mix(danger, text, 0.65), mix(warning, text, 0.65)]) expect(contrast(start, c), `unlock ${theme} ${color} ${most}`).toBeGreaterThanOrEqual(4.5)
