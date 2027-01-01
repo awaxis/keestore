@@ -1,3 +1,4 @@
+import { fileMark } from './fileMark'
 import type { ClipboardClear } from '@shared/clipboardClear'
 import { currentLanguage, setLanguage, t } from '@shared/i18n'
 import { create } from 'zustand'
@@ -1063,7 +1064,7 @@ type StartFields = Pick<DocFields, 'selectedGroupId' | 'selectedEntryId' | 'focu
 
 const atRoot = (root: string): StartFields => ({ selectedGroupId: root, selectedEntryId: null, focus: 'group', search: '', overview: false })
 
-/** The selected group of each database, by its root group: kept only while the setting asks for it. */
+/** The selected group of each database, by its file: kept only while the setting asks for it. */
 const LAST_GROUPS_KEY = 'keestore.lastGroups'
 
 function lastGroups(): Record<string, string> {
@@ -1080,12 +1081,13 @@ useStore.subscribe((s, prev) => {
     if (prev.settings.startView === 'group') localStorage.removeItem(LAST_GROUPS_KEY)
     return
   }
-  if (!s.db || !s.selectedGroupId || isShareLocation(s.filePath)) return
-  if (s.selectedGroupId === prev.selectedGroupId && s.db === prev.db && prev.settings.startView === 'group') return
-  const { [s.db.root]: _old, ...others } = lastGroups()
+  if (!s.db || !s.filePath || !s.selectedGroupId || isShareLocation(s.filePath)) return
+  if (s.selectedGroupId === prev.selectedGroupId && s.db === prev.db && s.filePath === prev.filePath && prev.settings.startView === 'group') return
+  const mark = fileMark(s.filePath)
+  const { [mark]: _old, ...others } = lastGroups()
   try {
     // The newest last, and the oldest dropped.
-    localStorage.setItem(LAST_GROUPS_KEY, JSON.stringify(Object.fromEntries([...Object.entries(others).slice(-99), [s.db.root, s.selectedGroupId]])))
+    localStorage.setItem(LAST_GROUPS_KEY, JSON.stringify(Object.fromEntries([...Object.entries(others).slice(-99), [mark, s.selectedGroupId]])))
   } catch {
     /* layout preference only */
   }
@@ -1114,7 +1116,7 @@ async function startOf(doc: string, filePath: string, root: string, again: boole
   if (isShareLocation(filePath)) return { view, expand: [] }
   const { startView } = get().settings
   if (startView === 'overview') return { view: { ...view, focus: 'entry', overview: true }, expand: [] }
-  const last = startView === 'group' ? lastGroups()[root] : undefined
+  const last = startView === 'group' ? lastGroups()[fileMark(filePath)] : undefined
   const groups = await above('group', last)
   return groups ? { view: { ...view, selectedGroupId: last! }, expand: groups } : { view, expand: [] }
 }
