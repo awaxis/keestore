@@ -16,6 +16,10 @@ export interface AccountHost {
   windowOf(e: IpcMainInvokeEvent): { key: string } | null
   /** CR-092: another account is shown now, or none: every window is told. */
   changed(): void
+  /** CR-100: whether the service has hosted databases, as it just said. */
+  hosted(service: string, offered: boolean): void
+  /** CR-100: this computer signed out of the account by the user's choice. */
+  signedOut(service: string): Promise<void>
 }
 
 /** Signs requests to the service with this computer's device key; unsigned when not signed in. */
@@ -155,6 +159,7 @@ export function registerAccount(host: AccountHost): void {
     try {
       const r = await registerDevice(service, { email: email.trim().toLowerCase(), code, publicKey, name: deviceName })
       await saveDevice({ service, email: r.email, deviceId: r.deviceId, deviceName: r.deviceName, limits: r.limits }, privateKey)
+      host.hosted(service, r.hosted)
       // CR-083: its encryption key, so shares sent to the account from now on open here without their key.
       await encryptionKeyReady(service)
       return { ok: true, value: await accountState() }
@@ -168,7 +173,9 @@ export function registerAccount(host: AccountHost): void {
     const service = shareService()
     if (!retryDevice(service)) return { ok: true, value: await accountState() }
     try {
-      keepAccount(service, await accountInfo(service, deviceAuthorize(service)))
+      const info = await accountInfo(service, deviceAuthorize(service))
+      keepAccount(service, info)
+      host.hosted(service, info.hosted)
       return { ok: true, value: await accountState() }
     } catch (err) {
       const r = fail<AccountState>(err)
@@ -185,6 +192,7 @@ export function registerAccount(host: AccountHost): void {
       const info = await accountInfo(service, deviceAuthorize(service))
       // A changed plan shows in Share… from now on, a changed name in the title bar.
       keepAccount(service, info)
+      host.hosted(service, info.hosted)
       // CR-083: a device signed in before encryption keys gets one now.
       await encryptionKeyReady(service)
       return { ok: true, value: info }
@@ -215,7 +223,10 @@ export function registerAccount(host: AccountHost): void {
     if (typeof id !== 'string') return { ok: false, problem: 'failed', cause: 'bad request' }
     try {
       await removeDevice(service, id, deviceAuthorize(service))
-      if (id === device.deviceId) forgetDevice(service)
+      if (id === device.deviceId) {
+        forgetDevice(service)
+        await host.signedOut(service)
+      }
       return { ok: true, value: true }
     } catch (err) {
       return fail(err)
@@ -278,6 +289,7 @@ export function registerAccount(host: AccountHost): void {
       await removeDevice(service, device.deviceId, deviceAuthorize(service)).catch(() => {})
     }
     forgetDevice(service)
+    await host.signedOut(service)
     return { ok: true, value: true }
   })
 }

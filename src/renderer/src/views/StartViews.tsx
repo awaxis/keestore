@@ -1,7 +1,7 @@
 import { t } from '@shared/i18n'
 import icon from '../assets/icon.png'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { chooseAndOpen, closeDatabase, errorMessage, fileName, openShareDialog, showOpenFile, unlock, unlockBusy, unlockWithTouchId, useStore } from '../store'
+import { chooseAndOpen, closeDatabase, errorMessage, fileName, openShareDialog, placeText, showOpenFile, unlock, unlockBusy, unlockWithTouchId, useStore } from '../store'
 import { isShareLocation, parseShareAddress } from '@shared/share'
 import { LockedPage } from '../components/Background'
 import { Glyph } from '../components/Icons'
@@ -13,6 +13,7 @@ export function Logo({ size = 80 }: { size?: number }): ReactNode {
 
 export function WelcomeView(): ReactNode {
   const recent = useStore((s) => s.settings.recentFiles)
+  const hosted = useStore((s) => s.hosted)
   // A share link pasted here opens it (CR-072).
   useEffect(() => {
     const onPaste = (e: ClipboardEvent): void => {
@@ -39,6 +40,11 @@ export function WelcomeView(): ReactNode {
             {t('menu.newDatabase')}
           </button>
         </div>
+        {hosted.offered && (
+          <button className="link-button start-share" onClick={() => useStore.setState({ modal: { type: 'open-hosted' } })}>
+            {t('menu.openHosted')}
+          </button>
+        )}
         <button className="link-button start-share" onClick={() => openShareDialog()}>
           {t('menu.openSharedLink')}
         </button>
@@ -46,9 +52,9 @@ export function WelcomeView(): ReactNode {
           <div className="recent">
             <div className="recent-title">{t('start.recent')}</div>
             {recent.map((p) => (
-              <button key={p} className="recent-row" onClick={() => showOpenFile(p)} title={p}>
+              <button key={p} className="recent-row" onClick={() => showOpenFile(p)} title={placeText(hosted, p)}>
                 <span className="recent-name">{fileName(p)}</span>
-                <span className="recent-path">{p}</span>
+                <span className="recent-path">{placeText(hosted, p)}</span>
               </button>
             ))}
           </div>
@@ -129,7 +135,7 @@ function ShareUnlockView({ location }: { location: string }): ReactNode {
 }
 
 function FileUnlockView(): ReactNode {
-  const { filePath, docId } = useStore()
+  const { filePath, docId, hosted } = useStore()
   const busy = useStore(unlockBusy)
   const touchOn = useStore((s) => s.settings.touchId)
   const [touchReady, setTouchReady] = useState(false)
@@ -261,8 +267,8 @@ function FileUnlockView(): ReactNode {
           <Glyph name="lock" size={34} />
         </div>
         <h1>{fileName(filePath)}</h1>
-        <p className="start-sub" title={filePath ?? ''}>
-          {filePath}
+        <p className="start-sub" title={placeText(hosted, filePath)}>
+          {placeText(hosted, filePath)}
         </p>
         <div className="input-row">
           <input

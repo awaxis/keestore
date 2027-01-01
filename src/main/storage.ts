@@ -1,6 +1,6 @@
 /**
- * Where databases are kept (CR-047). A database is identified by a location: a file path, or later an
- * address such as keestore-share://account/database, served by another provider.
+ * Where databases are kept (CR-047). A database is identified by a location: a file path, or an address such as
+ * keestore-hosted://<id> (CR-100), served by another provider.
  *
  * Providers only ever see encrypted databases: never a password, a key file or decrypted data.
  */
@@ -17,7 +17,8 @@ export interface StorageProvider {
   handles(location: string): boolean
   /** The name shown for the location, such as the file name. */
   name(location: string): string
-  read(location: string): Promise<StoredDatabase>
+  /** `have`: the version the reader has already; none when it opens the database. */
+  read(location: string, have?: string | null): Promise<StoredDatabase>
   /**
    * Writes the database. `expected` is the version last read: when the stored copy is no longer that
    * version, nothing is written and the result is a conflict. null writes whatever is stored there

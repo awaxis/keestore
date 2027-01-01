@@ -45,6 +45,8 @@ import { providerFor, registerProvider } from './storage'
 import { registerShare, shareKeyFor, shareProvider } from './share'
 import { registerAccount } from './account'
 import { isShareLocation } from '../shared/share'
+import { isHostedLocation } from '../shared/hosted'
+import { clearHosted, hasHostedCopy, hasUnsent, hostedAccount, hostedAccountChanged, hostedFocused, hostedOverview, hostedProvider, hostedSignedOut, hostedTold, loadHosted, registerHosted } from './hosted'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 
@@ -429,7 +431,7 @@ function addRecent(path: string): void {
     buildMenu()
     broadcast('settings:changed', settings)
   }
-  if (isMac || process.platform === 'win32') app.addRecentDocument(path)
+  if (!isHostedLocation(path) && (isMac || process.platform === 'win32')) app.addRecentDocument(path)
   void saveSettings()
 }
 
@@ -707,6 +709,7 @@ function openWhenReady(path: string): void {
 const pendingOpenPaths: string[] = []
 
 const exists = async (path: string): Promise<boolean> => {
+  if (isHostedLocation(path)) return hasHostedCopy(path)
   const found = stat(path).then((s) => s.isFile(), () => false)
   // A network drive that doesn't answer must not hold up the launch.
   const giveUp = new Promise<boolean>((resolve) => setTimeout(resolve, 1500, false))
@@ -731,16 +734,17 @@ function requestLock(reason: LockReason): void {
 function recentMenu(): MenuItemConstructorOptions {
   const files = settings.recentFiles
   const label = (path: string): string => {
-    const name = basename(path)
-    // Two databases with the same name: show their folders too.
-    const twin = files.some((p) => p !== path && basename(p) === name)
-    return (twin ? `${name} — ${dirname(path)}` : name).replaceAll('&', '&&')
+    const nameOf = (p: string): string => providerFor(p).name(p)
+    const name = nameOf(path)
+    // Two databases with the same name: show their folders too, or their account.
+    const twin = files.some((p) => p !== path && nameOf(p) === name)
+    return (twin ? `${name} — ${isHostedLocation(path) ? hostedAccount(path) : dirname(path)}` : name).replaceAll('&', '&&')
   }
   return {
     label: t('menu.openRecent'),
     enabled: files.length > 0,
     submenu: [
-      ...files.map((path): MenuItemConstructorOptions => ({ label: label(path), toolTip: path, click: () => openRecent(path) })),
+      ...files.map((path): MenuItemConstructorOptions => ({ label: label(path), toolTip: isHostedLocation(path) ? hostedAccount(path) : path, click: () => openRecent(path) })),
       { type: 'separator' },
       { label: t('menu.clear'), click: clearRecent }
     ]
@@ -753,8 +757,11 @@ function openRecent(path: string): void {
 }
 
 function clearRecent(): void {
-  settings.recentFiles = []
+  // A hosted database with changes to send stays in the list: its copy stays too (CR-100).
+  settings.recentFiles = settings.recentFiles.filter((p) => isHostedLocation(p) && hasUnsent(p))
   app.clearRecentDocuments()
+  // The copies of hosted databases go with the list (CR-100), but for those open, or with changes to send.
+  void clearHosted((l) => appWindows().some((w) => w.state.tabs.some((tab) => tab.path === l)))
   void saveSettings()
   buildMenu()
   broadcast('settings:changed', settings)
@@ -769,6 +776,7 @@ function templateItems(): MenuItemConstructorOptions[] {
 
 function buildMenu(): void {
   const undoLabels = current()?.undoLabels ?? { undo: null, redo: null }
+  const hosted = hostedOverview().offered
   const cmd = (id: MenuCommand, label: string, accelerator?: string): MenuItemConstructorOptions => ({
     label,
     accelerator,
@@ -808,11 +816,14 @@ function buildMenu(): void {
         { type: 'separator' },
         cmd('new-database', t('menu.newDatabase'), 'CmdOrCtrl+Shift+N'),
         cmd('open-database', t('menu.openDatabase'), 'CmdOrCtrl+O'),
+        // Shown once the service said it has hosted databases (CR-100); the dialogs say what stops them.
+        ...(hosted ? [cmd('open-hosted', t('menu.openHosted'))] : []),
         cmd('open-shared-link', t('menu.openSharedLink')),
         recentMenu(),
         { type: 'separator' },
         cmd('save', t('save'), 'CmdOrCtrl+S'),
         cmd('save-as', t('menu.saveAs'), 'CmdOrCtrl+Shift+S'),
+        ...(hosted ? [cmd('copy-to-account', t('menu.copyToAccount'))] : []),
         { type: 'separator' },
         {
           label: t('menu.import'),
@@ -1283,9 +1294,9 @@ function registerIpc(): void {
   })
 
   // Databases are read, written and watched through their location's storage provider (CR-047).
-  ipcMain.handle('db:read', async (_e, location: unknown) => {
+  ipcMain.handle('db:read', async (_e, location: unknown, have: unknown) => {
     const l = requireAllowed(location)
-    const r = await providerFor(l).read(l)
+    const r = await providerFor(l).read(l, typeof have === 'string' ? have : null)
     // A share opened from a link (CR-072) isn't a file to open again.
     if (!isShareLocation(l)) addRecent(l)
     return r
@@ -1753,7 +1764,34 @@ function registerBrowserIpc(): void {
     windowOf: (e) => senderWindow(e),
     allow: (location) => allowedPaths.add(location)
   })
-  registerAccount({ windowOf: (e) => senderWindow(e), changed: () => broadcast('account:changed', null) })
+  registerAccount({
+    windowOf: (e) => senderWindow(e),
+    changed: () => {
+      broadcast('account:changed', null)
+      void hostedAccountChanged()
+    },
+    hosted: hostedTold,
+    signedOut: hostedSignedOut
+  })
+  registerProvider(hostedProvider)
+  registerHosted({
+    windowOf: (e) => senderWindow(e),
+    allow: (location) => allowedPaths.add(location),
+    created: addRecent,
+    forgotten: (locations) => {
+      if (!settings.recentFiles.some((p) => locations.includes(p))) return
+      settings.recentFiles = settings.recentFiles.filter((p) => !locations.includes(p))
+      void saveSettings()
+      broadcast('settings:changed', settings)
+      buildMenu()
+    },
+    changed: (overview) => {
+      broadcast('hosted:changed', overview)
+      // Names in Open Recent, and whether the commands show.
+      buildMenu()
+    }
+  })
+  app.on('browser-window-focus', hostedFocused)
   registerVaultSecrets({
     ask: (request, as) => engine.request(request, as),
     shareKey: (db) => (typeof db === 'string' && allowedPaths.has(db) ? shareKeyFor(db) : null),
@@ -1921,6 +1959,7 @@ if (nativeHost) {
     // A password manager never needs camera, notifications, geolocation…
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
     await loadSettings()
+    await loadHosted((location) => allowedPaths.add(location))
     await usage.load()
     openedFiles.cleanLeftovers()
     const argFile = fileFromArgv(process.argv)

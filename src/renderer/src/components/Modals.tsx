@@ -9,6 +9,7 @@ import { IconPicker } from './IconPicker'
 import { IconSetsSettings } from './IconSets'
 import { ExportDialog, ExportDoneDialog } from './ExportDialog'
 import { OpenShareDialog, ShareDialog } from './ShareDialogs'
+import { CopyToAccount, HostedAdvice, OpenHosted, PlaceChoice, SignOutCopies, useAccountRoom, useUnsent } from './HostedDialogs'
 import { PasskeyExport, PasskeyImport, PasskeyTarget } from './PasskeyDialogs'
 import { acceleratorOf, defaultPanelShortcut, isReservedShortcut, PANEL_ARG, shortcutLabel, type ShortcutStatus } from '@shared/panel'
 import { Children, isValidElement, useEffect, useId, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
@@ -432,6 +433,7 @@ function ConfirmRemoveTag({ tag, ids }: { tag: string; ids: string[] }): ReactNo
 /** Sign Out in the avatar's menu (CR-092). */
 function ConfirmSignOut({ email }: { email: string }): ReactNode {
   const [busy, setBusy] = useState(false)
+  const unsent = useUnsent()
   const signOut = async (): Promise<void> => {
     setBusy(true)
     await window.keestore.accountSignOut()
@@ -441,12 +443,13 @@ function ConfirmSignOut({ email }: { email: string }): ReactNode {
     <Dialog title={t('account.signOutAsk')}>
       <p>{email}</p>
       <p className="hint">{t('account.signOutText')}</p>
+      <SignOutCopies unsent={unsent} />
       <div className="modal-buttons">
         <span className="spacer" />
         <button className="button" onClick={close} autoFocus>
           {t('cancel')}
         </button>
-        <button className="button danger" disabled={busy} onClick={() => void signOut()}>
+        <button className="button danger" disabled={busy || !unsent} onClick={() => void signOut()}>
           {t('account.signOut')}
         </button>
       </div>
@@ -617,6 +620,9 @@ function NewDatabase(): ReactNode {
   const [repeat, setRepeat] = useState('')
   const [keyFile, setKeyFile] = useState<KeyFileChoice | null>(null)
   const [suggest, setSuggest] = useState(true)
+  const offered = useStore((s) => s.hosted.offered)
+  const [inAccount, setInAccount] = useState(false)
+  const room = useAccountRoom(inAccount)
   const [error, setError] = useState<string | null>(null)
   const busy = useStore((s) => s.busy)
   const formId = useId()
@@ -627,7 +633,7 @@ function NewDatabase(): ReactNode {
     if (password !== repeat) return setError(t('key.mismatch'))
     setError(null)
     try {
-      if (await createNewDatabase(name.trim() || t('new.database'), password, keyFile && { path: keyFile.path, db: null }, suggest)) close()
+      if (await createNewDatabase(name.trim() || t('new.database'), password, keyFile && { path: keyFile.path, db: null }, suggest, inAccount)) close()
     } catch (err) {
       setError(errorMessage(err))
     }
@@ -678,7 +684,9 @@ function NewDatabase(): ReactNode {
           <input type="checkbox" checked={suggest} onChange={(e) => setSuggest(e.target.checked)} />
           {t('newdb.suggest')}
         </label>
-        <p className="hint">{t('newdb.text')}</p>
+        {offered && <PlaceChoice inAccount={inAccount} onChange={setInAccount} room={room} back={{ type: 'new-database' }} />}
+        {inAccount && <HostedAdvice keyFile={!!keyFile} weak={!!password && K.passwordEntropy(password) < K.WEAK_BITS} />}
+        {!inAccount && <p className="hint">{t('newdb.text')}</p>}
         {error && <div className="error">{error}</div>}
       </form>
       <div className="modal-buttons">
@@ -686,7 +694,7 @@ function NewDatabase(): ReactNode {
         <button type="button" className="button" onClick={close}>
           {t('cancel')}
         </button>
-        <button type="submit" form={formId} className="button primary" disabled={!!busy}>
+        <button type="submit" form={formId} className="button primary" disabled={!!busy || (inAccount && !room.free)}>
           {busy ?? t('createMore')}
         </button>
       </div>
@@ -1700,6 +1708,10 @@ export function Modals(): ReactNode {
       return <ConfirmDelete {...modal.ids} />
     case 'new-database':
       return <NewDatabase />
+    case 'open-hosted':
+      return <OpenHosted />
+    case 'copy-to-account':
+      return <CopyToAccount doc={modal.doc} />
     case 'generator':
       return <Generator onUse={modal.onUse} />
     case 'preferences':

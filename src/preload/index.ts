@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'ele
 import type { ClipboardClear } from '../shared/clipboardClear'
 import type { EngineApi, EngineResult, KeeStoreApi, LockReason, MenuCommand, Settings, TabHandoff, UsedEntry } from '../shared/api'
 import type { BrowserQuestion, EngineReply } from '../shared/engine'
+import type { HostedOverview } from '../shared/hosted'
 import type { PanelRequest } from '../shared/panel'
 import type { UpdateNotice } from '../shared/updates'
 
@@ -111,7 +112,13 @@ const api: KeeStoreApi = {
   keyFileStatus: (db) => ipcRenderer.invoke('keyfile:status', db),
   rememberKeyFile: (db, key) => ipcRenderer.invoke('keyfile:remember', db, key),
   forgetAllKeyFiles: () => ipcRenderer.invoke('keyfile:forget-all'),
-  readDatabase: (location) => ipcRenderer.invoke('db:read', location),
+  hostedOverview: () => ipcRenderer.invoke('hosted:overview'),
+  onHostedChanged: (cb) => subscribe<HostedOverview>('hosted:changed', cb),
+  hostedList: () => ipcRenderer.invoke('hosted:list'),
+  hostedCreate: (name, data) => ipcRenderer.invoke('hosted:create', name, data),
+  hostedSend: () => ipcRenderer.invoke('hosted:send'),
+  hostedDismissOlder: (location) => ipcRenderer.send('hosted:dismiss-older', location),
+  readDatabase: (location, have) => ipcRenderer.invoke('db:read', location, have ?? null),
   writeDatabase: (location, data, expected) => ipcRenderer.invoke('db:write', location, data, expected),
   saveAttachment: (name, data) => ipcRenderer.invoke('dialog:save-attachment', name, data),
   openAttachmentDialog: () => ipcRenderer.invoke('dialog:open-attachment'),

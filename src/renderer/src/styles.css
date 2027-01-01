@@ -4864,3 +4864,37 @@ button.custom-label.renamable:hover {
   padding: 0;
   opacity: 0;
 }
+
+/* Hosted databases (CR-100) */
+.hosted-mark {
+  display: flex;
+  flex: none;
+  color: var(--accent);
+}
+.hosted-mark.away {
+  color: var(--text-dim);
+}
+.hosted-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.hosted-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.hosted-reason {
+  justify-content: space-between;
+}
+/* Its end says what to do: shown whole, on two lines when it has to. */
+.hosted-stripe {
+  height: auto;
+  min-height: 28px;
+  padding-block: 4px;
+}
+.hosted-stripe .unsaved-stripe-text {
+  white-space: normal;
+}

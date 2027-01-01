@@ -14,6 +14,7 @@ import { neverExpires, parseShareKey, type SharedWithMe } from '@shared/share'
 import { openSharedTab, useStore } from '../store'
 import { problemText as shareProblemText } from './ShareDialogs'
 import { formatSize } from './Inspector'
+import { SignOutCopies } from './HostedDialogs'
 import { Glyph } from './Icons'
 
 function problemText(problem: AccountProblem, cause?: string): string {
@@ -285,6 +286,8 @@ function SignedIn({ state, onSignedOut }: { state: AccountState; onSignedOut: (w
   const [info, setInfo] = useState<AccountInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /** Databases with changes the account doesn't have: asked about before signing out. */
+  const [unsent, setUnsent] = useState<string[] | null>(null)
 
   async function load(): Promise<void> {
     const r = await window.keestore.accountInfo()
@@ -308,6 +311,12 @@ function SignedIn({ state, onSignedOut }: { state: AccountState; onSignedOut: (w
 
   async function signOut(): Promise<void> {
     setBusy(true)
+    // Changes the account doesn't have yet would be lost with their copies (CR-100): tried again, then asked about.
+    const names = unsent ?? (await window.keestore.hostedSend())
+    if (names.length && !unsent) {
+      setBusy(false)
+      return setUnsent(names)
+    }
     await window.keestore.accountSignOut()
     setBusy(false)
     onSignedOut(null)
@@ -390,11 +399,12 @@ function SignedIn({ state, onSignedOut }: { state: AccountState; onSignedOut: (w
       {error && <div className="error">{error}</div>}
       <div className="field">
         <div className="input-row">
-          <button className="button" disabled={busy} onClick={() => void signOut()}>
-            {t('account.signOut')}
+          <button className={`button${unsent ? ' danger' : ''}`} disabled={busy} onClick={() => void signOut()}>
+            {unsent ? t('hosted.signOutAnyway') : t('account.signOut')}
           </button>
         </div>
         <p className="hint">{t('account.signOutText')}</p>
+        <SignOutCopies unsent={unsent} />
       </div>
     </>
   )

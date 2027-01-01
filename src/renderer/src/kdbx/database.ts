@@ -253,11 +253,29 @@ const clampInt = (v: number, min: number, max: number): number => Math.max(min, 
 export function upgradeToKdbx4(db: Kdbx): void {
   if (db.header.versionMajor >= 4) return
   db.upgrade()
+  useArgon2(db)
+}
+
+/** Derives the key with Argon2id, at the default strength. */
+function useArgon2(db: Kdbx): void {
   db.setKdf(kdbxweb.Consts.KdfId.Argon2id)
   const p = db.header.kdfParameters!
   p.set('M', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(defaultKdf.memoryMiB * MiB))
   p.set('I', kdbxweb.VarDictionary.ValueType.UInt64, kdbxweb.Int64.from(defaultKdf.iterations))
   p.set('P', kdbxweb.VarDictionary.ValueType.UInt32, defaultKdf.parallelism)
+}
+
+/** Whether the database is KDBX 4 with Argon2, which a hosted database must be (CR-100). */
+export const isStrong = (s: Pick<DatabaseSettings, 'kdf'>, kdbx4: boolean): boolean => kdbx4 && s.kdf !== 'aes'
+
+/** The database encrypted with its own master key, as KDBX 4 with Argon2: changed in a copy, never in the database. */
+export async function strongCopy(db: Kdbx): Promise<ArrayBuffer> {
+  const data = await saveDatabase(db)
+  if (isStrong(databaseSettings(db), db.header.versionMajor >= 4)) return data
+  const copy = await kdbxweb.Kdbx.load(data, db.credentials)
+  if (copy.header.versionMajor < 4) upgradeToKdbx4(copy)
+  else useArgon2(copy)
+  return copy.save()
 }
 
 /** Time in milliseconds to derive a key with these Argon2 settings on this computer. */

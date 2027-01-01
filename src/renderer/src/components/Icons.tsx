@@ -322,6 +322,8 @@ const paths: Record<string, ReactNode> = {
   /* A chain: a value taken from another entry (CR-068). */
   reference: <path d="M10 13.5a4 4 0 0 0 5.8.3l3-3a4 4 0 0 0-5.7-5.7l-1.4 1.4M14 10.5a4 4 0 0 0-5.8-.3l-3 3a4 4 0 0 0 5.7 5.7l1.4-1.4" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  /** A hosted database (CR-100). */
+  cloud: <path d="M7.5 18.5a4.2 4.2 0 0 1-.6-8.3 5.3 5.3 0 0 1 10.2-.9 4.6 4.6 0 0 1-.4 9.2z" />,
   /** A person: the user name (CR-071). */
   user: (
     <>

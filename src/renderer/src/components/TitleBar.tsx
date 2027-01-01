@@ -1,4 +1,5 @@
 import { t } from '@shared/i18n'
+import { HostedStatusText } from './HostedStatus'
 import type { AccountState } from '@shared/account'
 import { TITLE_BAR_HEIGHT } from '@shared/api'
 import { avatarHue, initialsOf } from '@shared/avatar'
@@ -63,6 +64,7 @@ export function TitleBar(): ReactNode {
         </>
       )}
       <span className="title-bar-spacer" />
+      <HostedStatusText />
       <SaveStatus />
       <AutoSaveSwitch />
       <InspectorButton />

@@ -47,6 +47,8 @@ export interface AccountInfo {
   profileUrl: string
   plan: string
   limits: AccountLimits
+  /** CR-100: the service has hosted databases. */
+  hosted: boolean
   devices: AccountDevice[]
   /** CR-079: its browser sessions on the website (none from services before it). */
   sessions: AccountSession[]

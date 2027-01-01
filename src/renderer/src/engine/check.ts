@@ -246,6 +246,7 @@ const shapes: Record<EngineAction, Shape> = {
   create: { doc: isId, name: text(LIMITS.name), password: text(LIMITS.password), keyFile: orNull(bytes(LIMITS.keyFile)), keep: bool, presets: orNull(record({ start: text(LIMITS.name), presets: isPresets })) },
   exportGroup: { doc: isId, group: isId, into: isId, password: text(LIMITS.password), keyFile: orNull(bytes(LIMITS.keyFile)), keep: bool },
   save: { doc: isId, expanded: idList },
+  strongCopy: { doc: isId, expanded: idList },
   saved: { doc: isId },
   merge: { doc: isId, data: bytes(LIMITS.database), expanded: idList },
   dropUndo: { doc: isId },

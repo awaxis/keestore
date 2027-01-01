@@ -1,8 +1,10 @@
 import { t } from '@shared/i18n'
 import type { DocInfo } from '@shared/engine'
 import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
-import { chooseAndOpen, closeDatabase, fileName, lock, moveTabTo, showOpenFile, switchTab, useStore, type Tab } from '../store'
+import { chooseAndOpen, closeDatabase, fileName, lock, moveTabTo, placeText, showOpenFile, switchTab, useStore, type Tab } from '../store'
+import { isHostedLocation } from '@shared/hosted'
 import { useVault } from '../vaultLink'
+import { HostedMark } from './HostedStatus'
 import { Glyph } from './Icons'
 
 const api = window.keestore
@@ -29,8 +31,8 @@ export function tabLabels(tabs: Tab[], docs: DocInfo[] | undefined): Map<string,
   return new Map(
     tabs.map((tab) => {
       const name = names.get(tab.id)!
-      const file = fileName(tab.filePath)
-      if (!name) return [tab.id, file]
+      if (!name) return [tab.id, fileName(tab.filePath)]
+      const file = isHostedLocation(tab.filePath) ? t('hosted.whereAccount') : fileName(tab.filePath)
       return [tab.id, count.get(name)! > 1 ? t('tab.nameAndFile', { name, file }) : name]
     })
   )
@@ -62,10 +64,12 @@ async function addMenu(): Promise<void> {
   const choice = await api.showContextMenu([
     { id: 'open', label: t('menu.openDatabase') },
     { id: 'new', label: t('menu.newDatabase') },
+    ...(useStore.getState().hosted.offered ? [{ id: 'hosted', label: t('menu.openHosted') }] : []),
     ...(recent.length ? [{ type: 'separator' as const }, ...recent.map((path, i) => ({ id: `recent:${i}`, label: fileName(path) }))] : [])
   ])
   if (choice === 'open') void chooseAndOpen()
   else if (choice === 'new') useStore.setState({ modal: { type: 'new-database' } })
+  else if (choice === 'hosted') useStore.setState({ modal: { type: 'open-hosted' } })
   else if (choice?.startsWith('recent:')) {
     const path = recent[Number(choice.slice(7))]
     if (path) showOpenFile(path)
@@ -137,7 +141,7 @@ function useTabDragged(): boolean {
  * window, so that it can be dropped there.
  */
 export function TabBar(): ReactNode {
-  const { tabs, docId } = useStore()
+  const { tabs, docId, hosted } = useStore()
   const always = useStore((s) => s.settings.alwaysShowTabBar)
   const [over, setOver] = useState(false)
   const [dragging, setDragging] = useState<string | null>(null)
@@ -190,7 +194,7 @@ export function TabBar(): ReactNode {
           data-doc={tab.id}
           aria-selected={tab.id === docId}
           className={`doc-tab${tab.id === docId ? ' active' : ''}${tab.locked ? ' locked' : ''}${dragging === tab.id ? ' dragging' : ''}`}
-          title={tab.filePath ?? ''}
+          title={placeText(hosted, tab.filePath)}
           draggable
           onDragStart={(e) => {
             e.dataTransfer.setData(TAB_TYPE, JSON.stringify({ window: api.windowSerial, doc: tab.id }))
@@ -226,6 +230,7 @@ export function TabBar(): ReactNode {
               <Glyph name="lock" size={11} />
             </span>
           )}
+          <HostedMark path={tab.filePath} />
           <span className="doc-tab-name">{labels.get(tab.id)}</span>
           {tab.readOnly && !tab.locked && <span className="doc-tab-readonly">{t('tab.readOnly')}</span>}
           {tab.dirty && <span className="doc-tab-dirty" title={t('tab.unsaved')} />}

@@ -72,10 +72,17 @@ function getSession(): Session {
 export interface Answer {
   status: number
   body: Buffer
+  headers: Record<string, string | string[]>
+}
+
+/** How long to wait for an answer to start, and for each part of it. */
+export interface Waiting {
+  answer: number
+  part: number
 }
 
 /** A request to the service, in its own session. With `authorize`, signed for the device (the path as sent). */
-export async function send(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, headers: Record<string, string>, body: Uint8Array | null, max: number, authorize?: Authorize): Promise<Answer> {
+export async function send(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, headers: Record<string, string>, body: Uint8Array | null, max: number, authorize?: Authorize, waiting?: Waiting): Promise<Answer> {
   if (authorize) {
     const u = new URL(url)
     const auth = await authorize(method, u.pathname + u.search, body)
@@ -93,10 +100,16 @@ export async function send(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', 
       if (err) reject(err)
       else resolve(answer!)
     }
-    const timer = setTimeout(() => {
+    const give = (): void => {
       request.abort()
       end(new ShareNetError('failed', 'timeout'))
-    }, TIMEOUT)
+    }
+    let timer = setTimeout(give, waiting?.answer ?? TIMEOUT)
+    const more = (): void => {
+      if (!waiting || settled) return
+      clearTimeout(timer)
+      timer = setTimeout(give, waiting.part)
+    }
     request.on('redirect', () => {
       request.abort()
       end(new ShareNetError('failed', 'redirect'))
@@ -106,7 +119,9 @@ export async function send(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', 
     request.on('response', (response) => {
       const parts: Buffer[] = []
       let length = 0
+      more()
       response.on('data', (chunk) => {
+        more()
         length += chunk.length
         if (length > max) {
           request.abort()
@@ -114,7 +129,7 @@ export async function send(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', 
         }
         parts.push(chunk)
       })
-      response.on('end', () => end(null, { status: response.statusCode, body: Buffer.concat(parts) }))
+      response.on('end', () => end(null, { status: response.statusCode, body: Buffer.concat(parts), headers: response.headers }))
       response.on('aborted', () => end(new ShareNetError('failed', 'aborted')))
       response.on('error', (err) => end(new ShareNetError('failed', err.message)))
     })

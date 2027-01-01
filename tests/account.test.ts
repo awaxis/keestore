@@ -193,7 +193,7 @@ vi.mock('../src/main/shareNet', async (original) => ({ ...(await original<typeof
 const { registerAccount } = await import('../src/main/account')
 const { signRequest } = await import('../src/main/deviceKey')
 const told = vi.fn()
-registerAccount({ windowOf: () => ({ key: 'w' }), changed: told })
+registerAccount({ windowOf: () => ({ key: 'w' }), changed: told, hosted: () => undefined, signedOut: async () => undefined })
 
 const call = <T>(channel: string, ...args: unknown[]): Promise<T> => Promise.resolve(handlers.get(channel)!({}, ...args) as T)
 const keyFile = join(userData, 'device-keys.json')
@@ -539,9 +539,9 @@ describe('account', () => {
 
   it('needs a window to answer', async () => {
     handlers.clear()
-    registerAccount({ windowOf: () => null, changed: told })
+    registerAccount({ windowOf: () => null, changed: told, hosted: () => undefined, signedOut: async () => undefined })
     await expect(Promise.resolve().then(() => handlers.get('account:state')!({}))).rejects.toThrow()
     handlers.clear()
-    registerAccount({ windowOf: () => ({ key: 'w' }), changed: told })
+    registerAccount({ windowOf: () => ({ key: 'w' }), changed: told, hosted: () => undefined, signedOut: async () => undefined })
   })
 })

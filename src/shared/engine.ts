@@ -447,6 +447,11 @@ export type EngineRequest =
   | { action: 'exportGroup'; doc: string; group: string; into: string; password: string; keyFile: ArrayBuffer | null; keep: boolean }
   /** The database encrypted, to write; `expanded`: the groups shown open, stored in it. */
   | { action: 'save'; doc: string; expanded: string[] }
+  /**
+   * A copy of the database, encrypted to write elsewhere with the same master key: as KDBX 4 with Argon2, whatever the
+   * database uses, which stays as it is (CR-100).
+   */
+  | { action: 'strongCopy'; doc: string; expanded: string[] }
   /** The bytes from `save` (or `create`) are written. */
   | { action: 'saved'; doc: string }
   /** Merges the file's bytes, changed elsewhere, into the database. */

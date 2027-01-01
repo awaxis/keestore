@@ -4,6 +4,7 @@ import type { UpdateNotice, UpdateResult } from './updates'
 import type { TypeResult } from './autotype'
 import type { LanguageSetting } from './i18n'
 import type { IconSet } from './iconSets'
+import type { HostedList, HostedOverview, HostedResult } from './hosted'
 import { BUILT_IN_WORDS, isWordListId, WORD_LIST_LIMITS, type WordListInfo } from './wordLists'
 import type { WindowState } from './windowState'
 import { DEFAULT_TOOLBAR, type ToolbarItem } from './toolbar'
@@ -431,6 +432,8 @@ export type MenuCommand =
   | 'find'
   | 'customize-toolbar'
   | 'open-shared-link'
+  | 'open-hosted'
+  | 'copy-to-account'
   | 'share'
   | 'copy-username'
   | 'copy-password'
@@ -505,6 +508,8 @@ export interface StoredDatabase {
   version: string
   /** The database can be read but not written there. */
   readOnly: boolean
+  /** A hosted database (CR-100): the service has another version, to read next and merge. */
+  newer?: boolean
 }
 
 /** A write either succeeds, or is refused because the stored copy changed since it was read. */
@@ -845,8 +850,22 @@ export interface KeeStoreApi {
   vaultSshRemove(doc: string, entry: string): Promise<void>
   /** A database was unlocked: gives the agent the keys set to be added at unlock. */
   vaultSshAddAtOpen(doc: string): Promise<SshAddedAtOpen>
-  /** Reads a database from its location (a file path, or another provider's address: CR-047). */
-  readDatabase(location: string): Promise<StoredDatabase>
+  /** Hosted databases (CR-100): what is known of them here, without asking the service. */
+  hostedOverview(): Promise<HostedOverview>
+  onHostedChanged(cb: (overview: HostedOverview) => void): () => void
+  /** The account's databases; those with a copy here when the service can't be reached. */
+  hostedList(): Promise<HostedResult<HostedList>>
+  /** Sends an encrypted database to the account as a new one. Its location and version. */
+  hostedCreate(name: string, data: ArrayBuffer): Promise<HostedResult<{ location: string; version: string }>>
+  /** Tries to send the changes that wait, and answers the names of the databases still with some. */
+  hostedSend(): Promise<string[]>
+  /** The warning about an older version was read. */
+  hostedDismissOlder(location: string): void
+  /**
+   * Reads a database from its location (a file path, or another provider's address: CR-047). `have`: the version last
+   * read or written, for one that is open.
+   */
+  readDatabase(location: string, have?: string | null): Promise<StoredDatabase>
   /**
    * Writes a database. `expected` is the version last read: if the stored copy changed since, nothing is
    * written and the result is a conflict. null writes whatever is stored there (a new file).

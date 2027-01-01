@@ -6,7 +6,7 @@ import * as kdbxweb from 'kdbxweb'
 import { MAIN_ONLY, type EngineRole } from '../../../shared/engine'
 import type { Added, CsvPreview, PasskeyFileProblem, PasskeysImported, PasskeysLoaded, ImportContents, ImportKind, ImportLoaded, ImportSummary, ShareBuilt, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, CopyMenuFacts, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { setLanguage, t } from '../../../shared/i18n'
-import { addCustomIcon, createKeyFile, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, makeCredentials, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, trimHistory, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import { addCustomIcon, createKeyFile, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, makeCredentials, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, strongCopy, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, trimHistory, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { overviewOf } from './overview'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
 import { changedTags, hasTag } from '../kdbx/tags'
@@ -392,6 +392,11 @@ export class Vault {
         const { db } = this.doc(r.doc)
         T.storeExpanded(db, new Set(r.expanded))
         return await saveDatabase(db)
+      }
+      case 'strongCopy': {
+        const { db } = this.doc(r.doc)
+        T.storeExpanded(db, new Set(r.expanded))
+        return await strongCopy(db)
       }
       case 'saved':
         markSaved(this.doc(r.doc).db)

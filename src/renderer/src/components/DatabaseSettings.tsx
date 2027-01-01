@@ -1,5 +1,6 @@
 import { formatDecimal, t } from '@shared/i18n'
 import { useEffect, useState, type ReactNode } from 'react'
+import { isHostedLocation } from '@shared/hosted'
 import * as K from '../kdbx/database'
 import { applyDatabaseSettings, errorMessage, useStore } from '../store'
 import { vaultRequest } from '../vaultLink'
@@ -81,6 +82,7 @@ export function DatabaseSettings(): ReactNode {
 function SettingsDialog({ doc, view }: { doc: string; view: SettingsView }): ReactNode {
   // A read-only database's settings can be looked at, not changed (CR-047).
   const readOnly = useStore((s) => s.readOnly)
+  const hosted = useStore((s) => isHostedLocation(s.filePath))
   const [tab, setTab] = useState<Tab>('general')
   const [s, setS] = useState<K.DatabaseSettings>(view.settings)
   const [upgrade, setUpgrade] = useState(false)
@@ -274,7 +276,8 @@ function SettingsDialog({ doc, view }: { doc: string; view: SettingsView }): Rea
                   <select value={s.kdf} onChange={(e) => update({ kdf: e.target.value as K.KdfName })}>
                     <option value="argon2id">{t('db.recommended', { name: 'Argon2id' })}</option>
                     <option value="argon2d">Argon2d</option>
-                    <option value="aes">AES-KDF</option>
+                    {/* The account only takes databases that use Argon2 (CR-100). */}
+                    {!hosted && <option value="aes">AES-KDF</option>}
                   </select>
                 </label>
               </>

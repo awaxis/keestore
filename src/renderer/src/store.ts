@@ -27,6 +27,8 @@ import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
 import { parseTags, spelled } from './kdbx/tags'
 import { isShareLocation } from '@shared/share'
+import { hostedName, isHostedLocation, type HostedOverview, type HostedState } from '@shared/hosted'
+import { hostedProblemText } from './hostedText'
 
 export type Focus = 'group' | 'entry'
 
@@ -35,6 +37,9 @@ export type Modal =
   | { type: 'confirm-delete'; ids: { kind: 'entry' | 'group'; ids: string[] } }
   | { type: 'unsaved-database'; then: () => void }
   | { type: 'new-database' }
+  /** Hosted databases (CR-100): those of the account, and a copy of an open one sent to it. */
+  | { type: 'open-hosted' }
+  | { type: 'copy-to-account'; doc: string }
   | { type: 'generator'; onUse?: (pw: string) => void }
   /** `tab`: the one to show (Share… sends to Account). */
   /** `back`: the dialog shown again when Settings closes. */
@@ -125,6 +130,8 @@ export interface Multi {
 
 interface State {
   settings: Settings
+  /** Hosted databases (CR-100), as the main process last told. */
+  hosted: HostedOverview
   /** Open databases, in tab order. The active one's state is the fields below. */
   tabs: Tab[]
   /** The window's title, shown in the title bar KeeStore draws (CR-061). */
@@ -215,6 +222,7 @@ export const useStore = create<State>(() => ({
   browserPrompts: [],
   used: [],
   toast: null,
+  hosted: { offered: false, databases: [] },
   clipboardClear: null,
   busy: null,
   unlocking: new Set(),
@@ -237,7 +245,37 @@ useStore.subscribe((s, prev) => {
 
 // ---------------------------------------------------------------- helpers
 
-export const fileName = (path: string | null): string => (isShareLocation(path) ? t('share.tabName') : path ? path.split(/[\\/]/).pop()! : t('untitled'))
+/** The names of hosted databases seen in this session: a tab keeps its name when the copy is gone (signed out). */
+const hostedNames = new Map<string, string>()
+
+export function fileName(path: string | null): string {
+  if (isShareLocation(path)) return t('share.tabName')
+  if (path && isHostedLocation(path)) return hostedNames.get(path) ?? t('hosted.tabName')
+  return path ? path.split(/[\\/]/).pop()! : t('untitled')
+}
+
+/** Where a hosted database stands (CR-100); null for a file, or one with no copy here any more. */
+export const hostedState = (hosted: HostedOverview, path: string | null): HostedState | null => hosted.databases.find((d) => d.location === path) ?? null
+
+/** What is shown of a location under its name: a file's path, or the account of a hosted database. */
+export function placeText(hosted: HostedOverview, path: string | null): string {
+  if (!path || !isHostedLocation(path)) return path ?? ''
+  const account = hostedState(hosted, path)?.account
+  return account ? t('hosted.in', { account }) : t('hosted.tabName')
+}
+
+/** The main process told where the hosted databases stand. */
+export function hostedChanged(hosted: HostedOverview): void {
+  for (const d of hosted.databases) hostedNames.set(d.location, d.name)
+  set({ hosted })
+  for (const id of tabOrder) {
+    const d = docOf(id)
+    const state = hostedState(hosted, d?.filePath ?? null)
+    const readOnly = state?.status === 'read-only' || state?.status === 'gone'
+    if (d?.db && state && d.readOnly !== readOnly) patchDoc(id, { readOnly })
+  }
+  syncDocumentState()
+}
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 export function showToast(message: string, ms = 2500): void {
@@ -1033,6 +1071,8 @@ async function openLocked(credentials: { password: string | null; keyFile: KeyFi
       meta.unlockedAt = Date.now()
       meta.keyChanged = false
       loadIntoView(db, filePath, new Set(opened.expanded), false, stored.readOnly, docId, start.view)
+      // A hosted database saved here while the service had another version (CR-100): merged now, then sent.
+      if (stored.newer) fileChanged(filePath)
       // Never waited for: the agent may be slow, or not there.
       void addSshKeys(docId, db)
       // CR-076: shares gone on the service (revoked elsewhere, burned) are hidden once it has said so.
@@ -1175,17 +1215,15 @@ function loadIntoView(db: Unlock, filePath: string | null, expanded: Set<string>
  * Writes a new database to a file chosen by the user and opens it in a new tab. `make`: the vault's request that
  * makes it and holds it under the id given, encrypted to write.
  */
-async function createAndOpen(make: (doc: string) => KeyedRequest, suggestedName: string, open: boolean): Promise<boolean> {
-  const path = await api.saveDatabaseDialog(suggestedName)
-  if (!path) return false
+async function createAndOpen(make: (doc: string) => KeyedRequest, suggestedName: string, open: boolean, inAccount = false): Promise<boolean> {
+  const file = inAccount ? null : await api.saveDatabaseDialog(suggestedName)
+  if (!file && !inAccount) return false
   set({ busy: t('toast.creating') })
   const doc = newDocId()
   let kept = false
   try {
     const created = await keyed<Created>(make(doc))
-    // A file the user chose to create or replace: written whatever is there.
-    const written = await api.writeDatabase(path, created.data, null)
-    if (!('version' in written)) throw new Error(t('toast.keepsChanging'))
+    const { path, written } = file ? await writeNew(file, created.data) : await sendNew(suggestedName, created.data)
     await fromVault({ action: 'saved', doc })
     if (!open) return true
     // Starts as at a first unlock: on the Overview page, unless the settings say otherwise (CR-096).
@@ -1217,11 +1255,41 @@ async function createAndOpen(make: (doc: string) => KeyedRequest, suggestedName:
   }
 }
 
+/** A file the user chose to create or replace: written whatever is there. */
+async function writeNew(path: string, data: ArrayBuffer): Promise<{ path: string; written: { version: string } }> {
+  const written = await api.writeDatabase(path, data, null)
+  if (!('version' in written)) throw new Error(t('toast.keepsChanging'))
+  return { path, written }
+}
+
+/** A new database in the user's account (CR-100). */
+async function sendNew(name: string, data: ArrayBuffer): Promise<{ path: string; written: { version: string } }> {
+  const r = await api.hostedCreate(hostedName(name) || t('new.database'), data)
+  if (!r.ok) throw new Error(hostedProblemText(r.problem, r.cause))
+  return { path: r.value.location, written: { version: r.value.version } }
+}
+
+/** Copy to Account… (CR-100): the database stays where it is. The copy's location; throws with the reason. */
+export async function copyToAccount(doc: string, name: string): Promise<string> {
+  const data = await fromVault<ArrayBuffer>({ action: 'strongCopy', doc, expanded: [...(docOf(doc)?.expanded ?? [])] })
+  return (await sendNew(name, data)).path
+}
+
+/** Opens the dialog, or says why this database can't be copied there. */
+export function askCopyToAccount(): void {
+  const { docId, filePath } = get()
+  if (!docId) return
+  // A share is encrypted with its link key: kept first as a database with a master key of the user's own.
+  if (isShareLocation(filePath)) return showToast(t('hosted.copyShare'), 5000)
+  if (filePath && isHostedLocation(filePath)) return showToast(t('hosted.copyAlready'), 4000)
+  guard(() => set({ modal: { type: 'copy-to-account', doc: docId } }))
+}
+
 /** `suggest`: starts with this computer's generator presets and the suggested ones (CR-090). */
-export async function createNewDatabase(name: string, password: string, keyFile: KeyFileRef | null, suggest: boolean): Promise<boolean> {
+export async function createNewDatabase(name: string, password: string, keyFile: KeyFileRef | null, suggest: boolean, inAccount = false): Promise<boolean> {
   const { generatorPresets: own, generatorStartPreset: start, touchId: keep } = get().settings
   const presets = suggest ? { start, presets: withSuggested(own) } : null
-  return createAndOpen((doc) => ({ action: 'create', doc, name, password, keyFile, keep, presets }), name, true)
+  return createAndOpen((doc) => ({ action: 'create', doc, name, password, keyFile, keep, presets }), name, true, inAccount)
 }
 
 /** Copies a group into a new database file, protected by its own master key. */
@@ -1241,7 +1309,10 @@ export async function exportGroupToFile(groupId: string, password: string, keyFi
 /** The last save started. Saves (and merges) never overlap: each one waits for the previous one. */
 let saving: Promise<boolean> = Promise.resolve(true)
 
-function enqueueSave(id: string, chooseFile: boolean, auto = false): Promise<boolean> {
+/** false: asked by the user; true: an auto-save; 'send': what a merge left to send to the account (CR-100). */
+type SaveKind = boolean | 'send'
+
+function enqueueSave(id: string, chooseFile: boolean, auto: SaveKind = false): Promise<boolean> {
   const run = (): Promise<boolean> => saveDoc(id, chooseFile, auto)
   saving = saving.then(run, run)
   return saving
@@ -1280,7 +1351,7 @@ async function mergeInto(id: string, db: Unlock, data: ArrayBuffer): Promise<boo
 async function mergeIfChanged(id: string, db: Unlock, path: string): Promise<'unchanged' | 'merged' | 'missing'> {
   let stored: Awaited<ReturnType<typeof api.readDatabase>>
   try {
-    stored = await api.readDatabase(path)
+    stored = await api.readDatabase(path, metaOf(id).diskVersion)
   } catch {
     return 'missing'
   }
@@ -1299,15 +1370,16 @@ async function mergeIfChanged(id: string, db: Unlock, path: string): Promise<'un
 }
 
 /** Saves a database. `auto`: an auto-save, which never applies a draft and makes no noise. */
-async function saveDoc(id: string, chooseFile: boolean, auto = false): Promise<boolean> {
+async function saveDoc(id: string, chooseFile: boolean, auto: SaveKind = false): Promise<boolean> {
   const active = id === get().docId
-  if (auto) {
+  if (auto === true) {
     // Things may have changed while waiting in the queue.
     const d = docOf(id)
     if (!d || !autoSaveDue({ ...d, hasDb: !!d.db, draft: !!d.draft }, get().settings.autoSave)) return false
   }
   autoSaver.cancel(id)
-  if (active && get().draft) await commitDraft()
+  // What is sent after a merge leaves an edit in progress as it is.
+  if (active && auto !== 'send' && get().draft) await commitDraft()
   const doc = docOf(id)
   const db = doc?.db
   if (!doc || !db) return false
@@ -1396,7 +1468,7 @@ export function fileChanged(path: string): void {
       if (docOf(id)?.db !== db) return
       let stored: Awaited<ReturnType<typeof api.readDatabase>>
       try {
-        stored = await api.readDatabase(path)
+        stored = await api.readDatabase(path, metaOf(id).diskVersion)
       } catch {
         return // being replaced right now; the next notice will catch it
       }
@@ -1421,16 +1493,19 @@ export function fileChanged(path: string): void {
       meta.failedHash = null
       if (docOf(id)?.db !== db) return // locked meanwhile
       const wasDirty = !!docOf(id)?.dirty
+      // Changes saved here that the account hasn't (CR-100): sent at once, unless others wait for the user to save.
+      const send = ahead && !wasDirty && isHostedLocation(path) && !docOf(id)?.readOnly
       if (ahead) {
         touchDoc(id)
-        if (!wasDirty) patchDoc(id, { diskLacks: true })
+        if (send) void enqueueSave(id, false, 'send')
+        else if (!wasDirty) patchDoc(id, { diskLacks: true })
       } else {
         if (!wasDirty) await vaultRequest({ action: 'saved', doc: id })
         set({ rev: get().rev + 1 })
         syncDocumentState()
       }
       showToast(
-        ahead && !wasDirty
+        ahead && !wasDirty && !send
           ? t('toast.diskLacks', { file: fileName(path) })
           : t('toast.updated', { file: fileName(path) })
       )

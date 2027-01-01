@@ -15,6 +15,7 @@ import { Toolbar } from './components/Toolbar'
 import { UnsavedStripe } from './components/UnsavedStripe'
 import { UpdateStripe, checkForUpdates, startUpdateNotices } from './components/UpdateStripe'
 import { SharesGoneStripe } from './components/SharesGoneStripe'
+import { HostedStripe } from './components/HostedStatus'
 import {
   addEntry,
   addFromTemplate,
@@ -52,6 +53,8 @@ import {
   releaseTab,
   adoptTab,
   tabCount,
+  askCopyToAccount,
+  hostedChanged,
   startUsedEntries,
   undoOrRedo,
   useStore
@@ -219,6 +222,7 @@ function WideMain(): ReactNode {
       <UnsavedStripe />
       <UpdateStripe />
       <SharesGoneStripe />
+      <HostedStripe />
       <div className="panes">
         <div style={{ width: sidebar }} className="pane-fixed">
           <GroupTree />
@@ -263,6 +267,8 @@ function runMenuCommand(cmd: MenuCommand): void {
       return void chooseAndOpen()
     case 'open-shared-link':
       return openShareDialog()
+    case 'open-hosted':
+      return useStore.setState({ modal: { type: 'open-hosted' } })
     case 'import-csv':
       return void chooseImport('csv')
     case 'import-browser':
@@ -311,6 +317,8 @@ function runMenuCommand(cmd: MenuCommand): void {
       return void save()
     case 'save-as':
       return void saveAs()
+    case 'copy-to-account':
+      return askCopyToAccount()
     case 'share':
       return shareItems()
     case 'lock':
@@ -378,6 +386,7 @@ export default function App(): ReactNode {
   useEffect(() => {
     void loadSettings().then(() => setReady(true))
     syncDocumentState()
+    void api.hostedOverview().then(hostedChanged)
     void api.getClipboardClear().then((clipboardClear) => useStore.setState({ clipboardClear }))
     const offs = [
       api.onMenuCommand(runMenuCommand),
@@ -397,6 +406,7 @@ export default function App(): ReactNode {
       startBrowserBridge(),
       startPanelBridge(),
       api.onFileChanged(fileChanged),
+      api.onHostedChanged(hostedChanged),
       startUpdateNotices()
     ]
     // Now it listens: main may send the files to open and the tabs to adopt.

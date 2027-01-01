@@ -65,13 +65,13 @@ export async function requestCode(service: string, email: string, deviceName: st
   await call(service, 'POST', '/login/code', { email, deviceName, challenge: proof.challenge, solution: proof.solution })
 }
 
-export async function registerDevice(service: string, o: { email: string; code: string; publicKey: string; name: string }): Promise<{ email: string; deviceId: string; deviceName: string; limits: AccountLimits }> {
+export async function registerDevice(service: string, o: { email: string; code: string; publicKey: string; name: string }): Promise<{ email: string; deviceId: string; deviceName: string; limits: AccountLimits; hosted: boolean }> {
   const v = json(await call(service, 'POST', '/login/device', o))
   const account = (v.account ?? {}) as Record<string, unknown>
   const device = (v.device ?? {}) as Record<string, unknown>
   const deviceId = text(device.id, 64)
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(deviceId) || typeof account.email !== 'string') throw new ShareNetError('failed', 'bad answer')
-  return { email: text(account.email, 254), deviceId, deviceName: text(device.name, 64) || o.name, limits: limitsOf(account.limits) }
+  return { email: text(account.email, 254), deviceId, deviceName: text(device.name, 64) || o.name, limits: limitsOf(account.limits), hosted: account.hosted === true }
 }
 
 export async function accountInfo(service: string, authorize: Authorize): Promise<AccountInfo> {
@@ -91,7 +91,7 @@ export async function accountInfo(service: string, authorize: Authorize): Promis
   }))
   // CR-081: the name as the service keeps it (100 characters, no control characters); the page that changes it.
   const name = text(v.name, 400).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim()
-  return { email: text(v.email, 254), name: name ? [...name].slice(0, 100).join('') : null, profileUrl: `${service}/account/profile`, plan: text(v.plan, 32) || 'free', limits: limitsOf(v.limits), devices, sessions }
+  return { email: text(v.email, 254), name: name ? [...name].slice(0, 100).join('') : null, profileUrl: `${service}/account/profile`, plan: text(v.plan, 32) || 'free', limits: limitsOf(v.limits), hosted: v.hosted === true, devices, sessions }
 }
 
 /** CR-079: ends a browser session of the account. */
