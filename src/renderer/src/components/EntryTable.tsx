@@ -3,8 +3,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import type { EngineRequest, EntryRow } from '@shared/engine'
 import { rowColorsOf } from '../kdbx/database'
 import { carriesFiles, droppedPasskeys, readDropped } from '../fileDrop'
-import { attachFiles, importPasskeys, copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, toolbarHasSearch, setFocus, showInGroup, useStore } from '../store'
-import type { ContextMenuItem } from '@shared/api'
+import { attachFiles, importPasskeys, updateSettings, copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, toolbarHasSearch, setFocus, showInGroup, useStore } from '../store'
+import { LIST_VIEWS, type ContextMenuItem, type ListView } from '@shared/api'
 import { byRectangle, extendBy, extendTo, rowsHit, selectAll, toggle, type Rows, type RowSpan } from '../selection'
 import { modKey, startDrag } from './GroupTree'
 import { useExpired } from '../useExpired'
@@ -117,8 +117,28 @@ function FilesMark({ n }: { n: number }): ReactNode {
   )
 }
 
-/** An entry in a narrow list (CR-099), as on the Overview page. `row-blank`: where a press starts a rectangle. */
-function CompactRow({ e, icons, searching }: { e: EntryRow; icons: ReturnType<typeof useCustomIcons>; searching: boolean }): ReactNode {
+/** Settings → User Interface, and the menu of the list's top line. */
+export const VIEW_TEXT = { auto: 'list.viewAuto', columns: 'list.viewColumns', compact: 'list.viewCompact' } as const satisfies Record<ListView, string>
+
+const TAGS_SHOWN = 2
+
+/** At the end of the title's line: the first tags, and how many more. */
+function Tags({ tags }: { tags: string[] }): ReactNode {
+  if (!tags.length) return null
+  return (
+    <span className="compact-tags" title={tags.join('\n')}>
+      {tags.slice(0, TAGS_SHOWN).map((tag) => (
+        <span key={tag} className="tag">
+          {tag}
+        </span>
+      ))}
+      {tags.length > TAGS_SHOWN && <span className="compact-more">+{tags.length - TAGS_SHOWN}</span>}
+    </span>
+  )
+}
+
+/** An entry in a compact list (CR-099), as on the Overview page; `wide`: with its URL and expiry. `row-blank`: where a press starts a rectangle. */
+function CompactRow({ e, icons, searching, wide }: { e: EntryRow; icons: ReturnType<typeof useCustomIcons>; searching: boolean; wide: boolean }): ReactNode {
   return (
     <>
       <ItemIcon icons={icons} n={e.icon} custom={e.customIcon} size={24} />
@@ -127,17 +147,32 @@ function CompactRow({ e, icons, searching }: { e: EntryRow; icons: ReturnType<ty
           <strong className="cell-text">{e.title || t('untitled')}</strong>
           {e.attachments > 0 && <FilesMark n={e.attachments} />}
           <Marks e={e} />
+          <Tags tags={e.tags} />
         </div>
-        <span className="cell-text" title={e.userName && t('list.copyTip')} onDoubleClick={() => void copyField('UserName', e.id)}>
-          {e.userName}
-        </span>
-        <small className="row-blank">
-          <span title={e.modified ? formatDate(new Date(e.modified)) : undefined}>{e.modified ? formatAgo(e.modified) : ''}</span>
-          {searching && e.groupPath && (
-            <span className="cell-text" title={`${e.groupPath}\n${t('list.groupTip')}`} onDoubleClick={() => void showInGroup(e.id)}>
-              {` · ${e.groupPath}`}
+        <div className="compact-line row-blank">
+          <span className="row-blank">
+            <span className="cell-text" title={e.userName && t('list.copyTip')} onDoubleClick={() => void copyField('UserName', e.id)}>
+              {e.userName}
+            </span>
+          </span>
+          {wide && (
+            <span className="row-blank">
+              <span className="cell-text" title={e.url && t('list.copyTip')} onDoubleClick={() => void copyField('URL', e.id)}>
+                {e.url}
+              </span>
             </span>
           )}
+        </div>
+        <small className="compact-line row-blank">
+          <span className="row-blank">
+            <span title={e.modified ? formatDate(new Date(e.modified)) : undefined}>{e.modified ? formatAgo(e.modified) : ''}</span>
+            {searching && e.groupPath && (
+              <span className="cell-text" title={`${e.groupPath}\n${t('list.groupTip')}`} onDoubleClick={() => void showInGroup(e.id)}>
+                {` · ${e.groupPath}`}
+              </span>
+            )}
+          </span>
+          {wide && <span className="row-blank">{e.expires !== null && <span className="cell-text">{t(e.expired ? 'list.expiredOn' : 'list.expiresOn', { date: formatDate(new Date(e.expires)) })}</span>}</span>}
         </small>
       </div>
       {/* A press keeps the keyboard in the list; the click leaves the selection as it is. */}
@@ -165,11 +200,13 @@ export function EntryTable(): ReactNode {
   const { widths, hidden, fit } = layout
   const bodyRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  const [compact, setCompact] = useState(false)
+  const view = useStore((s) => s.settings.listView)
+  const [narrow, setNarrow] = useState(false)
+  const compact = view === 'auto' ? narrow : view === 'compact'
   useLayoutEffect(() => {
     const el = listRef.current!
     const measure = (): void => {
-      if (el.clientWidth) setCompact(el.clientWidth < COMPACT_BELOW)
+      if (el.clientWidth) setNarrow(el.clientWidth < COMPACT_BELOW)
     }
     measure()
     const watch = new ResizeObserver(measure)
@@ -256,6 +293,14 @@ export function EntryTable(): ReactNode {
     setLayout({ ...layout, widths: next })
   }
 
+  const viewMenu: ContextMenuItem[] = [{ type: 'separator' }, { label: t('list.view'), submenu: LIST_VIEWS.map((v) => ({ id: `view:${v}`, label: t(VIEW_TEXT[v]), checked: view === v })) }]
+  /** One of `viewMenu` chosen. */
+  const setView = (choice: string | null): boolean => {
+    const next = LIST_VIEWS.find((v) => choice === `view:${v}`)
+    if (next) void updateSettings({ listView: next })
+    return !!next
+  }
+
   const headerMenu = async (): Promise<void> => {
     const items: ContextMenuItem[] = [
       ...columns.map((c) => ({
@@ -266,9 +311,11 @@ export function EntryTable(): ReactNode {
       })),
       { type: 'separator' },
       { id: 'fit', label: t('list.fit'), checked: fit },
-      { id: 'reset', label: t('list.reset'), enabled: Object.keys(widths).length > 0 }
+      { id: 'reset', label: t('list.reset'), enabled: Object.keys(widths).length > 0 },
+      ...viewMenu
     ]
     const choice = await window.keestore.showContextMenu(items)
+    if (setView(choice)) return
     if (choice === 'fit') setLayout({ ...layout, fit: !fit })
     else if (choice === 'reset') setLayout({ ...layout, widths: {} })
     else if (choice?.startsWith('col:')) {
@@ -279,14 +326,16 @@ export function EntryTable(): ReactNode {
     }
   }
 
-  /** A narrow list has no column headers to click. */
+  /** A compact list has no column headers to click. */
   const sortMenu = async (): Promise<void> => {
     const choice = await window.keestore.showContextMenu([
       ...columns.filter((c) => c.id !== 'password' && (c.id !== 'group' || searching)).map((c) => ({ id: c.id, label: c.icon ? t('list.filesColumn') : t(c.label), checked: sort.col === c.id })),
       { type: 'separator' },
       { id: 'asc', label: t('list.ascending'), checked: sort.asc },
-      { id: 'desc', label: t('list.descending'), checked: !sort.asc }
+      { id: 'desc', label: t('list.descending'), checked: !sort.asc },
+      ...viewMenu
     ])
+    if (setView(choice)) return
     if (choice === 'asc' || choice === 'desc') return setSort({ ...sort, asc: choice === 'asc' })
     const col = columns.find((c) => c.id === choice)
     // The newest first, and the entries with attachments.
@@ -482,7 +531,7 @@ export function EntryTable(): ReactNode {
                 bodyRef.current?.focus()
               }}
             >
-              {compact ? <CompactRow e={e} icons={icons} searching={searching} /> : visible.map((c) => (
+              {compact ? <CompactRow e={e} icons={icons} searching={searching} wide={!narrow} /> : visible.map((c) => (
                 <div
                   key={c.id}
                   className={`td td-${c.id}`}

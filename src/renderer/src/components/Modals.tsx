@@ -48,7 +48,8 @@ import { BackgroundDialog } from './Background'
 import { Logo } from '../views/StartViews'
 import { groupRequest, useKnownTags, useVault } from '../vaultLink'
 import type { BinContents, GroupDetails, ItemInfo, SidebarView, TemplateMenuView } from '@shared/engine'
-import type { KeyFileChoice } from '@shared/api'
+import { LIST_VIEWS, type KeyFileChoice } from '@shared/api'
+import { VIEW_TEXT } from './EntryTable'
 import { ReleaseNotes, UpdateResultDialog } from './UpdateStripe'
 import {
   DEFAULT_PRESET_ID,
@@ -1399,6 +1400,13 @@ function Preferences({ initial, back }: { initial?: PrefTab; back?: Modal }): Re
                 ]}
                 onChange={(theme) => void updateSettings({ theme })}
               />
+              <Choice
+                label={t('prefs.listView')}
+                value={settings.listView}
+                options={LIST_VIEWS.map((v) => [v, t(VIEW_TEXT[v])] as const)}
+                onChange={(listView) => void updateSettings({ listView })}
+              />
+              <p className="hint">{t('prefs.listViewText')}</p>
               <Choice
                 label={t('prefs.inspectorPosition')}
                 value={settings.inspectorPosition}

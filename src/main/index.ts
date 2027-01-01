@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, n
 import type { MenuItemConstructorOptions, WebContents } from 'electron'
 import { readFile, rename, stat, writeFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { combinedDocuments, defaultSettings, sanitizeIdList, sanitizeTextSize, TITLE_BAR_HEIGHT, NO_DOCUMENT, sanitizeDocumentState, sanitizeHandoff, sanitizeSession, unlockedDocs, type StartView, type DocumentState, type SessionWindow, type TabHandoff, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
+import { combinedDocuments, defaultSettings, sanitizeIdList, sanitizeTextSize, TITLE_BAR_HEIGHT, NO_DOCUMENT, sanitizeDocumentState, sanitizeHandoff, sanitizeSession, unlockedDocs, type StartView, LIST_VIEWS, type ListView, type DocumentState, type SessionWindow, type TabHandoff, sanitizeDecisions, sanitizePresets, type ContextMenuItem, type LockReason, type MenuCommand, type Settings, type Theme, isWindowsAgent } from '../shared/api'
 import { sanitizeToolbarItems } from '../shared/toolbar'
 import { sanitizeSteps, type TypeResult } from '../shared/autotype'
 import { isLanguageSetting, setLanguage, t } from '../shared/i18n'
@@ -201,6 +201,7 @@ const usage = new UsageHistory({
   changed: (list) => broadcast('used:changed', list)
 })
 
+const isListView = (v: unknown): v is ListView => LIST_VIEWS.some((l) => l === v)
 const isStartView = (v: unknown): v is StartView => v === 'overview' || v === 'group' || v === 'root'
 
 const settingsPath = (): string => join(app.getPath('userData'), 'settings.json')
@@ -224,6 +225,7 @@ async function loadSettings(): Promise<void> {
     if (!isLanguageSetting(settings.language)) settings.language = defaultSettings.language
     settings.reopenLast = settings.reopenLast === true
     if (!isStartView(settings.startView)) settings.startView = defaultSettings.startView
+    if (!isListView(settings.listView)) settings.listView = defaultSettings.listView
     settings.rememberUsed = settings.rememberUsed !== false
     settings.alwaysShowTabBar = settings.alwaysShowTabBar === true
     // CR-060: off unless on, or on unless off, as their defaults.
@@ -307,6 +309,7 @@ function sanitizeSettings(patch: Partial<Settings>): Partial<Settings> {
   if (patch.textSize !== undefined) out.textSize = sanitizeTextSize(patch.textSize)
   if (typeof patch.reopenLast === 'boolean') out.reopenLast = patch.reopenLast
   if (isStartView(patch.startView)) out.startView = patch.startView
+  if (isListView(patch.listView)) out.listView = patch.listView
   if (typeof patch.rememberUsed === 'boolean') out.rememberUsed = patch.rememberUsed
   if (typeof patch.panelTotp === 'boolean') out.panelTotp = patch.panelTotp
   if (typeof patch.panelKeepSearch === 'boolean') out.panelKeepSearch = patch.panelKeepSearch

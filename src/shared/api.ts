@@ -181,6 +181,10 @@ export interface SshAddOptions {
 /** What a database shows once unlocked for the first time (CR-096): later, it comes back as it was when it locked. */
 export type StartView = 'overview' | 'group' | 'root'
 
+/** How the entry list looks (CR-099): by its width, or always the same. */
+export const LIST_VIEWS = ['auto', 'columns', 'compact'] as const
+export type ListView = (typeof LIST_VIEWS)[number]
+
 /** An entry used (CR-096), by its ID alone, and when (ms). */
 export interface UsedEntry {
   id: string
@@ -215,6 +219,7 @@ export interface Settings {
   /** Show the last database, ready to unlock, when KeeStore starts. */
   reopenLast: boolean
   startView: StartView
+  listView: ListView
   /** Keep the ID of each entry used and when, on this computer, for the Overview page (CR-096). */
   rememberUsed: boolean
   /** Start with the system (CR-060): login items on macOS and Windows, an autostart entry on Linux. */
@@ -338,6 +343,7 @@ export const defaultSettings: Settings = {
   alwaysShowTabBar: false,
   reopenLast: false,
   startView: 'overview',
+  listView: 'auto',
   rememberUsed: true,
   launchAtStartup: false,
   launchMinimized: false,
