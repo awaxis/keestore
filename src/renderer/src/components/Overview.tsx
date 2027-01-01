@@ -30,13 +30,14 @@ function loadHidden(): Attention[] {
   }
 }
 
-/** Changes every minute: what the page says depends on the time. */
-function useMinute(): number {
+/** Changes every minute while `on`: what is shown depends on the time. */
+export function useMinute(on = true): number {
   const [minute, setMinute] = useState(0)
   useEffect(() => {
+    if (!on) return
     const timer = setInterval(() => setMinute((n) => n + 1), 60_000)
     return () => clearInterval(timer)
-  }, [])
+  }, [on])
   return minute
 }
 
@@ -58,12 +59,23 @@ function useSettledUsed(): ReturnType<typeof useStore.getState>['used'] {
   return settled
 }
 
-function Card({ row, when, icons }: { row: EntryRow; when: number; icons: ReturnType<typeof useCustomIcons> }): ReactNode {
+/** Copies from an entry without opening it; `tabIndex` -1 in the list, where the arrows go from row to row. */
+export function CopyActions({ row, tabIndex }: { row: EntryRow; tabIndex?: number }): ReactNode {
   const action = (icon: GlyphName, title: string, run: () => void): ReactNode => (
-    <button className="icon-button" title={title} aria-label={title} onClick={run}>
+    <button className="icon-button" title={title} aria-label={title} tabIndex={tabIndex} onClick={run}>
       <Glyph name={icon} size={14} />
     </button>
   )
+  return (
+    <>
+      {row.userName && action('user', t('menu.copyUsername'), () => void copyField('UserName', row.id))}
+      {row.hasPassword && action('key', t('menu.copyPassword'), () => void copyField('Password', row.id))}
+      {row.hasTotp && action('recent', t('menu.copyTotp'), () => void copyTotp(row.id))}
+    </>
+  )
+}
+
+function Card({ row, when, icons }: { row: EntryRow; when: number; icons: ReturnType<typeof useCustomIcons> }): ReactNode {
   const title = row.title || t('untitled')
   return (
     <div className={`overview-card${row.expired ? ' expired' : ''}`}>
@@ -77,9 +89,7 @@ function Card({ row, when, icons }: { row: EntryRow; when: number; icons: Return
         </span>
       </button>
       <span className="overview-actions">
-        {row.userName && action('user', t('menu.copyUsername'), () => void copyField('UserName', row.id))}
-        {row.hasPassword && action('key', t('menu.copyPassword'), () => void copyField('Password', row.id))}
-        {row.hasTotp && action('recent', t('menu.copyTotp'), () => void copyTotp(row.id))}
+        <CopyActions row={row} />
       </span>
     </div>
   )

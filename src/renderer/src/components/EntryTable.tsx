@@ -1,5 +1,5 @@
-import { formatDate, t } from '@shared/i18n'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { formatAgo, formatDate, t } from '@shared/i18n'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { EngineRequest, EntryRow } from '@shared/engine'
 import { rowColorsOf } from '../kdbx/database'
 import { carriesFiles, droppedPasskeys, readDropped } from '../fileDrop'
@@ -10,6 +10,7 @@ import { modKey, startDrag } from './GroupTree'
 import { useExpired } from '../useExpired'
 import { ClipboardCountdown } from './ClipboardCountdown'
 import { Glyph, ItemIcon } from './Icons'
+import { CopyActions, useMinute } from './Overview'
 import { useCustomIcons, useVault } from '../vaultLink'
 import { SearchBox } from './SearchBox'
 
@@ -39,6 +40,8 @@ const columns: Column[] = [
 ]
 
 const MIN_COLUMN_WIDTH = 40
+/** A list narrower than this shows each entry on three lines instead of columns (CR-099). */
+const COMPACT_BELOW = 500
 /** Height of the list's header, which stays at the top while the rows scroll. */
 const HEADER_HEIGHT = 24
 /** Pixels the pointer moves before a press on empty space draws a rectangle (CR-062). */
@@ -87,6 +90,64 @@ function sortValue(e: EntryRow, col: ColumnId): string | number {
   return columns.find((c) => c.id === col)!.value(e).toLowerCase()
 }
 
+/** After an entry's title: a passkey, a live share. */
+function Marks({ e }: { e: EntryRow }): ReactNode {
+  return (
+    <>
+      {e.hasPasskey && (
+        <span className="passkey-mark" title={t('passkey.title')}>
+          <Glyph name="passkey" size={13} />
+        </span>
+      )}
+      {e.shared && (
+        <span className="passkey-mark share-mark" title={t('share.mark')}>
+          <Glyph name="share" size={13} />
+        </span>
+      )}
+    </>
+  )
+}
+
+function FilesMark({ n }: { n: number }): ReactNode {
+  const text = t('count.files', { n })
+  return (
+    <span className="files-mark" title={text} aria-label={text}>
+      <Glyph name="paperclip" size={13} />
+    </span>
+  )
+}
+
+/** An entry in a narrow list (CR-099), as on the Overview page. `row-blank`: where a press starts a rectangle. */
+function CompactRow({ e, icons, searching }: { e: EntryRow; icons: ReturnType<typeof useCustomIcons>; searching: boolean }): ReactNode {
+  return (
+    <>
+      <ItemIcon icons={icons} n={e.icon} custom={e.customIcon} size={24} />
+      <div className="compact-text row-blank">
+        <div className="compact-title row-blank">
+          <strong className="cell-text">{e.title || t('untitled')}</strong>
+          {e.attachments > 0 && <FilesMark n={e.attachments} />}
+          <Marks e={e} />
+        </div>
+        <span className="cell-text" title={e.userName && t('list.copyTip')} onDoubleClick={() => void copyField('UserName', e.id)}>
+          {e.userName}
+        </span>
+        <small className="row-blank">
+          <span title={e.modified ? formatDate(new Date(e.modified)) : undefined}>{e.modified ? formatAgo(e.modified) : ''}</span>
+          {searching && e.groupPath && (
+            <span className="cell-text" title={`${e.groupPath}\n${t('list.groupTip')}`} onDoubleClick={() => void showInGroup(e.id)}>
+              {` · ${e.groupPath}`}
+            </span>
+          )}
+        </small>
+      </div>
+      {/* A press keeps the keyboard in the list; the click leaves the selection as it is. */}
+      <span className="compact-actions" onMouseDown={(ev) => ev.preventDefault()} onClick={(ev) => ev.stopPropagation()}>
+        <CopyActions row={e} tabIndex={-1} />
+      </span>
+    </>
+  )
+}
+
 export function EntryTable(): ReactNode {
   // Above the list: always without a toolbar; else when the toolbar has no search bar, shown by Search or Find (CR-071).
   const listSearch = useStore((s) => s.settings.toolbarStyle === 'hidden' || (!toolbarHasSearch(s.settings) && (s.listSearch || !!s.search)))
@@ -103,6 +164,23 @@ export function EntryTable(): ReactNode {
   }
   const { widths, hidden, fit } = layout
   const bodyRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const [compact, setCompact] = useState(false)
+  useLayoutEffect(() => {
+    const el = listRef.current!
+    const measure = (): void => {
+      if (el.clientWidth) setCompact(el.clientWidth < COMPACT_BELOW)
+    }
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
+  // The rows change height: the selected one stays in view.
+  useLayoutEffect(() => {
+    bodyRef.current?.querySelector('.tr.selected, .tr.selected-inactive')?.scrollIntoView({ block: 'nearest' })
+  }, [compact])
+  useMinute(compact)
 
   // After tags changed (CR-053), the list keeps the entries it showed until another search or group.
   const request: EngineRequest | null =
@@ -201,6 +279,20 @@ export function EntryTable(): ReactNode {
     }
   }
 
+  /** A narrow list has no column headers to click. */
+  const sortMenu = async (): Promise<void> => {
+    const choice = await window.keestore.showContextMenu([
+      ...columns.filter((c) => c.id !== 'password' && (c.id !== 'group' || searching)).map((c) => ({ id: c.id, label: c.icon ? t('list.filesColumn') : t(c.label), checked: sort.col === c.id })),
+      { type: 'separator' },
+      { id: 'asc', label: t('list.ascending'), checked: sort.asc },
+      { id: 'desc', label: t('list.descending'), checked: !sort.asc }
+    ])
+    if (choice === 'asc' || choice === 'desc') return setSort({ ...sort, asc: choice === 'asc' })
+    const col = columns.find((c) => c.id === choice)
+    // The newest first, and the entries with attachments.
+    if (col && col.id !== sort.col) setSort({ col: col.id, asc: !col.icon && col.id !== 'modified' })
+  }
+
   // Rectangle selection (CR-062): a press on empty space, or on an unselected row away from its text,
   // draws a rectangle; the rows it touches are selected as it moves. A press on a selected row drags them.
   const [band, setBand] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
@@ -210,7 +302,7 @@ export function EntryTable(): ReactNode {
     const target = e.target as HTMLElement
     if (!body || e.button !== 0 || target.closest('.table-header')) return
     const row = target.closest<HTMLElement>('.tr')
-    if (row && (selectedIds.has(row.dataset.id ?? '') || !(target === row || target.classList.contains('td')))) return
+    if (row && (selectedIds.has(row.dataset.id ?? '') || !(target === row || target.classList.contains('td') || target.classList.contains('row-blank')))) return
     // An edit with changes asks first: a row click does that, the rectangle doesn't start.
     if (useStore.getState().draftChanged) return
     e.preventDefault()
@@ -303,7 +395,7 @@ export function EntryTable(): ReactNode {
   const [fileOver, setFileOver] = useState<string | null>(null)
 
   return (
-    <div className={`entry-table${focus === 'entry' ? ' has-focus' : ''}`}>
+    <div ref={listRef} className={`entry-table${compact ? ' compact' : ''}${focus === 'entry' ? ' has-focus' : ''}`}>
       {listSearch && <SearchBox />}
       <div
         className="table-body"
@@ -342,14 +434,19 @@ export function EntryTable(): ReactNode {
       >
         <div
           className="table-header"
-          style={{ gridTemplateColumns: template, width: rowWidth }}
+          style={compact ? undefined : { gridTemplateColumns: template, width: rowWidth }}
           onContextMenu={(e) => {
             e.preventDefault()
             e.stopPropagation()
-            void headerMenu()
+            void (compact ? sortMenu() : headerMenu())
           }}
         >
-          {visible.map((c) => (
+          {compact ? (
+            <button className="th-label" onClick={() => void sortMenu()}>
+              <span className="cell-text">{t('list.sort', { name: sort.col === 'files' ? t('list.filesColumn') : t(sort.col) })}</span>
+              <span className="sort-arrow">{sort.asc ? '▲' : '▼'}</span>
+            </button>
+          ) : visible.map((c) => (
             <div key={c.id} data-col={c.id} className={`th${sort.col === c.id ? ' sorted' : ''}${c.icon ? ' th-icon' : ''}`}>
               <button
                 className="th-label"
@@ -364,7 +461,7 @@ export function EntryTable(): ReactNode {
               {!c.icon && <span className="col-resize" title={t('list.resize')} onPointerDown={(e) => startResize(e, c)} onDoubleClick={() => resetWidth(c)} />}
             </div>
           ))}
-          <div className="th th-filler" />
+          {!compact && <div className="th th-filler" />}
         </div>
         {entries.map((e) => {
           const id = e.id
@@ -374,7 +471,7 @@ export function EntryTable(): ReactNode {
               key={id}
               data-id={id}
               className={`tr${selectedIds.has(id) ? (focus === 'entry' ? ' selected' : ' selected-inactive') : colors ? ' colored' : ''}${e.expired ? ' expired' : ''}${fileOver === id ? ' file-over' : ''}`}
-              style={{ gridTemplateColumns: template, width: rowWidth, ...(colors && !selectedIds.has(id) ? colors : {}) }}
+              style={{ ...(compact ? {} : { gridTemplateColumns: template, width: rowWidth }), ...(colors && !selectedIds.has(id) ? colors : {}) }}
               draggable
               onDragStart={(ev) => startDrag(ev, 'entry', id)}
               onClick={(ev) => {
@@ -385,7 +482,7 @@ export function EntryTable(): ReactNode {
                 bodyRef.current?.focus()
               }}
             >
-              {visible.map((c) => (
+              {compact ? <CompactRow e={e} icons={icons} searching={searching} /> : visible.map((c) => (
                 <div
                   key={c.id}
                   className={`td td-${c.id}`}
@@ -397,24 +494,11 @@ export function EntryTable(): ReactNode {
                 >
                   {c.id === 'title' && <ItemIcon icons={icons} n={e.icon} custom={e.customIcon} />}
                   {c.icon ? (
-                    e.attachments > 0 && (
-                      <span className="files-mark" title={t('count.files', { n: e.attachments })} aria-label={t('count.files', { n: e.attachments })}>
-                        <Glyph name="paperclip" size={13} />
-                      </span>
-                    )
+                    e.attachments > 0 && <FilesMark n={e.attachments} />
                   ) : (
                     <span className="cell-text">{c.value(e)}</span>
                   )}
-                  {c.id === 'title' && e.hasPasskey && (
-                    <span className="passkey-mark" title={t('passkey.title')}>
-                      <Glyph name="passkey" size={13} />
-                    </span>
-                  )}
-                  {c.id === 'title' && e.shared && (
-                    <span className="passkey-mark share-mark" title={t('share.mark')}>
-                      <Glyph name="share" size={13} />
-                    </span>
-                  )}
+                  {c.id === 'title' && <Marks e={e} />}
                 </div>
               ))}
             </div>

@@ -824,6 +824,76 @@ body.resizing-rows * {
 .tr.expired .td-title .cell-text {
   text-decoration: line-through;
 }
+/* A narrow list (CR-099): three lines for each entry, striped as the columns are, the sort order on top. */
+.compact .table-header {
+  display: flex;
+}
+.compact .th-label {
+  justify-content: flex-start;
+  padding: 0 12px;
+  color: var(--text-dim);
+}
+.compact .table-body {
+  background-image: repeating-linear-gradient(var(--bg) 0 64px, var(--bg-alt) 64px 128px);
+}
+.compact .tr {
+  display: flex;
+  gap: 11px;
+  height: 64px;
+  box-sizing: border-box;
+  padding: 0 8px 0 12px;
+}
+.compact .tr > :first-child {
+  flex: none;
+}
+.compact-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  white-space: nowrap;
+}
+.compact-text > * {
+  max-width: 100%;
+  min-height: 15px;
+}
+.compact-title,
+.compact-text small {
+  display: flex;
+  min-width: 0;
+}
+.compact-title {
+  align-items: center;
+  gap: 6px;
+}
+.compact-title strong {
+  font-weight: 600;
+}
+.compact-text > span,
+.compact-text small {
+  color: var(--text-dim);
+}
+.compact-text small {
+  font-size: 11px;
+  white-space: pre;
+}
+.compact-text small > :first-child {
+  flex: none;
+}
+.compact-actions {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+.compact .tr.expired strong {
+  text-decoration: line-through;
+}
+.compact .tr.selected :is(.compact-text > span, small, .icon-button),
+.compact .tr.colored :is(.compact-text > span, small, .icon-button) {
+  color: inherit;
+}
 /* The rectangle drawn to select rows (CR-062). */
 .select-rect {
   position: absolute;
