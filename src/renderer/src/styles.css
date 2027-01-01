@@ -4574,17 +4574,28 @@ button.custom-label.renamable:hover {
   }
 }
 
-/* The unlock page: the form on a card of its own, so its small and red texts stay readable. */
-.start-view {
+/* The unlock page: its small texts are right on the pattern too, so they are stronger, the red one included. */
+.start-view,
+.start-view > .start-card {
   position: relative;
 }
-.start-view.decorated > .start-card {
-  position: relative;
-  width: 400px;
-  padding: 24px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg);
+.start-view.decorated .start-sub,
+.start-view.decorated .keyfile-row,
+.start-view.decorated .keyfile-remember,
+.start-view.decorated .start-card > .input-row .icon-button {
+  color: color-mix(in srgb, var(--text) 88%, var(--bg-alt));
+}
+.start-view.decorated .link-button {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.start-view.decorated .error {
+  color: color-mix(in srgb, var(--text) 65%, var(--danger));
+  font-weight: 600;
+}
+.start-view.decorated .keyfile-missing {
+  color: color-mix(in srgb, var(--text) 65%, var(--warning));
 }
 /* Joins the title bar without a line, as the page does. */
 .start-view > .backdrop {

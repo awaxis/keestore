@@ -59,11 +59,14 @@ describe('the Overview page\'s background (CR-097)', () => {
     const light = (c: number[]): number => c.map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0)
     const contrast = (a: number[], b: number[]): number => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05)
     for (const [i, theme] of (['light', 'dark'] as const).entries()) {
-      const [page, text] = [rgb(values('--bg-alt')[i]), rgb(values('--text')[i])]
+      const [page, text, danger, warning] = ['--bg-alt', '--text', '--danger', '--warning'].map((name) => rgb(values(name)[i]))
       for (const color of COLOR_NAMES)
         for (const most of Object.values(MOST)) {
           const under = mix(page, rgb(BACKGROUND_COLORS[color][theme]), most)
           expect(contrast(under, mix(page, text, 0.88)), `${theme} ${color} ${most}`).toBeGreaterThanOrEqual(4.5)
+          // The unlock page, on a page of another colour: its errors, its missing key file.
+          const start = mix(rgb(values('--panel')[i]), rgb(BACKGROUND_COLORS[color][theme]), most)
+          for (const c of [mix(page, text, 0.88), mix(danger, text, 0.65), mix(warning, text, 0.65)]) expect(contrast(start, c), `unlock ${theme} ${color} ${most}`).toBeGreaterThanOrEqual(4.5)
         }
     }
   })
