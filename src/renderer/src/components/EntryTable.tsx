@@ -188,7 +188,7 @@ function CompactRow({ e, icons, searching, wide }: { e: EntryRow; icons: ReturnT
               </span>
             )}
           </span>
-          {wide && <span className="row-blank compact-expiry">{e.expires !== null && <span className="cell-text">{t(e.expired ? 'list.expiredOn' : 'list.expiresOn', { date: formatDate(new Date(e.expires)) })}</span>}</span>}
+          {wide && e.expires !== null && <span className="compact-expiry">{t(e.expired ? 'list.expiredOn' : 'list.expiresOn', { date: formatDate(new Date(e.expires)) })}</span>}
         </small>
       </div>
     </>

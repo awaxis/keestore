@@ -938,8 +938,9 @@ body.resizing-rows * {
   margin-left: auto;
   margin-right: -5px;
 }
+/* Only its own width: the group's path has the rest. */
 .compact-line > .compact-expiry {
-  justify-content: flex-end;
+  flex: none;
 }
 .compact .tr.expired strong {
   text-decoration: line-through;
