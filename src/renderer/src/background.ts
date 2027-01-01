@@ -110,6 +110,9 @@ export function readBackgrounds(stored: string | null): Backgrounds {
 
 export const backgroundOf = (b: Backgrounds, path: string | null): Background => (path ? b[fileMark(path)] : undefined) ?? NO_BACKGROUND
 
+/** Chosen for this file, even if it is none. */
+export const hasBackground = (b: Backgrounds, path: string): boolean => fileMark(path) in b
+
 export function withBackground(b: Backgrounds, path: string, chosen: Background): Backgrounds {
   const { [fileMark(path)]: _old, ...others } = b
   return Object.fromEntries([...Object.entries(others).slice(1 - MOST_KEPT), [fileMark(path), chosen]])
@@ -118,12 +121,26 @@ export function withBackground(b: Backgrounds, path: string, chosen: Background)
 // ---------------------------------------------------------------- in the window
 
 const KEY = 'keestore.backgrounds'
+const HINT_KEY = 'keestore.backgroundHint'
 
-/** `preview`: the one being chosen in the dialog, shown at once; null when it is closed. */
-export const useBackgrounds = create<{ kept: Backgrounds; preview: Background | null }>(() => ({
+/**
+ * `preview`: the one being chosen in the dialog, shown at once; null when it is closed.
+ * `hint`: a database without a background of its own offers to choose one, until the person dismisses it, for all.
+ */
+export const useBackgrounds = create<{ kept: Backgrounds; preview: Background | null; hint: boolean }>(() => ({
   kept: readBackgrounds(typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY)),
-  preview: null
+  preview: null,
+  hint: typeof localStorage === 'undefined' || localStorage.getItem(HINT_KEY) !== 'off'
 }))
+
+export function dismissHint(): void {
+  useBackgrounds.setState({ hint: false })
+  try {
+    localStorage.setItem(HINT_KEY, 'off')
+  } catch {
+    /* decoration only */
+  }
+}
 
 export function previewBackground(preview: Background | null): void {
   useBackgrounds.setState({ preview })
@@ -150,4 +167,5 @@ export function copyBackground(from: string | null, to: string): void {
 if (typeof window !== 'undefined')
   window.addEventListener?.('storage', (e) => {
     if (e.key === KEY) useBackgrounds.setState({ kept: readBackgrounds(e.newValue) })
+    if (e.key === HINT_KEY) useBackgrounds.setState({ hint: e.newValue !== 'off' })
   })

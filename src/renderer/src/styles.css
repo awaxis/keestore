@@ -4439,6 +4439,29 @@ button.custom-label.renamable:hover {
 .overview-page {
   position: relative;
 }
+/* Offers a background, on the title's line: covers nothing (CR-098). */
+.overview-title {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.overview-title h1 {
+  flex: 1;
+  min-width: 0;
+}
+.background-hint {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+}
+.background-hint .link-button {
+  color: var(--text-dim);
+}
+.background-hint .link-button:hover {
+  color: var(--accent);
+}
 /* Text right on a pattern: stronger than elsewhere (tests/background.test.ts checks the contrast). */
 .overview.decorated > header p,
 .overview.decorated h2,

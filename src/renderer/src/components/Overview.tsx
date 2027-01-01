@@ -5,6 +5,7 @@ import { ATTENTION, type Attention, type EntryRow, type OverviewView } from '@sh
 import { copyField, copyTotp, fileName, runSearch, showInGroup, useStore } from '../store'
 import { useCustomIcons, useVault } from '../vaultLink'
 import { T } from '../i18n'
+import { dismissHint, hasBackground, useBackgrounds } from '../background'
 import { Backdrop, useBackground } from './Background'
 import { Glyph, ItemIcon, type GlyphName } from './Icons'
 
@@ -93,6 +94,7 @@ export function Overview(): ReactNode {
   const icons = useCustomIcons()
   const minute = useMinute()
   const background = useBackground()
+  const hint = useBackgrounds((s) => s.hint && filePath !== null && !hasBackground(s.kept, filePath))
   const [hidden, setHidden] = useState(loadHidden)
   const asked = useVault<OverviewView>(docId ? { action: 'overview', doc: docId, used: used.map((u) => u.id) } : null, minute)
   // The list asked about changes with each use: the page stays meanwhile.
@@ -110,6 +112,7 @@ export function Overview(): ReactNode {
       /* layout preference only */
     }
   }
+  const customize = (): void => useStore.setState({ modal: { type: 'overview-background' } })
   /** On one of them: hide it. Anywhere on the page: which ones show. */
   const menu = async (e: MouseEvent, on?: Attention): Promise<void> => {
     e.preventDefault()
@@ -120,7 +123,7 @@ export function Overview(): ReactNode {
       ...(on ? [] : ([{ type: 'separator' }, { id: 'background', label: t('background.menu') }] as ContextMenuItem[]))
     ]
     const choice = await window.keestore.showContextMenu(items)
-    if (choice === 'background') return useStore.setState({ modal: { type: 'overview-background' } })
+    if (choice === 'background') return customize()
     const chosen = ATTENTION.find((a) => a === choice)
     if (chosen) toggle(chosen)
   }
@@ -131,7 +134,19 @@ export function Overview(): ReactNode {
     <div className={`overview${background.pattern === 'none' ? '' : ' decorated'}`} onContextMenu={(e) => void menu(e)}>
       <Backdrop background={background} />
       <header>
-        <h1 title={view.name || fileName(filePath)}>{view.name || fileName(filePath)}</h1>
+        <div className="overview-title">
+          <h1 title={view.name || fileName(filePath)}>{view.name || fileName(filePath)}</h1>
+          {hint && (
+            <span className="background-hint">
+              <button className="link-button" onClick={customize}>
+                {t('background.customize')}
+              </button>
+              <button className="icon-button" title={t('background.dismiss')} aria-label={t('background.dismiss')} onClick={dismissHint}>
+                <Glyph name="close" size={12} />
+              </button>
+            </span>
+          )}
+        </div>
         {view.description && <p title={view.description}>{view.description}</p>}
       </header>
       <div className="overview-page">

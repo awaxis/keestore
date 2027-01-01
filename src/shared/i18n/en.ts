@@ -687,6 +687,8 @@ export const en = {
   'overview.share': { one: '{n} in an expired share', other: '{n} in an expired share' },
   'background.menu': 'Background…',
   'background.title': 'Background',
+  'background.customize': 'Customize Background…',
+  'background.dismiss': 'Don’t Show Again',
   'background.none': 'None',
   'background.gradient': 'Gradient',
   'background.waves': 'Waves',

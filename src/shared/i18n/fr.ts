@@ -688,6 +688,8 @@ export const fr: Dictionary = {
   'overview.share': { one: '{n} dans un partage expiré', other: '{n} dans un partage expiré' },
   'background.menu': 'Arrière-plan…',
   'background.title': 'Arrière-plan',
+  'background.customize': 'Personnaliser l’arrière-plan…',
+  'background.dismiss': 'Ne plus afficher',
   'background.none': 'Aucun',
   'background.gradient': 'Dégradé',
   'background.waves': 'Vagues',

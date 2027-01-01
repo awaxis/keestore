@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, luminance, MOST, NO_BACKGROUND, opacityOf, PATTERNS, readBackgrounds, rgbOf, sanitizeBackground, shadesOf, withBackground, type Background, type CustomColor } from '../src/renderer/src/background'
+import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, hasBackground, luminance, MOST, NO_BACKGROUND, opacityOf, PATTERNS, readBackgrounds, rgbOf, sanitizeBackground, shadesOf, withBackground, type Background, type CustomColor } from '../src/renderer/src/background'
 import { fileMark } from '../src/renderer/src/fileMark'
 
 const waves: Background = { pattern: 'waves', color: 'pink', strength: 80, animate: true }
@@ -25,6 +25,8 @@ describe('the Overview page\'s background (CR-097)', () => {
     expect(readBackgrounds(JSON.stringify(two))).toEqual(two)
     expect(backgroundOf(withBackground(two, 'a', NO_BACKGROUND), 'a').pattern).toBe('none')
     expect(backgroundOf(two, 'constructor')).toEqual(NO_BACKGROUND)
+    // None, chosen: not offered again.
+    expect(['a', 'b'].map((p) => hasBackground(withBackground(none, 'a', NO_BACKGROUND), p))).toEqual([true, false])
   })
 
   it('is kept without the path of the file', () => {
