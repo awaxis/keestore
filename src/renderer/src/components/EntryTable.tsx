@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import type { EngineRequest, EntryRow } from '@shared/engine'
 import { rowColorsOf } from '../kdbx/database'
 import { carriesFiles, droppedPasskeys, readDropped } from '../fileDrop'
-import { attachFiles, importPasskeys, updateSettings, copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, toolbarHasSearch, setFocus, showInGroup, useStore } from '../store'
+import { attachFiles, importPasskeys, noteUsed, updateSettings, copyField, entryContextMenu, pruneSelection, select, selectEntry, runCondition, selectionOf, toolbarHasSearch, setFocus, showInGroup, useStore } from '../store'
 import { LIST_VIEWS, type ContextMenuItem, type ListView } from '@shared/api'
 import { byRectangle, extendBy, extendTo, rowsHit, selectAll, toggle, type Rows, type RowSpan } from '../selection'
 import { modKey, startDrag } from './GroupTree'
@@ -122,6 +122,12 @@ export const VIEW_TEXT = { auto: 'list.viewAuto', columns: 'list.viewColumns', c
 
 const TAGS_SHOWN = 2
 
+/** Buttons in a row: a press keeps the keyboard in the list, the click leaves the selection as it is. */
+const apart = {
+  onMouseDown: (e: ReactMouseEvent): void => e.preventDefault(),
+  onClick: (e: ReactMouseEvent): void => e.stopPropagation()
+}
+
 /** At the end of the title's line: the first tags, and how many more. */
 function Tags({ tags }: { tags: string[] }): ReactNode {
   if (!tags.length) return null
@@ -155,13 +161,23 @@ function CompactRow({ e, icons, searching, wide }: { e: EntryRow; icons: ReturnT
               {e.userName}
             </span>
           </span>
-          {wide && (
-            <span className="row-blank">
-              <span className="cell-text" title={e.url && t('list.copyTip')} onDoubleClick={() => void copyField('URL', e.id)}>
+          <span className={`row-blank${wide ? '' : ' compact-only-actions'}`}>
+            {wide && (
+              <span className="cell-text compact-url" title={e.url && `${e.url}\n${t('list.copyTip')}`} onDoubleClick={() => void copyField('URL', e.id)}>
                 {e.url}
               </span>
+            )}
+            {wide && /^https?:\/\//i.test(e.url) && (
+              <span className="compact-actions" {...apart}>
+                <button className="icon-button" title={t('field.open')} aria-label={t('field.open')} tabIndex={-1} onClick={() => (window.open(e.url), noteUsed(e.id))}>
+                  <Glyph name="link" size={14} />
+                </button>
+              </span>
+            )}
+            <span className="compact-actions compact-copy" {...apart}>
+              <CopyActions row={e} tabIndex={-1} />
             </span>
-          )}
+          </span>
         </div>
         <small className="compact-line row-blank">
           <span className="row-blank">
@@ -172,13 +188,9 @@ function CompactRow({ e, icons, searching, wide }: { e: EntryRow; icons: ReturnT
               </span>
             )}
           </span>
-          {wide && <span className="row-blank">{e.expires !== null && <span className="cell-text">{t(e.expired ? 'list.expiredOn' : 'list.expiresOn', { date: formatDate(new Date(e.expires)) })}</span>}</span>}
+          {wide && <span className="row-blank compact-expiry">{e.expires !== null && <span className="cell-text">{t(e.expired ? 'list.expiredOn' : 'list.expiresOn', { date: formatDate(new Date(e.expires)) })}</span>}</span>}
         </small>
       </div>
-      {/* A press keeps the keyboard in the list; the click leaves the selection as it is. */}
-      <span className="compact-actions" onMouseDown={(ev) => ev.preventDefault()} onClick={(ev) => ev.stopPropagation()}>
-        <CopyActions row={e} tabIndex={-1} />
-      </span>
     </>
   )
 }

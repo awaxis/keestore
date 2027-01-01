@@ -841,7 +841,7 @@ body.resizing-rows * {
   gap: 11px;
   height: 64px;
   box-sizing: border-box;
-  padding: 0 8px 0 12px;
+  padding: 0 12px;
 }
 .compact .tr > :first-child {
   flex: none;
@@ -916,10 +916,30 @@ body.resizing-rows * {
 .compact-text small > :first-child > :first-child {
   flex: none;
 }
+.compact-url {
+  font-size: 11px;
+}
+/* On the second line, no higher than its text. */
+.compact-line > span:has(.compact-actions) {
+  align-items: center;
+  gap: 4px;
+}
+.compact-line > .compact-only-actions {
+  flex: none;
+}
 .compact-actions {
   flex: none;
   display: flex;
   gap: 2px;
+  margin-block: -3px;
+}
+/* The last icon, not its button's padding, ends at the edge. */
+.compact-copy {
+  margin-left: auto;
+  margin-right: -5px;
+}
+.compact-line > .compact-expiry {
+  justify-content: flex-end;
 }
 .compact .tr.expired strong {
   text-decoration: line-through;
