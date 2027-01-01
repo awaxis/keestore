@@ -42,6 +42,8 @@ export type Modal =
   | { type: 'confirm-sign-out'; email: string }
   /** Forgetting the entries used last (CR-096); `settings`: asked from Settings, which come back. */
   | { type: 'clear-used'; settings: boolean }
+  /** The background of the Overview page (CR-097). */
+  | { type: 'overview-background' }
   | { type: 'customize-toolbar' }
   | { type: 'about' }
   /** Update check (CR-022): the notes of a newer release, and the answer to Check for Updates…. */

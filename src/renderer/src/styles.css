@@ -4429,3 +4429,229 @@ button.custom-label.renamable:hover {
   gap: 2px;
   padding-right: 8px;
 }
+
+/* ------------------------------------------------------------ overview background (CR-097) */
+
+.overview {
+  position: relative;
+}
+.overview > header,
+.overview-page {
+  position: relative;
+}
+/* Text right on a pattern: stronger than elsewhere (tests/background.test.ts checks the contrast). */
+.overview.decorated > header p,
+.overview.decorated h2,
+.overview.decorated .overview-page > section > .hint,
+.overview.decorated .overview-page > .hint {
+  color: color-mix(in srgb, var(--text) 88%, var(--bg-alt));
+}
+.overview.decorated .link-button {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.backdrop > * {
+  position: absolute;
+}
+.backdrop .glow {
+  inset: -15%;
+}
+.backdrop .glow.first {
+  background: radial-gradient(60% 75% at 20% 15%, currentColor, transparent);
+}
+.backdrop .glow.second {
+  background: radial-gradient(60% 75% at 85% 90%, currentColor, transparent);
+  opacity: 0.8;
+}
+.backdrop .wave {
+  left: 0;
+  bottom: 0;
+  width: 200%;
+}
+.backdrop .wave-0 {
+  height: 58%;
+  opacity: 0.35;
+}
+.backdrop .wave-1 {
+  height: 44%;
+  left: -20%;
+  width: 240%;
+  opacity: 0.45;
+}
+.backdrop .wave-2 {
+  height: 28%;
+  left: -10%;
+  width: 220%;
+  opacity: 0.6;
+}
+.backdrop .bubble {
+  border-radius: 50%;
+  background: currentColor;
+}
+.backdrop .mosaic {
+  inset: 0;
+}
+.backdrop .mosaic-1 {
+  opacity: 0.35;
+}
+.backdrop .squares {
+  left: -30px;
+  top: -30px;
+  width: calc(100% + 30px);
+  height: calc(100% + 30px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .backdrop.moving .glow.first {
+    animation: glow-first 24s ease-in-out infinite alternate;
+  }
+  .backdrop.moving .glow.second {
+    animation: glow-second 31s ease-in-out infinite alternate;
+  }
+  .backdrop.moving .wave {
+    animation: wave 40s linear infinite;
+  }
+  .backdrop.moving .wave-1 {
+    animation-duration: 31s;
+    animation-direction: reverse;
+  }
+  .backdrop.moving .wave-2 {
+    animation-duration: 24s;
+  }
+  .backdrop.moving .bubble {
+    animation: bubble 20s ease-in-out infinite;
+  }
+  .backdrop.moving .mosaic {
+    animation: mosaic 9s ease-in-out infinite alternate;
+  }
+  .backdrop.moving .mosaic-1 {
+    animation-direction: alternate-reverse;
+  }
+  .backdrop.moving .squares {
+    animation: squares 9s linear infinite;
+  }
+  .backdrop.paused * {
+    animation-play-state: paused !important;
+  }
+}
+@keyframes glow-first {
+  to {
+    transform: translate(12%, 10%);
+  }
+}
+@keyframes glow-second {
+  to {
+    transform: translate(-14%, -8%);
+  }
+}
+@keyframes wave {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes bubble {
+  50% {
+    transform: translateY(-46px);
+  }
+}
+@keyframes mosaic {
+  from {
+    opacity: 0.1;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes squares {
+  to {
+    transform: translate(30px, 30px);
+  }
+}
+
+/* The page behind is what is being chosen: it isn't dimmed. */
+.modal-backdrop:has(> .background-dialog) {
+  background: none;
+}
+.modal.background-dialog {
+  width: 360px;
+}
+.background-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  /* The outline of the one chosen, which the scrolling content would cut. */
+  padding: 3px;
+  margin: 0 -3px;
+}
+.background-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+}
+.background-tile > span {
+  position: relative;
+  width: 100%;
+  height: 54px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--bg-alt);
+}
+/* Drawn three times as large, and shown smaller. */
+.background-tile .backdrop {
+  inset: 0 auto auto 0;
+  width: 300%;
+  height: 300%;
+  transform: scale(0.3334);
+  transform-origin: 0 0;
+}
+.background-tile.on > span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.background-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+}
+.background-row > span {
+  width: 64px;
+  flex: none;
+  color: var(--text-dim);
+}
+.background-row > input {
+  flex: 1;
+  min-width: 0;
+}
+.background-colors {
+  display: flex;
+  gap: 10px;
+}
+.background-colors button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+}
+.background-colors button.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.background-colors button:disabled {
+  opacity: 0.35;
+}

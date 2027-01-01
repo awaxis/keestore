@@ -44,6 +44,7 @@ import { formatSize, StrengthMeter } from './Inspector'
 import { DatabaseSettings } from './DatabaseSettings'
 import { AttachmentOpen, AttachmentPreview } from './AttachmentDialogs'
 import { NotesPreview } from './Notes'
+import { BackgroundDialog } from './Background'
 import { Logo } from '../views/StartViews'
 import { groupRequest, useKnownTags, useVault } from '../vaultLink'
 import type { BinContents, GroupDetails, ItemInfo, SidebarView, TemplateMenuView } from '@shared/engine'
@@ -1688,6 +1689,8 @@ export function Modals(): ReactNode {
       return <ConfirmRemoveTag tag={modal.tag} ids={modal.ids} />
     case 'confirm-sign-out':
       return <ConfirmSignOut email={modal.email} />
+    case 'overview-background':
+      return <BackgroundDialog />
     case 'clear-used':
       return <ClearUsed settings={modal.settings} />
     case 'name-search':

@@ -5,6 +5,7 @@ import { ATTENTION, type Attention, type EntryRow, type OverviewView } from '@sh
 import { copyField, copyTotp, fileName, runSearch, showInGroup, useStore } from '../store'
 import { useCustomIcons, useVault } from '../vaultLink'
 import { T } from '../i18n'
+import { Backdrop, useBackground } from './Background'
 import { Glyph, ItemIcon, type GlyphName } from './Icons'
 
 /** What needs attention: each one's icon, its name, and with a number. */
@@ -91,6 +92,7 @@ export function Overview(): ReactNode {
   const used = useSettledUsed()
   const icons = useCustomIcons()
   const minute = useMinute()
+  const background = useBackground()
   const [hidden, setHidden] = useState(loadHidden)
   const asked = useVault<OverviewView>(docId ? { action: 'overview', doc: docId, used: used.map((u) => u.id) } : null, minute)
   // The list asked about changes with each use: the page stays meanwhile.
@@ -114,9 +116,11 @@ export function Overview(): ReactNode {
     e.stopPropagation()
     const items: ContextMenuItem[] = [
       ...(on ? ([{ id: on, label: t('sidebar.hideSearch', { name: nameOf(on) }) }, { type: 'separator' }] as ContextMenuItem[]) : []),
-      { label: t('overview.attention'), submenu: ATTENTION.map((a) => ({ id: a, label: nameOf(a), checked: !hidden.includes(a) })) }
+      { label: t('overview.attention'), submenu: ATTENTION.map((a) => ({ id: a, label: nameOf(a), checked: !hidden.includes(a) })) },
+      ...(on ? [] : ([{ type: 'separator' }, { id: 'background', label: t('background.menu') }] as ContextMenuItem[]))
     ]
     const choice = await window.keestore.showContextMenu(items)
+    if (choice === 'background') return useStore.setState({ modal: { type: 'overview-background' } })
     const chosen = ATTENTION.find((a) => a === choice)
     if (chosen) toggle(chosen)
   }
@@ -124,7 +128,8 @@ export function Overview(): ReactNode {
   const attention = ATTENTION.filter((a) => view.attention[a] > 0 && !hidden.includes(a))
   const times = new Map(used.map((u) => [u.id, u.at]))
   return (
-    <div className="overview" onContextMenu={(e) => void menu(e)}>
+    <div className={`overview${background.pattern === 'none' ? '' : ' decorated'}`} onContextMenu={(e) => void menu(e)}>
+      <Backdrop background={background} />
       <header>
         <h1 title={view.name || fileName(filePath)}>{view.name || fileName(filePath)}</h1>
         {view.description && <p title={view.description}>{view.description}</p>}
