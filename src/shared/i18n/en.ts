@@ -699,6 +699,7 @@ export const en = {
   'background.menu': 'Background…',
   'background.title': 'Background',
   'background.customize': 'Customize Background…',
+  'background.locked': 'Each database has its own background: unlock one first.',
   'background.dismiss': 'Don’t Show Again',
   'background.none': 'None',
   'background.gradient': 'Gradient',

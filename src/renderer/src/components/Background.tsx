@@ -161,8 +161,8 @@ const COLOR_TEXT = {
   grey: 'background.grey'
 } as const satisfies Record<BackgroundColor, string>
 
-/** Background…: the page behind changes at once. */
-export function BackgroundDialog(): ReactNode {
+/** Background…: the page behind changes at once. `settings`: opened from Settings, which comes back. */
+export function BackgroundDialog({ settings = false }: { settings?: boolean }): ReactNode {
   const path = useStore((s) => s.filePath)
   const [b, setB] = useState(() => backgroundOf(useBackgrounds.getState().kept, path))
   // Closed in any way, also by a lock: the page comes back to what is kept.
@@ -172,11 +172,11 @@ export function BackgroundDialog(): ReactNode {
     setB(next)
     previewBackground(next)
   }
-  const close = (): void => useStore.setState({ modal: null })
+  const close = (): void => useStore.setState({ modal: settings ? { type: 'preferences' } : null })
   const none = b.pattern === 'none'
   const custom = b.color.startsWith('#')
   return (
-    <Dialog title={t('background.title')} className="background-dialog">
+    <Dialog title={t('background.title')} className="background-dialog" onClose={close}>
       <div className="background-tiles" role="radiogroup" aria-label={t('background.title')}>
         {PATTERNS.map((pattern) => (
           <button key={pattern} type="button" role="radio" aria-checked={b.pattern === pattern} className={`background-tile${b.pattern === pattern ? ' on' : ''}`} onClick={() => change({ pattern })}>

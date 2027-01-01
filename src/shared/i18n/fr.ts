@@ -700,6 +700,7 @@ export const fr: Dictionary = {
   'background.menu': 'Arrière-plan…',
   'background.title': 'Arrière-plan',
   'background.customize': 'Personnaliser l’arrière-plan…',
+  'background.locked': 'Chaque base de données a son arrière-plan\u00a0: déverrouillez-en une d’abord.',
   'background.dismiss': 'Ne plus afficher',
   'background.none': 'Aucun',
   'background.gradient': 'Dégradé',

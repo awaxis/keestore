@@ -30,9 +30,11 @@ import {
   errorMessage,
   makeTemplate,
   exportGroupToFile,
+  guard,
   resolveCloseDialog,
   saveGeneratedAsEntry,
   showInspector,
+  showOverview,
   updateSettings,
   useStore,
   type Modal
@@ -1148,18 +1150,47 @@ const PREF_TABS: [PrefTab, GlyphName][] = [
 
 const prefTabName = (id: PrefTab): string => t(id === 'ssh' ? 'ssh.title' : id === 'icon-sets' ? 'icons.sets' : id === 'account' ? 'account.tab' : id)
 
-function Choice<T extends string>(props: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (value: T) => void }): ReactNode {
+/** `children`: what goes next to the list. */
+function Choice<T extends string>(props: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (value: T) => void; children?: ReactNode }): ReactNode {
+  const id = useId()
+  const list = (
+    <select id={id} value={props.value} onChange={(e) => props.onChange(e.target.value as T)}>
+      {props.options.map(([value, label]) => (
+        <option key={value} value={value}>
+          {label}
+        </option>
+      ))}
+    </select>
+  )
   return (
-    <label className="field">
-      <div className="field-label">{props.label}</div>
-      <select value={props.value} onChange={(e) => props.onChange(e.target.value as T)}>
-        {props.options.map(([value, label]) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="field">
+      <label className="field-label" htmlFor={id}>
+        {props.label}
+      </label>
+      {props.children ? (
+        <div className="input-row">
+          {list}
+          {props.children}
+        </div>
+      ) : (
+        list
+      )}
+    </div>
+  )
+}
+
+/** Settings → After unlocking, show: Overview. The page is shown behind, as its background changes there. */
+function CustomizeBackground(): ReactNode {
+  const ready = useStore((s) => s.db !== null && s.filePath !== null)
+  const open = (): void =>
+    guard(() => {
+      showOverview()
+      useStore.setState({ modal: { type: 'overview-background', settings: true } })
+    })
+  return (
+    <button className="button" disabled={!ready} title={ready ? undefined : t('background.locked')} onClick={open}>
+      {t('background.customize')}
+    </button>
   )
 }
 
@@ -1364,7 +1395,9 @@ function Preferences({ initial, back }: { initial?: PrefTab; back?: Modal }): Re
                   ['root', t('prefs.startRoot')]
                 ]}
                 onChange={(startView) => void updateSettings({ startView })}
-              />
+              >
+                {settings.startView === 'overview' && <CustomizeBackground />}
+              </Choice>
               <p className="hint">{t('prefs.startViewText')}</p>
               <Check label={t('prefs.minimizeAfterUnlock')} value={settings.minimizeAfterUnlock} onChange={(minimizeAfterUnlock) => void updateSettings({ minimizeAfterUnlock })} />
               <Check label={t('prefs.hideAfterCopy')} value={settings.hideAfterCopy} onChange={(hideAfterCopy) => void updateSettings({ hideAfterCopy })} />
@@ -1698,7 +1731,7 @@ export function Modals(): ReactNode {
     case 'confirm-sign-out':
       return <ConfirmSignOut email={modal.email} />
     case 'overview-background':
-      return <BackgroundDialog />
+      return <BackgroundDialog settings={modal.settings} />
     case 'clear-used':
       return <ClearUsed settings={modal.settings} />
     case 'name-search':
