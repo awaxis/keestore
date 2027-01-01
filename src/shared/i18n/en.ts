@@ -702,7 +702,7 @@ export const en = {
   'background.purple': 'Purple',
   'background.grey': 'Gray',
   'background.animate': 'Animate',
-  'background.hint': 'For this database, on this computer. The animation stops when the window isn’t in front.',
+  'background.hint': 'For this database, here and on its unlock page, on this computer. The animation stops when the window isn’t in front.',
   'sidebar.title': 'Searches & Tags',
   'sidebar.splitter': 'Drag to share the height between Searches & Tags and the groups',
   'sidebar.searches': 'Searches',

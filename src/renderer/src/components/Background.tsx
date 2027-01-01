@@ -1,10 +1,10 @@
 /**
- * The backgrounds of the Overview page (CR-097), drawn here: no image file. What moves are whole layers, by their
+ * The backgrounds of the Overview and unlock pages (CR-097), drawn here: no image file. What moves are whole layers, by their
  * place or opacity only, so the graphics card does it without drawing the page again.
  */
 import { t } from '@shared/i18n'
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
-import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, keepBackground, opacityOf, PATTERNS, previewBackground, useBackgrounds, type Background, type BackgroundColor, type Pattern } from '../background'
+import { BACKGROUND_COLORS, backgroundOf, backgroundOfFile, COLOR_NAMES, keepBackground, opacityOf, PATTERNS, previewBackground, useBackgrounds, type Background, type BackgroundColor, type Pattern } from '../background'
 import { useStore } from '../store'
 import { Dialog } from './Modals'
 
@@ -126,6 +126,18 @@ export function Backdrop({ background: b, still = false }: { background: Backgro
 export function useBackground(): Background {
   const root = useStore((s) => s.db?.root ?? '')
   return useBackgrounds((s) => s.preview ?? backgroundOf(s.kept, root))
+}
+
+/** The page of a database still locked, over its background. */
+export function LockedPage({ children }: { children: ReactNode }): ReactNode {
+  const path = useStore((s) => s.filePath ?? '')
+  const background = useBackgrounds((s) => backgroundOfFile(s.kept, path))
+  return (
+    <div className={`start-view${background.pattern === 'none' ? '' : ' decorated'}`}>
+      <Backdrop background={background} />
+      {children}
+    </div>
+  )
 }
 
 const PATTERN_TEXT = {

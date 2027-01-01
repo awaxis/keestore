@@ -4574,6 +4574,23 @@ button.custom-label.renamable:hover {
   }
 }
 
+/* The unlock page: the form on a card of its own, so its small and red texts stay readable. */
+.start-view {
+  position: relative;
+}
+.start-view.decorated > .start-card {
+  position: relative;
+  width: 400px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+/* Joins the title bar without a line, as the page does. */
+.start-view > .backdrop {
+  mask-image: linear-gradient(transparent, #000 12%);
+}
+
 /* The page behind is what is being chosen: it isn't dimmed. */
 .modal-backdrop:has(> .background-dialog) {
   background: none;

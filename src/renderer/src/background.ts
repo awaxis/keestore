@@ -1,6 +1,6 @@
 /**
- * The background of the Overview page (CR-097): one for each database, kept on this computer, by the ID of its root
- * group. A database without one of its own shows the last one chosen.
+ * The background of the Overview page and of the unlock page (CR-097): one for each database, kept on this computer,
+ * by the ID of its root group. A database without one of its own shows the last one chosen.
  */
 import { create } from 'zustand'
 
@@ -52,6 +52,8 @@ export interface Backgrounds {
   last: Background
   /** By root group; the newest last. */
   own: Record<string, Background>
+  /** The root group of each file, by `fileMark`: a locked database doesn't tell it. The newest last. */
+  files: Record<string, string>
 }
 
 const MAX_OWN = 200
@@ -64,15 +66,40 @@ export function readBackgrounds(stored: string | null): Backgrounds {
   } catch {
     /* damaged: none */
   }
-  const own = raw.own && typeof raw.own === 'object' && !Array.isArray(raw.own) ? Object.entries(raw.own) : []
-  return { last: sanitizeBackground(raw.last), own: Object.fromEntries(own.slice(-MAX_OWN).map(([root, b]) => [root, sanitizeBackground(b)])) }
+  const entries = (v: unknown): [string, unknown][] => (v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v) : []).slice(-MAX_OWN)
+  return {
+    last: sanitizeBackground(raw.last),
+    own: Object.fromEntries(entries(raw.own).map(([root, b]) => [root, sanitizeBackground(b)])),
+    files: Object.fromEntries(entries(raw.files).filter((e): e is [string, string] => typeof e[1] === 'string'))
+  }
 }
 
 export const backgroundOf = (b: Backgrounds, root: string): Background => (Object.hasOwn(b.own, root) ? b.own[root] : b.last)
 
 export function withBackground(b: Backgrounds, root: string, chosen: Background): Backgrounds {
   const { [root]: _old, ...others } = b.own
-  return { last: chosen, own: Object.fromEntries([...Object.entries(others).slice(1 - MAX_OWN), [root, chosen]]) }
+  return { ...b, last: chosen, own: Object.fromEntries([...Object.entries(others).slice(1 - MAX_OWN), [root, chosen]]) }
+}
+
+/** Stands for a file without naming it: clearing the recent files must leave no path here. */
+export function fileMark(path: string): string {
+  let [a, b] = [0xdeadbeef, 0x41c6ce57]
+  for (let i = 0; i < path.length; i++) {
+    a = Math.imul(a ^ path.charCodeAt(i), 2654435761)
+    b = Math.imul(b ^ path.charCodeAt(i), 1597334677)
+  }
+  // The letter keeps the keys in the order they were added: those that look like numbers come first.
+  return `f${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}`
+}
+
+/** The background of a file still locked. */
+export const backgroundOfFile = (b: Backgrounds, path: string): Background => backgroundOf(b, b.files[fileMark(path)] ?? '')
+
+export function withFile(b: Backgrounds, path: string, root: string): Backgrounds {
+  const mark = fileMark(path)
+  if (b.files[mark] === root) return b
+  const { [mark]: _old, ...others } = b.files
+  return { ...b, files: Object.fromEntries([...Object.entries(others).slice(1 - MAX_OWN), [mark, root]]) }
 }
 
 // ---------------------------------------------------------------- in the window
@@ -89,14 +116,25 @@ export function previewBackground(preview: Background | null): void {
   useBackgrounds.setState({ preview })
 }
 
-export function keepBackground(root: string, chosen: Background): void {
-  const kept = withBackground(useBackgrounds.getState().kept, root, chosen)
-  useBackgrounds.setState({ kept, preview: null })
+function keep(kept: Backgrounds): void {
+  useBackgrounds.setState({ kept })
   try {
     localStorage.setItem(KEY, JSON.stringify(kept))
   } catch {
     /* decoration only */
   }
+}
+
+export function keepBackground(root: string, chosen: Background): void {
+  previewBackground(null)
+  keep(withBackground(useBackgrounds.getState().kept, root, chosen))
+}
+
+/** An unlocked database and its file: the unlock page finds its background by it. */
+export function noteFile(path: string, root: string): void {
+  const { kept } = useBackgrounds.getState()
+  const next = withFile(kept, path, root)
+  if (next !== kept) keep(next)
 }
 
 // Chosen in another window: shown here too.

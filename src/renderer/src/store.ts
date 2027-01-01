@@ -1,4 +1,5 @@
 import { fileMark } from './fileMark'
+import { noteFile } from './background'
 import type { ClipboardClear } from '@shared/clipboardClear'
 import { currentLanguage, setLanguage, t } from '@shared/i18n'
 import { create } from 'zustand'
@@ -1093,6 +1094,11 @@ useStore.subscribe((s, prev) => {
   } catch {
     /* layout preference only */
   }
+})
+
+// Unlocked, saved elsewhere: its background is found by its file once it locks (CR-097).
+useStore.subscribe((s, prev) => {
+  if (s.db && s.filePath && (s.db !== prev.db || s.filePath !== prev.filePath) && !isShareLocation(s.filePath)) noteFile(s.filePath, s.db.root)
 })
 
 /**

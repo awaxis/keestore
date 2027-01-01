@@ -3,6 +3,7 @@ import icon from '../assets/icon.png'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { chooseAndOpen, closeDatabase, errorMessage, fileName, openShareDialog, showOpenFile, unlock, unlockBusy, unlockWithTouchId, useStore } from '../store'
 import { isShareLocation, parseShareAddress } from '@shared/share'
+import { LockedPage } from '../components/Background'
 import { Glyph } from '../components/Icons'
 
 /** The app icon: build/icon.png, reduced to 256 px. */
@@ -92,7 +93,7 @@ function ShareUnlockView({ location }: { location: string }): ReactNode {
   }
 
   return (
-    <div className="start-view">
+    <LockedPage>
       <form className="start-card unlock" onSubmit={submit}>
         <div className="lock-badge">
           <Glyph name="share" size={34} />
@@ -123,7 +124,7 @@ function ShareUnlockView({ location }: { location: string }): ReactNode {
           </button>
         </div>
       </form>
-    </div>
+    </LockedPage>
   )
 }
 
@@ -254,7 +255,7 @@ function FileUnlockView(): ReactNode {
   }
 
   return (
-    <div className="start-view">
+    <LockedPage>
       <form className="start-card unlock" onSubmit={submit}>
         <div className="lock-badge">
           <Glyph name="lock" size={34} />
@@ -321,6 +322,6 @@ function FileUnlockView(): ReactNode {
           </button>
         </div>
       </form>
-    </div>
+    </LockedPage>
   )
 }
