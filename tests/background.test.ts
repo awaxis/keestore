@@ -6,29 +6,27 @@ const waves: Background = { pattern: 'waves', color: 'pink', strength: 80, anima
 
 describe('the Overview page\'s background (CR-097)', () => {
   it('is none for anything damaged or unknown', () => {
-    for (const s of [null, '', '{bad', '[]', '3', 'null', '{"last":5,"own":[1]}', '{"last":{"pattern":"lava"}}']) expect(backgroundOf(readBackgrounds(s), 'r').pattern).toBe('none')
+    for (const s of [null, '', '{bad', '[]', '3', 'null', '{"own":[1]}', '{"own":{"r":5}}', '{"own":{"r":{"pattern":"lava"}}}']) expect(backgroundOf(readBackgrounds(s), 'r').pattern).toBe('none')
     expect(sanitizeBackground({ pattern: 'grid', color: 'url(x)', strength: 1e9, animate: 'yes' })).toEqual({ pattern: 'grid', color: 'blue', strength: 100, animate: false })
     expect(sanitizeBackground({ pattern: 'grid', strength: NaN }).strength).toBe(NO_BACKGROUND.strength)
   })
 
-  it('is each database\'s own, else the last one chosen', () => {
+  it('is each database\'s own, else none', () => {
     const none = readBackgrounds(null)
     const one = withBackground(none, 'a', waves)
-    expect(backgroundOf(one, 'b')).toEqual(waves)
+    expect(backgroundOf(one, 'b')).toEqual(NO_BACKGROUND)
     const two = withBackground(one, 'b', { ...waves, pattern: 'grid' })
-    expect([backgroundOf(two, 'a').pattern, backgroundOf(two, 'b').pattern, backgroundOf(two, 'c').pattern]).toEqual(['waves', 'grid', 'grid'])
+    expect([backgroundOf(two, 'a').pattern, backgroundOf(two, 'b').pattern, backgroundOf(two, 'c').pattern]).toEqual(['waves', 'grid', 'none'])
     expect(readBackgrounds(JSON.stringify(two))).toEqual(two)
-    // None chosen on purpose stays none.
-    const off = withBackground(withBackground(two, 'a', NO_BACKGROUND), 'b', waves)
-    expect(backgroundOf(off, 'a').pattern).toBe('none')
-    expect(backgroundOf(off, 'constructor')).toEqual(waves)
+    expect(backgroundOf(withBackground(two, 'a', NO_BACKGROUND), 'a').pattern).toBe('none')
+    expect(backgroundOf(two, 'constructor')).toEqual(NO_BACKGROUND)
   })
 
   it('is found by the file of a locked database, whose path is not kept', () => {
     let b = withBackground(withBackground(readBackgrounds(null), 'a', waves), 'b', { ...waves, pattern: 'grid' })
     b = withFile(withFile(b, '/home/sam/a.kdbx', 'a'), '/home/sam/b.kdbx', 'b')
     const at = (path: string): string => backgroundOfFile(b, path).pattern
-    expect([at('/home/sam/a.kdbx'), at('/home/sam/b.kdbx'), at('/home/sam/new.kdbx')]).toEqual(['waves', 'grid', 'grid'])
+    expect([at('/home/sam/a.kdbx'), at('/home/sam/b.kdbx'), at('/home/sam/new.kdbx')]).toEqual(['waves', 'grid', 'none'])
     expect(JSON.stringify(b)).not.toMatch(/sam|kdbx/)
     expect(readBackgrounds(JSON.stringify(b))).toEqual(b)
     expect(withFile(b, '/home/sam/a.kdbx', 'a')).toBe(b)

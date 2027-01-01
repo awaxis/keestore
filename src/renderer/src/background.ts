@@ -1,6 +1,6 @@
 /**
  * The background of the Overview page and of the unlock page (CR-097): one for each database, kept on this computer,
- * by the ID of its root group. A database without one of its own shows the last one chosen.
+ * by the ID of its root group. A database without one of its own shows none.
  */
 import { create } from 'zustand'
 
@@ -48,8 +48,6 @@ export function sanitizeBackground(raw: unknown): Background {
 }
 
 export interface Backgrounds {
-  /** The last one chosen, for the databases that have none of their own. */
-  last: Background
   /** By root group; the newest last. */
   own: Record<string, Background>
   /** The root group of each file, by `fileMark`: a locked database doesn't tell it. The newest last. */
@@ -68,17 +66,16 @@ export function readBackgrounds(stored: string | null): Backgrounds {
   }
   const entries = (v: unknown): [string, unknown][] => (v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v) : []).slice(-MAX_OWN)
   return {
-    last: sanitizeBackground(raw.last),
     own: Object.fromEntries(entries(raw.own).map(([root, b]) => [root, sanitizeBackground(b)])),
     files: Object.fromEntries(entries(raw.files).filter((e): e is [string, string] => typeof e[1] === 'string'))
   }
 }
 
-export const backgroundOf = (b: Backgrounds, root: string): Background => (Object.hasOwn(b.own, root) ? b.own[root] : b.last)
+export const backgroundOf = (b: Backgrounds, root: string): Background => (Object.hasOwn(b.own, root) ? b.own[root] : NO_BACKGROUND)
 
 export function withBackground(b: Backgrounds, root: string, chosen: Background): Backgrounds {
   const { [root]: _old, ...others } = b.own
-  return { ...b, last: chosen, own: Object.fromEntries([...Object.entries(others).slice(1 - MAX_OWN), [root, chosen]]) }
+  return { ...b, own: Object.fromEntries([...Object.entries(others).slice(1 - MAX_OWN), [root, chosen]]) }
 }
 
 /** Stands for a file without naming it: clearing the recent files must leave no path here. */
