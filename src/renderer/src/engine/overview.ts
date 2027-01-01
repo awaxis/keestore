@@ -24,5 +24,5 @@ export function overviewOf(db: Kdbx, used: readonly string[]): OverviewView {
   const shared = sharedEntries(db)
   const refs = new FieldRefs(db)
   const rows = (list: Entry[]): OverviewView['used'] => list.map((e) => entryRow(db, e, shared, refs))
-  return { used: rows(recent), changed: rows(changed), attention: conditionCounts(db, ATTENTION) }
+  return { name: db.meta.name?.trim() ?? '', description: db.meta.desc?.trim() ?? '', used: rows(recent), changed: rows(changed), attention: conditionCounts(db, ATTENTION) }
 }

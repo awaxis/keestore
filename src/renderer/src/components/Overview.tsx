@@ -2,7 +2,7 @@ import { formatAgo, t } from '@shared/i18n'
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import type { ContextMenuItem } from '@shared/api'
 import { ATTENTION, type Attention, type EntryRow, type OverviewView } from '@shared/engine'
-import { copyField, copyTotp, runSearch, showInGroup, useStore } from '../store'
+import { copyField, copyTotp, fileName, runSearch, showInGroup, useStore } from '../store'
 import { useCustomIcons, useVault } from '../vaultLink'
 import { T } from '../i18n'
 import { Glyph, ItemIcon, type GlyphName } from './Icons'
@@ -86,6 +86,7 @@ function Card({ row, when, icons }: { row: EntryRow; when: number; icons: Return
 /** The page shown after the first unlock (CR-096): what needs attention, and the entries used last. */
 export function Overview(): ReactNode {
   const docId = useStore((s) => s.docId)
+  const filePath = useStore((s) => s.filePath)
   const remember = useStore((s) => s.settings.rememberUsed)
   const used = useSettledUsed()
   const icons = useCustomIcons()
@@ -124,53 +125,59 @@ export function Overview(): ReactNode {
   const times = new Map(used.map((u) => [u.id, u.at]))
   return (
     <div className="overview" onContextMenu={(e) => void menu(e)}>
-      {attention.length > 0 && (
-        <section>
-          <h2>{t('overview.attention')}</h2>
-          <div className="overview-attention">
-            {attention.map((a) => (
-              <button key={a} className={`attention-item ${a.slice(a.indexOf(':') + 1)}`} onClick={() => runSearch(a)} onContextMenu={(e) => void menu(e, a)}>
-                <Glyph name={LOOK[a].icon} size={14} />
-                <span>
-                  <T k={LOOK[a].text} n={view.attention[a]} v={{ n: <strong>{view.attention[a]}</strong> }} />
-                </span>
-                <Glyph name="chevron" size={10} />
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-      <section>
-        <div className="overview-heading">
-          <h2>{t('overview.used')}</h2>
-          {used.length > 0 && (
-            <button className="link-button" onClick={() => useStore.setState({ modal: { type: 'clear-used', settings: false } })}>
-              {t('overview.clear')}
-            </button>
-          )}
-        </div>
-        {view.used.length > 0 ? (
-          <div className="overview-cards">
-            {view.used.map((row) => (
-              <Card key={row.id} row={row} when={times.get(row.id) ?? row.modified} icons={icons} />
-            ))}
-          </div>
-        ) : (
-          <p className="hint">{t(remember ? 'overview.none' : 'overview.off')}</p>
+      <header>
+        <h1 title={view.name || fileName(filePath)}>{view.name || fileName(filePath)}</h1>
+        {view.description && <p title={view.description}>{view.description}</p>}
+      </header>
+      <div className="overview-page">
+        {attention.length > 0 && (
+          <section>
+            <h2>{t('overview.attention')}</h2>
+            <div className="overview-attention">
+              {attention.map((a) => (
+                <button key={a} className={`attention-item ${a.slice(a.indexOf(':') + 1)}`} onClick={() => runSearch(a)} onContextMenu={(e) => void menu(e, a)}>
+                  <Glyph name={LOOK[a].icon} size={14} />
+                  <span>
+                    <T k={LOOK[a].text} n={view.attention[a]} v={{ n: <strong>{view.attention[a]}</strong> }} />
+                  </span>
+                  <Glyph name="chevron" size={10} />
+                </button>
+              ))}
+            </div>
+          </section>
         )}
-      </section>
-      {view.changed.length > 0 ? (
         <section>
-          <h2>{t('overview.changed')}</h2>
-          <div className="overview-cards">
-            {view.changed.map((row) => (
-              <Card key={row.id} row={row} when={row.modified} icons={icons} />
-            ))}
+          <div className="overview-heading">
+            <h2>{t('overview.used')}</h2>
+            {used.length > 0 && (
+              <button className="link-button" onClick={() => useStore.setState({ modal: { type: 'clear-used', settings: false } })}>
+                {t('overview.clear')}
+              </button>
+            )}
           </div>
+          {view.used.length > 0 ? (
+            <div className="overview-cards">
+              {view.used.map((row) => (
+                <Card key={row.id} row={row} when={times.get(row.id) ?? row.modified} icons={icons} />
+              ))}
+            </div>
+          ) : (
+            <p className="hint">{t(remember ? 'overview.none' : 'overview.off')}</p>
+          )}
         </section>
-      ) : (
-        !view.used.length && <p className="hint">{t('overview.empty')}</p>
-      )}
+        {view.changed.length > 0 ? (
+          <section>
+            <h2>{t('overview.changed')}</h2>
+            <div className="overview-cards">
+              {view.changed.map((row) => (
+                <Card key={row.id} row={row} when={row.modified} icons={icons} />
+              ))}
+            </div>
+          </section>
+        ) : (
+          !view.used.length && <p className="hint">{t('overview.empty')}</p>
+        )}
+      </div>
     </div>
   )
 }

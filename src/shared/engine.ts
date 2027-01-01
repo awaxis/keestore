@@ -629,6 +629,9 @@ export type Attention = (typeof ATTENTION)[number]
 export const OVERVIEW_ENTRIES = 12
 
 export interface OverviewView {
+  /** The database's own name and description, '' without one. */
+  name: string
+  description: string
   /** Used last first, at most OVERVIEW_ENTRIES. */
   used: EntryRow[]
   /** Changed last first: others, to fill the page. */

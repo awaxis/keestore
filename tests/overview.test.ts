@@ -61,6 +61,12 @@ describe('the Overview page (CR-096)', () => {
     expect(JSON.stringify(v)).not.toContain('"abc"')
   })
 
+  it('says the name and the description of the database', () => {
+    expect(overviewOf(db, [])).toMatchObject({ name: 'T', description: '' })
+    db.meta.desc = ' Family accounts\n'
+    expect(overviewOf(db, []).description).toBe('Family accounts')
+  })
+
   it('gives commands nothing to act on', () => {
     const s = { focus: 'entry' as const, multi: null, selectedEntryId: null, selectedGroupId: 'g', search: '' }
     expect(inspected(s)).toEqual({ kind: 'group', ids: ['g'] })
