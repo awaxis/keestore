@@ -1325,7 +1325,8 @@ export function askCopyToAccount(): void {
   if (!docId) return
   // A share is encrypted with its link key: kept first as a database with a master key of the user's own.
   if (isShareLocation(filePath)) return showToast(t('hosted.copyShare'), 5000)
-  if (filePath && isHostedLocation(filePath)) return showToast(t('hosted.copyAlready'), 4000)
+  // One deleted from the account can go back there, as a new one.
+  if (filePath && isHostedLocation(filePath) && hostedState(get().hosted, filePath)?.status !== 'gone') return showToast(t('hosted.copyAlready'), 4000)
   guard(() => set({ modal: { type: 'copy-to-account', doc: docId } }))
 }
 

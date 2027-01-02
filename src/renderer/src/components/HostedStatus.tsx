@@ -2,7 +2,7 @@
 import { t } from '@shared/i18n'
 import { isHostedLocation } from '@shared/hosted'
 import { useState, type ReactNode } from 'react'
-import { hostedMenu, hostedState, saveAs, useStore } from '../store'
+import { askCopyToAccount, hostedMenu, hostedState, saveAs, useStore } from '../store'
 import { hostedStatusText } from '../hostedText'
 import { Glyph } from './Icons'
 
@@ -59,9 +59,16 @@ export function HostedStripe(): ReactNode {
             {t('share.signIn')}
           </button>
         ) : (
-          <button className="button" onClick={() => void saveAs()}>
-            {t('menu.saveAs')}
-          </button>
+          <>
+            {state.status === 'gone' && (
+              <button className="button" onClick={askCopyToAccount}>
+                {t('menu.copyToAccount')}
+              </button>
+            )}
+            <button className="button" onClick={() => void saveAs()}>
+              {t('menu.saveAs')}
+            </button>
+          </>
         ))}
       <button className="icon-button" title={t('close')} aria-label={t('close')} onMouseDown={(e) => e.preventDefault()} onClick={close}>
         <Glyph name="close" size={14} />

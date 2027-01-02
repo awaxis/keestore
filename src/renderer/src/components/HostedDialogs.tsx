@@ -303,6 +303,8 @@ export function CopyToAccount({ doc }: { doc: string }): ReactNode {
   const facts = useVault<SettingsView>({ action: 'settings', doc })
   const docs = useVault<DocInfo[]>({ action: 'docs' })
   const filePath = useStore((s) => s.filePath)
+  /** Deleted from the account: its copy here goes back as a new one. */
+  const gone = useStore((s) => hostedState(s.hosted, s.filePath)?.status === 'gone')
   const [typed, setTyped] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -328,7 +330,7 @@ export function CopyToAccount({ doc }: { doc: string }): ReactNode {
     return (
       <Dialog title={t('hosted.copyTitle')} icon="cloud" className="hosted-dialog">
         <p>{t('hosted.copied', { name: fileName(made) })}</p>
-        <p className="hint">{t('hosted.copiedText')}</p>
+        <p className="hint">{t(gone ? 'hosted.copiedGone' : 'hosted.copiedText')}</p>
         <div className="modal-buttons">
           <span className="spacer" />
           <button type="button" className="button" onClick={close}>
@@ -356,7 +358,7 @@ export function CopyToAccount({ doc }: { doc: string }): ReactNode {
           <input autoFocus value={name} maxLength={HOSTED_NAME_MAX} onChange={(e) => setTyped(e.target.value)} />
         </label>
         <Room room={room} back={{ type: 'copy-to-account', doc }} />
-        <p className="hint">{t('hosted.copyText')}</p>
+        <p className="hint">{t(gone ? 'hosted.copyGone' : 'hosted.copyText')}</p>
         {facts && !isStrong(facts.settings, facts.kdbx4) && <p className="hint warning">{t('hosted.copyStronger')}</p>}
         <HostedAdvice keyFile={facts?.keyFile === true} weak={false} />
         {error && <div className="error">{error}</div>}
