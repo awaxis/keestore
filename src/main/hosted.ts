@@ -4,12 +4,12 @@
  */
 import { app, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
-import { hostedIdOf, hostedName, isHostedLocation, isKdbx4Argon2, type HostedList, type HostedOverview, type HostedProblem, type HostedResult } from '../shared/hosted'
+import { hostedIdOf, hostedName, isHostedId, isHostedLocation, parseVersion, isKdbx4Argon2, type HostedList, type HostedOverview, type HostedProblem, type HostedResult } from '../shared/hosted'
 import { t } from '../shared/i18n'
 import { deviceAuthorize } from './account'
 import { accountInfo } from './accountNet'
 import { currentDevice, keepAccount, refusedDevice, refuseDevice, serviceKey } from './deviceKey'
-import { createDatabase, fetchDatabase, listDatabases, saveDatabase } from './hostedNet'
+import { createDatabase, deleteDatabase, fetchDatabase, fetchVersion, listDatabases, listVersions, renameDatabase, restoreVersion, saveDatabase, undeleteDatabase } from './hostedNet'
 import { HostedError, HostedStore } from './hostedStore'
 import { DeviceRefusedError, shareService } from './shareNet'
 import type { StorageProvider } from './storage'
@@ -23,6 +23,8 @@ export interface HostedHost {
   /** Hosted databases whose copies are gone: no longer among the recent ones. */
   forgotten(locations: string[]): void
   changed(overview: HostedOverview): void
+  /** Whether a window has it in a tab. */
+  open(location: string): boolean
 }
 
 let host: HostedHost | null = null
@@ -55,6 +57,24 @@ export const hostedProvider: StorageProvider = {
   read: (location, have) => store.read(location, have ?? null),
   write: (location, data, expected) => store.write(location, data, expected),
   watch: (location, changed) => store.watch(location, changed)
+}
+
+/** An earlier version, opened read only from the service each time: nothing of it is kept here. */
+export const versionProvider: StorageProvider = {
+  handles: (location) => parseVersion(location) !== null,
+  name: (location) => nameOfHosted(parseVersion(location)?.database ?? ''),
+  async read(location) {
+    const v = parseVersion(location)!
+    if (!signedInTo()) throw new Error(t('hosted.problem.signedOut'))
+    try {
+      const data = await fetchVersion(shareService(), hostedIdOf(v.database), v.n)
+      return { data: data.slice().buffer as ArrayBuffer, version: String(v.n), readOnly: true }
+    } catch (err) {
+      throw new Error(err instanceof HostedError && err.kind === 'gone' ? t('hosted.problem.gone') : t('hosted.problem.offline'))
+    }
+  },
+  write: () => Promise.reject(new Error(t('hosted.versionReadOnly'))),
+  watch: () => () => undefined
 }
 
 /** A window comes to the front: newer versions are asked for. */
@@ -105,11 +125,11 @@ export async function hostedSignedOut(service: string): Promise<void> {
 /** The list of recent databases was cleared: their copies go, but for those with changes to send. */
 export const clearHosted = (open: (location: string) => boolean): Promise<string[]> => store.forget((l, k) => !k.unsent && !open(l))
 
-const PROBLEMS: Record<string, HostedProblem> = { 'too-many-databases': 'too-many-databases', 'too-many-deleted': 'too-many-deleted', 'too-big': 'too-big', 'not-a-database': 'weak-encryption', stale: 'clock' }
+const PROBLEMS: Record<string, HostedProblem> = { 'too-many-databases': 'too-many-databases', 'too-many-deleted': 'too-many-deleted', 'too-big': 'too-big', unsent: 'unsent', 'not-a-database': 'weak-encryption', stale: 'clock' }
 
 function fail<T>(err: unknown): HostedResult<T> {
   if (!(err instanceof HostedError)) return { ok: false, problem: 'failed', cause: err instanceof Error ? err.message : String(err) }
-  const problem = PROBLEMS[err.message] ?? (err.kind === 'offline' || err.kind === 'plan' || err.kind === 'signed-out' ? err.kind : 'failed')
+  const problem = PROBLEMS[err.message] ?? (err.kind === 'offline' || err.kind === 'plan' || err.kind === 'gone' || err.kind === 'signed-out' ? err.kind : 'failed')
   return { ok: false, problem, cause: err.message }
 }
 
@@ -131,12 +151,14 @@ export function registerHosted(h: HostedHost): void {
     try {
       const r = await listDatabases(service)
       for (const d of r.databases) h.allow(d.location)
+      // Renamed from another device.
+      for (const d of r.databases) if (d.name && store.nameOf(d.location) !== d.name) void store.renamed(d.location, d.name).catch(() => undefined)
       return { ok: true, value: { online: true, account: a.email, ...r } }
     } catch (err) {
       const r = fail<HostedList>(err)
       if (r.ok || r.problem !== 'offline') return r
       const databases = store.copies(a.email)
-      return { ok: true, value: { online: false, account: a.email, max: null, readOnly: false, databases } }
+      return { ok: true, value: { online: false, account: a.email, max: null, readOnly: false, databases, deleted: [] } }
     }
   })
 
@@ -155,6 +177,53 @@ export function registerHosted(h: HostedHost): void {
     } catch (err) {
       return fail(err)
     }
+  })
+
+  /** Something done to one database of the account. */
+  const act = <A extends unknown[], R>(channel: string, run: (service: string, id: string, location: string, ...args: A) => Promise<R>): void =>
+    handle(channel, async (location: unknown, ...args: A): Promise<HostedResult<R>> => {
+      if (typeof location !== 'string' || !isHostedLocation(location) || !isHostedId(hostedIdOf(location))) return { ok: false, problem: 'failed', cause: 'bad request' }
+      if (!signedInTo()) return { ok: false, problem: 'signed-out' }
+      try {
+        return { ok: true, value: await run(shareService(), hostedIdOf(location), location, ...args) }
+      } catch (err) {
+        return fail(err)
+      }
+    })
+
+  act('hosted:versions', async (service, id) => {
+    const versions = await listVersions(service, id)
+    for (const v of versions) h.allow(v.location)
+    return versions
+  })
+  act('hosted:restore', async (service, id, location, n: unknown) => {
+    if (!Number.isSafeInteger(n) || (n as number) < 1) throw new HostedError('refused', 'bad-request')
+    // What waits here started from the version the restore replaces: merged later, it would bring all of it back.
+    if (hasUnsent(location)) throw new HostedError('refused', 'unsent')
+    await restoreVersion(service, id, n as number)
+    await store.refresh(location)
+    return true as const
+  })
+  act('hosted:rename', async (service, id, location, name: unknown) => {
+    const clean = hostedName(name)
+    if (!clean) throw new HostedError('refused', 'bad-request')
+    await renameDatabase(service, id, clean)
+    await store.renamed(location, clean)
+    return true as const
+  })
+  act('hosted:delete', async (service, id, location, forever: unknown) => {
+    await deleteDatabase(service, id, forever === true)
+    // Open, or with changes the account never had, it stays readable here; otherwise its copy goes too.
+    const gone = h.open(location) ? [] : await store.forget((l, k) => l === location && !k.unsent)
+    h.forgotten(gone)
+    await store.refresh(location)
+    return true as const
+  })
+  act('hosted:undelete', async (service, id, location) => {
+    await undeleteDatabase(service, id)
+    h.allow(location)
+    await store.refresh(location)
+    return true as const
   })
 
   handle('hosted:send', async (): Promise<string[]> => {

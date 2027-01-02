@@ -3,10 +3,10 @@
  * databases are encrypted before they are sent and decrypted here: the service never has their master key.
  */
 import { formatDate, t } from '@shared/i18n'
-import { HOSTED_NAME_MAX, type HostedList, type HostedProblem } from '@shared/hosted'
+import { HOSTED_NAME_MAX, type HostedDeleted, type HostedList, type HostedProblem, type HostedResult } from '@shared/hosted'
 import type { DocInfo, SettingsView } from '@shared/engine'
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
-import { copyToAccount, errorMessage, fileName, showOpenFile, useStore, type Modal } from '../store'
+import { copyToAccount, editedHere, errorMessage, fileName, hostedMenu, hostedState, showOpenFile, showToast, useStore, type Modal } from '../store'
 import { hostedProblemText } from '../hostedText'
 import { isStrong } from '../kdbx/database'
 import { useVault } from '../vaultLink'
@@ -21,18 +21,19 @@ interface Listing {
   problem: { kind: HostedProblem; text: string } | null
 }
 
-/** The account's databases, asked when the dialog opens. */
-function useListing(asked: boolean): Listing {
+/** The account's databases, asked when the dialog opens, and again when `round` changes. */
+function useListing(asked: boolean, round = 0): Listing {
   const [state, setState] = useState<Listing>({ list: null, problem: null })
   useEffect(() => {
     if (!asked) return
     let current = true
-    setState({ list: null, problem: null })
+    // Asked again: what was shown stays until the answer.
+    if (!round) setState({ list: null, problem: null })
     void window.keestore.hostedList().then((r) => current && setState(r.ok ? { list: r.value, problem: null } : { list: null, problem: { kind: r.problem, text: hostedProblemText(r.problem, r.cause) } }))
     return () => {
       current = false
     }
-  }, [asked])
+  }, [asked, round])
   return state
 }
 
@@ -104,7 +105,8 @@ export function HostedAdvice({ keyFile, weak }: { keyFile: boolean; weak: boolea
 }
 
 export function OpenHosted(): ReactNode {
-  const { list, problem } = useListing(true)
+  const [round, setRound] = useState(0)
+  const { list, problem } = useListing(true, round)
   const open = (location: string): void => {
     close()
     showOpenFile(location)
@@ -126,7 +128,7 @@ export function OpenHosted(): ReactNode {
           {list.databases.length > 0 ? (
             <ul className="hosted-list">
               {list.databases.map((d) => (
-                <li key={d.location}>
+                <li key={d.location} onContextMenu={(e) => { e.preventDefault(); if (list.online) void hostedMenu(d.location, d.name, undefined, { type: 'open-hosted' }) }}>
                   <button type="button" className="recent-row" onClick={() => open(d.location)}>
                     <span className="recent-name">{d.name}</span>
                     {d.saved && (
@@ -135,18 +137,161 @@ export function OpenHosted(): ReactNode {
                       </span>
                     )}
                   </button>
+                  {list.online && (
+                    <button
+                      type="button"
+                      className="icon-button"
+                      title={t('hosted.more', { name: d.name })}
+                      aria-label={t('hosted.more', { name: d.name })}
+                      aria-haspopup="menu"
+                      onClick={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect()
+                        void hostedMenu(d.location, d.name, { x: r.left, y: r.bottom + 2 }, { type: 'open-hosted' })
+                      }}
+                    >
+                      <Glyph name="more" size={16} />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
           ) : (
             <p>{list.max === 0 ? t('hosted.problem.plan') : list.online ? t('hosted.none') : t('hosted.noneHere')}</p>
           )}
+          {list.deleted.length > 0 && <Deleted deleted={list.deleted} onChanged={() => setRound(round + 1)} />}
         </>
       )}
       <div className="modal-buttons">
         <span className="spacer" />
         <button type="button" className="button" onClick={close}>
           {t('close')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** Something asked of the service from a dialog: busy meanwhile, and why it failed. */
+export function useAsk(): { busy: boolean; error: string | null; ask: (run: () => Promise<HostedResult<true>>) => Promise<boolean> } {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const ask = async (run: () => Promise<HostedResult<true>>): Promise<boolean> => {
+    setBusy(true)
+    setError(null)
+    const r = await run()
+    setBusy(false)
+    if (!r.ok) setError(hostedProblemText(r.problem, r.cause))
+    return r.ok
+  }
+  return { busy, error, ask }
+}
+
+/** Deleted databases, until they go for good. */
+function Deleted({ deleted, onChanged }: { deleted: HostedDeleted[]; onChanged: () => void }): ReactNode {
+  const { busy, error, ask } = useAsk()
+  /** Delete Now, asked a second time in its place. */
+  const [sure, setSure] = useState<string | null>(null)
+  const run = async (what: () => Promise<HostedResult<true>>): Promise<void> => {
+    if (await ask(what)) onChanged()
+    setSure(null)
+  }
+  return (
+    <div className="hosted-deleted">
+      <div className="recent-title">{t('hosted.deletedTitle')}</div>
+      <ul className="hosted-list">
+        {deleted.map((d) => (
+          <li key={d.location}>
+            <div className="recent-row">
+              <span className="recent-name">{d.name}</span>
+              <span className="recent-path">{sure === d.location ? t('hosted.deleteNowSure') : t('hosted.goes', { date: formatDate(new Date(d.goes)) })}</span>
+            </div>
+            {sure === d.location ? (
+              <>
+                <button type="button" className="button" onClick={() => setSure(null)}>
+                  {t('cancel')}
+                </button>
+                <button type="button" className="button danger" disabled={busy} onClick={() => void run(() => window.keestore.hostedDelete(d.location, true))}>
+                  {t('hosted.deleteNow')}
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="button" disabled={busy} onClick={() => void run(() => window.keestore.hostedUndelete(d.location))}>
+                  {t('hosted.bringBack')}
+                </button>
+                <button type="button" className="icon-button" title={t('hosted.deleteNowMore')} aria-label={t('hosted.deleteNowMore')} disabled={busy} onClick={() => setSure(d.location)}>
+                  <Glyph name="delete" size={15} />
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {error && <div className="error">{error}</div>}
+    </div>
+  )
+}
+
+interface Of {
+  location: string
+  name: string
+  back?: Modal
+}
+
+export function RenameHosted({ location, name: now, back }: Of): ReactNode {
+  const [name, setName] = useState(now)
+  const { busy, error, ask } = useAsk()
+  const formId = useId()
+  const end = (): void => useStore.setState({ modal: back ?? null })
+  const submit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault()
+    if (busy || !name.trim()) return
+    if (name.trim() === now || (await ask(() => window.keestore.hostedRename(location, name)))) end()
+  }
+  return (
+    <Dialog title={t('hosted.renameTitle')} icon="cloud" className="hosted-dialog" onClose={end}>
+      <form id={formId} className="form" onSubmit={(e) => void submit(e)}>
+        <label className="field">
+          <div className="field-label">{t('name')}</div>
+          <input autoFocus value={name} maxLength={HOSTED_NAME_MAX} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <p className="hint">{t('hosted.renameText')}</p>
+        {error && <div className="error">{error}</div>}
+      </form>
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button type="button" className="button" onClick={end}>
+          {t('cancel')}
+        </button>
+        <button type="submit" form={formId} className="button primary" disabled={busy || !name.trim()}>
+          {t('hosted.rename')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+export function DeleteHosted({ location, name, back }: Of): ReactNode {
+  const { busy, error, ask } = useAsk()
+  const unsent = useStore((s) => hostedState(s.hosted, location)?.unsent === true)
+  const end = (): void => useStore.setState({ modal: back ?? null })
+  const run = async (): Promise<void> => {
+    if (!(await ask(() => window.keestore.hostedDelete(location, false)))) return
+    showToast(t('hosted.deletedToast', { name }), 5000)
+    end()
+  }
+  return (
+    <Dialog title={t('hosted.deleteTitle', { name })} icon="cloud" className="hosted-dialog" onClose={end}>
+      <p>{t('hosted.deleteText')}</p>
+      {(unsent || editedHere(location)) && <p className="hint warning">{t('hosted.deleteUnsent')}</p>}
+      {error && <div className="error">{error}</div>}
+      <div className="modal-buttons">
+        <span className="spacer" />
+        <button type="button" className="button" autoFocus onClick={end}>
+          {t('cancel')}
+        </button>
+        <button type="button" className="button danger" disabled={busy} onClick={() => void run()}>
+          {t('delete')}
         </button>
       </div>
     </Dialog>

@@ -45,8 +45,8 @@ import { providerFor, registerProvider } from './storage'
 import { registerShare, shareKeyFor, shareProvider } from './share'
 import { registerAccount } from './account'
 import { isShareLocation } from '../shared/share'
-import { isHostedLocation } from '../shared/hosted'
-import { clearHosted, hasHostedCopy, hasUnsent, hostedAccount, hostedAccountChanged, hostedFocused, hostedOverview, hostedProvider, hostedSignedOut, hostedTold, loadHosted, registerHosted } from './hosted'
+import { isHostedLocation, parseVersion } from '../shared/hosted'
+import { clearHosted, hasHostedCopy, hasUnsent, hostedAccount, hostedAccountChanged, hostedFocused, hostedOverview, hostedProvider, hostedSignedOut, hostedTold, loadHosted, registerHosted, versionProvider } from './hosted'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 
@@ -756,12 +756,15 @@ function openRecent(path: string): void {
   openPath(path)
 }
 
+/** Whether a window has this database in a tab. */
+const isOpen = (location: string): boolean => appWindows().some((w) => w.state.tabs.some((tab) => tab.path === location))
+
 function clearRecent(): void {
   // A hosted database with changes to send stays in the list: its copy stays too (CR-100).
   settings.recentFiles = settings.recentFiles.filter((p) => isHostedLocation(p) && hasUnsent(p))
   app.clearRecentDocuments()
   // The copies of hosted databases go with the list (CR-100), but for those open, or with changes to send.
-  void clearHosted((l) => appWindows().some((w) => w.state.tabs.some((tab) => tab.path === l)))
+  void clearHosted(isOpen)
   void saveSettings()
   buildMenu()
   broadcast('settings:changed', settings)
@@ -1298,7 +1301,7 @@ function registerIpc(): void {
     const l = requireAllowed(location)
     const r = await providerFor(l).read(l, typeof have === 'string' ? have : null)
     // A share opened from a link (CR-072) isn't a file to open again.
-    if (!isShareLocation(l)) addRecent(l)
+    if (!isShareLocation(l) && !parseVersion(l)) addRecent(l)
     return r
   })
 
@@ -1774,10 +1777,12 @@ function registerBrowserIpc(): void {
     signedOut: hostedSignedOut
   })
   registerProvider(hostedProvider)
+  registerProvider(versionProvider)
   registerHosted({
     windowOf: (e) => senderWindow(e),
     allow: (location) => allowedPaths.add(location),
     created: addRecent,
+    open: isOpen,
     forgotten: (locations) => {
       if (!settings.recentFiles.some((p) => locations.includes(p))) return
       settings.recentFiles = settings.recentFiles.filter((p) => !locations.includes(p))

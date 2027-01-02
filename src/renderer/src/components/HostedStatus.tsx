@@ -2,7 +2,7 @@
 import { t } from '@shared/i18n'
 import { isHostedLocation } from '@shared/hosted'
 import { useState, type ReactNode } from 'react'
-import { hostedState, saveAs, useStore } from '../store'
+import { hostedMenu, hostedState, saveAs, useStore } from '../store'
 import { hostedStatusText } from '../hostedText'
 import { Glyph } from './Icons'
 
@@ -19,13 +19,18 @@ export function HostedMark({ path }: { path: string | null }): ReactNode {
 /** In the title bar, for the database shown. */
 export function HostedStatusText(): ReactNode {
   const state = useStore((s) => (s.view === 'main' ? hostedState(s.hosted, s.filePath) : null))
+  const saving = useStore((s) => s.docId !== null && s.writing.has(s.docId))
   if (!state) return null
   const { label, tip } = hostedStatusText(state)
+  const menu = (el: HTMLElement): void => {
+    const r = el.getBoundingClientRect()
+    void hostedMenu(state.location, state.name, { x: r.left, y: r.bottom + 2 })
+  }
   return (
-    <span className="title-bar-status hosted-status" title={tip} role="status">
+    <button className="title-bar-status hosted-status" title={tip} aria-haspopup="menu" onMouseDown={(e) => e.preventDefault()} onClick={(e) => menu(e.currentTarget)}>
       <Glyph name="cloud" size={13} />
-      {label}
-    </span>
+      <span role="status">{saving ? t('saving') : label}</span>
+    </button>
   )
 }
 

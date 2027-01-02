@@ -27,7 +27,7 @@ import type { EngineResult } from '@shared/api'
 import type { Release } from '@shared/updates'
 import { parseTags, spelled } from './kdbx/tags'
 import { isShareLocation } from '@shared/share'
-import { hostedName, isHostedLocation, type HostedOverview, type HostedState } from '@shared/hosted'
+import { hostedName, isHostedLocation, parseVersion, type HostedOverview, type HostedState } from '@shared/hosted'
 import { hostedProblemText } from './hostedText'
 
 export type Focus = 'group' | 'entry'
@@ -40,6 +40,7 @@ export type Modal =
   /** Hosted databases (CR-100): those of the account, and a copy of an open one sent to it. */
   | { type: 'open-hosted' }
   | { type: 'copy-to-account'; doc: string }
+  | { type: 'hosted-versions' | 'hosted-rename' | 'hosted-delete'; location: string; name: string; /** Shown again after. */ back?: Modal }
   | { type: 'generator'; onUse?: (pw: string) => void }
   /** `tab`: the one to show (Share… sends to Account). */
   /** `back`: the dialog shown again when Settings closes. */
@@ -251,6 +252,8 @@ const hostedNames = new Map<string, string>()
 export function fileName(path: string | null): string {
   if (isShareLocation(path)) return t('share.tabName')
   if (path && isHostedLocation(path)) return hostedNames.get(path) ?? t('hosted.tabName')
+  const version = parseVersion(path)
+  if (version) return t('hosted.versionName', { name: fileName(version.database), n: version.n })
   return path ? path.split(/[\\/]/).pop()! : t('untitled')
 }
 
@@ -259,6 +262,7 @@ export const hostedState = (hosted: HostedOverview, path: string | null): Hosted
 
 /** What is shown of a location under its name: a file's path, or the account of a hosted database. */
 export function placeText(hosted: HostedOverview, path: string | null): string {
+  if (parseVersion(path)) return t('hosted.versionPlace')
   if (!path || !isHostedLocation(path)) return path ?? ''
   const account = hostedState(hosted, path)?.account
   return account ? t('hosted.in', { account }) : t('hosted.tabName')
@@ -291,6 +295,9 @@ function refusedReadOnly(): boolean {
   return readOnly && !!db
 }
 
+/** The database was edited while a later version was read. */
+class ChangedError extends Error {}
+
 /** A refusal of the vault as the error the window used to get from the database code. */
 function vaultError(r: EngineResult): Error {
   if (r.ok) return new Error()
@@ -299,6 +306,8 @@ function vaultError(r: EngineResult): Error {
       return new K.WrongKeyError(t('error.wrongKey'))
     case 'not-keepass':
       return new K.NotKeePassError(t('error.notKeePass'))
+    case 'changed':
+      return new ChangedError()
     case 'other-key':
       return new K.OtherMasterKeyError(t('error.otherKey'))
     default:
@@ -1124,7 +1133,7 @@ useStore.subscribe((s, prev) => {
     if (prev.settings.startView === 'group') localStorage.removeItem(LAST_GROUPS_KEY)
     return
   }
-  if (!s.db || !s.filePath || !s.selectedGroupId || isShareLocation(s.filePath)) return
+  if (!s.db || !s.filePath || !s.selectedGroupId || isShareLocation(s.filePath) || parseVersion(s.filePath)) return
   if (s.selectedGroupId === prev.selectedGroupId && s.db === prev.db && s.filePath === prev.filePath && prev.settings.startView === 'group') return
   const mark = fileMark(s.filePath)
   const { [mark]: _old, ...others } = lastGroups()
@@ -1156,7 +1165,7 @@ async function startOf(doc: string, filePath: string, root: string, again: boole
     const entry = groups && (was.search || groups[0] === group) ? was.selectedEntryId : null
     return { view: { selectedGroupId: group, selectedEntryId: entry, focus: entry || was.search ? was.focus : 'group', search: was.search, overview: false }, expand: [] }
   }
-  if (isShareLocation(filePath)) return { view, expand: [] }
+  if (isShareLocation(filePath) || parseVersion(filePath)) return { view, expand: [] }
   const { startView } = get().settings
   if (startView === 'overview') return { view: { ...view, focus: 'entry', overview: true }, expand: [] }
   const last = startView === 'group' ? lastGroups()[fileMark(filePath)] : undefined
@@ -1178,7 +1187,7 @@ useStore.subscribe((s, prev) => {
 
 /** The website of the selected entry was opened, or a value the page shows was copied (CR-096): the main process can't tell. */
 export function noteUsed(entry = get().focus === 'entry' ? get().selectedEntryId : null): void {
-  if (entry && !isShareLocation(get().filePath)) api.noteUsed(entry)
+  if (entry && !isShareLocation(get().filePath) && !parseVersion(get().filePath)) api.noteUsed(entry)
 }
 
 /** Keeps the list of the entries used last as the main process has it. */
@@ -1275,6 +1284,41 @@ export async function copyToAccount(doc: string, name: string): Promise<string> 
   return (await sendNew(name, data)).path
 }
 
+/** An earlier version written to a file the user chooses. False when cancelled. */
+export async function saveVersionAs(location: string): Promise<boolean> {
+  const name = fileName(location)
+  const path = await api.saveDatabaseDialog(name)
+  if (!path) return false
+  const { data } = await api.readDatabase(location)
+  await writeNew(path, data)
+  showToast(t('toast.exported', { name }))
+  return true
+}
+
+/** Whether this window has it open with edits not saved. */
+export const editedHere = (location: string): boolean => tabOrder.some((id) => docOf(id)?.filePath === location && (docOf(id)!.dirty || !!docOf(id)!.draft))
+
+type HostedDialog = 'hosted-versions' | 'hosted-rename' | 'hosted-delete'
+
+/** Versions…, Rename… and Delete… of a hosted database. */
+export const hostedItems = (): { id: HostedDialog; label: string }[] => [
+  { id: 'hosted-versions', label: t('hosted.versionsMore') },
+  { id: 'hosted-rename', label: t('hosted.renameMore') },
+  { id: 'hosted-delete', label: t('hosted.deleteMore') }
+]
+
+export const askHosted = (type: HostedDialog, location: string, name: string, back?: Modal): void => {
+  // One listed but never opened here has no name yet: its versions are named after it.
+  if (!hostedNames.has(location)) hostedNames.set(location, name)
+  guard(() => set({ modal: { type, location, name, back } }))
+}
+
+export async function hostedMenu(location: string, name: string, at?: { x: number; y: number }, back?: Modal): Promise<void> {
+  const choice = await api.showContextMenu(hostedItems(), at)
+  const item = hostedItems().find((i) => i.id === choice)
+  if (item) askHosted(item.id, location, name, back)
+}
+
 /** Opens the dialog, or says why this database can't be copied there. */
 export function askCopyToAccount(): void {
   const { docId, filePath } = get()
@@ -1347,6 +1391,30 @@ async function mergeInto(id: string, db: Unlock, data: ArrayBuffer): Promise<boo
   return merged.ahead
 }
 
+/**
+ * A hosted database with nothing of its own (CR-100): versions follow one another on the service, so a newer one has
+ * all of it, but for what a restore took away. It is taken as it is: merged, a restored version would be undone.
+ */
+function followsAccount(id: string, path: string): boolean {
+  const d = docOf(id)
+  const version = metaOf(id).diskVersion
+  return isHostedLocation(path) && !!d && !d.dirty && !d.diskLacks && !d.draft && version !== null && !version.includes('+')
+}
+
+/** Takes the newer version in place of the database. False when it was edited meanwhile: to merge. */
+async function follow(id: string, db: Unlock, data: ArrayBuffer): Promise<boolean> {
+  let taken: Merged
+  try {
+    taken = await fromVault<Merged>({ action: 'follow', doc: id, data, expanded: [...(docOf(id)?.expanded ?? [])] })
+  } catch (err) {
+    if (err instanceof ChangedError) return false
+    throw err
+  }
+  if (taken.undoDropped) showToast(t('toast.undoDropped'))
+  if (docOf(id)?.db === db) patchDoc(id, { expanded: new Set(taken.expanded) })
+  return true
+}
+
 /** Reads the file; if it changed since we last read or wrote it, merges that version in. */
 async function mergeIfChanged(id: string, db: Unlock, path: string): Promise<'unchanged' | 'merged' | 'missing'> {
   let stored: Awaited<ReturnType<typeof api.readDatabase>>
@@ -1362,7 +1430,7 @@ async function mergeIfChanged(id: string, db: Unlock, path: string): Promise<'un
     meta.diskVersion = stored.version
     return 'unchanged'
   }
-  await mergeInto(id, db, stored.data)
+  if (!(followsAccount(id, path) && !stored.version.includes('+') && (await follow(id, db, stored.data)))) await mergeInto(id, db, stored.data)
   meta.diskHash = hash
   meta.diskVersion = stored.version
   meta.failedHash = null
@@ -1476,14 +1544,24 @@ export function fileChanged(path: string): void {
       const meta = metaOf(id)
       const hash = await K.fileHash(data)
       if (hash === meta.diskHash) {
+        // The account gave an older version: what is here waits to be sent, and that version is read next (CR-100).
+        const next = stored.newer && meta.diskVersion !== stored.version
         meta.diskVersion = stored.version
+        if (next) fileChanged(path)
         return
       }
       if (hash === meta.failedHash) return
       let ahead: boolean
+      const follows = followsAccount(id, path) && !stored.version.includes('+')
       try {
-        ahead = await mergeInto(id, db, data)
+        ahead = follows && (await follow(id, db, data)) ? false : await mergeInto(id, db, data)
       } catch (err) {
+        // Its master key was changed on another device, or the version restored had another: unlocked again with that one.
+        if (follows && err instanceof K.OtherMasterKeyError) {
+          api.touchIdForget(id)
+          lockDoc(id)
+          return showToast(t('hosted.otherKey', { name: fileName(path) }), 8000)
+        }
         meta.failedHash = hash
         showToast(t('toast.cantMerge', { file: fileName(path), error: errorMessage(err) }))
         return

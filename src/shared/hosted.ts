@@ -12,6 +12,15 @@ export const isHostedLocation = (location: string | null | undefined): boolean =
 export const hostedLocation = (id: string): string => `${HOSTED_SCHEME}${id}`
 export const hostedIdOf = (location: string): string => location.slice(HOSTED_SCHEME.length)
 
+/** An earlier version of a hosted database, opened read only: `keestore-version://<id>/<number>`. */
+export const VERSION_SCHEME = 'keestore-version://'
+export const versionLocation = (location: string, n: number): string => `${VERSION_SCHEME}${hostedIdOf(location)}/${n}`
+
+export function parseVersion(location: string | null | undefined): { database: string; n: number } | null {
+  const m = /^keestore-version:\/\/([A-Za-z0-9_-]{16,64})\/([1-9]\d{0,8})$/.exec(location ?? '')
+  return m && { database: hostedLocation(m[1]), n: Number(m[2]) }
+}
+
 /** Characters in a name, as the service counts them. */
 export const HOSTED_NAME_MAX = 100
 
@@ -56,6 +65,23 @@ export interface HostedListed {
   device: string | null
 }
 
+/** A deleted one, which can be brought back until `goes`. */
+export interface HostedDeleted {
+  location: string
+  name: string
+  goes: string
+}
+
+export interface HostedVersion {
+  location: string
+  number: number
+  size: number
+  created: string
+  device: string | null
+  /** It was made by restoring this version. */
+  restoredFrom: number | null
+}
+
 export interface HostedList {
   /** False: the service couldn't be reached, and these are the ones with a copy on this computer. */
   online: boolean
@@ -64,13 +90,15 @@ export interface HostedList {
   max: number | null
   readOnly: boolean
   databases: HostedListed[]
+  /** None when offline. */
+  deleted: HostedDeleted[]
 }
 
 /**
  * Why a hosted call failed. weak-encryption: not KDBX 4 with Argon2; too-many-deleted: the account deleted as many as it
- * may have waiting.
+ * may have waiting; gone: the database or version isn't there any more; unsent: it has changes to send first.
  */
-export type HostedProblem = 'signed-out' | 'offline' | 'clock' | 'plan' | 'too-many-databases' | 'too-many-deleted' | 'weak-encryption' | 'too-big' | 'failed'
+export type HostedProblem = 'signed-out' | 'offline' | 'clock' | 'plan' | 'too-many-databases' | 'too-many-deleted' | 'weak-encryption' | 'too-big' | 'gone' | 'unsent' | 'failed'
 
 export type HostedResult<T> = { ok: true; value: T } | { ok: false; problem: HostedProblem; cause?: string }
 

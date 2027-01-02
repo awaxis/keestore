@@ -3,6 +3,7 @@ import icon from '../assets/icon.png'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { chooseAndOpen, closeDatabase, errorMessage, fileName, openShareDialog, placeText, showOpenFile, unlock, unlockBusy, unlockWithTouchId, useStore } from '../store'
 import { isShareLocation, parseShareAddress } from '@shared/share'
+import { parseVersion } from '@shared/hosted'
 import { LockedPage } from '../components/Background'
 import { Glyph } from '../components/Icons'
 
@@ -136,6 +137,9 @@ function ShareUnlockView({ location }: { location: string }): ReactNode {
 
 function FileUnlockView(): ReactNode {
   const { filePath, docId, hosted } = useStore()
+  /** The database whose remembered key file is used: an earlier version (CR-100) has its database's. */
+  const version = parseVersion(filePath)
+  const keyOf = version?.database ?? filePath
   const busy = useStore(unlockBusy)
   const touchOn = useStore((s) => s.settings.touchId)
   const [touchReady, setTouchReady] = useState(false)
@@ -156,10 +160,10 @@ function FileUnlockView(): ReactNode {
     setKeyFile(null)
     setMissing(null)
     setRemember(rememberByDefault)
-    if (!filePath) return
+    if (!filePath || !keyOf) return
     let current = true
     window.keestore
-      .keyFileStatus(filePath)
+      .keyFileStatus(keyOf)
       .then((status) => {
         if (!current || !status) return
         if (status.exists) {
@@ -179,8 +183,8 @@ function FileUnlockView(): ReactNode {
    * (BUG-021). Found, it is used as if it had been there from the start.
    */
   const findMissing = async (): Promise<KeyFileChoice | null> => {
-    if (!missing || !filePath) return null
-    const status = await window.keestore.keyFileStatus(filePath).catch(() => null)
+    if (!missing || !filePath || !keyOf) return null
+    const status = await window.keestore.keyFileStatus(keyOf).catch(() => null)
     if (!status?.exists || useStore.getState().filePath !== filePath) return null
     const found = { name: baseName(status.path), path: status.path }
     setKeyFile(found)
@@ -248,11 +252,13 @@ function FileUnlockView(): ReactNode {
       const found = keyFile ? null : await findMissing()
       const key = keyFile ?? found
       // Named only: the main process reads it, chosen now or remembered for this database (CR-057 part 3).
-      await unlock(password, key && { path: key.path, db: filePath })
+      await unlock(password, key && { path: key.path, db: keyOf })
       setPassword('')
       // Remember this key file, or forget the remembered one (unchecked, or no key file used).
-      const settings = await window.keestore.rememberKeyFile(filePath, key && (found || remember) ? key.path : null)
-      useStore.setState({ settings })
+      if (!version) {
+        const settings = await window.keestore.rememberKeyFile(filePath, key && (found || remember) ? key.path : null)
+        useStore.setState({ settings })
+      }
       unlocked()
     } catch (err) {
       setError(errorMessage(err))
@@ -307,7 +313,7 @@ function FileUnlockView(): ReactNode {
             </button>
           )}
         </div>
-        {keyFile && (
+        {keyFile && !version && (
           <label className="checkbox small keyfile-remember">
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
             {t('unlock.remember')}

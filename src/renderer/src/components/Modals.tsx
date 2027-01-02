@@ -9,7 +9,8 @@ import { IconPicker } from './IconPicker'
 import { IconSetsSettings } from './IconSets'
 import { ExportDialog, ExportDoneDialog } from './ExportDialog'
 import { OpenShareDialog, ShareDialog } from './ShareDialogs'
-import { CopyToAccount, HostedAdvice, OpenHosted, PlaceChoice, SignOutCopies, useAccountRoom, useUnsent } from './HostedDialogs'
+import { HostedVersions } from './HostedVersions'
+import { DeleteHosted, RenameHosted, CopyToAccount, HostedAdvice, OpenHosted, PlaceChoice, SignOutCopies, useAccountRoom, useUnsent } from './HostedDialogs'
 import { PasskeyExport, PasskeyImport, PasskeyTarget } from './PasskeyDialogs'
 import { acceleratorOf, defaultPanelShortcut, isReservedShortcut, PANEL_ARG, shortcutLabel, type ShortcutStatus } from '@shared/panel'
 import { Children, isValidElement, useEffect, useId, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
@@ -1710,6 +1711,12 @@ export function Modals(): ReactNode {
       return <NewDatabase />
     case 'open-hosted':
       return <OpenHosted />
+    case 'hosted-versions':
+      return <HostedVersions {...modal} />
+    case 'hosted-rename':
+      return <RenameHosted {...modal} />
+    case 'hosted-delete':
+      return <DeleteHosted {...modal} />
     case 'copy-to-account':
       return <CopyToAccount doc={modal.doc} />
     case 'generator':

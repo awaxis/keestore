@@ -437,6 +437,24 @@ export class HostedStore {
     this.tell()
   }
 
+  /** Renamed on the service from here. */
+  async renamed(location: string, name: string): Promise<void> {
+    const k = this.kept.get(hostedIdOf(location))
+    if (!k) return
+    k.name = name
+    this.tell()
+    await this.keep()
+  }
+
+  /** Brings one together with the service now: it was restored, deleted or brought back from here. */
+  async refresh(location: string): Promise<void> {
+    const id = hostedIdOf(location)
+    const k = this.kept.get(id)
+    if (!k) return
+    const again = await this.queue(id, () => this.sync(id, k))
+    if (again) for (const changed of this.watchers.get(id) ?? []) changed()
+  }
+
   async dismissOlder(location: string): Promise<void> {
     const k = this.kept.get(hostedIdOf(location))
     if (!k?.older) return

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as kdbxweb from 'kdbxweb'
 import { HostedError, HostedStore, type Fetched } from '../src/main/hostedStore'
-import { hostedLocation, hostedName, isKdbx4Argon2, type HostedState } from '../src/shared/hosted'
+import { hostedLocation, hostedName, isKdbx4Argon2, parseVersion, versionLocation, type HostedState } from '../src/shared/hosted'
 
 const ID = 'AbcdEfgh_0123456789-x'
 const AT = hostedLocation(ID)
@@ -339,6 +339,28 @@ describe('hosted databases (CR-100)', () => {
     await new Promise((r) => setTimeout(r, 30))
     expect((await open()).offers('https://s')).toBe(true)
     expect(JSON.parse(await readFile(join(dir, 'index.json'), 'utf8')).v).toBe(1)
+  })
+})
+
+describe('versions of hosted databases (CR-100)', () => {
+  it('have a location of their own', () => {
+    expect(versionLocation(AT, 12)).toBe(`keestore-version://${ID}/12`)
+    expect(parseVersion(versionLocation(AT, 12))).toEqual({ database: AT, n: 12 })
+    for (const bad of [AT, `keestore-version://${ID}/0`, `keestore-version://${ID}/1/2`, 'keestore-version://../3', '/a/b.kdbx', null]) expect(parseVersion(bad)).toBe(null)
+  })
+
+  it('a restore is told at once to the windows that have it open; a rename to all', async () => {
+    const w = new Window(store)
+    await w.unlock()
+    let changes = 0
+    store.watch(AT, () => changes++)
+    service.put(bytes('older'))
+    await store.refresh(AT)
+    expect(changes).toBe(1)
+    const r = await store.read(AT, w.version)
+    expect([textOf(r.data), r.version, r.newer]).toEqual(['older', '2', undefined])
+    await store.renamed(AT, 'Flat')
+    expect(told[0].name).toBe('Flat')
   })
 })
 

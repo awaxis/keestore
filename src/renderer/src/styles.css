@@ -4875,6 +4875,11 @@ button.custom-label.renamable:hover {
   color: var(--text-dim);
 }
 .hosted-status {
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 6px;
+  background: none;
+  -webkit-app-region: no-drag;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -4897,4 +4902,71 @@ button.custom-label.renamable:hover {
 }
 .hosted-stripe .unsaved-stripe-text {
   white-space: normal;
+}
+
+.hosted-status:hover {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+.hosted-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hosted-list .recent-row {
+  flex: 1;
+  min-width: 0;
+}
+.hosted-list .button,
+.hosted-list .icon-button {
+  flex: none;
+}
+.hosted-deleted {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.hosted-deleted .recent-row:hover {
+  background: none;
+}
+.version-list {
+  height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.version-row {
+  display: grid;
+  grid-template-columns: 3.5em 11em minmax(0, 1fr) 5.5em 5.5em;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.version-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.version-row.selected {
+  background: var(--accent);
+  color: #fff;
+}
+.version-number,
+.version-size {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.version-note {
+  opacity: 0.75;
+}
+.modal.hosted-versions {
+  width: 640px;
+  max-width: calc(100vw - 40px);
+}
+.hosted-deleted .recent-path {
+  white-space: normal;
+}
+.version-row > .version-device {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

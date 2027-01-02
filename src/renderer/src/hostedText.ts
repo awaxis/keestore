@@ -18,6 +18,10 @@ export function hostedProblemText(problem: HostedProblem, cause?: string): strin
       return t('hosted.problem.tooManyDeleted')
     case 'weak-encryption':
       return t('hosted.error.weak')
+    case 'gone':
+      return t('hosted.problem.gone')
+    case 'unsent':
+      return t('hosted.problem.unsent')
     case 'too-big':
       return t('hosted.problem.tooBig')
     default:

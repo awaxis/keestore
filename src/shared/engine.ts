@@ -456,6 +456,11 @@ export type EngineRequest =
   | { action: 'saved'; doc: string }
   /** Merges the file's bytes, changed elsewhere, into the database. */
   | { action: 'merge'; doc: string; data: ArrayBuffer; expanded: string[] }
+  /**
+   * Takes a later version in place of the database, which has no changes of its own (CR-100): what a restored version
+   * doesn't have goes, where a merge would bring it back. Refused ('changed') when it was edited meanwhile.
+   */
+  | { action: 'follow'; doc: string; data: ArrayBuffer; expanded: string[] }
   /** Drops the undo steps (the browser changed the database). Says whether there were any. */
   | { action: 'dropUndo'; doc: string }
   /** The master key, to keep for a fingerprint (turned on while the database is open). */
@@ -604,7 +609,7 @@ export interface EngineEnvelope {
 
 // ---------------------------------------------------------------- replies
 
-export type EngineErrorCode = 'bad-request' | 'wrong-key' | 'not-keepass' | 'other-key' | 'unknown-doc' | 'unknown-item' | 'failed'
+export type EngineErrorCode = 'bad-request' | 'wrong-key' | 'not-keepass' | 'other-key' | 'unknown-doc' | 'unknown-item' | 'changed' | 'failed'
 
 /** `detail`: for 'failed', what went wrong (never a value from a database). */
 export type EngineReply = { id: number; ok: true; value: unknown } | { id: number; ok: false; error: EngineErrorCode; detail?: string }

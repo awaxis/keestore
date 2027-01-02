@@ -1014,17 +1014,34 @@ export async function fileHash(data: ArrayBuffer): Promise<string> {
  * win item by item, deletions on either side are kept, and history is combined.
  * Returns whether the result has changes the file lacks, and so needs saving.
  */
-export async function mergeFromDisk(db: Kdbx, data: ArrayBuffer): Promise<boolean> {
+/** A later version of an open database, opened with its master key. */
+export async function laterVersion(db: Kdbx, data: ArrayBuffer): Promise<Kdbx> {
   initCrypto()
-  let remote: Kdbx
   try {
-    remote = await kdbxweb.Kdbx.load(data, db.credentials)
+    return await kdbxweb.Kdbx.load(data, db.credentials)
   } catch (err) {
-    if (err instanceof kdbxweb.KdbxError && err.code === kdbxweb.Consts.ErrorCodes.InvalidKey) {
-      throw new OtherMasterKeyError(t('error.otherKey'))
-    }
+    if (err instanceof kdbxweb.KdbxError && err.code === kdbxweb.Consts.ErrorCodes.InvalidKey) throw new OtherMasterKeyError(t('error.otherKey'))
     throw err
   }
+}
+
+/** Differs once anything in the database was edited: when its items, settings and deletions last changed. */
+export function editStamp(db: Kdbx): string {
+  const root = db.getDefaultGroup()
+  let count = 0
+  let last = 0
+  for (const item of [...root.allGroups(), ...root.allEntries()]) {
+    count++
+    last = Math.max(last, item.times.lastModTime?.getTime() ?? 0, item.times.locationChanged?.getTime() ?? 0)
+  }
+  const m = db.meta
+  const meta = [m.settingsChanged, m.nameChanged, m.descChanged, m.keyChanged, m.recycleBinChanged, m.entryTemplatesGroupChanged].map((d) => d?.getTime() ?? 0)
+  const custom = [...m.customData].map(([k, v]) => `${k}=${v.value ?? ''}`)
+  return JSON.stringify([count, last, db.deletedObjects.length, meta, m.customIcons.size, custom])
+}
+
+export async function mergeFromDisk(db: Kdbx, data: ArrayBuffer): Promise<boolean> {
+  const remote = await laterVersion(db, data)
   const local = collectAccess(db)
   const onDisk = collectAccess(remote)
   const [itemsHere, itemsOnDisk] = [itemsBefore(db), itemsBefore(remote)]

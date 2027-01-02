@@ -4,7 +4,7 @@ import type { UpdateNotice, UpdateResult } from './updates'
 import type { TypeResult } from './autotype'
 import type { LanguageSetting } from './i18n'
 import type { IconSet } from './iconSets'
-import type { HostedList, HostedOverview, HostedResult } from './hosted'
+import type { HostedList, HostedOverview, HostedResult, HostedVersion } from './hosted'
 import { BUILT_IN_WORDS, isWordListId, WORD_LIST_LIMITS, type WordListInfo } from './wordLists'
 import type { WindowState } from './windowState'
 import { DEFAULT_TOOLBAR, type ToolbarItem } from './toolbar'
@@ -857,6 +857,14 @@ export interface KeeStoreApi {
   hostedList(): Promise<HostedResult<HostedList>>
   /** Sends an encrypted database to the account as a new one. Its location and version. */
   hostedCreate(name: string, data: ArrayBuffer): Promise<HostedResult<{ location: string; version: string }>>
+  /** Its versions, newest first. */
+  hostedVersions(location: string): Promise<HostedResult<HostedVersion[]>>
+  /** Makes an earlier version the latest, as a new one: the others stay. */
+  hostedRestore(location: string, n: number): Promise<HostedResult<true>>
+  hostedRename(location: string, name: string): Promise<HostedResult<true>>
+  /** To bring back for 30 days; `forever`: one deleted before, now. */
+  hostedDelete(location: string, forever: boolean): Promise<HostedResult<true>>
+  hostedUndelete(location: string): Promise<HostedResult<true>>
   /** Tries to send the changes that wait, and answers the names of the databases still with some. */
   hostedSend(): Promise<string[]>
   /** The warning about an older version was read. */

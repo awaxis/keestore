@@ -249,6 +249,7 @@ const shapes: Record<EngineAction, Shape> = {
   strongCopy: { doc: isId, expanded: idList },
   saved: { doc: isId },
   merge: { doc: isId, data: bytes(LIMITS.database), expanded: idList },
+  follow: { doc: isId, data: bytes(LIMITS.database), expanded: idList },
   dropUndo: { doc: isId },
   masterKey: { doc: isId },
   settings: { doc: isId },

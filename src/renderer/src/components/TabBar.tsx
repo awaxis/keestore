@@ -1,8 +1,8 @@
 import { t } from '@shared/i18n'
 import type { DocInfo } from '@shared/engine'
 import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
-import { chooseAndOpen, closeDatabase, fileName, lock, moveTabTo, placeText, showOpenFile, switchTab, useStore, type Tab } from '../store'
-import { isHostedLocation } from '@shared/hosted'
+import { askHosted, hostedItems, chooseAndOpen, closeDatabase, fileName, lock, moveTabTo, placeText, showOpenFile, switchTab, useStore, type Tab } from '../store'
+import { isHostedLocation, parseVersion } from '@shared/hosted'
 import { useVault } from '../vaultLink'
 import { HostedMark } from './HostedStatus'
 import { Glyph } from './Icons'
@@ -31,7 +31,8 @@ export function tabLabels(tabs: Tab[], docs: DocInfo[] | undefined): Map<string,
   return new Map(
     tabs.map((tab) => {
       const name = names.get(tab.id)!
-      if (!name) return [tab.id, fileName(tab.filePath)]
+      // An earlier version has its database's name: its number tells them apart.
+      if (!name || parseVersion(tab.filePath)) return [tab.id, fileName(tab.filePath)]
       const file = isHostedLocation(tab.filePath) ? t('hosted.whereAccount') : fileName(tab.filePath)
       return [tab.id, count.get(name)! > 1 ? t('tab.nameAndFile', { name, file }) : name]
     })
@@ -51,8 +52,10 @@ async function tabMenu(tab: Tab): Promise<void> {
     { id: 'lock', label: t('menu.lock'), enabled: !tab.locked },
     { id: 'new-window', label: t('menu.openInNewWindow'), enabled: several },
     { type: 'separator' },
+    ...(isHostedLocation(tab.filePath) ? [...hostedItems(), { type: 'separator' as const }] : []),
     { id: 'close', label: t('menu.close') }
   ])
+  if (choice === 'hosted-versions' || choice === 'hosted-rename' || choice === 'hosted-delete') askHosted(choice, tab.filePath!, fileName(tab.filePath))
   if (choice === 'lock') lock()
   if (choice === 'new-window') api.tearOffTab(tab.id, false)
   if (choice === 'close') closeTab(tab.id)

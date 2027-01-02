@@ -6,7 +6,7 @@ import * as kdbxweb from 'kdbxweb'
 import { MAIN_ONLY, type EngineRole } from '../../../shared/engine'
 import type { Added, CsvPreview, PasskeyFileProblem, PasskeysImported, PasskeysLoaded, ImportContents, ImportKind, ImportLoaded, ImportSummary, ShareBuilt, AutoTypeView, BrowserQuestion, BrowserStep, Created, SettingsView, SshKeyView, DocInfo, Merged, Unlocked, EngineErrorCode, EngineReply, EntryDraft, CopyMenuFacts, EntryMenuFacts, GroupDraft, GroupMenuFacts, ItemInfo, Pasted, SidebarView, TemplateMenuView, TotpView, Undone } from '@shared/engine'
 import { setLanguage, t } from '../../../shared/i18n'
-import { addCustomIcon, createKeyFile, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, makeCredentials, markSaved, mergeFromDisk, OtherMasterKeyError, saveDatabase, strongCopy, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, trimHistory, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
+import { addCustomIcon, createKeyFile, applyDatabaseSettings, isExpired, changeMasterKey, childGroups, databaseSettings, formatVersion, hasKeyFile, upgradeToKdbx4, createDatabase, exportGroup, exportKey, importKey, makeCredentials, markSaved, mergeFromDisk, laterVersion, editStamp, OtherMasterKeyError, saveDatabase, strongCopy, cloneEntry, cloneGroup, customIconList, customIconUsage, deleteHistory, duplicateItem, emptyRecycleBin, findCustomIcon, importItem, moveGroupBy, placeGroups, removeCustomIcon, removeItem, restoreHistory, setEntryTags, trimHistory, applyEntryDraft, insertNew, newEntry, newGroup, applyGroupDraft, attachmentData, deletesPermanently, entryDraft, entrySnapshot, groupDraft, StdField, templatesGroup, withAttachments, type Group, fieldText, findEntry, findGroup, isInside, itemsOf, NotKeePassError, openDatabase, recycleBin, WrongKeyError, type Entry, type Kdbx } from '../kdbx/database'
 import { overviewOf } from './overview'
 import { allTags, conditionCounts, expiredCount, isPinned, namePinnedSearch, pinnedSearches, pinSearch, searchEntries, unpinSearch } from '../kdbx/search'
 import { changedTags, hasTag } from '../kdbx/tags'
@@ -416,6 +416,24 @@ export class Vault {
         // Groups that come from the file are shown as they are there.
         const merged: Merged = { ahead, undoDropped, expanded: [...T.expandedGroups(db, { expanded: new Set(r.expanded), known })] }
         return merged
+      }
+      case 'follow': {
+        const held = this.doc(r.doc)
+        const before = editStamp(held.db)
+        let later: Kdbx
+        try {
+          later = await laterVersion(held.db, r.data)
+        } catch (err) {
+          if (err instanceof OtherMasterKeyError) throw new Refusal('other-key')
+          throw err
+        }
+        // Edited, or a new item started, while the key was derived: nothing of it may be lost.
+        if (this.docs.get(r.doc) !== held || editStamp(held.db) !== before || [...this.pending.values()].some((p) => p.doc === r.doc)) throw new Refusal('changed')
+        const known = T.groupIds(held.db)
+        const undoDropped = U.forget(r.doc)
+        this.docs.set(r.doc, { db: later, name: held.name })
+        const followed: Merged = { ahead: false, undoDropped, expanded: [...T.expandedGroups(later, { expanded: new Set(r.expanded), known })] }
+        return followed
       }
       case 'newKeyFile':
         return await createKeyFile()
