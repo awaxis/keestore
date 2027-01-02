@@ -1737,6 +1737,18 @@ button.custom-label.renamable:hover {
   /* From the title bar's colour at the top into the panel's, so the bar and the view join without a line. */
   background: linear-gradient(var(--toolbar), color-mix(in srgb, var(--toolbar) 20%, var(--panel)) 8%, var(--panel));
 }
+/* Scrolls when the window is too low (many recent files), over a background that stays. `safe`: the top is never cut. */
+.start-scroll {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 20px 0;
+  overflow-y: auto;
+  display: flex;
+  align-items: safe center;
+  justify-content: center;
+}
 .start-card {
   width: 440px;
   max-width: calc(100% - 32px);
@@ -4738,8 +4750,7 @@ button.custom-label.renamable:hover {
 }
 
 /* The unlock page: its small texts are right on the pattern too, so they are stronger, the red one included. */
-.start-view,
-.start-view > .start-card {
+.start-view {
   position: relative;
 }
 .start-view.decorated .start-sub,

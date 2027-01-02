@@ -29,37 +29,39 @@ export function WelcomeView(): ReactNode {
   }, [])
   return (
     <div className="start-view">
-      <div className="start-card">
-        <Logo />
-        <h1>KeeStore</h1>
-        <p className="start-sub">{t('start.subtitle')}</p>
-        <div className="start-buttons">
-          <button className="button primary large" onClick={() => void chooseAndOpen()}>
-            {t('menu.openDatabase')}
-          </button>
-          <button className="button large" onClick={() => useStore.setState({ modal: { type: 'new-database' } })}>
-            {t('menu.newDatabase')}
-          </button>
-        </div>
-        {hosted.offered && (
-          <button className="link-button start-share" onClick={() => useStore.setState({ modal: { type: 'open-hosted' } })}>
-            {t('menu.openHosted')}
-          </button>
-        )}
-        <button className="link-button start-share" onClick={() => openShareDialog()}>
-          {t('menu.openSharedLink')}
-        </button>
-        {recent.length > 0 && (
-          <div className="recent">
-            <div className="recent-title">{t('start.recent')}</div>
-            {recent.map((p) => (
-              <button key={p} className="recent-row" onClick={() => showOpenFile(p)} title={placeText(hosted, p)}>
-                <span className="recent-name">{fileName(p)}</span>
-                <span className="recent-path">{placeText(hosted, p)}</span>
-              </button>
-            ))}
+      <div className="start-scroll">
+        <div className="start-card">
+          <Logo />
+          <h1>KeeStore</h1>
+          <p className="start-sub">{t('start.subtitle')}</p>
+          <div className="start-buttons">
+            <button className="button primary large" onClick={() => void chooseAndOpen()}>
+              {t('menu.openDatabase')}
+            </button>
+            <button className="button large" onClick={() => useStore.setState({ modal: { type: 'new-database' } })}>
+              {t('menu.newDatabase')}
+            </button>
           </div>
-        )}
+          {hosted.offered && (
+            <button className="link-button start-share" onClick={() => useStore.setState({ modal: { type: 'open-hosted' } })}>
+              {t('menu.openHosted')}
+            </button>
+          )}
+          <button className="link-button start-share" onClick={() => openShareDialog()}>
+            {t('menu.openSharedLink')}
+          </button>
+          {recent.length > 0 && (
+            <div className="recent">
+              <div className="recent-title">{t('start.recent')}</div>
+              {recent.map((p) => (
+                <button key={p} className="recent-row" onClick={() => showOpenFile(p)} title={placeText(hosted, p)}>
+                  <span className="recent-name">{fileName(p)}</span>
+                  <span className="recent-path">{placeText(hosted, p)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

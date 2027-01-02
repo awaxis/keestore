@@ -145,7 +145,7 @@ export function LockedPage({ children }: { children: ReactNode }): ReactNode {
   return (
     <div className={`start-view${background.pattern === 'none' ? '' : ' decorated'}`}>
       <Backdrop background={background} />
-      {children}
+      <div className="start-scroll">{children}</div>
     </div>
   )
 }
