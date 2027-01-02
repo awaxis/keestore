@@ -108,7 +108,7 @@ function useInFront(): boolean {
   return front
 }
 
-const colorOf = (c: Background['color']): string => {
+export const colorOf = (c: Background['color']): string => {
   const { light, dark } = shadesOf(c)
   return `light-dark(${light}, ${dark})`
 }

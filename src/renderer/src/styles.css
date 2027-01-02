@@ -2600,16 +2600,24 @@ button.custom-label.renamable:hover {
   border-top: 1px solid var(--toolbar-border);
   font-size: 12px;
   color: var(--text-dim);
-  background: color-mix(in srgb, var(--toolbar) 80%, var(--toolbar-border));
+  background-color: color-mix(in srgb, var(--toolbar) 80%, var(--toolbar-border));
   cursor: default;
   border-bottom: 1px solid var(--toolbar-border);
 }
+/* A database with a background: its colour, gone at mid-height to leave the name readable (tests/background.test.ts). */
+.doc-tab.tinted {
+  color: color-mix(in srgb, var(--text) 80%, var(--text-dim));
+  background-image: linear-gradient(var(--tab-color), transparent 50%);
+}
+.doc-tab.tinted .doc-tab-readonly {
+  color: inherit;
+}
 .doc-tab:hover:not(.active) {
-  background: color-mix(in srgb, var(--toolbar) 65%, var(--toolbar-border));
+  background-color: color-mix(in srgb, var(--toolbar) 65%, var(--toolbar-border));
 }
 .doc-tab.active {
   color: var(--text);
-  background: var(--toolbar);
+  background-color: var(--toolbar);
   border-bottom: 1px var(--toolbar);
 }
 .doc-tab-name {

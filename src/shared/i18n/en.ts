@@ -717,7 +717,7 @@ export const en = {
   'background.grey': 'Gray',
   'background.custom': 'Custom…',
   'background.animate': 'Animate',
-  'background.hint': 'For this database, here and on its unlock page, on this computer. The animation stops when the window isn’t in front.',
+  'background.hint': 'For this database, here, on its unlock page and in the color of its tab, on this computer. The animation stops when the window isn’t in front.',
   'sidebar.title': 'Searches & Tags',
   'sidebar.splitter': 'Drag to share the height between Searches & Tags and the groups',
   'sidebar.searches': 'Searches',

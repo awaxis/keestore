@@ -1,9 +1,11 @@
 import { t } from '@shared/i18n'
 import type { DocInfo } from '@shared/engine'
-import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { askHosted, hostedItems, chooseAndOpen, closeDatabase, fileName, lock, moveTabTo, placeText, showOpenFile, switchTab, useStore, type Tab } from '../store'
 import { isHostedLocation, parseVersion } from '@shared/hosted'
 import { useVault } from '../vaultLink'
+import { backgroundOf, tabOpacityOf, useBackgrounds, type Background } from '../background'
+import { colorOf } from './Background'
 import { HostedMark } from './HostedStatus'
 import { Glyph } from './Icons'
 
@@ -37,6 +39,11 @@ export function tabLabels(tabs: Tab[], docs: DocInfo[] | undefined): Map<string,
       return [tab.id, count.get(name)! > 1 ? t('tab.nameAndFile', { name, file }) : name]
     })
   )
+}
+
+/** The colour of the database's background, as strong as chosen, fading down from the tab's top; none without a background. */
+function tint(b: Background): CSSProperties | undefined {
+  return b.pattern === 'none' ? undefined : ({ '--tab-color': `color-mix(in srgb, ${colorOf(b.color)} ${Math.round(tabOpacityOf(b) * 100)}%, transparent)` } as CSSProperties)
 }
 
 /** Closes a tab (asking about unsaved changes, so it is shown first). */
@@ -150,6 +157,7 @@ export function TabBar(): ReactNode {
   const [dragging, setDragging] = useState<string | null>(null)
   const [marker, setMarker] = useState<number | null>(null)
   const tabDragged = useTabDragged()
+  const { kept, preview } = useBackgrounds()
   // Asked again when a database is unlocked or locked, and after each change (a new name).
   const docs = useVault<DocInfo[]>({ action: 'docs' }, tabs.map((tab) => `${tab.id}:${tab.locked}`).join())
   const labels = tabLabels(tabs, docs)
@@ -190,55 +198,60 @@ export function TabBar(): ReactNode {
   return (
     <div className={`tab-bar${over ? ' drop-target' : ''}`} role="tablist" onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}>
       {marker !== null && <div className="tab-drop-marker" style={{ left: marker }} />}
-      {tabs.map((tab) => (
-        <div
-          key={tab.id}
-          role="tab"
-          data-doc={tab.id}
-          aria-selected={tab.id === docId}
-          className={`doc-tab${tab.id === docId ? ' active' : ''}${tab.locked ? ' locked' : ''}${dragging === tab.id ? ' dragging' : ''}`}
-          title={placeText(hosted, tab.filePath)}
-          draggable
-          onDragStart={(e) => {
-            e.dataTransfer.setData(TAB_TYPE, JSON.stringify({ window: api.windowSerial, doc: tab.id }))
-            e.dataTransfer.effectAllowed = 'move'
-            setDragging(tab.id)
-          }}
-          onDragEnd={(e) => {
-            setDragging(null)
-            setMarker(null)
-            // Taken by no tab bar: out of the window, it opens in a new one there.
-            if (e.dataTransfer.dropEffect === 'none') api.tearOffTab(tab.id, true)
-          }}
-          onClick={() => switchTab(tab.id)}
-          onAuxClick={(e) => e.button === 1 && closeTab(tab.id)}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            void tabMenu(tab)
-          }}
-        >
-          <button
-            className="doc-tab-close"
-            title={t('menu.close')}
-            aria-label={t('menu.close')}
-            onClick={(e) => {
-              e.stopPropagation()
-              closeTab(tab.id)
+      {tabs.map((tab) => {
+        // The one being chosen in the dialog is shown at once, as on the page.
+        const color = tint((tab.id === docId && preview) || backgroundOf(kept, tab.filePath))
+        return (
+          <div
+            key={tab.id}
+            style={color}
+            role="tab"
+            data-doc={tab.id}
+            aria-selected={tab.id === docId}
+            className={`doc-tab${tab.id === docId ? ' active' : ''}${tab.locked ? ' locked' : ''}${color ? ' tinted' : ''}${dragging === tab.id ? ' dragging' : ''}`}
+            title={placeText(hosted, tab.filePath)}
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData(TAB_TYPE, JSON.stringify({ window: api.windowSerial, doc: tab.id }))
+              e.dataTransfer.effectAllowed = 'move'
+              setDragging(tab.id)
+            }}
+            onDragEnd={(e) => {
+              setDragging(null)
+              setMarker(null)
+              // Taken by no tab bar: out of the window, it opens in a new one there.
+              if (e.dataTransfer.dropEffect === 'none') api.tearOffTab(tab.id, true)
+            }}
+            onClick={() => switchTab(tab.id)}
+            onAuxClick={(e) => e.button === 1 && closeTab(tab.id)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              void tabMenu(tab)
             }}
           >
-            <Glyph name="close" size={10} />
-          </button>
-          {tab.locked && (
-            <span className="doc-tab-lock" title={t('tab.locked')}>
-              <Glyph name="lock" size={11} />
-            </span>
-          )}
-          <HostedMark path={tab.filePath} />
-          <span className="doc-tab-name">{labels.get(tab.id)}</span>
-          {tab.readOnly && !tab.locked && <span className="doc-tab-readonly">{t('tab.readOnly')}</span>}
-          {tab.dirty && <span className="doc-tab-dirty" title={t('tab.unsaved')} />}
-        </div>
-      ))}
+            <button
+              className="doc-tab-close"
+              title={t('menu.close')}
+              aria-label={t('menu.close')}
+              onClick={(e) => {
+                e.stopPropagation()
+                closeTab(tab.id)
+              }}
+            >
+              <Glyph name="close" size={10} />
+            </button>
+            {tab.locked && (
+              <span className="doc-tab-lock" title={t('tab.locked')}>
+                <Glyph name="lock" size={11} />
+              </span>
+            )}
+            <HostedMark path={tab.filePath} />
+            <span className="doc-tab-name">{labels.get(tab.id)}</span>
+            {tab.readOnly && !tab.locked && <span className="doc-tab-readonly">{t('tab.readOnly')}</span>}
+            {tab.dirty && <span className="doc-tab-dirty" title={t('tab.unsaved')} />}
+          </div>
+        )
+      })}
       <button className="doc-tab-add" title={t('tab.add')} aria-label={t('tab.add')} onClick={() => void addMenu()}>
         <Glyph name="plus" size={12} />
       </button>

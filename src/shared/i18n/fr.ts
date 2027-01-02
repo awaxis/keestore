@@ -718,7 +718,7 @@ export const fr: Dictionary = {
   'background.grey': 'Gris',
   'background.custom': 'Personnalisée…',
   'background.animate': 'Animer',
-  'background.hint': 'Pour cette base de données, ici et sur sa page de déverrouillage, sur cet ordinateur. L’animation s’arrête quand la fenêtre n’est pas au premier plan.',
+  'background.hint': 'Pour cette base de données, ici, sur sa page de déverrouillage et dans la couleur de son onglet, sur cet ordinateur. L’animation s’arrête quand la fenêtre n’est pas au premier plan.',
   'sidebar.title': 'Recherches et étiquettes',
   'sidebar.splitter': 'Glisser pour partager la hauteur entre Recherches et étiquettes et les groupes',
   'sidebar.searches': 'Recherches',

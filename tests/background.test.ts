@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, hasBackground, luminance, MOST, NO_BACKGROUND, opacityOf, PATTERNS, readBackgrounds, rgbOf, sanitizeBackground, shadesOf, withBackground, type Background, type CustomColor } from '../src/renderer/src/background'
+import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, hasBackground, luminance, MOST, NO_BACKGROUND, opacityOf, PATTERNS, readBackgrounds, rgbOf, sanitizeBackground, shadesOf, tabOpacityOf, withBackground, type Background, type CustomColor } from '../src/renderer/src/background'
 import { fileMark } from '../src/renderer/src/fileMark'
 
 const waves: Background = { pattern: 'waves', color: 'pink', strength: 80, animate: true }
@@ -50,6 +50,11 @@ describe('the Overview page\'s background (CR-097)', () => {
     }
   })
 
+  it('colours the tab by its strength, up to the colour itself; none without a pattern', () => {
+    expect([0, 50, 100].map((strength) => tabOpacityOf({ ...waves, strength }))).toEqual([0.2, expect.closeTo(0.6, 5), 1])
+    expect(tabOpacityOf({ ...waves, pattern: 'none' })).toBe(0)
+  })
+
   it('takes a colour of the person\'s own (CR-098), else the default', () => {
     expect(sanitizeBackground({ pattern: 'grid', color: '#ffe100' }).color).toBe('#ffe100')
     for (const color of ['#FFE100', '#fff', '#ffe10', '#ffe1000', '#ffe100;', '#gggggg', 7, null]) expect(sanitizeBackground({ pattern: 'grid', color }).color, String(color)).toBe('blue')
@@ -91,6 +96,13 @@ describe('the Overview page\'s background (CR-097)', () => {
           const start = mix(rgb(values('--panel')[i]), shade, most)
           for (const c of [mix(page, text, 0.88), mix(danger, text, 0.65), mix(warning, text, 0.65)]) expect(contrast(start, c), `unlock ${theme} ${color} ${most}`).toBeGreaterThanOrEqual(4.5)
         }
+      // A tab's name begins a third down from its top; the full colour there is gone at half.
+      const [bar, edge, dim] = ['--toolbar', '--toolbar-border', '--text-dim'].map((name) => rgb(values(name)[i]))
+      for (const color of [...COLOR_NAMES, ...CUSTOM]) {
+        const over = (tab: number[]): number[] => mix(tab, rgb(shadesOf(color)[theme]), 1 - 0.33 / 0.5)
+        expect(contrast(over(bar), text), `shown tab ${theme} ${color}`).toBeGreaterThanOrEqual(4.5)
+        for (const k of [0.8, 0.65]) expect(contrast(over(mix(edge, bar, k)), mix(dim, text, 0.8)), `tab ${theme} ${color}`).toBeGreaterThanOrEqual(4.5)
+      }
     }
   })
 })

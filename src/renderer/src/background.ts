@@ -78,8 +78,14 @@ export const NO_BACKGROUND: Background = { pattern: 'none', color: 'blue', stren
 /** How much of the page the colour may cover at full strength: the text over it stays readable (tests/background.test.ts). */
 export const MOST: Record<Exclude<Pattern, 'none'>, number> = { gradient: 0.34, waves: 0.34, bubbles: 0.3, triangles: 0.32, grid: 0.34 }
 
+/** The share of its limit a strength gives: never invisible. */
+const shareOf = (b: Background): number => 0.2 + (0.8 * b.strength) / 100
+
 /** The opacity of a pattern at a strength: never invisible, never over its limit. */
-export const opacityOf = (b: Background): number => (b.pattern === 'none' ? 0 : MOST[b.pattern] * (0.2 + (0.8 * b.strength) / 100))
+export const opacityOf = (b: Background): number => (b.pattern === 'none' ? 0 : MOST[b.pattern] * shareOf(b))
+
+/** The opacity of the colour at the top of the database's tab: at full strength, the colour itself. */
+export const tabOpacityOf = (b: Background): number => (b.pattern === 'none' ? 0 : shareOf(b))
 
 /** A well-formed background: anything unknown gives its default, and an unknown pattern none at all. */
 export function sanitizeBackground(raw: unknown): Background {
