@@ -16,6 +16,7 @@ import { problemText as shareProblemText } from './ShareDialogs'
 import { formatSize } from './Inspector'
 import { SignOutCopies } from './HostedDialogs'
 import { Glyph } from './Icons'
+import { LegalNote } from './LegalNote'
 
 function problemText(problem: AccountProblem, cause?: string): string {
   switch (problem) {
@@ -278,6 +279,7 @@ function SignIn({ state, initialEmail, onSignedIn }: { state: AccountState; init
         )}
       </div>
       {error && <div className="error">{error}</div>}
+      <LegalNote />
     </>
   )
 }

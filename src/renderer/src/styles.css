@@ -280,6 +280,9 @@ textarea:focus {
 .hint.warning {
   color: var(--warning);
 }
+.legal-note a {
+  color: inherit;
+}
 
 /* ------------------------------------------------------------ layout */
 
