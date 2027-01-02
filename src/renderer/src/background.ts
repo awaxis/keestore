@@ -71,9 +71,11 @@ export interface Background {
   /** 0 to 100: a share of what the pattern allows. */
   strength: number
   animate: boolean
+  /** Its colour on the database's tab too. */
+  tab: boolean
 }
 
-export const NO_BACKGROUND: Background = { pattern: 'none', color: 'blue', strength: 50, animate: false }
+export const NO_BACKGROUND: Background = { pattern: 'none', color: 'blue', strength: 50, animate: false, tab: true }
 
 /** How much of the page the colour may cover at full strength: the text over it stays readable (tests/background.test.ts). */
 export const MOST: Record<Exclude<Pattern, 'none'>, number> = { gradient: 0.34, waves: 0.34, bubbles: 0.3, triangles: 0.32, grid: 0.34 }
@@ -84,8 +86,11 @@ const shareOf = (b: Background): number => 0.2 + (0.8 * b.strength) / 100
 /** The opacity of a pattern at a strength: never invisible, never over its limit. */
 export const opacityOf = (b: Background): number => (b.pattern === 'none' ? 0 : MOST[b.pattern] * shareOf(b))
 
-/** The opacity of the colour at the top of the database's tab: at full strength, the colour itself. */
-export const tabOpacityOf = (b: Background): number => (b.pattern === 'none' ? 0 : shareOf(b))
+/** The same for the colour at the top of the database's tab, where it covers the most of its name. */
+export const TAB_MOST = { light: 0.85, dark: 0.75 }
+
+/** The opacity of the colour at the top of the database's tab. */
+export const tabOpacityOf = (b: Background, theme: 'light' | 'dark'): number => (b.pattern === 'none' || !b.tab ? 0 : TAB_MOST[theme] * shareOf(b))
 
 /** A well-formed background: anything unknown gives its default, and an unknown pattern none at all. */
 export function sanitizeBackground(raw: unknown): Background {
@@ -95,7 +100,9 @@ export function sanitizeBackground(raw: unknown): Background {
     pattern: PATTERNS.find((p) => p === r.pattern) ?? 'none',
     color: isCustom(r.color) ? r.color : (COLOR_NAMES.find((c) => c === r.color) ?? NO_BACKGROUND.color),
     strength: typeof strength === 'number' && Number.isFinite(strength) ? Math.max(0, Math.min(100, Math.round(strength))) : NO_BACKGROUND.strength,
-    animate: r.animate === true
+    animate: r.animate === true,
+    // Kept before the choice existed: on.
+    tab: r.tab !== false
   }
 }
 

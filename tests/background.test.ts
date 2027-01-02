@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, hasBackground, luminance, MOST, NO_BACKGROUND, opacityOf, PATTERNS, readBackgrounds, rgbOf, sanitizeBackground, shadesOf, tabOpacityOf, withBackground, type Background, type CustomColor } from '../src/renderer/src/background'
+import { BACKGROUND_COLORS, backgroundOf, COLOR_NAMES, hasBackground, luminance, MOST, NO_BACKGROUND, opacityOf, PATTERNS, readBackgrounds, rgbOf, sanitizeBackground, shadesOf, TAB_MOST, tabOpacityOf, withBackground, type Background, type CustomColor } from '../src/renderer/src/background'
 import { fileMark } from '../src/renderer/src/fileMark'
 
-const waves: Background = { pattern: 'waves', color: 'pink', strength: 80, animate: true }
+const waves: Background = { pattern: 'waves', color: 'pink', strength: 80, animate: true, tab: true }
 
 /** Colours from the whole range, black and white too. */
 const STEPS = ['00', '33', '66', '99', 'cc', 'ff']
@@ -12,7 +12,7 @@ const CUSTOM = STEPS.flatMap((r) => STEPS.flatMap((g) => STEPS.map((b): CustomCo
 describe('the Overview page\'s background (CR-097)', () => {
   it('is none for anything damaged or unknown', () => {
     for (const s of [null, '', '{bad', '[]', '3', 'null', `{"${fileMark('r')}":5}`, `{"${fileMark('r')}":{"pattern":"lava"}}`]) expect(backgroundOf(readBackgrounds(s), 'r').pattern).toBe('none')
-    expect(sanitizeBackground({ pattern: 'grid', color: 'url(x)', strength: 1e9, animate: 'yes' })).toEqual({ pattern: 'grid', color: 'blue', strength: 100, animate: false })
+    expect(sanitizeBackground({ pattern: 'grid', color: 'url(x)', strength: 1e9, animate: 'yes' })).toEqual({ pattern: 'grid', color: 'blue', strength: 100, animate: false, tab: true })
     expect(sanitizeBackground({ pattern: 'grid', strength: NaN }).strength).toBe(NO_BACKGROUND.strength)
   })
 
@@ -50,9 +50,13 @@ describe('the Overview page\'s background (CR-097)', () => {
     }
   })
 
-  it('colours the tab by its strength, up to the colour itself; none without a pattern', () => {
-    expect([0, 50, 100].map((strength) => tabOpacityOf({ ...waves, strength }))).toEqual([0.2, expect.closeTo(0.6, 5), 1])
-    expect(tabOpacityOf({ ...waves, pattern: 'none' })).toBe(0)
+  it('colours the tab by its strength, up to its limit; not without a pattern, nor when it is off', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      expect([0, 50, 100].map((strength) => tabOpacityOf({ ...waves, strength }, theme) / TAB_MOST[theme])).toEqual([0.2, 0.6, 1].map((v) => expect.closeTo(v, 5)))
+      expect([tabOpacityOf({ ...waves, pattern: 'none' }, theme), tabOpacityOf({ ...waves, tab: false }, theme)]).toEqual([0, 0])
+    }
+    // Kept before the choice: on.
+    expect([{ pattern: 'grid' }, { pattern: 'grid', tab: false }].map((b) => sanitizeBackground(b).tab)).toEqual([true, false])
   })
 
   it('takes a colour of the person\'s own (CR-098), else the default', () => {
@@ -96,12 +100,12 @@ describe('the Overview page\'s background (CR-097)', () => {
           const start = mix(rgb(values('--panel')[i]), shade, most)
           for (const c of [mix(page, text, 0.88), mix(danger, text, 0.65), mix(warning, text, 0.65)]) expect(contrast(start, c), `unlock ${theme} ${color} ${most}`).toBeGreaterThanOrEqual(4.5)
         }
-      // A tab's name begins a third down from its top; the full colour there is gone at half.
+      // A tab's name begins a third down from its top; the colour fades to its foot.
       const [bar, edge, dim] = ['--toolbar', '--toolbar-border', '--text-dim'].map((name) => rgb(values(name)[i]))
       for (const color of [...COLOR_NAMES, ...CUSTOM]) {
-        const over = (tab: number[]): number[] => mix(tab, rgb(shadesOf(color)[theme]), 1 - 0.33 / 0.5)
+        const over = (tab: number[]): number[] => mix(tab, rgb(shadesOf(color)[theme]), TAB_MOST[theme] * (1 - 0.33))
         expect(contrast(over(bar), text), `shown tab ${theme} ${color}`).toBeGreaterThanOrEqual(4.5)
-        for (const k of [0.8, 0.65]) expect(contrast(over(mix(edge, bar, k)), mix(dim, text, 0.8)), `tab ${theme} ${color}`).toBeGreaterThanOrEqual(4.5)
+        for (const k of [0.8, 0.65]) expect(contrast(over(mix(edge, bar, k)), mix(dim, text, 0.95)), `tab ${theme} ${color}`).toBeGreaterThanOrEqual(4.5)
       }
     }
   })

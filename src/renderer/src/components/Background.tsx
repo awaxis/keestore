@@ -4,7 +4,7 @@
  */
 import { t } from '@shared/i18n'
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
-import { backgroundOf, COLOR_NAMES, keepBackground, opacityOf, PATTERNS, previewBackground, shadesOf, useBackgrounds, type Background, type BackgroundColor, type CustomColor, type Pattern } from '../background'
+import { backgroundOf, COLOR_NAMES, keepBackground, opacityOf, PATTERNS, previewBackground, shadesOf, tabOpacityOf, useBackgrounds, type Background, type BackgroundColor, type CustomColor, type Pattern } from '../background'
 import { useStore } from '../store'
 import { Dialog } from './Modals'
 
@@ -108,9 +108,16 @@ function useInFront(): boolean {
   return front
 }
 
-export const colorOf = (c: Background['color']): string => {
+const colorOf = (c: Background['color']): string => {
   const { light, dark } = shadesOf(c)
   return `light-dark(${light}, ${dark})`
+}
+
+/** The colour at the top of the database's tab; null without one. */
+export function tabColorOf(b: Background): string | null {
+  const { light, dark } = shadesOf(b.color)
+  const shade = (color: string, opacity: number): string => `color-mix(in srgb, ${color} ${Math.round(opacity * 100)}%, transparent)`
+  return tabOpacityOf(b, 'light') ? `light-dark(${shade(light, tabOpacityOf(b, 'light'))}, ${shade(dark, tabOpacityOf(b, 'dark'))})` : null
 }
 
 /** Fills its positioned parent, under what it holds. */
@@ -222,6 +229,10 @@ export function BackgroundDialog({ settings = false }: { settings?: boolean }): 
       <label className="checkbox">
         <input type="checkbox" checked={b.animate} disabled={none} onChange={(e) => change({ animate: e.target.checked })} />
         {t('background.animate')}
+      </label>
+      <label className="checkbox">
+        <input type="checkbox" checked={b.tab} disabled={none} onChange={(e) => change({ tab: e.target.checked })} />
+        {t('background.tab')}
       </label>
       <p className="hint">{t('background.hint')}</p>
       <div className="modal-buttons">

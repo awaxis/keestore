@@ -4,8 +4,8 @@ import { useEffect, useState, type CSSProperties, type DragEvent, type ReactNode
 import { askHosted, hostedItems, chooseAndOpen, closeDatabase, fileName, lock, moveTabTo, placeText, showOpenFile, switchTab, useStore, type Tab } from '../store'
 import { isHostedLocation, parseVersion } from '@shared/hosted'
 import { useVault } from '../vaultLink'
-import { backgroundOf, tabOpacityOf, useBackgrounds, type Background } from '../background'
-import { colorOf } from './Background'
+import { backgroundOf, useBackgrounds, type Background } from '../background'
+import { tabColorOf } from './Background'
 import { HostedMark } from './HostedStatus'
 import { Glyph } from './Icons'
 
@@ -41,9 +41,10 @@ export function tabLabels(tabs: Tab[], docs: DocInfo[] | undefined): Map<string,
   )
 }
 
-/** The colour of the database's background, as strong as chosen, fading down from the tab's top; none without a background. */
+/** The colour of the database's background, as strong as chosen, fading down from the tab's top; none without one, or by choice. */
 function tint(b: Background): CSSProperties | undefined {
-  return b.pattern === 'none' ? undefined : ({ '--tab-color': `color-mix(in srgb, ${colorOf(b.color)} ${Math.round(tabOpacityOf(b) * 100)}%, transparent)` } as CSSProperties)
+  const color = tabColorOf(b)
+  return color ? ({ '--tab-color': color } as CSSProperties) : undefined
 }
 
 /** Closes a tab (asking about unsaved changes, so it is shown first). */
