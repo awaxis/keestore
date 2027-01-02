@@ -1610,6 +1610,7 @@ export const en = {
   'share.anyone': 'Handle the link like a password: anyone with it can open the share until it expires or has been opened as many times as allowed. The service only keeps an encrypted copy.',
   'share.signInNeeded': 'Sharing needs a KeeStore account: sign in on this computer first. Links already made still work and can be revoked.',
   'share.signIn': 'Sign In…',
+  'share.legal': 'The {terms} apply to what you share. The {privacy} says what is kept about a share and the people you send it to.',
   'share.mark': 'Shared by a link that is still active',
   'share.notice': 'KeeStore encrypts a copy on this computer and sends only that encrypted copy to share.keestore.app. Its key is in the link and is never sent: the service can’t read what you share.',
   'share.whatGroup': 'Shares a copy of this group, its subgroups and {entries}, without their history, auto-type settings, browser decisions or passkeys.',

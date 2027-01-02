@@ -40,6 +40,7 @@ import { isTotpField } from '../kdbx/totp'
 import { isUrlField } from '../kdbx/urls'
 import { Glyph, type GlyphName } from './Icons'
 import { GROUP_STANDARD, InheritedChip, fieldLabel } from './ShareExclude'
+import { LegalNote } from './LegalNote'
 import { Dialog, Generator } from './Modals'
 
 const close = (): void => useStore.setState({ modal: null })
@@ -679,6 +680,7 @@ export function ShareDialog({ doc, kind, ids }: { doc: string; kind: 'entry' | '
           />
         )}
         <ShareRefs doc={doc} kind={kind} ids={ids} exclude={(single || kind === 'group') && exclude ? exclude : null} />
+        <LegalNote k="share.legal" />
         </>
         )}
         {tab === 'security' && (
